@@ -2,11 +2,18 @@
 //! one SQL statement that returns only ids. The id list is cached, so scrolling anywhere in the
 //! result is a slice plus a lookup of the visible rows, and the total comes for free.
 use crate::db::Db;
-use anyhow::{Result, anyhow, bail, ensure};
+use crate::index::Index;
+use anyhow::Result;
+#[cfg(test)]
+use anyhow::{anyhow, bail, ensure};
 use rand::{SeedableRng, seq::SliceRandom};
-use rusqlite::{Connection, types::Value as Sql};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::types::Value as Sql;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+#[cfg(test)]
+use serde_json::Map;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -28,7 +35,9 @@ pub struct Query {
 #[derive(Default)]
 pub struct Cache(Mutex<Vec<(String, Arc<Vec<i64>>)>>);
 
+#[cfg(test)]
 struct Build { args: Vec<Sql> }
+#[cfg(test)]
 impl Build {
     fn arg(&mut self, v: impl Into<Sql>) -> String { self.args.push(v.into()); format!("?{}", self.args.len()) }
 
@@ -107,11 +116,21 @@ impl Build {
 }
 
 /// Every word must match the start of some word in the title, performers, studio, path or details.
-fn fts(q: &str) -> String {
+pub fn fts(q: &str) -> String {
     q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| format!("\"{w}\"*")).collect::<Vec<_>>().join(" ")
 }
 
-pub fn ids(c: &Connection, q: &Query) -> Result<Vec<i64>> {
+/// Answers from the index.
+pub fn ids(index: &Index, c: &Connection, q: &Query) -> Result<Vec<i64>> {
+    let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("id", false), s => (s, q.desc) };
+    let mut ids = index.query(c, q.filter.as_ref(), &fts(&q.q), sort, desc)?;
+    if q.sort == "random" { ids.shuffle(&mut rand::rngs::StdRng::seed_from_u64(q.seed)); }
+    Ok(ids)
+}
+
+/// The same answer straight from SQLite. It defines what a filter means; tests hold the index to it.
+#[cfg(test)]
+pub fn ids_by_sql(c: &Connection, q: &Query) -> Result<Vec<i64>> {
     let mut b = Build { args: vec![] };
     let mut cond = match &q.filter { Some(f) if !f.is_null() => b.node(f, 0)?, _ => "1".into() };
     let words = fts(&q.q);
@@ -120,7 +139,7 @@ pub fn ids(c: &Connection, q: &Query) -> Result<Vec<i64>> {
     let order = match q.sort.as_str() {
         "" => "s.created_at DESC, s.id DESC".into(),
         "random" => "s.id".into(),
-        "title" => format!("coalesce(s.title,s.path) COLLATE NOCASE {dir}, s.id"),
+        "title" => format!("lower(coalesce(s.title,s.path)) {dir}, s.id {dir}"),
         f @ ("created_at" | "date" | "duration" | "size" | "height" | "rating" | "play_count" | "last_played" | "o_count" | "marker_count" | "path") => format!("s.{f} {dir} NULLS LAST, s.id {dir}"),
         s => bail!("unknown sort {s:?}"),
     };
@@ -130,7 +149,7 @@ pub fn ids(c: &Connection, q: &Query) -> Result<Vec<i64>> {
     Ok(ids)
 }
 
-pub fn run(db: &Db, cache: &Cache, q: &Query) -> Result<Value> {
+pub fn run(db: &Db, index: &Index, cache: &Cache, q: &Query) -> Result<Value> {
     let t = Instant::now();
     let key = format!("{}|{}", db.version(), serde_json::to_string(q)?);
     let hit = { let mut c = cache.0.lock().unwrap(); c.iter().position(|e| e.0 == key).map(|i| { let e = c.remove(i); let v = e.1.clone(); c.push(e); v }) };
@@ -138,7 +157,7 @@ pub fn run(db: &Db, cache: &Cache, q: &Query) -> Result<Value> {
     let list = match hit {
         Some(l) => l,
         None => {
-            let l = Arc::new(db.read(|c| ids(c, q))?);
+            let l = Arc::new(db.read(|c| ids(index, c, q))?);
             let mut c = cache.0.lock().unwrap();
             if c.len() >= 32 { c.remove(0); }
             c.push((key, l.clone()));
@@ -190,7 +209,7 @@ mod tests {
             Ok(()) }).unwrap();
         (t, db)
     }
-    fn find(db: &Db, f: Value) -> Vec<i64> { let mut v = db.read(|c| ids(c, &Query { filter: Some(f), ..Default::default() })).unwrap(); v.sort(); v }
+    fn find(db: &Db, f: Value) -> Vec<i64> { let mut v = db.read(|c| ids_by_sql(c, &Query { filter: Some(f), ..Default::default() })).unwrap(); v.sort(); v }
 
     #[test]
     fn filters() {
@@ -202,14 +221,14 @@ mod tests {
         // "not rated 50+" includes unrated scenes.
         assert_eq!(find(&db, json!({"not":{"field":"rating","op":"gte","value":50}})), [2, 3]);
         assert_eq!(find(&db, json!({"any":[{"field":"rating","op":"is_null"},{"field":"duration","op":"between","value":[250,350]}]})), [2, 3]);
-        let bad = |f: Value| db.read(|c| ids(c, &Query { filter: Some(f), ..Default::default() })).is_err();
+        let bad = |f: Value| db.read(|c| ids_by_sql(c, &Query { filter: Some(f), ..Default::default() })).is_err();
         assert!(bad(json!({"field":"rating; DROP TABLE scenes","value":1})) && bad(json!({"field":"tags","op":"any","value":[]})));
     }
 
     #[test]
     fn search_ignores_accents_and_punctuation() {
         let (_t, db) = db();
-        let s = |q: &str| db.read(|c| ids(c, &Query { q: q.into(), ..Default::default() })).unwrap();
+        let s = |q: &str| db.read(|c| ids_by_sql(c, &Query { q: q.into(), ..Default::default() })).unwrap();
         assert_eq!(s("rod stu"), [1]);
         assert_eq!(s("\"blue\" -"), [2]);
         assert!(s("stuga blue").is_empty());
@@ -218,10 +237,11 @@ mod tests {
     #[test]
     fn random_order_is_stable_per_seed_and_pages_add_up() {
         let (_t, db) = db();
-        let cache = Cache::default();
+        let (cache, index) = (Cache::default(), Index::default());
+        index.load(&db).unwrap();
         let mut seen = vec![];
         for offset in 0..3 {
-            let r = run(&db, &cache, &Query { sort: "random".into(), seed: 7, offset, limit: Some(1), ..Default::default() }).unwrap();
+            let r = run(&db, &index, &cache, &Query { sort: "random".into(), seed: 7, offset, limit: Some(1), ..Default::default() }).unwrap();
             assert_eq!(r["cached"], offset > 0);
             seen.push(r["items"][0]["id"].as_i64().unwrap());
         }

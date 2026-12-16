@@ -41,6 +41,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/stats", get(stats))
         .route("/scenes/query", post(scenes_query))
         .route("/scenes/{id}", get(scene))
+        .route("/scenes/facets", post(facets))
+        .route("/scenes/edit", post(scenes_edit))
         .route("/suggest", get(suggest))
         .route("/names", post(names))
         .route("/scans", post(start_scan))
@@ -83,7 +85,7 @@ async fn stats(State(a): S) -> R {
         [], |r| Ok(json!({"scenes": r.get::<_, i64>(0)?, "files": r.get::<_, i64>(1)?, "missing": r.get::<_, i64>(2)?, "bytes": r.get::<_, i64>(3)?})))?))).await.map(Json)
 }
 
-async fn scenes_query(State(a): S, Json(q): Json<query::Query>) -> R { blocking(move || query::run(&a.db, &a.cache, &q)).await.map(Json) }
+async fn scenes_query(State(a): S, Json(q): Json<query::Query>) -> R { blocking(move || query::run(&a.db, &a.index, &a.cache, &q)).await.map(Json) }
 
 async fn scene(State(a): S, Path(id): Path<i64>) -> R {
     blocking(move || a.db.read(|c| {
@@ -117,19 +119,12 @@ fn table(kind: &str) -> Result<(&'static str, &'static str)> {
 }
 #[derive(Deserialize)]
 struct Suggest { #[serde(default)] q: String }
-/// Names containing the text, from all three kinds: best prefix matches first, then most used.
-async fn suggest(State(a): S, Query(s): Query<Suggest>) -> R {
-    blocking(move || a.db.read(|c| {
-        let mut out = vec![];
-        for kind in ["performers", "tags", "studio"] {
-            let (t, n) = table(kind)?;
-            let rows: Vec<Value> = c.prepare_cached(&format!("SELECT id,name,{n} AS n FROM {t} x WHERE instr(lower(name),lower(?1))>0 ORDER BY instr(lower(name),lower(?1))<>1, n DESC LIMIT 6"))?
-                .query_map([s.q.trim()], |r| Ok(json!({"kind": kind, "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "count": r.get::<_, i64>(2)?})))?.collect::<rusqlite::Result<_>>()?;
-            out.extend(rows);
-        }
-        Ok(Value::from(out))
-    })).await.map(Json)
+async fn suggest(State(a): S, Query(s): Query<Suggest>) -> R { blocking(move || Ok(a.index.suggest(&s.q, 6))).await.map(Json) }
+/// Every tag, performer and studio with its number of scenes, within a query or the whole library.
+async fn facets(State(a): S, Json(q): Json<query::Query>) -> R {
+    blocking(move || a.db.read(|c| a.index.facets(c, q.filter.as_ref(), &query::fts(&q.q), q.limit.unwrap_or(30)))).await.map(Json)
 }
+async fn scenes_edit(State(a): S, Json(e): Json<crate::edit::Edit>) -> R { blocking(move || crate::edit::run(&a, &e)).await.map(Json) }
 /// Looks up names for ids, so a bookmarked filter can show them.
 async fn names(State(a): S, Json(ask): Json<Vec<(String, i64)>>) -> R {
     blocking(move || a.db.read(|c| {

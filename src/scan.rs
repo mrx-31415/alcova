@@ -147,7 +147,8 @@ impl Walk<'_> {
     }
 }
 
-pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) -> Result<()> + Sync)) -> Result<Report> {
+/// Returns the report and the scenes whose path changed.
+pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) -> Result<()> + Sync)) -> Result<(Report, Vec<i64>)> {
     let started = Instant::now();
     ensure!(Path::new(&o.path).components().all(|c| matches!(c, Component::Normal(_))), "the path must be inside the library");
     // An unmounted share looks like an empty folder or an error. Neither means "delete everything".
@@ -231,6 +232,7 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) -> Result<()> + Sy
         moved: moves.len(), missing: missing.len(), settling: out.settling, unreadable: out.bad.len(), ..Default::default()
     };
     let folder_times: Vec<_> = out.listed.iter().filter(|(p, t)| w.folders.get(*p).map(|k| k.1) != Some(**t)).collect();
+    let mut renamed = vec![];
     if !folder_times.is_empty() || !out.found.is_empty() || !missing.is_empty() || !out.gone.is_empty() {
         db.write(|c| {
             for (path, time) in folder_times {
@@ -243,7 +245,7 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) -> Result<()> + Sy
                         .execute(params![id, f.folder, f.name, f.size, f.mtime, f.inode])?;
                     if moves.contains_key(&i) {
                         let scenes: Vec<i64> = c.prepare_cached("SELECT id FROM scenes WHERE file_id=?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-                        for s in scenes { refresh_scene(c, s)?; }
+                        for s in scenes { refresh_scene(c, s)?; renamed.push(s); }
                     }
                     report.returned += f.returned as usize;
                     if f.changed { report.changed += 1; insert(c, &probe(id))?; }
@@ -261,7 +263,7 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) -> Result<()> + Sy
         if report.added + report.changed + report.moved + report.missing + report.returned > 0 { db.library_changed(); }
     }
     report.ms = started.elapsed().as_millis();
-    Ok(report)
+    Ok((report, renamed))
 }
 
 pub fn probe(file: i64) -> NewJob { NewJob::core("probe", "disk", NORMAL, file.to_string(), json!({"file": file})) }
@@ -309,7 +311,7 @@ mod tests {
             }
             go(&self.o.root, SystemTime::now() - Duration::from_secs(secs));
         }
-        fn scan(&self) -> Report { run(&self.db, &self.o, &|_, _| Ok(())).unwrap() }
+        fn scan(&self) -> Report { run(&self.db, &self.o, &|_, _| Ok(())).unwrap().0 }
         fn n(&self, sql: &str) -> i64 { self.db.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap() }
     }
 

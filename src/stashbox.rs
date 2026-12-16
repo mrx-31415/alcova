@@ -103,7 +103,7 @@ pub fn lookup(app: &App, ctx: &Ctx) -> Result<String> {
                     }
                 }
             }
-            app.db.library_changed();
+            app.scenes_changed(&rows.iter().map(|r| r.0).collect::<Vec<_>>());
             let _ = app.queue.events.send(json!({"type": "library"}));
             Ok(())
         })?;

@@ -54,8 +54,17 @@
     } catch (e) { if (!c.signal.aborted) error = (e as Error).message }
     finally { if (inflight.get(p) === c) inflight.delete(p) }
   }
-  function enter(id: number) { clearTimeout(timer); timer = window.setTimeout(() => hover = id, 120) }
-  function leave() { clearTimeout(timer); hover = 0 }
+  function enter(id: number) { if (touch) return clearTimeout(timer); timer = window.setTimeout(() => hover = id, 120) }
+  // Touch screens can't hover, so once scrolling stops, the card nearest the middle plays.
+  const touch = matchMedia('(hover: none)').matches
+  $effect(() => {
+    if (!touch) return
+    const middle = Math.max(0, Math.min(total - 1, Math.floor((top + height / 2) / row) * cols)), s = pages.get(Math.floor(middle / PAGE))?.[middle % PAGE]
+    hover = 0
+    const t = setTimeout(() => hover = s?.id ?? 0, 600)
+    return () => clearTimeout(t)
+  })
+  function leave() { if (touch) return clearTimeout(timer); hover = 0 }
 </script>
 
 <div class="scroll" bind:this={box} bind:clientWidth={width} bind:clientHeight={height} onscroll={() => top = box.scrollTop}>

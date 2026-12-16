@@ -1,6 +1,8 @@
 mod api;
 mod db;
+mod edit;
 mod import;
+mod index;
 mod jobs;
 mod media;
 mod pass;
@@ -58,18 +60,23 @@ pub struct Config {
     pub performer_genders: Vec<String>,
     #[serde(default = "listen")]
     pub listen: String,
+    /// Make missing thumbnails in the background instead of only when they're first seen.
+    #[serde(default = "yes")]
+    pub thumbnails_ahead: bool,
     #[serde(default = "quick_every")]
     pub quick_scan_minutes: u64,
     #[serde(default = "full_every")]
     pub full_scan_hours: u64,
 }
 fn listen() -> String { "127.0.0.1:8590".into() }
+fn yes() -> bool { true }
 fn quick_every() -> u64 { 5 }
 fn full_every() -> u64 { 24 }
 
 pub struct App {
     pub db: Arc<db::Db>,
     pub queue: Arc<jobs::Queue>,
+    pub index: index::Index,
     pub cache: query::Cache,
     pub config: Config,
     pub data: PathBuf,
@@ -77,6 +84,17 @@ pub struct App {
     pub thumb_permits: Arc<tokio::sync::Semaphore>,
     pub slots: media::Slots,
     pub stashbox: Option<stashbox::StashBox>,
+}
+
+impl App {
+    /// Call after committing changes to these scenes: updates the index and drops cached results.
+    pub fn scenes_changed(&self, scenes: &[i64]) {
+        if let Err(e) = self.index.refresh(&self.db, scenes) {
+            tracing::error!("updating the index: {e:#}; loading it again");
+            if let Err(e) = self.index.load(&self.db) { tracing::error!("loading the index: {e:#}"); }
+        }
+        self.db.library_changed();
+    }
 }
 
 pub fn scan_job(mode: scan::Mode, path: &str, force: bool, priority: i64) -> jobs::NewJob {
@@ -108,7 +126,7 @@ fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Import { source } => import::run(&source, &file, &config.stash_prefix),
         Cmd::Scan { mode, path, force } => {
-            let r = scan::run(&db::Db::open(&file)?, &options(&config, mode, path, force)?, &|_, _| Ok(()))?;
+            let (r, _) = scan::run(&db::Db::open(&file)?, &options(&config, mode, path, force)?, &|_, _| Ok(()))?;
             println!("{}", serde_json::to_string_pretty(&r)?);
             Ok(())
         }
@@ -125,14 +143,19 @@ fn start(data: PathBuf, config: Config, file: &Path) -> Result<Arc<App>> {
     let queue = jobs::Queue::new(db.clone(), (cores as i64 / 2).max(1))?;
     options(&config, scan::Mode::Quick, String::new(), false)?; // report bad exclude patterns now
     let stashbox = config.stash_config.as_deref().map(stashbox::StashBox::from_stash_config).transpose()?;
-    let app = Arc::new(App { token: token(&data)?, slots: media::Slots::new(cores), stashbox, db, queue, cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
+    let app = Arc::new(App { token: token(&data)?, slots: media::Slots::new(cores), stashbox, db, queue, index: Default::default(), cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
+
+    let t = std::time::Instant::now();
+    app.index.load(&app.db)?;
+    tracing::info!("loaded the index in {:?}", t.elapsed());
 
     let a = app.clone();
     app.queue.register("scan", false, move |ctx| {
         let p = &ctx.job.payload;
         let mode: scan::Mode = serde_json::from_value(p["mode"].clone())?;
         let o = options(&a.config, mode, p["path"].as_str().unwrap_or("").into(), p["force"].as_bool().unwrap_or(false))?;
-        let r = scan::run(&a.db, &o, &|n, total| ctx.progress((total > 0).then(|| (n as f64 / total as f64).min(1.0)), &format!("{n} folders")))?;
+        let (r, moved) = scan::run(&a.db, &o, &|n, total| ctx.progress((total > 0).then(|| (n as f64 / total as f64).min(1.0)), &format!("{n} folders")))?;
+        a.scenes_changed(&moved);
         if r.settling > 0 {
             let mut again = scan_job(scan::Mode::Quick, "", false, jobs::NORMAL);
             again.delay_s = 45;
@@ -145,9 +168,9 @@ fn start(data: PathBuf, config: Config, file: &Path) -> Result<Arc<App>> {
     let int = |v: &Value, k: &str| v[k].as_i64().with_context(|| format!("the job has no {k}"));
     let a = app.clone();
     app.queue.register("probe", true, move |ctx| {
-        let r = media::probe(&a.db, &a.config.library, int(&ctx.job.payload, "file")?, a.stashbox.is_some())?;
+        a.scenes_changed(&media::probe(&a.db, &a.config.library, int(&ctx.job.payload, "file")?, a.stashbox.is_some())?);
         let _ = a.queue.events.send(json!({"type": "library"}));
-        Ok(r)
+        Ok(String::new())
     });
     let a = app.clone();
     app.queue.register("thumb", true, move |ctx| media::thumb(&a, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
@@ -201,7 +224,7 @@ async fn serve(data: PathBuf, config: Config, file: &Path, listen: Option<String
     let listen = listen.unwrap_or(app.config.listen.clone());
     tokio::spawn(app.queue.clone().run());
     let a = app.clone();
-    tokio::task::spawn_blocking(move || match media::backfill_thumbs(&a) {
+    tokio::task::spawn_blocking(move || match if a.config.thumbnails_ahead { media::backfill_thumbs(&a) } else { Ok(0) } {
         Ok(n) => tracing::info!("{n} thumbnails to make in the background"),
         Err(e) => tracing::error!("queueing thumbnails: {e:#}"),
     });

@@ -225,9 +225,9 @@ fn output(cmd: &mut Command, limit: Duration) -> Result<Vec<u8>> {
 }
 
 /// Reads a new or changed file's metadata, and creates a scene for it if it has none.
-pub fn probe(db: &Db, root: &Path, file: i64, lookups: bool) -> Result<String> {
+pub fn probe(db: &Db, root: &Path, file: i64, lookups: bool) -> Result<Vec<i64>> {
     let rel: Option<String> = db.read(|c| Ok(c.query_row("SELECT CASE WHEN d.path='' THEN f.name ELSE d.path||'/'||f.name END FROM files f JOIN folders d ON d.id=f.folder_id WHERE f.id=?1", [file], |r| r.get(0)).optional()?))?;
-    let Some(rel) = rel else { return Ok("the file is no longer known".into()) };
+    let Some(rel) = rel else { return Ok(vec![]) };
     let path = root.join(&rel);
     let raw = output(Command::new("ffprobe").args(["-v", "error", "-of", "json", "-show_format", "-show_streams"]).arg(&path), Duration::from_secs(60))?;
     let v: Value = serde_json::from_slice(&raw)?;
@@ -250,15 +250,13 @@ pub fn probe(db: &Db, root: &Path, file: i64, lookups: bool) -> Result<String> {
             for s in &scenes { ask(c, *s)?; }
         }
         // Identify everything first; what only makes browsing nicer comes after.
-        for s in scenes {
+        for &s in &scenes {
             refresh_scene(c, s)?;
             insert(c, &thumb_job(s, NORMAL + 10))?;
             insert(c, &NewJob::core("assets", "video", NORMAL + 5, s.to_string(), json!({"scene": s})))?;
         }
-        Ok(())
-    })?;
-    db.library_changed();
-    Ok(String::new())
+        Ok(scenes)
+    })
 }
 
 pub fn thumb_job(scene: i64, priority: i64) -> NewJob { NewJob::core("thumb", "cpu", priority, scene.to_string(), json!({"scene": scene})) }
