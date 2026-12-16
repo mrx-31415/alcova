@@ -1,0 +1,7 @@
+:root { --bg:#14161a; --panel:#1c1f25; --raised:#262a32; --line:#333844; --text:#e8eaee; --dim:#9aa1ae; --accent:#e9a23b; --bad:#ef7f72; --good:#7cc48d; font:14px/1.45 system-ui,sans-serif; color:var(--text); background:var(--bg) }
+* { box-sizing:border-box } body { margin:0 } html,body,#app { height:100% }
+button,input,select { font:inherit; color:inherit; background:var(--raised); border:1px solid var(--line); border-radius:6px; padding:6px 10px; min-height:34px }
+button { cursor:pointer } button:hover { border-color:var(--dim) }
+button.plain { background:none; border-color:transparent } button.on { border-color:var(--accent); color:var(--accent) }
+:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+.dim { color:var(--dim) } .num { font-variant-numeric:tabular-nums }

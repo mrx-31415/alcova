@@ -1,0 +1,58 @@
+<script lang="ts">
+  import { api, fromHash, toHash, toQuery, type Jobs, type Kind, type View } from './api'
+  import Filters from './Filters.svelte'
+  import Grid from './Grid.svelte'
+  import JobsPanel from './JobsPanel.svelte'
+  import SceneView from './SceneView.svelte'
+
+  let view = $state.raw<View>(fromHash()), scene = $state(0), panel = $state(false), jobs = $state.raw<Jobs>()
+  let total = $state(0), took = $state(0), revision = $state(0), offline = $state(false)
+  const query = $derived(toQuery(view))
+  const active = $derived((jobs?.running.length ?? 0) + (jobs?.queued.reduce((n, q) => n + (q.paused ? 0 : q.count), 0) ?? 0))
+
+  function change(v: Partial<View>) {
+    const typing = Object.keys(v).length === 1 && 'q' in v
+    // Picking a suggestion ends the search that found it, so Back shouldn't return to that text.
+    if (v.chips && view.q && v.q === '') history.replaceState(null, '', toHash({ ...view, q: '' }))
+    view = { ...view, ...v }
+    // Typing shouldn't leave one history entry per letter.
+    history[typing ? 'replaceState' : 'pushState'](null, '', toHash(view))
+  }
+  function pick(kind: Kind, id: number, name: string) { scene = 0; change({ q: '', chips: [...view.chips.filter(c => c.kind !== kind || c.id !== id), { kind, id, name }] }) }
+
+  // Bookmarked filters only hold ids, so look their names up.
+  $effect(() => {
+    const unnamed = view.chips.filter(c => !c.name)
+    if (unnamed.length) api<{ kind: Kind; id: number; name: string | null }[]>('/names', unnamed.map(c => [c.kind, c.id])).then(r => {
+      view = { ...view, chips: view.chips.map(c => c.name ? c : { ...c, name: r.find(x => x.kind === c.kind && x.id === c.id)?.name ?? 'Deleted' }) }
+    }, () => {})
+  })
+
+  // Events only say that something changed; fetch at most once a second, however many arrive.
+  const throttled = (f: () => void, ms: number) => { let t = 0; return () => { if (!t) t = window.setTimeout(() => { t = 0; f() }, ms) } }
+  $effect(() => {
+    const load = () => api<Jobs>('/jobs').then(j => jobs = j, () => {})
+    const soon = throttled(load, 1000), library = throttled(() => revision++, 3000)
+    const es = new EventSource('/api/v1/events')
+    es.onopen = () => { offline = false; load() }
+    es.onerror = () => offline = true
+    es.onmessage = e => JSON.parse(e.data).type === 'library' ? library() : soon()
+    return () => es.close()
+  })
+</script>
+
+<svelte:window onpopstate={() => view = fromHash()} />
+<main>
+  <nav>
+    <Filters {view} {change} />
+    <button class:on={panel} aria-expanded={panel} onclick={() => panel = !panel}>Jobs{#if active}<span class="num">&nbsp;{active.toLocaleString()}</span>{/if}</button>
+  </nav>
+  <div class="status dim num">{total.toLocaleString()} scenes{#if took}&nbsp;· {took.toFixed(0)} ms{/if}{#if offline}<span class="off"> · Lost contact with the server, retrying</span>{/if}</div>
+  <section><div class="grid"><Grid {query} {revision} open={id => scene = id} bind:total bind:took /></div>{#if panel}<JobsPanel {jobs} close={() => panel = false} />{/if}</section>
+</main>
+{#if scene}{#key scene}<SceneView id={scene} close={() => scene = 0} {pick} />{/key}{/if}
+
+<style>
+  main { height:100%; display:flex; flex-direction:column } nav { display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px 6px; align-items:start } .status { padding:0 14px 6px; font-size:13px } .off { color:var(--bad) }
+  section { flex:1; min-height:0; display:flex } .grid { flex:1; min-width:0 }
+</style>
