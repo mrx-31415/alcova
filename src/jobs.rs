@@ -81,7 +81,17 @@ pub struct Ctx {
     queue: Arc<Queue>,
     last: Mutex<Instant>,
 }
+/// One timed piece of work, for measuring the pipeline.
+#[derive(Serialize, Clone)]
+pub struct Step { pub what: String, pub id: i64, pub start: f64, pub secs: f64, pub ok: bool }
 impl Ctx {
+    /// Runs a part of the job, timing it if tracing is on.
+    pub fn step<T>(&self, what: &str, id: i64, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        let t = Instant::now();
+        let r = f();
+        self.queue.record(what, id, t, r.is_ok());
+        r
+    }
     /// Cheap to call often: it writes at most twice a second.
     pub fn progress(&self, fraction: Option<f64>, message: &str) -> Result<()> {
         let mut last = self.last.lock().unwrap();
@@ -102,6 +112,8 @@ pub struct Queue {
     wake: Notify,
     pub events: broadcast::Sender<Value>,
     last_playback: AtomicI64,
+    /// Set to collect timings.
+    pub trace: Mutex<Option<(Instant, Vec<Step>)>>,
 }
 
 impl Queue {
@@ -120,6 +132,7 @@ impl Queue {
             wake: Notify::new(),
             events: broadcast::channel(256).0,
             last_playback: AtomicI64::new(0),
+            trace: Mutex::new(None),
         }))
     }
 
@@ -130,8 +143,14 @@ impl Queue {
 
     /// While something is playing, background work drops to one job per lane.
     pub fn playback_active(&self) { self.last_playback.store(now(), Ordering::Relaxed); }
+    pub fn playing(&self) -> bool { now() - self.last_playback.load(Ordering::Relaxed) < 15 }
+    fn record(&self, what: &str, id: i64, began: Instant, ok: bool) {
+        if let Some((zero, steps)) = self.trace.lock().unwrap().as_mut() {
+            steps.push(Step { what: what.into(), id, start: began.saturating_duration_since(*zero).as_secs_f64(), secs: began.elapsed().as_secs_f64(), ok });
+        }
+    }
     fn limit(&self, lane: &str) -> i64 {
-        if now() - self.last_playback.load(Ordering::Relaxed) < 15 { 1 } else { self.limits.get(lane).copied().unwrap_or(1) }
+        if self.playing() { 1 } else { self.limits.get(lane).copied().unwrap_or(1) }
     }
 
     pub fn enqueue(&self, job: &NewJob) -> Result<i64> {
@@ -311,9 +330,11 @@ impl Queue {
         tokio::task::spawn_blocking(move || {
             let handler = self.handlers.lock().unwrap()[&job.kind].handler.clone();
             let id = job.id;
+            let (kind, about, began) = (job.kind.clone(), job.payload["scene"].as_i64().or(job.payload["file"].as_i64()).unwrap_or(0), Instant::now());
             let ctx = Ctx { job, queue: self.clone(), last: Mutex::new(Instant::now()) };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(&ctx)))
                 .unwrap_or_else(|_| Err(anyhow!("the job panicked; see the server log")));
+            self.record(&format!("job {kind}"), about, began, result.is_ok());
             if let Err(e) = &result { tracing::warn!("job {id} ({}): {e:#}", ctx.job.kind); }
             if let Err(e) = self.finish(id, None, result.map_err(|e| format!("{e:#}"))) { tracing::error!("finishing job {id}: {e:#}"); }
         });

@@ -56,6 +56,11 @@ pub fn run(source: &Path, dest: &Path, prefix: &str) -> Result<()> {
              CASE WHEN d.path='' THEN f.name ELSE d.path||'/'||f.name END
              FROM files f JOIN folders d ON d.id=f.folder_id WHERE f.id=scenes.file_id),
            marker_count=(SELECT count(*) FROM main.markers WHERE scene_id=scenes.id);
+         INSERT OR IGNORE INTO external_ids SELECT 'scene',endpoint,stash_id,scene_id FROM s.scene_stash_ids;
+         INSERT OR IGNORE INTO external_ids SELECT 'performer',endpoint,stash_id,performer_id FROM s.performer_stash_ids;
+         INSERT OR IGNORE INTO external_ids SELECT 'studio',endpoint,stash_id,studio_id FROM s.studio_stash_ids;
+         INSERT OR IGNORE INTO external_ids SELECT 'tag',endpoint,stash_id,tag_id FROM s.tag_stash_ids;
+         INSERT OR IGNORE INTO tag_aliases SELECT alias,tag_id FROM s.tag_aliases;
          {FTS_FILL};"
     ))?;
     tx.commit()?;

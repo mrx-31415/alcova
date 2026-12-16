@@ -212,7 +212,9 @@ async fn preview(State(a): S, Path(id): Path<i64>, req: Request) -> R<Response> 
     let b = a.clone();
     let hash: Option<Option<String>> = blocking(move || b.db.read(|c| Ok(c.prepare_cached("SELECT f.oshash FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1")?.query_row([id], |r| r.get(0)).optional()?))).await?;
     let hash = hash.flatten().filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit())).ok_or_else(not_found)?;
-    send(a.config.stash_generated.join("screenshots").join(format!("{hash}.mp4")), req, Some("private, max-age=86400")).await
+    let ours = a.data.join("previews").join(format!("{hash}.mp4"));
+    let path = if tokio::fs::try_exists(&ours).await.unwrap_or(false) { ours } else { a.config.stash_generated.join("screenshots").join(format!("{hash}.mp4")) };
+    send(path, req, Some("private, max-age=86400")).await
 }
 async fn stream(State(a): S, Path(id): Path<i64>, req: Request) -> R<Response> {
     a.queue.playback_active();

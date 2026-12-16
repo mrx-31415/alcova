@@ -264,7 +264,7 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) -> Result<()> + Sy
     Ok(report)
 }
 
-fn probe(file: i64) -> NewJob { NewJob::core("probe", "disk", NORMAL, file.to_string(), json!({"file": file})) }
+pub fn probe(file: i64) -> NewJob { NewJob::core("probe", "disk", NORMAL, file.to_string(), json!({"file": file})) }
 
 /// OpenSubtitles hash, the same one Stash uses: the size plus the first and last 64 KiB.
 pub fn oshash(path: &Path) -> Result<String> {

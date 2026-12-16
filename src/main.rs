@@ -3,8 +3,10 @@ mod db;
 mod import;
 mod jobs;
 mod media;
+mod phash;
 mod query;
 mod scan;
+mod stashbox;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -30,6 +32,8 @@ enum Cmd {
     /// Scan once and print what was found
     Scan { #[arg(value_enum, default_value = "quick")] mode: scan::Mode, #[arg(long, default_value = "")] path: String, #[arg(long)] force: bool },
     Serve { #[arg(long)] listen: Option<String> },
+    /// Treat files as just arrived, process them fully and print timings as JSON
+    Ingest { files: Vec<String> },
 }
 
 #[derive(Deserialize)]
@@ -43,6 +47,11 @@ pub struct Config {
     pub stash_blobs: PathBuf,
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// Stash's config.yml. If set, new scenes are looked up on its first stash-box.
+    pub stash_config: Option<PathBuf>,
+    /// If set, only performers with these genders are added by lookups, e.g. ["FEMALE"].
+    #[serde(default)]
+    pub performer_genders: Vec<String>,
     #[serde(default = "listen")]
     pub listen: String,
     #[serde(default = "quick_every")]
@@ -62,6 +71,8 @@ pub struct App {
     pub data: PathBuf,
     pub token: String,
     pub thumb_permits: Arc<tokio::sync::Semaphore>,
+    pub slots: media::Slots,
+    pub stashbox: Option<stashbox::StashBox>,
 }
 
 pub fn scan_job(mode: scan::Mode, path: &str, force: bool, priority: i64) -> jobs::NewJob {
@@ -97,17 +108,18 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Serve { listen } => serve(cli.data, config, &file, listen),
+        Cmd::Ingest { files } => ingest(cli.data, config, &file, &files),
     }
 }
 
-#[tokio::main]
-async fn serve(data: PathBuf, config: Config, file: &Path, listen: Option<String>) -> Result<()> {
+/// Opens everything and registers what each kind of job does.
+fn start(data: PathBuf, config: Config, file: &Path) -> Result<Arc<App>> {
     let db = Arc::new(db::Db::open(file)?);
     let cores = std::thread::available_parallelism()?.get();
     let queue = jobs::Queue::new(db.clone(), (cores as i64 / 2).max(1))?;
-    let listen = listen.unwrap_or(config.listen.clone());
     options(&config, scan::Mode::Quick, String::new(), false)?; // report bad exclude patterns now
-    let app = Arc::new(App { token: token(&data)?, db, queue, cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
+    let stashbox = config.stash_config.as_deref().map(stashbox::StashBox::from_stash_config).transpose()?;
+    let app = Arc::new(App { token: token(&data)?, slots: media::Slots::new(cores), stashbox, db, queue, cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
 
     let a = app.clone();
     app.queue.register("scan", false, move |ctx| {
@@ -127,13 +139,58 @@ async fn serve(data: PathBuf, config: Config, file: &Path, listen: Option<String
     let int = |v: &Value, k: &str| v[k].as_i64().with_context(|| format!("the job has no {k}"));
     let a = app.clone();
     app.queue.register("probe", true, move |ctx| {
-        let r = media::probe(&a.db, &a.config.library, int(&ctx.job.payload, "file")?)?;
+        let r = media::probe(&a.db, &a.config.library, int(&ctx.job.payload, "file")?, a.stashbox.is_some())?;
         let _ = a.queue.events.send(json!({"type": "library"}));
         Ok(r)
     });
     let a = app.clone();
     app.queue.register("thumb", true, move |ctx| media::thumb(&a, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
 
+    let a = app.clone();
+    app.queue.register("phash", true, move |ctx| media::phash(&a, ctx, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
+    let a = app.clone();
+    app.queue.register("lookup", true, move |ctx| stashbox::lookup(&a, ctx));
+    let a = app.clone();
+    app.queue.register("sprite", true, move |ctx| media::sprite(&a, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
+    let a = app.clone();
+    app.queue.register("preview", true, move |ctx| media::preview(&a, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
+    Ok(app)
+}
+
+/// Puts files into the library the way a scan would, then waits for all their jobs.
+#[tokio::main]
+async fn ingest(data: PathBuf, config: Config, file: &Path, files: &[String]) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let app = tokio::task::block_in_place(|| start(data, config, file))?;
+    app.db.read(|c| { anyhow::ensure!(!c.prepare("SELECT 1 FROM jobs WHERE state IN ('queued','running')")?.exists([])?, "other jobs are waiting, so timings would be wrong"); Ok(()) })?;
+    let found: Vec<_> = files.iter().map(|f| Ok((f, std::fs::metadata(app.config.library.join(f))?))).collect::<Result<_>>()?;
+    let began = std::time::Instant::now();
+    *app.queue.trace.lock().unwrap() = Some((began, vec![]));
+    app.db.write(|c| {
+        for (f, m) in &found {
+            let (folder, name) = f.rsplit_once('/').unwrap_or(("", f));
+            c.execute("INSERT OR IGNORE INTO folders(path) VALUES(?1)", [folder])?;
+            let id: i64 = c.query_row("INSERT INTO files(folder_id,name,size,mtime_ns,inode) SELECT id,?2,?3,?4,?5 FROM folders WHERE path=?1 RETURNING id",
+                rusqlite::params![folder, name, m.len() as i64, m.mtime() * 1_000_000_000 + m.mtime_nsec(), m.ino() as i64], |r| r.get(0))?;
+            jobs::insert(c, &scan::probe(id))?;
+        }
+        Ok(())
+    })?;
+    tokio::spawn(app.queue.clone().run());
+    loop {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if !app.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE state IN ('queued','running')")?.exists([])?))? { break; }
+    }
+    let total = began.elapsed().as_secs_f64();
+    let steps = app.queue.trace.lock().unwrap().take().unwrap().1;
+    println!("{}", json!({"total": total, "steps": steps}));
+    Ok(())
+}
+
+#[tokio::main]
+async fn serve(data: PathBuf, config: Config, file: &Path, listen: Option<String>) -> Result<()> {
+    let app = tokio::task::block_in_place(|| start(data, config, file))?;
+    let listen = listen.unwrap_or(app.config.listen.clone());
     tokio::spawn(app.queue.clone().run());
     let a = app.clone();
     tokio::task::spawn_blocking(move || match media::backfill_thumbs(&a) {

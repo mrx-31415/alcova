@@ -26,7 +26,15 @@ target/release/stash-next serve                            # prints a link with 
   `{"filter": {"all": [{"field": "tags", "op": "any", "value": [1], "children": true}, {"not": {"field": "rating", "op": "lt", "value": 60}}]}, "sort": "date", "desc": true}`.
   The id list is cached, so any page of a result is cheap.
 
+- **New files** (`src/media.rs`): `probe` makes the scene visible, then come `thumb`, `phash`, `preview` and `sprite`, each its
+  own job in that order of priority. Phashes are bit-identical to Stash's (`src/phash.rs`), which shared databases depend on.
+- **StashDB** (`src/stashbox.rs`): off unless `stash_config` points at Stash's `config.yml`, which holds the API key. A scene is
+  looked up by file hash at once, and again by phash if that found nothing. Only a single certain match is applied, only empty
+  fields are filled, and `scene_sources` records where each value came from. Unclear matches are kept as `unsure`.
+  `performer_genders = ["FEMALE"]` limits which performers are added.
+- `stash-next --data DIR ingest FILE...` processes files as if they had just arrived and prints timings. Use a throwaway DIR.
+
 ## Not here yet
 
-Editing, plugin events/hooks/UI slots and per-plugin tokens (step 2), generating previews, transcoding, scrapers,
-stash-box, users, images and galleries, OpenAPI.
+Editing, reviewing unsure matches, plugin events/hooks/UI slots and per-plugin tokens (step 2), showing sprites in the player,
+transcoding, scrapers, submitting fingerprints, users, images and galleries, OpenAPI.

@@ -51,3 +51,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS jobs_dedupe ON jobs(owner, kind, dedupe) WHERE
 -- Finished bulk items are counted here instead of kept as rows.
 CREATE TABLE IF NOT EXISTS job_counts(kind TEXT PRIMARY KEY, done INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS paused_kinds(kind TEXT PRIMARY KEY);
+
+-- Which record on a metadata site (StashDB and similar) one of ours corresponds to.
+CREATE TABLE IF NOT EXISTS external_ids(kind TEXT NOT NULL, endpoint TEXT NOT NULL, ext_id TEXT NOT NULL, local_id INTEGER NOT NULL,
+  PRIMARY KEY(kind,endpoint,ext_id,local_id)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS external_ids_local ON external_ids(kind, local_id);
+CREATE TABLE IF NOT EXISTS tag_aliases(alias TEXT NOT NULL COLLATE NOCASE, tag_id INTEGER NOT NULL, PRIMARY KEY(alias,tag_id)) WITHOUT ROWID;
+-- Where a value came from. Automation only fills empty fields, and leaves a record here when it does.
+CREATE TABLE IF NOT EXISTS scene_sources(scene_id INTEGER, field TEXT, source TEXT NOT NULL, PRIMARY KEY(scene_id,field)) WITHOUT ROWID;
+-- state: pending, matched, unsure (found something, but not certain enough to apply) or none
+CREATE TABLE IF NOT EXISTS lookups(scene_id INTEGER PRIMARY KEY, state TEXT NOT NULL, ext_id TEXT, note TEXT, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS lookups_pending ON lookups(scene_id) WHERE state='pending';
