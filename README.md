@@ -6,6 +6,7 @@ It never writes to the media library or to Stash's folders.
 ## Run
 
 ```sh
+scripts/ffmpeg-dev.sh   # fetches ffmpeg 8 headers; skip if the libav*-dev packages are installed
 (cd web && npm ci && npm run build) && cargo build --release
 target/release/stash-next import copy-of-stash-go.sqlite   # once; needs data/config.toml
 target/release/stash-next serve                            # prints a link with the access token
@@ -26,8 +27,10 @@ target/release/stash-next serve                            # prints a link with 
   `{"filter": {"all": [{"field": "tags", "op": "any", "value": [1], "children": true}, {"not": {"field": "rating", "op": "lt", "value": 60}}]}, "sort": "date", "desc": true}`.
   The id list is cached, so any page of a result is cheap.
 
-- **New files** (`src/media.rs`): `probe` makes the scene visible, then come `thumb`, `phash`, `preview` and `sprite`, each its
-  own job in that order of priority. Phashes are bit-identical to Stash's (`src/phash.rs`), which shared databases depend on.
+- **New files** (`src/media.rs`): `probe` makes the scene visible, then come `thumb` and
+  `assets`. `assets` makes the phash, sprites and preview in one pass (`src/pass.rs`, `csrc/video.c`): one reader per core,
+  shared seeks, no decoding of pictures nothing depends on. It runs in a child process, so a bad file can't crash the server.
+  Files it can't handle (rotated, very short, damaged) fall back to separate `phash`, `sprite` and `preview` jobs. Phashes are bit-identical to Stash's (`src/phash.rs`), which shared databases depend on.
 - **StashDB** (`src/stashbox.rs`): off unless `stash_config` points at Stash's `config.yml`, which holds the API key. A scene is
   looked up by file hash at once, and again by phash if that found nothing. Only a single certain match is applied, only empty
   fields are filled, and `scene_sources` records where each value came from. Unclear matches are kept as `unsure`.

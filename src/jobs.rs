@@ -20,7 +20,8 @@ pub const VISIBLE: i64 = 80;
 pub const NORMAL: i64 = 50;
 pub const BACKFILL: i64 = 10;
 const MAX_ATTEMPTS: i64 = 5;
-pub const LANES: [&str; 5] = ["scan", "disk", "cpu", "gpu", "net"];
+/// `video` is for work that uses every core by itself, so running two at once gains nothing.
+pub const LANES: [&str; 6] = ["scan", "disk", "cpu", "gpu", "net", "video"];
 
 #[derive(Deserialize, Clone)]
 pub struct NewJob {
@@ -85,6 +86,8 @@ pub struct Ctx {
 #[derive(Serialize, Clone)]
 pub struct Step { pub what: String, pub id: i64, pub start: f64, pub secs: f64, pub ok: bool }
 impl Ctx {
+    /// Records that something was ready, counted from `began`.
+    pub fn mark(&self, what: &str, id: i64, began: Instant) { self.queue.record(what, id, began, true); }
     /// Runs a part of the job, timing it if tracing is on.
     pub fn step<T>(&self, what: &str, id: i64, f: impl FnOnce() -> Result<T>) -> Result<T> {
         let t = Instant::now();
@@ -127,7 +130,7 @@ impl Queue {
         })?;
         Ok(Arc::new(Self {
             db,
-            limits: HashMap::from([("scan", 1), ("disk", 2), ("cpu", cpu), ("gpu", 1), ("net", 4)]),
+            limits: HashMap::from([("scan", 1), ("disk", 2), ("cpu", cpu), ("gpu", 1), ("net", 4), ("video", 1)]),
             handlers: Default::default(),
             wake: Notify::new(),
             events: broadcast::channel(256).0,

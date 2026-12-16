@@ -1,11 +1,12 @@
 //! Work on individual files: probing new ones and making grid thumbnails.
 use crate::db::{Db, now, refresh_scene};
 use crate::jobs::{Ctx, NORMAL, NewJob, insert};
-use crate::{App, phash, scan};
+use crate::{App, pass, phash, scan};
 use anyhow::{Context, Result, anyhow, ensure};
 use image::RgbImage;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -74,6 +75,52 @@ fn source(app: &App, scene: i64) -> Result<Source> {
         .and_then(|s| { ensure!(s.duration > 0.0 && s.hash.len() == 16, "the file has no known length or hash"); Ok(s) })
 }
 
+/// Makes the phash, sprites and preview in one pass over the file. That happens in a child process,
+/// so a file that crashes or hangs the decoder can't take the server with it. Whatever it doesn't
+/// manage is left to the separate, slower jobs, which use the ffmpeg command.
+pub fn assets(app: &App, ctx: &Ctx, scene: i64) -> Result<()> {
+    use std::io::{BufRead, BufReader};
+    let s = source(app, scene)?;
+    let mut left = vec!["phash", "sprite", "preview"];
+    let threads = if app.queue.playing() { (app.slots.total / 4).max(1) } else { app.slots.total };
+    let result = (|| -> Result<()> {
+        let _slots = app.slots.take(threads, || false);
+        let mut child = Command::new("nice").args(["-n", "10"]).arg(std::env::current_exe()?).arg("pass").arg(&s.path).arg(s.duration.to_string()).arg(&s.hash).arg(&app.data).arg(threads.to_string())
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).spawn()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+        std::thread::spawn(move || for l in BufReader::new(out).lines().map_while(Result::ok) { let _ = tx.send(l); });
+        let errors = std::thread::spawn(move || BufReader::new(err).lines().map_while(Result::ok).last().unwrap_or_default());
+        let (began, limit) = (Instant::now(), Duration::from_secs(120));
+        loop {
+            match rx.recv_timeout(limit.saturating_sub(began.elapsed())) {
+                Ok(line) => {
+                    let (what, value) = line.split_once(' ').unwrap_or((&line, ""));
+                    ctx.mark(what, scene, began);
+                    if what == "phash" { save_phash(app, scene, s.file, u64::from_str_radix(value, 16)? as i64)?; }
+                    left.retain(|l| *l != what);
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(_) => {
+                    // The whole group, so its encoder goes too.
+                    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
+                    let _ = child.wait();
+                    return Err(anyhow!("took longer than {limit:?}"));
+                }
+            }
+        }
+        let status = child.wait()?;
+        ensure!(status.success(), "{status}: {}", errors.join().unwrap_or_default());
+        Ok(())
+    })();
+    if let Err(e) = result {
+        ensure!(!left.is_empty(), e);
+        tracing::info!("scene {scene}: falling back to ffmpeg for {left:?}: {e:#}");
+        for kind in left { app.queue.enqueue(&NewJob::core(kind, "cpu", if kind == "phash" { NORMAL + 5 } else { NORMAL - 5 }, scene.to_string(), json!({"scene": scene})))?; }
+    }
+    Ok(())
+}
+
 /// Asks the stash-box about a scene, unless it's already matched. Done once with the file hash,
 /// which is instant, and again when the phash is known.
 fn ask(c: &rusqlite::Connection, scene: i64) -> Result<()> {
@@ -87,8 +134,12 @@ pub fn phash(app: &App, ctx: &Ctx, scene: i64) -> Result<()> {
     let s = source(app, scene)?;
     let f = ctx.step("phash frames", scene, || frames(app, &s.path, &phash::times(s.duration), true, "scale=160:-2"))?;
     let h = phash::hash(&phash::sheet(&f, 5)) as i64;
+    save_phash(app, scene, s.file, h)
+}
+
+fn save_phash(app: &App, scene: i64, file: i64, h: i64) -> Result<()> {
     app.db.write(|c| {
-        c.execute("UPDATE files SET phash=?2 WHERE id=?1", [s.file, h])?;
+        c.execute("UPDATE files SET phash=?2 WHERE id=?1", [file, h])?;
         if app.stashbox.is_some() {
             ask(c, scene)?;
         }
@@ -100,7 +151,7 @@ pub fn phash(app: &App, ctx: &Ctx, scene: i64) -> Result<()> {
 
 /// A sheet of small pictures for the player's timeline, with a WebVTT index.
 pub fn sprite(app: &App, scene: i64) -> Result<()> {
-    const N: usize = 81;
+    const N: usize = pass::SPRITES;
     let s = source(app, scene)?;
     let dir = app.data.join("sprites");
     let image = dir.join(format!("{}.jpg", s.hash));
@@ -108,11 +159,16 @@ pub fn sprite(app: &App, scene: i64) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let step = s.duration / N as f64;
     let f = frames(app, &s.path, &(0..N).map(|i| i as f64 * step).collect::<Vec<_>>(), false, if s.portrait { "scale=-2:160" } else { "scale=160:-2" })?;
+    write_sprite(&dir, &s.hash, s.duration, &f)
+}
+
+pub fn write_sprite(dir: &Path, hash: &str, duration: f64, f: &[RgbImage]) -> Result<()> {
     let (w, h) = f[0].dimensions();
+    let step = duration / f.len() as f64;
     let time = |t: f64| format!("{:02}:{:02}:{:06.3}", t as u64 / 3600, t as u64 / 60 % 60, t % 60.0);
-    let vtt: String = (0..N).map(|i| format!("{} --> {}\n{}.jpg#xywh={},{},{w},{h}\n\n", time(i as f64 * step), time((i + 1) as f64 * step), s.hash, i as u32 % 9 * w, i as u32 / 9 * h)).collect();
-    std::fs::write(dir.join(format!("{}.vtt", s.hash)), format!("WEBVTT\n\n{vtt}"))?;
-    save_jpeg(&phash::sheet(&f, 9), &image, 80)
+    let vtt: String = (0..f.len()).map(|i| format!("{} --> {}\n{hash}.jpg#xywh={},{},{w},{h}\n\n", time(i as f64 * step), time((i + 1) as f64 * step), i as u32 % 9 * w, i as u32 / 9 * h)).collect();
+    std::fs::write(dir.join(format!("{hash}.vtt")), format!("WEBVTT\n\n{vtt}"))?;
+    save_jpeg(&phash::sheet(f, 9), &dir.join(format!("{hash}.jpg")), 80)
 }
 
 /// Twelve short clips from across the video, cut and encoded by one ffmpeg.
@@ -197,7 +253,7 @@ pub fn probe(db: &Db, root: &Path, file: i64, lookups: bool) -> Result<String> {
         for s in scenes {
             refresh_scene(c, s)?;
             insert(c, &thumb_job(s, NORMAL + 10))?;
-            for (kind, priority) in [("phash", NORMAL + 5), ("sprite", NORMAL - 10), ("preview", NORMAL - 5)] { insert(c, &NewJob::core(kind, "cpu", priority, s.to_string(), json!({"scene": s})))?; }
+            insert(c, &NewJob::core("assets", "video", NORMAL + 5, s.to_string(), json!({"scene": s})))?;
         }
         Ok(())
     })?;

@@ -3,6 +3,7 @@ mod db;
 mod import;
 mod jobs;
 mod media;
+mod pass;
 mod phash;
 mod query;
 mod scan;
@@ -32,6 +33,9 @@ enum Cmd {
     /// Scan once and print what was found
     Scan { #[arg(value_enum, default_value = "quick")] mode: scan::Mode, #[arg(long, default_value = "")] path: String, #[arg(long)] force: bool },
     Serve { #[arg(long)] listen: Option<String> },
+    /// Used by the server itself: decodes one file in a process of its own
+    #[command(hide = true)]
+    Pass { file: PathBuf, duration: f64, hash: String, data: PathBuf, threads: usize },
     /// Treat files as just arrived, process them fully and print timings as JSON
     Ingest { files: Vec<String> },
 }
@@ -97,6 +101,7 @@ fn token(data: &Path) -> Result<String> {
 fn main() -> Result<()> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
     let cli = Cli::parse();
+    if let Cmd::Pass { file, duration, hash, data, threads } = &cli.cmd { return pass::run(file, *duration, hash, data, *threads); }
     let conf = cli.data.join("config.toml");
     let config: Config = toml::from_str(&std::fs::read_to_string(&conf).with_context(|| format!("reading {}", conf.display()))?)?;
     let file = cli.data.join("library.db");
@@ -109,6 +114,7 @@ fn main() -> Result<()> {
         }
         Cmd::Serve { listen } => serve(cli.data, config, &file, listen),
         Cmd::Ingest { files } => ingest(cli.data, config, &file, &files),
+        Cmd::Pass { .. } => unreachable!(),
     }
 }
 
@@ -146,6 +152,8 @@ fn start(data: PathBuf, config: Config, file: &Path) -> Result<Arc<App>> {
     let a = app.clone();
     app.queue.register("thumb", true, move |ctx| media::thumb(&a, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
 
+    let a = app.clone();
+    app.queue.register("assets", true, move |ctx| media::assets(&a, ctx, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
     let a = app.clone();
     app.queue.register("phash", true, move |ctx| media::phash(&a, ctx, int(&ctx.job.payload, "scene")?).map(|_| String::new()));
     let a = app.clone();

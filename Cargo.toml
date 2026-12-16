@@ -37,3 +37,6 @@ opt-level = 2
 debug = false
 [profile.release]
 debug = false
+
+[build-dependencies]
+cc = "1.14.0"
