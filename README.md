@@ -41,3 +41,10 @@ target/release/stash-next serve                            # prints a link with 
 
 Editing, reviewing unsure matches, plugin events/hooks/UI slots and per-plugin tokens (step 2), showing sprites in the player,
 transcoding, scrapers, submitting fingerprints, users, images and galleries, OpenAPI.
+
+## Stash scrapers
+
+`compat/scraperd` runs Stash's own scraper engine (pinned to v0.32.1) as a helper process: JSON lines in, JSON lines out.
+It is not connected to the server yet. Build it with `CGO_ENABLED=0 go build -o scraperd .`, then build the image from the `Dockerfile`.
+Scripts run under Landlock and see only their own folder and the libraries they declare. The container has no network except
+through `egress.py`, which refuses private addresses. The engine is AGPL-3.0, so the helper is too.
