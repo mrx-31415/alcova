@@ -64,6 +64,19 @@ What the tests and discussions settled, and why. Change them when there's a reas
   file only it can read, outside the database and its backups. The interface can replace but not show them,
   and plugins never see them.
 
+## Look
+Three directions were tried with a real library; this is what was chosen from them.
+- **Dark by default, with a light version.** Deep petrol with one lilac accent. Covers bring the other colours.
+- **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
+- **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
+- **Photos are plain rounded rectangles.** Arches were a nice idea and looked worse. The arch stays in the logo.
+- Filters stay open at the side on wide screens and are a sheet on phones, which have a bar at the bottom.
+- **Pictures come in three widths** (480, 960, 1440), and the browser picks one for the screen. The prototype's
+  single 480 looked soft. As WebP a cover is about 18, 49 and 72 KB, so all three for 24,000 scenes take about
+  3.5 GB. Make 960 ahead and the others when first asked for.
+- **Nothing blinks.** The old results stay until the new ones and their first pictures are ready (at most a
+  quarter of a second), and items that are in both stay in place.
+
 ## Version 1
 In: complete move from Stash, automatic library, metadata from stash-boxes, clicked scrapers and Stash,
 performers (including age now and at the scene, and measurements), scenes page with search and filters,

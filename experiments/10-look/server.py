@@ -1,4 +1,4 @@
-"""Serves the three design directions with the real library behind them. It can only read: server.py [port]"""
+"""Serves the design with the real library behind them. It can only read: server.py [port]"""
 import http.client,json,os,re,sqlite3,sys,threading,tomllib,urllib.parse as U
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image,ImageOps
@@ -18,23 +18,19 @@ def performers():
         r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); out.append(r)
     return out
 ALL=performers()
-USE={r['t']:r['n'] for r in db('select tag_id t,count(*) n from scenes_tags group by 1')}
+COVER={r['id']:r['cover_blob'] for r in db('select id,cover_blob from scenes where cover_blob is not null')}
 def performer(i):
     r=db('select * from performers where id=?',i)
     if not r: return None
     r=r[0]; r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['pic']=r.pop('image_blob')
     r['aliases']=[x['alias'] for x in db('select alias from performer_aliases where performer_id=? order by 1',i)]; r['urls']=[x['url'] for x in db('select url from performer_urls where performer_id=? order by position',i)]
     return r
-def tags(ids):
-    q=','.join('?'*len(ids)); out={}
-    for r in db(f"select x.scene_id s,t.id,t.name from scenes_tags x join tags t on t.id=x.tag_id where x.scene_id in ({q}) and t.name not like '[%'",*ids): out.setdefault(r['s'],[]).append(r)
-    # The rarest tags say most about a scene, apart from those hardly used at all.
-    return {s:[{'id':t['id'],'name':t['name']} for t in sorted(v,key=lambda t:(USE[t['id']]<25,USE[t['id']]))[:8]] for s,v in out.items()}
 def picture(h,w):
     p=f'{PICS}/{h}-{w}.webp'
     if not os.path.exists(p):
-        im=ImageOps.exif_transpose(Image.open(f'{BLOBS}/{h[:2]}/{h[2:4]}/{h}')).convert('RGB'); im.thumbnail((w,w*2)); t=f'{p}.{threading.get_ident()}'; im.save(t,'WEBP',quality=84); os.replace(t,p)
+        im=ImageOps.exif_transpose(Image.open(f'{BLOBS}/{h[:2]}/{h[2:4]}/{h}')).convert('RGB'); im.thumbnail((w,w*2),Image.LANCZOS,reducing_gap=3); t=f'{p}.{threading.get_ident()}'; im.save(t,'WEBP',quality=82); os.replace(t,p)
     return open(p,'rb').read()
+WIDE={'480':480,'960':960,'1440':1440,None:960}
 class H(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def log_message(self,*a): pass
@@ -56,8 +52,11 @@ class H(BaseHTTPRequestHandler):
             if body is not None: return self.send(405)
             if p=='/d/performers': return self.send(200,ALL)
             if m:=re.fullmatch(r'/d/performer/(\d+)',p): r=performer(int(m[1])); return self.send(200,r) if r else self.send(404)
-            if p=='/d/tags': return self.send(200,tags([int(x) for x in q['ids'].split(',')][:200]))
-            if m:=re.fullmatch(r'/d/pic/([0-9a-f]{32})',p): return self.send(200,picture(m[1],900 if q.get('w')=='900' else 400),'image/webp',cache_control='private, max-age=31536000, immutable')
+            if m:=re.fullmatch(r'/d/pic/([0-9a-f]{32})',p): return self.send(200,picture(m[1],WIDE[q.get('w')]),'image/webp',cache_control='private, max-age=31536000, immutable')
+            if m:=re.fullmatch(r'/d/cover/(\d+)',p):
+                h=COVER.get(int(m[1]))
+                if h and os.path.exists(f'{BLOBS}/{h[:2]}/{h[2:4]}/{h}'): return self.send(200,picture(h,WIDE[q.get('w')]),'image/webp',cache_control='private, max-age=31536000, immutable')
+                self.path=f'/api/v1/scenes/{m[1]}/thumb'; return self.proxy(None)
             f={'/':'index.html'}.get(p,p[1:])
             if re.fullmatch(r'(index\.html|look\.css|look\.js|fonts/[a-z]+\.woff2)',f): return self.send(200,open(f'{HERE}/{f}','rb').read(),TYPES[os.path.splitext(f)[1]],cache_control='no-cache')
             self.send(404)
