@@ -14,6 +14,8 @@
 <symbol id="i-show" viewBox="0 0 24 24"><path d="M2.5 12C5 7.5 8.3 5.5 12 5.5s7 2 9.5 6.5c-2.5 4.5-5.800 6.5-9.5 6.5S5 16.5 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
 <symbol id="i-hide" viewBox="0 0 24 24"><path d="M2.5 10c2.5 3.5 5.800 5 9.5 5s7-1.5 9.5-5M5 13l-2 2.5M9.5 15l-.8 3M14.5 15l.8 3M19 13l2 2.5"/></symbol>
 <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.8"/><circle cx="8" cy="16" r="2.8"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+<symbol id="i-new" viewBox="0 0 24 24"><path d="M12 4v10M8 10.5l4 4 4-4M4.5 15v3.5h15V15"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
 <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5.5v13M16 5.5v13" stroke-width="3.4"/></symbol>
 <symbol id="i-less" viewBox="0 0 24 24"><path d="M5 4.5v4.5h4.5M5.3 9a7.5 7.5 0 1 1-.6 5"/></symbol>
@@ -26,14 +28,14 @@
 </defs></svg>
 <header id="bar">
   <a class="logo" href="#/scenes" aria-label="Alcova, scenes"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arch" d="M4 22V11a8 8 0 0 1 16 0v11z"/><path class="inner" d="M8.5 22V11.5a3.5 3.5 0 0 1 7 0V22z"/></svg><b>Alcova</b></a>
-  <nav class="pages"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg><span>Scenes</span></a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg><span>Performers</span></a><button popovertarget="menu" class="menub"><span>More</span></button></nav>
+  <nav class="pages"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg><span>Scenes</span></a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg><span>Performers</span></a><button popovertarget="menu" class="menub"><span>More</span><i class="newn dot" hidden></i></button></nav>
   <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)"><svg><use href="#i-search"/></svg><span>Search everything</span></button>
   <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off"></label>
   <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)"><svg><use href="#i-show"/></svg></button>
   <button id="filter" class="icon" aria-expanded="false" aria-controls="side"><svg><use href="#i-filter"/></svg><span>Filter</span><i id="count" hidden></i></button>
 </header>
 <div id="frame"><aside id="side" aria-label="Filters"></aside><main id="main"></main></div><div id="veil"></div>
-<nav id="dock"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg>Scenes</a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg>Performers</a><button id="dsearch"><svg><use href="#i-search"/></svg>Search</button><button id="dfilter"><svg><use href="#i-filter"/></svg>Filter<i id="dcount" hidden></i></button><button popovertarget="menu"><svg><use href="#i-menu"/></svg>Menu</button></nav>
+<nav id="dock"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg>Scenes</a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg>Performers</a><button id="dsearch"><svg><use href="#i-search"/></svg>Search</button><button id="dfilter"><svg><use href="#i-filter"/></svg>Filter<i id="dcount" hidden></i></button><button popovertarget="menu"><svg><use href="#i-menu"/></svg>Menu<i class="newn dot" hidden></i></button></nav>
 <dialog id="find" aria-label="Search everything"><div class="ask"><svg><use href="#i-search"/></svg><input id="fq" type="search" placeholder="Scenes, performers, tags, studios" aria-label="Search everything" autocomplete="off" enterkeyhint="search"><button id="fx" aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="found"></div></dialog>
-<div id="menu" popover><a href="#/moments" data-page="moments"><svg><use href="#i-marker"/></svg><span>Moments</span></a><a href="#/tags" data-page="tags"><svg><use href="#i-tag"/></svg><span>Tags</span></a><button class="sfwb"><svg><use href="#i-show"/></svg><span>SFW mode</span></button><button id="mode"><svg><use href="#i-mode"/></svg><span></span></button><a href="#/settings" data-page="settings"><svg><use href="#i-gear"/></svg><span>Settings</span></a></div>
+<div id="menu" popover><a href="#/new" data-page="new"><svg><use href="#i-new"/></svg><span>New scenes</span><i class="newn" hidden></i></a><a href="#/moments" data-page="moments"><svg><use href="#i-marker"/></svg><span>Moments</span></a><a href="#/tags" data-page="tags"><svg><use href="#i-tag"/></svg><span>Tags</span></a><button class="sfwb"><svg><use href="#i-show"/></svg><span>SFW mode</span></button><button id="mode"><svg><use href="#i-mode"/></svg><span></span></button><a href="#/settings" data-page="settings"><svg><use href="#i-gear"/></svg><span>Settings</span></a></div>
 <script type="module" src="/look.js"></script></body></html>

@@ -95,6 +95,13 @@ Three directions were tried with a real library; this is what was chosen from th
   3 per second with four at once. All 63,717 would be about 10 GB and 6 hours, so v1 makes them as a background job.
 - **Cup and hips have a from and a to.** Cups are compared by step, so DD and E count as the same size, and so do DDD
   and F. The band is left out here; the breast size groups include it.
+- **One editor for scenes and performers, which lookups fill in.** Empty fields are filled and marked with where the
+  value came from, each with an undo. Where a value exists, the other one is offered beside it, never put in.
+- **New scenes have their own page** with three parts: which one is it, nothing found, and filled in. Only the first
+  two need a person and are counted in the menu. Choosing can be undone.
+- **Performers are added with their scene**, with everything found about them, or from the Performers page. That
+  starts with the name and shows who is already in the library first, so nobody is added twice.
+- **What is missing is a filter** on performers, and everyone it finds can be looked up at once.
 - **SFW mode is built in** and reachable everywhere: the top bar, the menu, the player and Alt+S. It covers pictures,
   videos, names and tags, turns the sound off, keeps titles out of the browser tab, and all open tabs follow. It's a
   choice of the device, set before the page is drawn, so nothing shows first. It hides what is on the screen; it is

@@ -86,6 +86,7 @@ the server checks that the person can see something that uses them.
 | | |
 |---|---|
 | `POST /{items}/{id}/lookup` | Ask services and scrapers. Answers candidates, changes nothing |
+| `POST /{items}/lookup` | The same for someone or something not in the library yet, by name or link |
 | `POST /{items}/{id}/apply` | Take chosen fields from a candidate |
 | `GET /matches`, `POST /matches/{id}` | Uncertain ones waiting for a person: apply or refuse |
 | `POST /extension/page` | What the browser extension read, with the link; answers likely scenes |
