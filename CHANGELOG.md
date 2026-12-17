@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/mrx-31415/alcova/compare/v0.1.0...v0.2.0) (2026-12-17)
+
+
+### Features
+
+* find new files by itself, and work in the background ([#7](https://github.com/mrx-31415/alcova/issues/7)) ([2e76839](https://github.com/mrx-31415/alcova/commit/2e76839c1de2dd4f4580ee95c80f8e5055721d5f))
+* programs for Windows and Mac ([#4](https://github.com/mrx-31415/alcova/issues/4)) ([f7d7df8](https://github.com/mrx-31415/alcova/commit/f7d7df8e01ba2ffdb9ddb8cae08fa907de1cd300))
+
 ## 0.1.0 (2026-12-17)
 
 
