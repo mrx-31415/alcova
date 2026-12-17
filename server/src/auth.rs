@@ -1,0 +1,180 @@
+//! Who is asking. Every request passes `gate`, which refuses by default: an address is only open to strangers if it is
+//! listed here.
+use crate::{App, db, index::Viewer, problem::{Problem, R}};
+use anyhow::Result;
+use argon2::{Argon2, PasswordHasher, PasswordVerifier};
+use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
+use axum::http::{HeaderMap, Method, StatusCode, header, request::Parts};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, atomic::Ordering::Relaxed};
+use std::time::{Duration, Instant};
+use utoipa::ToSchema;
+
+pub const COOKIE: &str = "alcova_session";
+const SESSION: i64 = 90 * 86400;
+const OPEN: &[&str] = &["/api/v1/status", "/api/v1/setup", "/api/v1/openapi.json"];
+/// With a key that only reads, these are the POSTs that change nothing.
+const READING: &[&str] = &["/query", "/facets", "/names", "/playback"];
+
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, PartialOrd, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope { Read, Edit, Admin }
+
+/// The person asking, and how they came in.
+#[derive(Clone, Debug)]
+pub struct Who { pub id: i64, pub admin: bool, pub can_edit: bool, pub viewer: Viewer, pub scope: Scope, pub session: Option<Vec<u8>> }
+impl Who {
+    pub fn must_administer(&self) -> R<()> {
+        if self.admin && self.scope == Scope::Admin { Ok(()) } else { Err(Problem::forbidden("Only an administrator can do this")) }
+    }
+}
+impl<S: Send + Sync> FromRequestParts<S> for Who {
+    type Rejection = Problem;
+    async fn from_request_parts(p: &mut Parts, _: &S) -> R<Self> { p.extensions.get::<Who>().cloned().ok_or_else(stranger) }
+}
+fn stranger() -> Problem { Problem::new(StatusCode::UNAUTHORIZED, "sign_in", "Sign in first") }
+
+pub fn secret() -> String { base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()) }
+pub fn hash(secret: &str) -> Vec<u8> { Sha256::digest(secret.as_bytes()).to_vec() }
+pub fn same(a: &[u8], b: &[u8]) -> bool { a.len() == b.len() && a.iter().zip(b).fold(0, |x, (a, b)| x | (a ^ b)) == 0 }
+
+pub fn password_hash(password: &str) -> Result<String> {
+    Ok(Argon2::default().hash_password(password.as_bytes()).map_err(|e| anyhow::anyhow!("the password couldn't be stored: {e}"))?.to_string())
+}
+/// Takes as long for a name that doesn't exist, so the time doesn't tell which names do.
+pub fn password_fits(password: &str, stored: Option<&str>) -> bool {
+    static NOBODY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| password_hash("nobody").unwrap());
+    let ok = argon2::PasswordHash::new(stored.unwrap_or(&NOBODY)).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok());
+    ok && stored.is_some()
+}
+
+fn person(c: &Connection, id: i64, scope: Scope, session: Option<Vec<u8>>) -> Result<Option<Who>> {
+    let Some((admin, can_edit)) = c.prepare_cached("SELECT role='admin',can_edit FROM people WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
+    // Administrators too: a library that isn't for them stays out of sight until they are added to it.
+    let seen: Vec<i64> = c.prepare_cached("SELECT id FROM libraries l WHERE everyone OR EXISTS(SELECT 1 FROM library_people WHERE library_id=l.id AND person_id=?1)")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let all: i64 = c.prepare_cached("SELECT count(*) FROM libraries")?.query_row([], |r| r.get(0))?;
+    Ok(Some(Who { id, admin, can_edit, viewer: Viewer { person: id, libraries: (seen.len() as i64 != all).then_some(seen) }, scope, session }))
+}
+
+fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
+    let now = db::now();
+    if let Some(v) = h.get(header::AUTHORIZATION) {
+        // A wrong key never falls back to something else: the caller should hear about it.
+        let Some(key) = v.to_str().ok().and_then(|v| v.strip_prefix("Bearer ")) else { return Ok(None) };
+        let found: Option<(i64, i64, String, Option<i64>)> = app.db.read(|c| Ok(c.prepare_cached("SELECT id,person_id,scope,used_at FROM api_keys WHERE hash=?1 AND (expires_at IS NULL OR expires_at>?2)")?.query_row((hash(key), now), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
+        let Some((id, owner, scope, used)) = found else { return Ok(None) };
+        if used.is_none_or(|u| now - u > 3600) { app.db.write(|c| Ok(c.execute("UPDATE api_keys SET used_at=?2 WHERE id=?1", [id, now])?))?; }
+        let scope = match scope.as_str() { "admin" => Scope::Admin, "edit" => Scope::Edit, _ => Scope::Read };
+        return app.db.read(|c| person(c, owner, scope, None));
+    }
+    if let Some(token) = cookie(h) {
+        let token = hash(&token);
+        let found: Option<(i64, i64)> = app.db.read(|c| Ok(c.prepare_cached("SELECT person_id,used_at FROM sessions WHERE hash=?1 AND expires_at>?2")?.query_row((&token, now), |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+        if let Some((id, used)) = found {
+            if now - used > 3600 { app.db.write(|c| Ok(c.execute("UPDATE sessions SET used_at=?2,expires_at=?3 WHERE hash=?1", (&token, now, now + SESSION))?))?; }
+            return app.db.read(|c| person(c, id, Scope::Admin, Some(token)));
+        }
+    }
+    if app.sign_in.load(Relaxed) { return Ok(None); }
+    app.db.read(|c| { let one: i64 = c.query_row("SELECT id FROM people ORDER BY role='admin' DESC,id LIMIT 1", [], |r| r.get(0))?; person(c, one, Scope::Admin, None) })
+}
+fn cookie(h: &HeaderMap) -> Option<String> {
+    h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('=').map(Into::into))
+}
+
+/// Another website can make a browser believe its name belongs to this computer. It can't do that with a bare address,
+/// so those are fine, and names have to be listed in the settings.
+fn known_host(app: &App, host: &str) -> bool {
+    let name = host.strip_prefix('[').and_then(|h| h.split(']').next()).unwrap_or_else(|| host.rsplit_once(':').map_or(host, |x| x.0));
+    name.parse::<IpAddr>().is_ok() || name.eq_ignore_ascii_case("localhost") || app.config.hosts.iter().any(|h| h.eq_ignore_ascii_case(name))
+}
+
+pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Response {
+    let (path, h) = (req.uri().path().to_string(), req.headers());
+    let host = h.get(header::HOST).and_then(|h| h.to_str().ok()).map(String::from).or_else(|| req.uri().authority().map(|a| a.to_string())).unwrap_or_default();
+    if !known_host(&app, &host) {
+        return Problem::new(StatusCode::MISDIRECTED_REQUEST, "unknown_host", "This server doesn't know that name. Add it to hosts in config.toml").into_response();
+    }
+    // A video address carries its own proof, so that players outside the browser work.
+    if !path.starts_with("/api/v1/") || path.starts_with("/api/v1/media/") { return next.run(req).await; }
+    let reads = matches!(*req.method(), Method::GET | Method::HEAD);
+    if !reads && h.get(header::AUTHORIZATION).is_none() {
+        let from = h.get(header::ORIGIN).and_then(|o| o.to_str().ok()).and_then(|o| o.split_once("://")).map(|o| o.1);
+        if from != Some(host.as_str()) { return Problem::forbidden("Changes have to come from Alcova's own pages, or with an API key").into_response(); }
+    }
+    let open = OPEN.contains(&path.as_str()) || path == "/api/v1/sessions" && req.method() == Method::POST;
+    let (a, headers) = (app.clone(), h.clone());
+    let who = match tokio::task::spawn_blocking(move || identify(&a, &headers)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
+    match who {
+        None if !open => return stranger().into_response(),
+        Some(w) if w.scope == Scope::Read && !reads && !READING.iter().any(|p| path.ends_with(p)) => return Problem::forbidden("This key can only read").into_response(),
+        Some(w) => { req.extensions_mut().insert(w); }
+        None => {}
+    }
+    next.run(req).await
+}
+
+/// Slows down guessing: after five wrong passwords, each further try for that name from that address waits longer.
+#[derive(Default)]
+pub struct Guesses(std::sync::Mutex<std::collections::HashMap<(IpAddr, String), (u32, Instant)>>);
+impl Guesses {
+    pub fn check(&self, from: IpAddr, name: &str) -> R<()> {
+        let mut g = self.0.lock().unwrap();
+        g.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(3600));
+        let Some((n, at)) = g.get(&(from, name.to_lowercase())) else { return Ok(()) };
+        let wait = Duration::from_secs(if *n < 5 { 0 } else { 1 << (*n - 3).min(9) });
+        let left = wait.saturating_sub(at.elapsed()).as_secs();
+        if left > 0 { return Err(Problem::new(StatusCode::TOO_MANY_REQUESTS, "wait", format!("Too many wrong tries. Wait {} seconds", left + 1))); }
+        Ok(())
+    }
+    pub fn wrong(&self, from: IpAddr, name: &str) {
+        let mut g = self.0.lock().unwrap();
+        if g.len() < 10_000 { let e = g.entry((from, name.to_lowercase())).or_insert((0, Instant::now())); *e = (e.0 + 1, Instant::now()); }
+    }
+    pub fn right(&self, from: IpAddr, name: &str) { self.0.lock().unwrap().remove(&(from, name.to_lowercase())); }
+}
+pub struct From(pub IpAddr);
+impl<S: Send + Sync> FromRequestParts<S> for From {
+    type Rejection = Problem;
+    async fn from_request_parts(p: &mut Parts, _: &S) -> R<Self> { Ok(Self(p.extensions.get::<ConnectInfo<SocketAddr>>().map_or(IpAddr::from([0, 0, 0, 0]), |c| c.0.ip()))) }
+}
+
+/// Starts a session and answers the cookie for it.
+pub fn start_session(c: &Connection, person: i64, device: &str, secure: bool) -> Result<String> {
+    let (token, now) = (secret(), db::now());
+    c.execute("DELETE FROM sessions WHERE expires_at<?1", [now])?;
+    c.execute("INSERT INTO sessions VALUES(?1,?2,?3,?4,?4,?5)", (hash(&token), person, device.chars().take(80).collect::<String>(), now, now + SESSION))?;
+    Ok(format!("{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION}{}", if secure { "; Secure" } else { "" }))
+}
+/// "Firefox on Android", from what the browser says about itself.
+pub fn device(h: &HeaderMap) -> String {
+    let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let first = |l: &[(&str, &'static str)]| l.iter().find(|(k, _)| ua.contains(k)).map(|x| x.1);
+    let browser = first(&[("Firefox", "Firefox"), ("Edg", "Edge"), ("OPR", "Opera"), ("Chrome", "Chrome"), ("Safari", "Safari")]);
+    let system = first(&[("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")]);
+    match (browser, system) { (Some(b), Some(s)) => format!("{b} on {s}"), (Some(x), _) | (_, Some(x)) => x.into(), _ => "Unknown device".into() }
+}
+pub fn secure(h: &HeaderMap) -> bool { h.get("x-forwarded-proto").is_some_and(|p| p == "https") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn passwords_and_guesses() {
+        let h = password_hash("correct horse").unwrap();
+        assert!(h.starts_with("$argon2id$") && password_fits("correct horse", Some(&h)));
+        assert!(!password_fits("wrong", Some(&h)) && !password_fits("nobody", None));
+        let (g, ip) = (Guesses::default(), IpAddr::from([1, 2, 3, 4]));
+        for _ in 0..5 { assert!(g.check(ip, "a").is_ok()); g.wrong(ip, "A"); }
+        assert_eq!(g.check(ip, "a").unwrap_err().code, "wait");
+        assert!(g.check(ip, "b").is_ok() && g.check(IpAddr::from([1, 2, 3, 5]), "a").is_ok(), "others aren't held up");
+        g.right(ip, "a");
+        assert!(g.check(ip, "a").is_ok());
+    }
+}

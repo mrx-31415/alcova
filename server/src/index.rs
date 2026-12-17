@@ -1,0 +1,458 @@
+//! Everything the scenes page filters and sorts on, kept in memory. SQLite stays the truth. Each scene has a slot (its
+//! position), and each tag and performer a set of slots, so a filter is a few set operations instead of a join over
+//! millions of rows. What belongs to one person (ratings, plays) is kept apart and can only be asked for by that person.
+use crate::{body, db::Db};
+use anyhow::{Result, anyhow, bail, ensure};
+use rayon::prelude::*;
+use roaring::RoaringBitmap;
+use rusqlite::{Connection, Row};
+use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
+
+/// One bit per slot.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Bits { words: Vec<u64>, len: usize }
+impl Bits {
+    fn new(len: usize, full: bool) -> Self { let mut b = Self { words: vec![if full { !0 } else { 0 }; len.div_ceil(64)], len }; b.trim(); b }
+    fn trim(&mut self) { if self.len % 64 > 0 { *self.words.last_mut().unwrap() &= (1 << (self.len % 64)) - 1; } }
+    fn set(&mut self, i: u32) { self.words[i as usize / 64] |= 1 << (i % 64); }
+    fn has(&self, i: u32) -> bool { self.words[i as usize / 64] >> (i % 64) & 1 == 1 }
+    fn and(mut self, o: &Self) -> Self { for (a, b) in self.words.iter_mut().zip(&o.words) { *a &= b; } self }
+    fn or(mut self, o: &Self) -> Self { for (a, b) in self.words.iter_mut().zip(&o.words) { *a |= b; } self }
+    fn not(mut self) -> Self { for w in &mut self.words { *w = !*w; } self.trim(); self }
+    fn count(&self) -> usize { self.words.iter().map(|w| w.count_ones() as usize).sum() }
+    fn filter(len: usize, f: impl Fn(usize) -> bool + Sync) -> Self {
+        let word = |w: usize| (w * 64..(w * 64 + 64).min(len)).fold(0, |a, i| a | (f(i) as u64) << (i % 64));
+        Self { words: (0..len.div_ceil(64)).into_par_iter().with_min_len(64).map(word).collect(), len }
+    }
+    fn slots(&self) -> impl Iterator<Item = u32> + '_ {
+        self.words.iter().enumerate().flat_map(|(i, w)| { let mut w = *w; std::iter::from_fn(move || (w != 0).then(|| { let b = w.trailing_zeros(); w &= w - 1; i as u32 * 64 + b })) })
+    }
+}
+
+/// Who asks: whose `my.` fields these are, and which libraries they may see. None means all of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>> }
+
+pub const NUMBERS: [&str; 8] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized"];
+pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume"];
+const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,
+    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL
+    FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
+
+/// Slots in ascending order, then those without a value.
+struct Order { sorted: Vec<u32>, empty: Vec<u32> }
+pub struct Name { pub id: i64, pub name: String, pub picture: Option<String>, parent: Option<i64>, /** The name and other names, lower case. */ said: Vec<String>, also: Vec<String> }
+/// What scenes can be filtered by about the people in them.
+#[derive(Default)]
+struct Person { born: Option<String>, cm: f64, cup: f64, hips: f64, facts: HashMap<&'static str, String> }
+const FACTS: [&str; 6] = ["type", "hair", "breasts", "butt", "shape", "country"];
+/// One person's own numbers, per slot.
+type Mine = [Vec<f64>; 6];
+
+#[derive(Default)]
+struct Data {
+    ids: Vec<i64>,
+    numbers: [Vec<f64>; 8], // NaN = empty
+    studio: Vec<i64>,       // 0 = none
+    library: Vec<i64>,      // 0 = no file, so no library
+    title: Vec<Box<str>>,   // lower case, or the path if there is no title
+    has: Vec<[bool; 3]>,    // title, details, cover
+    path: Vec<Box<str>>,    // lower case
+    dates: Vec<Option<Box<str>>>,
+    people_of: Vec<Box<[i64]>>,
+    tags: HashMap<i64, RoaringBitmap>,
+    people: HashMap<i64, RoaringBitmap>,
+    services: HashMap<String, RoaringBitmap>,
+    tag_children: HashMap<i64, Vec<i64>>,
+    studio_children: HashMap<i64, Vec<i64>>,
+    names: HashMap<&'static str, Vec<Name>>,
+    persons: HashMap<i64, Person>,
+    orders: Mutex<HashMap<String, Arc<Order>>>,
+    mine: RwLock<HashMap<i64, Arc<Mine>>>,
+}
+#[derive(Default)]
+pub struct Index(RwLock<Data>);
+
+/// "2024-05-01" as 20240501, so dates compare as numbers. What isn't known counts as 0, so 2019 comes before 2019-04.
+pub fn day(s: &str) -> f64 {
+    let d: String = s.chars().take(10).filter(char::is_ascii_digit).collect();
+    format!("{d:0<8}").parse().unwrap_or(f64::NAN)
+}
+/// Someone's age at a date. Parts that aren't known count as the first.
+pub fn age(born: &str, at: &str) -> Option<f64> {
+    let p = |s: &str| { let mut i = s.get(..10).unwrap_or(s).split('-').map(|x| x.parse::<i64>().ok()); Some((i.next()??, i.next().flatten().unwrap_or(1), i.next().flatten().unwrap_or(1))) };
+    let (b, a) = (p(born)?, p(at)?);
+    Some((a.0 - b.0 - ((a.1, a.2) < (b.1, b.2)) as i64) as f64)
+}
+fn or_nan(v: Option<i64>) -> f64 { v.map_or(f64::NAN, |v| v as f64) }
+
+impl Data {
+    fn slot(&self, id: i64) -> Option<u32> { self.ids.binary_search(&id).ok().map(|i| i as u32) }
+
+    fn load(c: &Connection) -> Result<Self> {
+        let mut d = Self::default();
+        let mut q = c.prepare(&format!("{COLUMNS} ORDER BY s.id"))?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? { d.put(r)?; }
+        let sets = |sql: &str, mut f: Box<dyn FnMut(u32, &Row) -> Result<()> + '_>, ids: &[i64]| -> Result<()> {
+            let mut q = c.prepare(sql)?;
+            let mut rows = q.query([])?;
+            while let Some(r) = rows.next()? { if let Ok(s) = ids.binary_search(&r.get(0)?) { f(s as u32, r)?; } }
+            Ok(())
+        };
+        let mut people_of: Vec<Vec<i64>> = vec![vec![]; d.ids.len()];
+        sets("SELECT scene_id,tag_id FROM scene_tags", Box::new(|s, r| { d.tags.entry(r.get(1)?).or_default().insert(s); Ok(()) }), &d.ids)?;
+        sets("SELECT scene_id,performer_id FROM scene_performers", Box::new(|s, r| { let p = r.get(1)?; d.people.entry(p).or_default().insert(s); people_of[s as usize].push(p); Ok(()) }), &d.ids)?;
+        sets("SELECT item,service FROM external_ids WHERE kind='scene'", Box::new(|s, r| { d.services.entry(r.get(1)?).or_default().insert(s); Ok(()) }), &d.ids)?;
+        d.people_of = people_of.into_iter().map(Into::into).collect();
+        d.load_names(c)?;
+        Ok(d)
+    }
+    fn put(&mut self, r: &Row) -> Result<()> {
+        let title: Option<String> = r.get(10)?;
+        let path = r.get::<_, Option<String>>(11)?.unwrap_or_default().to_lowercase().into_boxed_str();
+        self.ids.push(r.get(0)?);
+        let date: Option<String> = r.get(1)?;
+        self.numbers[0].push(date.as_deref().map_or(f64::NAN, day));
+        for i in 1..NUMBERS.len() { self.numbers[i].push(r.get::<_, Option<f64>>(i + 1)?.unwrap_or(f64::NAN)); }
+        self.dates.push(date.map(Into::into));
+        self.studio.push(r.get::<_, Option<i64>>(9)?.unwrap_or(0));
+        self.library.push(r.get::<_, Option<i64>>(12)?.unwrap_or(0));
+        self.has.push([title.is_some(), r.get(13)?, r.get(14)?]);
+        self.title.push(title.map_or_else(|| path.clone(), |t| t.to_lowercase().into()));
+        self.path.push(path);
+        Ok(())
+    }
+    fn load_names(&mut self, c: &Connection) -> Result<()> {
+        for (kind, one, sql) in [("tags", "tag", "SELECT id,name,picture,NULL FROM tags"), ("performers", "performer", "SELECT id,name,picture,NULL FROM performers"), ("studio", "studio", "SELECT id,name,picture,parent_id FROM studios")] {
+            let mut also: HashMap<i64, Vec<String>> = HashMap::new();
+            let mut q = c.prepare("SELECT item,alias FROM aliases WHERE kind=?1 ORDER BY alias")?;
+            let mut rows = q.query([one])?;
+            while let Some(r) = rows.next()? { also.entry(r.get(0)?).or_default().push(r.get(1)?); }
+            let list = c.prepare(sql)?.query_map([], |r| {
+                let (id, name): (i64, String) = (r.get(0)?, r.get(1)?);
+                let also = also.remove(&id).unwrap_or_default();
+                Ok(Name { id, said: std::iter::once(&name).chain(&also).map(|n| n.to_lowercase()).collect(), name, picture: r.get(2)?, parent: r.get(3)?, also })
+            })?.collect::<rusqlite::Result<_>>()?;
+            self.names.insert(kind, list);
+        }
+        let mut q = c.prepare("SELECT parent_id,child_id FROM tag_parents")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? { self.tag_children.entry(r.get(0)?).or_default().push(r.get(1)?); }
+        for n in &self.names["studio"] { if let Some(p) = n.parent { self.studio_children.entry(p).or_default().push(n.id); } }
+        let mut q = c.prepare("SELECT id,birthdate,height_cm,bust,cup,waist,hips,breast_type,hair_color,country FROM performers")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            let (cm, hips): (Option<i64>, Option<i64>) = (r.get(2)?, r.get(6)?);
+            let cup = r.get::<_, Option<String>>(4)?.and_then(|c| body::cup(&c));
+            let b = body::body(cm, r.get(3)?, cup, r.get(5)?, hips);
+            let facts = [("type", r.get::<_, Option<String>>(7)?), ("hair", r.get::<_, Option<String>>(8)?.map(|h| h.to_lowercase())), ("country", r.get(9)?), ("breasts", b.breasts.map(Into::into)), ("butt", b.butt.map(Into::into)), ("shape", b.shape.map(Into::into))];
+            self.persons.insert(r.get(0)?, Person { born: r.get(1)?, cm: or_nan(cm), cup: or_nan(cup), hips: or_nan(hips), facts: facts.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() });
+        }
+        Ok(())
+    }
+
+    /// The numbers of one person, read the first time they are needed.
+    fn mine(&self, c: &Connection, person: i64) -> Result<Arc<Mine>> {
+        if let Some(m) = self.mine.read().unwrap().get(&person) { return Ok(m.clone()); }
+        // Held while reading, so a change made meanwhile isn't overwritten by what was read before it.
+        let mut all = self.mine.write().unwrap();
+        let m = Arc::new(self.read_mine(c, person, None)?);
+        all.insert(person, m.clone());
+        Ok(m)
+    }
+    fn read_mine(&self, c: &Connection, person: i64, only: Option<(i64, Mine)>) -> Result<Mine> {
+        let n = self.ids.len();
+        let (scene, mut m) = match only { Some((s, m)) => (Some(s), m), None => (None, [vec![f64::NAN; n], vec![0.0; n], vec![0.0; n], vec![f64::NAN; n], vec![0.0; n], vec![0.0; n]]) };
+        if let Some(s) = scene.and_then(|s| self.slot(s)) { for (i, v) in m.iter_mut().enumerate() { v[s as usize] = if i == 0 || i == 3 { f64::NAN } else { 0.0 }; } }
+        let one = |col: &str| scene.map_or(String::new(), |s| format!(" AND {col}={s}"));
+        for (sql, into) in [
+            (format!("SELECT item,rating FROM ratings WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![0]),
+            (format!("SELECT item,1 FROM favorites WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![1]),
+            (format!("SELECT scene_id,count(*),max(at) FROM history WHERE person_id=?1 AND what='play'{} GROUP BY 1", one("scene_id")), vec![2, 3]),
+            (format!("SELECT scene_id,count(*) FROM history WHERE person_id=?1 AND what='o'{} GROUP BY 1", one("scene_id")), vec![4]),
+            (format!("SELECT scene_id,resume_at FROM progress WHERE person_id=?1{}", one("scene_id")), vec![5]),
+        ] {
+            let mut q = c.prepare_cached(&sql)?;
+            let mut rows = q.query([person])?;
+            while let Some(r) = rows.next()? { if let Some(s) = self.slot(r.get(0)?) { for (k, i) in into.iter().enumerate() { m[*i][s as usize] = r.get(k + 1)?; } } }
+        }
+        Ok(m)
+    }
+
+    /// The ids, plus everything below them if `children`.
+    fn family(tree: &HashMap<i64, Vec<i64>>, ids: &[i64], children: bool) -> HashSet<i64> {
+        let mut all: HashSet<i64> = ids.iter().copied().collect();
+        let mut todo = if children { ids.to_vec() } else { vec![] };
+        while let Some(i) = todo.pop() { for c in tree.get(&i).into_iter().flatten() { if all.insert(*c) { todo.push(*c); } } }
+        all
+    }
+}
+
+/// One question: the data, the person asking, and the database for the few things that aren't in memory.
+struct Ask<'a> { d: &'a Data, c: &'a Connection, who: &'a Viewer }
+impl Ask<'_> {
+    fn n(&self) -> usize { self.d.ids.len() }
+    fn visible(&self) -> Bits {
+        match &self.who.libraries { None => Bits::new(self.n(), true), Some(l) => Bits::filter(self.n(), |i| l.contains(&self.d.library[i])) }
+    }
+    fn eval(&self, v: &Value, depth: usize) -> Result<Bits> {
+        ensure!(depth < 20, "the filter is nested too deeply");
+        let o = v.as_object().ok_or_else(|| anyhow!("a filter must be an object, got {v}"))?;
+        for key in ["all", "any", "not", "performer"] {
+            let Some(x) = o.get(key) else { continue };
+            ensure!(o.len() == 1, "\"{key}\" can't be combined with other keys");
+            match key {
+                "not" => return Ok(self.eval(x, depth + 1)?.not()),
+                "performer" => return self.performer(x),
+                _ => {}
+            }
+            let mut out = Bits::new(self.n(), key == "all");
+            for x in x.as_array().ok_or_else(|| anyhow!("\"{key}\" must be a list"))? {
+                let b = self.eval(x, depth + 1)?;
+                out = if key == "all" { out.and(&b) } else { out.or(&b) };
+            }
+            return Ok(out);
+        }
+        self.leaf(o)
+    }
+    fn from_sets<'b>(&self, sets: impl Iterator<Item = &'b RoaringBitmap>) -> Bits {
+        let mut b = Bits::new(self.n(), false);
+        for s in sets.flatten() { b.set(s); }
+        b
+    }
+    /// Scenes where one and the same performer fits everything, with the age they had then.
+    fn performer(&self, v: &Value) -> Result<Bits> {
+        let o = v.as_object().ok_or_else(|| anyhow!("\"performer\" must be an object"))?;
+        let mut limits: HashMap<&str, (f64, f64)> = HashMap::new();
+        let mut facts: Vec<(bool, &'static str, Vec<&str>)> = vec![];
+        for (k, v) in o {
+            match k.as_str() {
+                k @ ("age" | "cm" | "cup" | "hips") => {
+                    let a = v.as_array().filter(|a| a.len() == 2).ok_or_else(|| anyhow!("{k} needs [from, to]; leave one empty with null"))?;
+                    // Forms send text, and an empty one for no limit.
+                    let one = |v: &Value, none: f64| match v { Value::Null => Ok(none), Value::String(s) if s.is_empty() => Ok(none), Value::String(s) => s.parse().map_err(|_| anyhow!("{k} can't be {s:?}")), v => v.as_f64().ok_or_else(|| anyhow!("{k} can't be {v}")) };
+                    let l = (one(&a[0], f64::NEG_INFINITY)?, one(&a[1], f64::INFINITY)?);
+                    if l != (f64::NEG_INFINITY, f64::INFINITY) { limits.insert(k, l); }
+                }
+                k @ ("in" | "out") => for (f, v) in v.as_object().ok_or_else(|| anyhow!("{k} must be an object"))? {
+                    let f = FACTS.iter().find(|x| *x == f).ok_or_else(|| anyhow!("unknown performer field {f:?}"))?;
+                    facts.push((k == "in", f, v.as_array().ok_or_else(|| anyhow!("{f} needs a list"))?.iter().filter_map(Value::as_str).collect()));
+                },
+                k => bail!("unknown performer field {k:?}"),
+            }
+        }
+        // A value that isn't known is within no limits.
+        let within = |k: &str, v: f64| limits.get(k).is_none_or(|(a, b)| v >= *a && v <= *b);
+        let fits: HashMap<i64, &Person> = self.d.persons.iter().filter(|(_, p)| within("cm", p.cm) && within("cup", p.cup) && within("hips", p.hips)
+            && facts.iter().all(|(want, f, v)| p.facts.get(f).is_some_and(|x| v.contains(&x.as_str())) == *want)).map(|(i, p)| (*i, p)).collect();
+        if !limits.contains_key("age") { return Ok(self.from_sets(fits.keys().filter_map(|i| self.d.people.get(i)))); }
+        Ok(Bits::filter(self.n(), |s| self.d.dates[s].as_deref().is_some_and(|at| self.d.people_of[s].iter().any(|p| fits.get(p).and_then(|p| age(p.born.as_deref()?, at)).is_some_and(|a| within("age", a))))))
+    }
+    fn leaf(&self, o: &Map<String, Value>) -> Result<Bits> {
+        let (d, n) = (self.d, self.n());
+        if let Some(k) = o.keys().find(|k| !["field", "op", "value", "children"].contains(&k.as_str())) { bail!("unknown key {k:?} in a condition"); }
+        let field = o.get("field").and_then(Value::as_str).ok_or_else(|| anyhow!("a condition needs a \"field\""))?;
+        let op = o.get("op").and_then(Value::as_str).unwrap_or("eq");
+        let value = o.get("value").unwrap_or(&Value::Null);
+        let children = o.get("children").and_then(Value::as_bool).unwrap_or(false);
+        let ids = || -> Result<Vec<i64>> {
+            let a = value.as_array().ok_or_else(|| anyhow!("{field} needs a list of ids"))?.iter().map(|v| v.as_i64().ok_or_else(|| anyhow!("{field} needs ids, not {v}"))).collect::<Result<Vec<_>>>()?;
+            ensure!(op == "any", "{field} supports \"any\" and \"is_null\", not {op:?}");
+            ensure!(!a.is_empty(), "{field} needs at least one id");
+            Ok(a)
+        };
+        if op == "is_null" {
+            let flag = |k: usize| Bits::filter(n, |i| !d.has[i][k]);
+            return Ok(match field {
+                "studio" => Bits::filter(n, |i| d.studio[i] == 0),
+                "performers" => Bits::filter(n, |i| d.people_of[i].is_empty()),
+                "tags" => self.from_sets(d.tags.values()).not(),
+                "services" => self.from_sets(d.services.values()).not(),
+                "title" => flag(0), "details" => flag(1), "cover" => flag(2),
+                _ => { let v = self.numbers(field)?; Bits::filter(n, |i| v[i].is_nan()) }
+            });
+        }
+        match field {
+            "studio" => { let set = Data::family(&d.studio_children, &ids()?, children); return Ok(Bits::filter(n, |i| set.contains(&d.studio[i]))); }
+            "tags" => { let set = Data::family(&d.tag_children, &ids()?, children); return Ok(self.from_sets(set.iter().filter_map(|i| d.tags.get(i)))); }
+            "performers" => return Ok(self.from_sets(ids()?.iter().collect::<HashSet<_>>().into_iter().filter_map(|i| d.people.get(i)))),
+            "id" => { let set: HashSet<i64> = ids()?.into_iter().collect(); return Ok(Bits::filter(n, |i| set.contains(&d.ids[i]))); }
+            "services" => {
+                ensure!(op == "any", "services supports \"any\" and \"is_null\", not {op:?}");
+                let a = value.as_array().ok_or_else(|| anyhow!("services needs a list"))?;
+                return Ok(self.from_sets(a.iter().filter_map(|s| d.services.get(s.as_str()?))));
+            }
+            "details" => {
+                ensure!(op == "contains", "details supports \"contains\" and \"is_null\", not {op:?}");
+                let text = value.as_str().ok_or_else(|| anyhow!("details needs text"))?;
+                let mut b = Bits::new(n, false);
+                let mut q = self.c.prepare_cached("SELECT id FROM scenes WHERE instr(lower(details),lower(?1))>0")?;
+                let mut rows = q.query([text])?;
+                while let Some(r) = rows.next()? { if let Some(s) = d.slot(r.get(0)?) { b.set(s); } }
+                return Ok(b);
+            }
+            "title" | "path" => {
+                ensure!(["contains", "eq"].contains(&op), "{field} supports \"contains\", \"eq\" and \"is_null\", not {op:?}");
+                let text = value.as_str().ok_or_else(|| anyhow!("{field} needs text"))?.to_lowercase();
+                let fits = |s: &str| if op == "eq" { s == text } else { s.contains(&text) };
+                return Ok(if field == "path" { Bits::filter(n, |i| fits(&d.path[i])) } else { Bits::filter(n, |i| d.has[i][0] && fits(&d.title[i])) });
+            }
+            _ => {}
+        }
+        // Everyone's age in a scene counts here, and one who fits is enough.
+        let ages = field == "age_at_scene";
+        let column = if ages { [][..].into() } else { self.numbers(field)? };
+        let number = |v: &Value| match v {
+            Value::Bool(b) => Ok(*b as i64 as f64),
+            Value::Number(x) => Ok(x.as_f64().unwrap()),
+            Value::String(s) if field == "date" => Ok(day(s)),
+            _ => Err(anyhow!("{field} can't be compared with {v}")),
+        };
+        // Comparisons with NaN are false, so a scene without a value never fits.
+        let test = |f: &(dyn Fn(f64) -> bool + Sync)| if ages { Bits::filter(n, |s| d.dates[s].as_deref().is_some_and(|at| d.people_of[s].iter().any(|p| d.persons.get(p).and_then(|p| age(p.born.as_deref()?, at)).is_some_and(f)))) } else { Bits::filter(n, |i| f(column[i])) };
+        if op == "between" {
+            let a = value.as_array().filter(|a| a.len() == 2).ok_or_else(|| anyhow!("between needs [from, to]"))?;
+            let (from, to) = (number(&a[0])?, number(&a[1])?);
+            return Ok(test(&|v| v >= from && v <= to));
+        }
+        ensure!(["eq", "gt", "gte", "lt", "lte"].contains(&op), "{field} supports eq, gt, gte, lt, lte, between and is_null, not {op:?}");
+        let x = number(value)?;
+        Ok(match op { "eq" => test(&|v| v == x), "gt" => test(&|v| v > x), "gte" => test(&|v| v >= x), "lt" => test(&|v| v < x), _ => test(&|v| v <= x) })
+    }
+    fn numbers(&self, field: &str) -> Result<std::borrow::Cow<'_, [f64]>> {
+        if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
+        if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.person)?[i].clone().into()); }
+        bail!("unknown field {field:?}")
+    }
+    fn order(&self, field: &str) -> Result<Arc<Order>> {
+        let shared = !field.starts_with("my.");
+        if let (true, Some(o)) = (shared, self.d.orders.lock().unwrap().get(field)) { return Ok(o.clone()); }
+        let all = 0..self.n() as u32;
+        let o = Arc::new(if let "title" | "path" = field {
+            let key = if field == "title" { &self.d.title } else { &self.d.path };
+            let mut sorted: Vec<u32> = all.collect();
+            sorted.par_sort_unstable_by(|a, b| key[*a as usize].cmp(&key[*b as usize]).then(a.cmp(b)));
+            Order { sorted, empty: vec![] }
+        } else {
+            let v = self.numbers(field).map_err(|_| anyhow!("can't sort by {field:?}"))?;
+            let (mut sorted, empty): (Vec<u32>, Vec<u32>) = all.partition(|i| !v[*i as usize].is_nan());
+            sorted.par_sort_unstable_by(|a, b| v[*a as usize].total_cmp(&v[*b as usize]).then(a.cmp(b)));
+            Order { sorted, empty }
+        });
+        if shared { self.d.orders.lock().unwrap().insert(field.into(), o.clone()); }
+        Ok(o)
+    }
+    fn matching(&self, filter: Option<&Value>, words: &str) -> Result<Bits> {
+        let b = match filter { Some(f) if !f.is_null() => self.eval(f, 0)?.and(&self.visible()), _ => self.visible() };
+        if words.is_empty() { return Ok(b); }
+        let mut hits = Bits::new(self.n(), false);
+        let mut q = self.c.prepare_cached("SELECT rowid FROM scenes_fts WHERE scenes_fts MATCH ?1")?;
+        let mut rows = q.query([words])?;
+        while let Some(r) = rows.next()? { if let Some(s) = self.d.slot(r.get(0)?) { hits.set(s); } }
+        Ok(b.and(&hits))
+    }
+}
+
+pub struct Count { pub id: i64, pub name: String, pub count: u64 }
+pub struct Hit { pub id: i64, pub name: String, pub also: Option<String>, pub picture: Option<String>, pub scenes: u64 }
+
+impl Index {
+    pub fn load(&self, db: &Db) -> Result<()> { let d = db.read(Data::load)?; *self.0.write().unwrap() = d; Ok(()) }
+    fn data(&self) -> RwLockReadGuard<'_, Data> { self.0.read().unwrap() }
+
+    /// Ids of the matching scenes, in order.
+    pub fn query(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, sort: &str, desc: bool) -> Result<Vec<i64>> {
+        let d = self.data();
+        let ask = Ask { d: &d, c, who };
+        let b = ask.matching(filter, words)?;
+        if sort == "id" { return Ok(b.slots().map(|s| d.ids[s as usize]).collect()); }
+        let o = ask.order(sort)?;
+        let mut out = Vec::with_capacity(b.count());
+        for part in [&o.sorted, &o.empty] {
+            let mut add = |s: &u32| if b.has(*s) { out.push(d.ids[*s as usize]) };
+            if desc { part.iter().rev().for_each(&mut add) } else { part.iter().for_each(&mut add) }
+        }
+        Ok(out)
+    }
+
+    /// How many matching scenes each tag, performer and studio has, most first.
+    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3])> {
+        let d = self.data();
+        let b = Ask { d: &d, c, who }.matching(filter, words)?;
+        let total = b.count();
+        let set: Option<RoaringBitmap> = (total < d.ids.len()).then(|| b.slots().collect());
+        let count = |sets: &HashMap<i64, RoaringBitmap>| -> HashMap<i64, u64> { sets.par_iter().map(|(id, s)| (*id, set.as_ref().map_or(s.len(), |set| s.intersection_len(set)))).filter(|x| x.1 > 0).collect() };
+        let mut studios: HashMap<i64, u64> = HashMap::new();
+        for s in b.slots().map(|s| d.studio[s as usize]).filter(|s| *s != 0) { *studios.entry(s).or_default() += 1; }
+        let top = |kind: &str, n: HashMap<i64, u64>| {
+            let mut v: Vec<(&Name, u64)> = d.names[kind].iter().filter_map(|x| Some((x, *n.get(&x.id)?))).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
+            v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
+        };
+        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios)]))
+    }
+
+    /// Scenes of this tag, studio (both with what is below them) or performer that the person can see.
+    fn uses(d: &Data, seen: &Bits, kind: &str, id: i64) -> u64 {
+        match kind {
+            "performers" => d.people.get(&id).map_or(0, |s| s.iter().filter(|s| seen.has(*s)).count() as u64),
+            "tags" => { let mut all = RoaringBitmap::new(); for t in Data::family(&d.tag_children, &[id], true) { if let Some(s) = d.tags.get(&t) { all |= s; } } all.iter().filter(|s| seen.has(*s)).count() as u64 }
+            _ => { let f = Data::family(&d.studio_children, &[id], true); seen.slots().filter(|s| f.contains(&d.studio[*s as usize])).count() as u64 }
+        }
+    }
+    /// Names that contain the text: the same name first, then those that start with it, then words that do.
+    pub fn find(&self, c: &Connection, who: &Viewer, text: &str, limit: usize) -> Result<[Vec<Hit>; 3]> {
+        let (d, text) = (self.data(), text.trim().to_lowercase());
+        let seen = Ask { d: &d, c, who }.visible();
+        let one = |kind: &str| -> Vec<Hit> {
+            if text.is_empty() { return vec![]; }
+            let word = format!(" {text}");
+            let mut v: Vec<(u8, &Name, usize)> = d.names[kind].iter().filter_map(|n| {
+                let best = n.said.iter().enumerate().filter(|(_, s)| s.contains(&text)).map(|(k, s)| ((if *s == text { 0 } else if s.starts_with(&text) { 2 } else if s.contains(&word) { 4 } else { 6 }) + if k > 0 { 3 } else { 0 }, k)).min()?;
+                Some((best.0, n, best.1))
+            }).collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.said[0].cmp(&b.1.said[0])));
+            // Counting is the slow part, so only the best few of each rank compete on how much they are used.
+            v.truncate(200);
+            let mut v: Vec<(u8, u64, &Name, usize)> = v.into_iter().map(|(r, n, k)| (r, Self::uses(&d, &seen, kind, n.id), n, k)).filter(|x| who.libraries.is_none() || x.1 > 0).collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+            v.into_iter().take(limit).map(|(_, scenes, n, k)| Hit { id: n.id, name: n.name.clone(), also: (k > 0).then(|| n.also[k - 1].clone()), picture: n.picture.clone(), scenes }).collect()
+        };
+        Ok([one("performers"), one("tags"), one("studio")])
+    }
+    /// The name of one thing, if this person can see it.
+    pub fn name(&self, c: &Connection, who: &Viewer, kind: &str, id: i64) -> Option<String> {
+        let d = self.data();
+        let n = d.names.get(kind)?.iter().find(|n| n.id == id)?;
+        (who.libraries.is_none() || Self::uses(&d, &Ask { d: &d, c, who }.visible(), kind, id) > 0).then(|| n.name.clone())
+    }
+    /// For each tag: the name of the outermost tag above it, and how many scenes it has.
+    pub fn uses_tags(&self, c: &Connection, who: &Viewer, tags: &[i64]) -> Vec<(Option<String>, u64)> {
+        let d = self.data();
+        let seen = Ask { d: &d, c, who }.visible();
+        let mut above: HashMap<i64, i64> = HashMap::new();
+        for (p, l) in &d.tag_children { for t in l { let a = above.entry(*t).or_insert(*p); *a = (*a).min(*p); } }
+        tags.iter().map(|t| {
+            let (mut top, mut been) = (*t, HashSet::from([*t]));
+            while let Some(p) = above.get(&top).filter(|p| been.insert(**p)) { top = *p; }
+            (if top == *t { None } else { d.names["tags"].iter().find(|n| n.id == top).map(|n| n.name.clone()) }, Self::uses(&d, &seen, "tags", *t))
+        }).collect()
+    }
+    pub fn can_see(&self, who: &Viewer, scene: i64) -> bool {
+        let d = self.data();
+        d.slot(scene).is_some_and(|s| who.libraries.as_ref().is_none_or(|l| l.contains(&d.library[s as usize])))
+    }
+    /// Reads one person's numbers for a scene again. Call it after the change was saved.
+    pub fn changed_mine(&self, db: &Db, person: i64, scene: i64) -> Result<()> {
+        let d = self.data();
+        let mut all = d.mine.write().unwrap();
+        if let Some(m) = all.remove(&person) {
+            let m = Arc::try_unwrap(m).unwrap_or_else(|m| (*m).clone());
+            all.insert(person, Arc::new(db.read(|c| d.read_mine(c, person, Some((scene, m))))?));
+        }
+        Ok(())
+    }
+}

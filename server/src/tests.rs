@@ -1,0 +1,367 @@
+//! Tests of the whole server: the index against plain SQL, and who may see what on every endpoint.
+use crate::{App, auth, db, index::{Viewer, age, day}, serve};
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
+use rand::{RngExt, SeedableRng, rngs::StdRng};
+use rusqlite::{Connection, params, types::Value as Sql};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+const PIC: [&str; 2] = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"];
+
+/// Two libraries, the second only for person 1. Everything that is only in there is called "hidden".
+fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
+    let mut c = Connection::open(dir.join("alcova.db")).unwrap();
+    db::upgrade(&mut c, None).unwrap();
+    let hash = auth::password_hash("password 1").unwrap();
+    let r = &mut StdRng::seed_from_u64(1);
+    c.execute_batch(&format!("INSERT INTO people(id,name,password,role,can_edit,created_at) VALUES(1,'One','{hash}','admin',1,0),(2,'Two','{hash}','member',0,0);
+        INSERT INTO server_settings VALUES('sign_in','true');
+        INSERT INTO libraries(id,name,everyone) VALUES(1,'All',1),(2,'hidden',0); INSERT INTO library_people VALUES(2,1);
+        INSERT INTO roots VALUES(1,1,'{0}/a'),(2,2,'{0}/hidden'); INSERT INTO folders VALUES(1,1,'',NULL),(2,2,'x',NULL);
+        INSERT INTO pictures VALUES('{1}',1,1,1),('{2}',1,1,1);", dir.display(), PIC[0], PIC[1])).unwrap();
+    for (i, p) in PIC.iter().enumerate() {
+        let f = crate::stash::picture(&dir.join("pictures"), p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        image::DynamicImage::new_rgb8(600, 400 + i as u32).save_with_format(f, image::ImageFormat::Png).unwrap();
+    }
+    for f in ["a", "hidden/x"] { std::fs::create_dir_all(dir.join(f)).unwrap(); }
+    for i in 1..12i64 {
+        let name = |k: &str| if i == 11 { format!("hidden {k}") } else { format!("{k}{i}") };
+        c.execute("INSERT INTO tags(id,name,picture,created_at,updated_at) VALUES(?1,?2,?3,0,0)", params![i, name("tag"), (i == 11).then_some(PIC[1])]).unwrap();
+        c.execute("INSERT INTO aliases VALUES('tag',?1,?2)", params![i, name("other")]).unwrap();
+        c.execute("INSERT INTO performers(id,name,birthdate,height_cm,bust,cup,waist,hips,breast_type,picture,created_at,updated_at) VALUES(?1,?2,?3,?4,34,?5,25,?6,?7,?8,0,0)",
+            params![i, name("person"), (i % 4 > 0).then(|| format!("19{}-0{}-15", 80 + i, i % 9 + 1)), (i % 3 > 0).then_some(150 + 3 * i), ["A", "C", "DD"][i as usize % 3], 30 + i, ["Fake", "Natural"][i as usize % 2], (i == 11).then_some(PIC[1])]).unwrap();
+        c.execute("INSERT INTO studios(id,name,parent_id,created_at,updated_at) VALUES(?1,?2,?3,0,0)", params![i, name("studio"), (i > 6 && i < 11).then(|| i - 5)]).unwrap();
+    }
+    c.execute_batch("INSERT INTO tag_parents VALUES(1,2),(2,3),(3,1),(4,5),(4,6)").unwrap(); // with a loop
+    for i in 1..=scenes {
+        let own = i % 5 == 0; // in the hidden library
+        let maybe = |r: &mut StdRng, n: i64| r.random_bool(0.7).then(|| r.random_range(0..n));
+        let title = if own { Some(format!("hidden {i}")) } else { maybe(r, 30).map(|x| format!("{}b{x}", ["a", "A", "z"][x as usize % 3])) };
+        let date = maybe(r, 28).map(|x| if x == 3 { "2020".into() } else { format!("20{}-0{}-{:02}", 10 + x % 4, x % 8 + 1, x + 1) });
+        c.execute("INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at,duration,height,video_codec,audio_codec) VALUES(?1,?2,?3,?1,0,0,?4,?5,'h264','aac')", params![i, if own { 2 } else { 1 }, format!("{i}x.mp4"), maybe(r, 100).map(|x| x as f64), maybe(r, 100)]).unwrap();
+        std::fs::write(dir.join(if own { "hidden/x" } else { "a" }).join(format!("{i}x.mp4")), "video").unwrap();
+        c.execute("INSERT INTO scenes(id,title,date,studio_id,organized,created_at,updated_at,file_id,cover) VALUES(?1,?2,?3,?4,?5,?6,0,?1,?7)", params![i, title, date, if own { Some(11) } else { maybe(r, 10).map(|x| x + 1) }, r.random_range(0..2), r.random_range(0..50), if own { PIC[1] } else { PIC[0] }]).unwrap();
+        c.execute("INSERT INTO markers(scene_id,seconds,tag_id,created_at) SELECT ?1,1,1,0 WHERE ?2", params![i, r.random_bool(0.4)]).unwrap();
+        for (t, s) in [("scene_tags", 5), ("scene_performers", 3)] {
+            for _ in 0..r.random_range(0..s) { c.execute(&format!("INSERT OR IGNORE INTO {t} VALUES(?1,?2)"), [i, r.random_range(1..11)]).unwrap(); }
+            if own { c.execute(&format!("INSERT INTO {t} VALUES(?1,11)"), [i]).unwrap(); }
+        }
+        for p in 1..=2 {
+            if let Some(x) = maybe(r, 99) { c.execute("INSERT INTO ratings VALUES(?1,'scene',?2,?3)", [p, i, x + 1]).unwrap(); }
+            for _ in 0..r.random_range(0..3) { c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(?1,?2,'play',?3)", [p, i, r.random_range(0..99)]).unwrap(); }
+            c.execute("INSERT INTO progress VALUES(?1,?2,20,30,0)", [p, i]).unwrap();
+        }
+        c.execute("INSERT INTO scenes_fts(rowid,title,performers,studio,path,details) VALUES(?1,?2,'','','','')", params![i, title.unwrap_or_default()]).unwrap();
+    }
+    drop(c);
+    App::open(dir, serve::Config::default(), false).unwrap()
+}
+
+// The index against SQL -------------------------------------------------------------------------
+
+/// What a filter means, written as SQL. Slower and simpler than the index, and made without looking at it.
+fn sql(v: &Value, person: i64, args: &mut Vec<Sql>) -> String {
+    let mut arg = |x: Sql| { args.push(x); format!("?{}", args.len()) };
+    if let Some(l) = v["all"].as_array() { return format!("(1{})", l.iter().map(|x| format!(" AND {}", sql(x, person, args))).collect::<String>()); }
+    if let Some(l) = v["any"].as_array() { return format!("(0{})", l.iter().map(|x| format!(" OR {}", sql(x, person, args))).collect::<String>()); }
+    if !v["not"].is_null() { return format!("NOT coalesce({},0)", sql(&v["not"], person, args)); }
+    if let Some(p) = v["performer"].as_object() {
+        let years = "(CAST(substr(s.date,1,4) AS INT)-CAST(substr(p.birthdate,1,4) AS INT)-(substr(iif(length(s.date)=4,s.date||'-01-01',s.date),6)<substr(p.birthdate,6)))";
+        let cups = "CASE p.cup WHEN 'A' THEN 1 WHEN 'C' THEN 3 WHEN 'DD' THEN 5 END";
+        let mut t = String::new();
+        for (k, col) in [("age", years), ("cm", "p.height_cm"), ("cup", cups), ("hips", "p.hips")] { if let Some(r) = p.get(k) { for (x, op) in [(&r[0], ">="), (&r[1], "<=")] { if let Some(x) = x.as_f64() { t += &format!(" AND {col}{op}{x}"); } } } }
+        for (k, not) in [("in", ""), ("out", "NOT ")] { for (_, l) in p.get(k).and_then(Value::as_object).into_iter().flatten() { t += &format!(" AND coalesce(p.breast_type,'') {not}IN ({})", l.as_array().unwrap().iter().map(|x| format!("'{}'", x.as_str().unwrap())).collect::<Vec<_>>().join(",")); } }
+        return format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id{t})");
+    }
+    let (f, op, x) = (v["field"].as_str().unwrap(), v["op"].as_str().unwrap(), &v["value"]);
+    if let "tags" | "performers" | "studio" = f {
+        let (own, tree) = match f { "tags" => ("SELECT tag_id FROM scene_tags WHERE scene_id=s.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "performers" => ("SELECT performer_id FROM scene_performers WHERE scene_id=s.id", "SELECT i FROM t WHERE 0"), _ => ("SELECT s.studio_id WHERE s.studio_id IS NOT NULL", "SELECT id FROM studios JOIN t ON parent_id=i") };
+        if op == "is_null" { return format!("NOT EXISTS({own})"); }
+        let set = format!("SELECT value FROM json_each({})", arg(x.to_string().into()));
+        return if v["children"] == true { format!("EXISTS({own} INTERSECT SELECT i FROM (WITH RECURSIVE t(i) AS ({set} UNION {tree}) SELECT i FROM t))") } else { format!("EXISTS({own} INTERSECT {set})") };
+    }
+    if f == "title" { return format!("instr(lower(s.title),lower({}))>0", arg(x.as_str().unwrap().to_string().into())); }
+    let col = match f {
+        "date" => "CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)".into(), "duration" | "height" | "size" => format!("f.{f}"), "moments" => "(SELECT count(*) FROM markers WHERE scene_id=s.id)".into(),
+        "my.rating" => format!("(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id={person})"),
+        "my.plays" => format!("(SELECT count(*) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
+        "my.last_played" => format!("(SELECT max(at) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
+        _ => format!("s.{f}"),
+    };
+    let one = |x: &Value| x.as_str().map_or_else(|| x.as_f64().unwrap(), day);
+    match op { "is_null" => format!("{col} IS NULL"), "between" => format!("{col} BETWEEN {} AND {}", one(&x[0]), one(&x[1])), _ => format!("{col}{}{}", match op { "eq" => "=", "gt" => ">", "gte" => ">=", "lt" => "<", _ => "<=" }, one(x)) }
+}
+fn filter(r: &mut StdRng, depth: usize) -> Value {
+    if depth < 3 && r.random_bool(0.45) {
+        let parts: Vec<Value> = (0..r.random_range(0..4)).map(|_| filter(r, depth + 1)).collect();
+        return match r.random_range(0..3) { 0 => json!({"all": parts}), 1 => json!({"any": parts}), _ => json!({"not": filter(r, depth + 1)}) };
+    }
+    let ids: Vec<i64> = (0..r.random_range(1..4)).map(|_| r.random_range(1..12)).collect();
+    let pick = |r: &mut StdRng, v: &[&'static str]| v[r.random_range(0..v.len())];
+    let op = pick(r, &["eq", "gt", "gte", "lt", "lte", "is_null"]);
+    let some = pick(r, &["any", "any", "is_null"]);
+    match r.random_range(0..8) {
+        0 | 1 => json!({"field": "tags", "op": some, "value": ids, "children": r.random_bool(0.5)}),
+        2 => json!({"field": pick(r, &["performers", "studio"]), "op": some, "value": ids, "children": true}),
+        3 => json!({"field": "date", "op": op, "value": pick(r, &["2011", "2012-03-01", "2020", "2013-05"])}),
+        4 => json!({"field": "title", "op": "contains", "value": pick(r, &["A", "b1", "hid"])}),
+        5 => { let mut p = json!({"in": {"type": [pick(r, &["Fake", "Natural"])]}}); for (k, a, b) in [("age", 15, 35), ("cm", 150, 185), ("cup", 0, 6), ("hips", 30, 42)] { if r.random_bool(0.4) { let x = r.random_range(a..b); p[k] = if r.random_bool(0.5) { json!([x, null]) } else { json!([x, x + 4]) }; } } if r.random_bool(0.3) { let v = p["in"].take(); p.as_object_mut().unwrap().remove("in"); p["out"] = v; } json!({"performer": p}) }
+        6 => json!({"field": pick(r, &["duration", "my.rating"]), "op": "between", "value": [r.random_range(0..50), r.random_range(30..100)]}),
+        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size"]), "op": op, "value": r.random_range(0..60)}),
+    }
+}
+
+#[test]
+fn the_index_agrees_with_sql_for_two_people() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 300);
+    let r = &mut StdRng::seed_from_u64(2);
+    let (mut some, mut performers) = (0, 0);
+    for round in 0..1500 {
+        let person = 1 + round % 2;
+        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]) };
+        if round % 10 == 0 {
+            let s = r.random_range(1..300);
+            a.db.write(|c| { c.execute("INSERT INTO ratings VALUES(?1,'scene',?2,?3) ON CONFLICT DO UPDATE SET rating=excluded.rating", [person, s, r.random_range(1..100)])?; c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(?1,?2,'play',50)", [person, s])?; Ok(()) }).unwrap();
+            a.changed_mine(person, s).unwrap();
+        }
+        let f = filter(r, 0);
+        a.db.read(|c| {
+            let mut args = vec![];
+            let text = format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id WHERE (d.root_id=1 OR {person}=1) AND {} ORDER BY s.id", sql(&f, person, &mut args));
+            let want: Vec<i64> = c.prepare(&text)?.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let got = a.index.query(c, &who, Some(&f), "", "id", false)?;
+            assert_eq!(got, want, "round {round}, {f}\n{text}");
+            let sort = ["date", "my.rating", "my.plays", "title", "duration"][round as usize % 5];
+            let mut sorted = a.index.query(c, &who, Some(&f), "", sort, round % 3 == 0)?;
+            sorted.sort();
+            assert_eq!(sorted, want);
+            let (n, [tags, ..]) = a.index.facets(c, &who, Some(&f), "", 99)?;
+            assert_eq!(n, want.len());
+            let all: i64 = c.query_row("SELECT count(*) FROM scene_tags WHERE scene_id IN (SELECT value FROM json_each(?1))", [serde_json::to_string(&want)?], |r| r.get(0))?;
+            assert_eq!(tags.iter().map(|t| t.count as i64).sum::<i64>(), all);
+            some += (!want.is_empty() && want.len() < 200) as i32;
+            performers += (f.to_string().contains("performer\"") && !want.is_empty()) as i32;
+            Ok(())
+        }).unwrap();
+    }
+    assert!(some > 500 && performers > 100, "the filters have to find something for this to mean anything: {some}, {performers}");
+}
+
+#[test]
+fn ages_and_orders() {
+    assert_eq!((age("1990-05-10", "2020-05-09"), age("1990-05-10", "2020-05-10"), age("1990", "2020-02"), age("", "2020")), (Some(29.0), Some(30.0), Some(30.0), None));
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 60);
+    let who = Viewer { person: 1, libraries: None };
+    a.db.read(|c| {
+        for (sort, col) in [("date", "s.date"), ("my.rating", "(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id=1)"), ("title", "lower(coalesce(s.title,f.name))")] {
+            for desc in [false, true] {
+                let d = if desc { "DESC" } else { "ASC" };
+                let want: Vec<i64> = c.prepare(&format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id ORDER BY {col} {d} NULLS LAST,s.id {d}"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+                assert_eq!(a.index.query(c, &who, None, "", sort, desc)?, want, "{sort} {d}");
+            }
+        }
+        Ok(())
+    }).unwrap();
+}
+
+// Requests --------------------------------------------------------------------------------------
+
+struct Client<'a> { app: &'a Arc<App>, cookie: Option<String>, key: Option<String> }
+struct Answer { status: StatusCode, cookie: Option<String>, body: Vec<u8> }
+impl Answer {
+    fn json(&self) -> Value { serde_json::from_slice(&self.body).unwrap_or(Value::Null) }
+    fn code(&self) -> String { self.json()["error"]["code"].as_str().unwrap_or("").into() }
+}
+impl Client<'_> {
+    fn new(app: &Arc<App>) -> Client<'_> { Client { app, cookie: None, key: None } }
+    async fn raw(&self, method: &str, path: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Answer {
+        let mut r = Request::builder().method(method).uri(path);
+        if !headers.iter().any(|h| h.0 == "host") { r = r.header("host", "localhost:8600"); }
+        if let Some(c) = &self.cookie { r = r.header("cookie", c); }
+        if let Some(k) = &self.key { r = r.header("authorization", format!("Bearer {k}")); } else if !headers.iter().any(|h| h.0 == "origin") { r = r.header("origin", "http://localhost:8600"); }
+        for (k, v) in headers.iter().filter(|h| !h.1.is_empty()) { r = r.header(*k, *v); }
+        let b = body.map_or(Body::empty(), |b| Body::from(b.to_string()));
+        let x = serve::router(self.app.clone()).oneshot(r.header("content-type", "application/json").body(b).unwrap()).await.unwrap();
+        let cookie = x.headers().get("set-cookie").map(|c| c.to_str().unwrap().split(';').next().unwrap().to_string());
+        Answer { status: x.status(), cookie, body: to_bytes(x.into_body(), 1 << 24).await.unwrap_or_default().to_vec() }
+    }
+    async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> Answer { self.raw(method, &format!("/api/v1{path}"), body, &[]).await }
+    async fn signed_in<'a>(app: &'a Arc<App>, name: &str) -> Client<'a> {
+        let mut c = Client::new(app);
+        let r = c.ask("POST", "/sessions", Some(json!({"name": name, "password": "password 1"}))).await;
+        assert_eq!(r.status, 204);
+        c.cookie = r.cookie;
+        c
+    }
+}
+
+/// One call for every operation in the description. `S` becomes a scene, `P` a picture, `X` the number of something.
+const CALLS: &[(&str, &str, &str, &str)] = &[
+    ("get", "/status", "", ""), ("post", "/setup", "", r#"{"code":"no","name":"x"}"#), ("post", "/sessions", "", r#"{"name":"x","password":"y"}"#), ("get", "/sessions", "", ""), ("delete", "/sessions/{id}", "/sessions/none", ""),
+    ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
+    ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
+    ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
+    ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
+    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("get", "/fields", "", ""),
+    ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
+    ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
+    ("put", "/server/sign-in", "", r#"{"required":true}"#),
+];
+fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
+    let fill = |s: &str| s.replace('S', &scene.to_string()).replace('P', PIC[(scene % 5 == 0) as usize]).replace('X', if scene % 5 == 0 { "11" } else { "1" });
+    (fill(if c.2.is_empty() { c.1 } else { c.2 }), (!c.3.is_empty()).then(|| serde_json::from_str(&fill(c.3)).unwrap()))
+}
+
+#[tokio::test]
+async fn every_endpoint_is_in_this_list() {
+    let d: Value = serde_json::from_str(&serve::description()).unwrap();
+    let mut have: Vec<String> = d["paths"].as_object().unwrap().iter().flat_map(|(p, o)| o.as_object().unwrap().keys().map(move |m| format!("{m} {}", p.strip_prefix("/api/v1").unwrap()))).collect();
+    let mut want: Vec<String> = CALLS.iter().map(|c| format!("{} {}", c.0, c.1)).collect();
+    (have.sort(), want.sort());
+    assert_eq!(have, want, "add new endpoints to CALLS, so the tests below cover them");
+    // What clients rely on. After a change on purpose: cargo run -- openapi > docs/v1/openapi.json
+    let kept = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/v1/openapi.json")).unwrap_or_default();
+    assert!(kept.trim() == serve::description().trim(), "docs/v1/openapi.json is out of date: alcova openapi > docs/v1/openapi.json");
+}
+
+#[tokio::test]
+async fn strangers_get_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let open = ["get /status", "post /setup", "post /sessions", "get /media/{ticket}"];
+    for c in CALLS {
+        let (path, body) = call(c, 1);
+        let m = c.0.to_uppercase();
+        let r = Client::new(&a).ask(&m, &path, body.clone()).await;
+        if !open.contains(&format!("{} {}", c.0, c.1).as_str()) { assert_eq!((r.status, r.code().as_str()), (StatusCode::UNAUTHORIZED, "sign_in"), "{m} {path}"); }
+        let wrong = Client { key: Some("alc_wrong".into()), ..Client::new(&a) }.ask(&m, &path, body).await;
+        assert!(!wrong.status.is_success() || c.1 == "/status", "{m} {path} with a wrong key");
+        assert!(!String::from_utf8_lossy(&r.body).contains("hidden"));
+    }
+}
+
+#[tokio::test]
+async fn nobody_sees_anything_from_a_library_that_is_not_theirs() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 60);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "two").await);
+    for c in CALLS.iter().filter(|c| c.1 != "/setup" && c.1 != "/sessions") {
+        let m = c.0.to_uppercase();
+        // Asking for what is hidden: the answer is as if it didn't exist.
+        let (path, body) = call(c, 5);
+        let r = two.ask(&m, &path, body).await;
+        let mut text = String::from_utf8_lossy(&r.body).to_string();
+        assert!(!text.contains("hidden") && !text.contains(PIC[1]), "{m} {path} tells: {text}");
+        if c.2.contains(['S', 'P', 'X']) || c.3.contains('S') { assert_eq!((r.status, r.code().as_str()), (StatusCode::NOT_FOUND, "not_found"), "{m} {path}"); }
+        // Asking for what isn't: nothing hidden may be in it either.
+        let (path, body) = call(c, 1);
+        text = String::from_utf8_lossy(&two.ask(&m, &path, body).await.body).to_string();
+        assert!(!text.contains("hidden") && !text.contains(PIC[1]), "{m} {path} tells: {text}");
+    }
+    let total = |r: Answer| r.json()["total"].as_i64().unwrap();
+    assert_eq!((total(one.ask("POST", "/scenes/query", Some(json!({}))).await), total(two.ask("POST", "/scenes/query", Some(json!({}))).await)), (60, 48));
+    assert!(one.ask("GET", "/search?q=hidden", None).await.json()["tags"][0]["name"] == "hidden tag", "person one does see it");
+    assert_eq!(one.ask("GET", "/scenes/5", None).await.status, 200);
+    assert_eq!(one.ask("GET", &format!("/pictures/{}", PIC[1]), None).await.status, 200);
+    assert_eq!(two.ask("GET", &format!("/pictures/{}", PIC[0]), None).await.status, 200);
+    assert_eq!(two.ask("PUT", "/server/sign-in", Some(json!({"required": false}))).await.code(), "forbidden");
+}
+
+#[tokio::test]
+async fn what_is_mine_stays_mine() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let rating = |r: Answer| r.json()["my"]["rating"].as_i64();
+    let before = rating(two.ask("GET", "/scenes/1", None).await);
+    assert_eq!(one.ask("PUT", "/me/ratings/scene/1", Some(json!({"rating": 100}))).await.status, 204);
+    assert_eq!((rating(one.ask("GET", "/scenes/1", None).await), rating(two.ask("GET", "/scenes/1", None).await)), (Some(100), before));
+    let top = one.ask("POST", "/scenes/query", Some(json!({"filter": {"field": "my.rating", "op": "eq", "value": 100}}))).await.json();
+    assert!(top["items"].as_array().unwrap().iter().any(|s| s["id"] == 1), "the index knows at once");
+    assert_eq!(one.ask("PUT", "/me/ratings/scene/1", Some(json!({"rating": 0}))).await.json()["error"]["field"], "rating");
+    // A play counts once, after a tenth of a short video.
+    let plays = |r: Answer| r.json()["my"]["plays"].as_i64().unwrap();
+    a.db.write(|c| Ok(c.execute("UPDATE files SET duration=100 WHERE id=1", [])?)).unwrap();
+    let n = plays(one.ask("GET", "/scenes/1", None).await);
+    for (started, want) in [(true, false), (false, true), (false, true)] {
+        let r = one.ask("POST", "/me/plays", Some(json!({"scene": 1, "position": 40, "watched": 6, "started": started}))).await;
+        assert_eq!(r.json()["counted"], want);
+    }
+    let s = one.ask("GET", "/scenes/1", None).await.json();
+    assert_eq!((s["my"]["plays"].as_i64().unwrap(), s["my"]["resume_at"].as_f64().unwrap()), (n + 1, 40.0));
+    one.ask("POST", "/me/plays", Some(json!({"scene": 1, "position": 98}))).await;
+    assert_eq!(one.ask("GET", "/scenes/1", None).await.json()["my"]["resume_at"], 0.0, "the end means start over");
+    // Filters of one person can't be removed by another.
+    let id = one.ask("POST", "/me/filters", Some(json!({"page": "scenes", "name": "a", "query": {}}))).await.json()["id"].as_i64().unwrap();
+    assert_eq!(two.ask("DELETE", &format!("/me/filters/{id}"), None).await.status, 404);
+    assert_eq!(one.ask("POST", "/me/filters", Some(json!({"page": "scenes", "name": "a", "query": {"filter": {"field": "nonsense"}}}))).await.status, 400);
+}
+
+#[tokio::test]
+async fn keys_sessions_and_other_websites() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let one = Client::signed_in(&a, "One").await;
+    let made = one.ask("POST", "/me/keys", Some(json!({"name": "s", "scope": "read"}))).await.json();
+    let key = Client { key: Some(made["key"].as_str().unwrap().into()), ..Client::new(&a) };
+    assert_eq!(key.ask("POST", "/scenes/query", Some(json!({}))).await.status, 200);
+    for (m, p, b) in [("PUT", "/me/ratings/scene/1", json!({"rating": 5})), ("POST", "/me/keys", json!({"name": "x", "scope": "admin"})), ("PATCH", "/me", json!({"name": "x"}))] { assert_eq!(key.ask(m, p, Some(b)).await.code(), "forbidden", "{m} {p}"); }
+    let edit = one.ask("POST", "/me/keys", Some(json!({"name": "e", "scope": "edit"}))).await.json()["key"].as_str().unwrap().to_string();
+    let edit = Client { key: Some(edit), ..Client::new(&a) };
+    assert_eq!(edit.ask("POST", "/me/keys", Some(json!({"name": "x", "scope": "admin"}))).await.code(), "forbidden", "no better key than itself");
+    assert_eq!(edit.ask("PATCH", "/me", Some(json!({"password": "new password"}))).await.code(), "forbidden");
+    let stored: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM api_keys WHERE instr(hash,?1)>0 OR name LIKE '%alc_%'", [made["key"].as_str().unwrap()], |r| r.get(0))?)).unwrap();
+    assert_eq!(stored, 0, "only a hash is kept");
+    assert_eq!(one.ask("DELETE", &format!("/me/keys/{}", made["id"]), None).await.status, 204);
+    assert_eq!(key.ask("GET", "/me", None).await.status, 401);
+    // Another website can send the cookie along, but not our origin; and a made-up name gets nothing at all.
+    let rate = Some(json!({"rating": 5}));
+    for origin in ["http://evil.example", "null", ""] { assert_eq!(one.raw("PUT", "/api/v1/me/ratings/scene/1", rate.clone(), &[("origin", origin)]).await.code(), "forbidden", "origin {origin:?}"); }
+    assert_eq!(one.raw("GET", "/api/v1/me", None, &[("host", "evil.example")]).await.code(), "unknown_host");
+    for host in ["192.168.1.5:8600", "[::1]:8600", "localhost"] { assert_eq!(one.raw("GET", "/api/v1/me", None, &[("host", host)]).await.status, 200, "{host}"); }
+    // A ticket works without signing in, and ends with the session it came from.
+    let url = one.ask("POST", "/scenes/1/playback", Some(json!({}))).await.json()["url"].as_str().unwrap().to_string();
+    let r = Client::new(&a).raw("GET", &url, None, &[("range", "bytes=1-2")]).await;
+    assert_eq!((r.status, r.body.as_slice()), (StatusCode::PARTIAL_CONTENT, b"id".as_slice()));
+    // A new password ends the other sessions.
+    let other = Client::signed_in(&a, "One").await;
+    assert_eq!(one.ask("PATCH", "/me", Some(json!({"password": "password 2", "old_password": "wrong"}))).await.json()["error"]["field"], "old_password");
+    assert_eq!(one.ask("PATCH", "/me", Some(json!({"password": "password 2", "old_password": "password 1"}))).await.status, 204);
+    assert_eq!((one.ask("GET", "/me", None).await.status.as_u16(), other.ask("GET", "/me", None).await.status.as_u16()), (200, 401));
+    assert_eq!(one.ask("DELETE", "/sessions/current", None).await.status, 204);
+    assert_eq!(one.ask("GET", "/me", None).await.status, 401);
+    assert_eq!(Client::new(&a).raw("GET", &url, None, &[]).await.status, 404);
+    for i in 0..7 { let r = Client::new(&a).ask("POST", "/sessions", Some(json!({"name": "One", "password": "guess"}))).await; assert_eq!(r.code(), if i < 5 { "wrong_password" } else { "wait" }); }
+}
+
+#[tokio::test]
+async fn setting_up_with_and_without_a_password() {
+    let t = tempfile::tempdir().unwrap();
+    drop(library(t.path(), 10));
+    let db = Connection::open(t.path().join("alcova.db")).unwrap();
+    db.execute_batch("DELETE FROM server_settings; DELETE FROM people WHERE id=2").unwrap();
+    drop(db);
+    let a = App::open(t.path(), Default::default(), false).unwrap();
+    let c = Client::new(&a);
+    assert_eq!(c.ask("GET", "/me", None).await.status, 401, "nobody gets in before it is set up");
+    assert_eq!(c.ask("POST", "/setup", Some(json!({"code": "guess", "name": "Me"}))).await.json()["error"]["field"], "code");
+    let code = a.setup.lock().unwrap().clone().unwrap();
+    assert_eq!(c.ask("POST", "/setup", Some(json!({"code": code, "name": "Me"}))).await.status, 204);
+    assert_eq!(c.ask("GET", "/me", None).await.json()["name"], "Me", "without a password everyone is that person");
+    assert_eq!(c.raw("PUT", "/api/v1/me/ratings/scene/1", Some(json!({"rating": 5})), &[("origin", "http://evil.example")]).await.code(), "forbidden", "other websites still get nothing");
+    assert_eq!(c.ask("POST", "/setup", Some(json!({"code": code, "name": "Thief", "password": "long enough"}))).await.json()["error"]["field"], "code", "the code works once");
+    assert_eq!(c.ask("PUT", "/server/sign-in", Some(json!({"required": true}))).await.json()["error"]["field"], "required", "nobody could sign in");
+    // Forgotten it all: a new link, this time with a password.
+    drop(a);
+    let a = App::open(t.path(), Default::default(), true).unwrap();
+    let code = a.setup.lock().unwrap().clone().unwrap();
+    let r = Client::new(&a).ask("POST", "/setup", Some(json!({"code": code, "name": "Me", "password": "long enough"}))).await;
+    assert!(r.cookie.is_some());
+    assert_eq!(Client::new(&a).ask("GET", "/me", None).await.status, 401);
+    assert_eq!(Client { cookie: r.cookie, ..Client::new(&a) }.ask("GET", "/me", None).await.status, 200);
+}

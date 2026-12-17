@@ -5,12 +5,36 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+argon2 = "0.6.0"
+axum = "0.8.9"
+base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive"] }
+futures-util = "0.3.34"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+libc = "0.2.191"
 md-5 = "0.10"
+rand = "0.10"
+rayon = "1.12.0"
 regex = "1.13.2"
+roaring = "0.12"
 rusqlite = { version = "0.44.0", features = ["bundled", "backup", "functions"] }
+rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.2", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+toml = "1.2.3"
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["fs", "compression-gzip"] }
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
+utoipa = { version = "6", features = ["axum_extras", "preserve_order"] }
+utoipa-axum = "0.3.0"
+webp = "0.3.1"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[build-dependencies]
+cc = "1.14.0"

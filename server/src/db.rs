@@ -1,13 +1,61 @@
 //! The database file: opening it, and bringing it up to date. Changes to the tables are numbered steps that run at
 //! start-up, after a copy of the old file was made.
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-const STEPS: &[&str] = &[include_str!("../migrations/001.sql")];
+const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql")];
 
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+/// One connection that writes, so writes queue here instead of fighting over the file, and a few that only read and
+/// never wait for it.
+pub struct Db { path: PathBuf, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>> }
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Self> {
+        let mut c = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
+        c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA cache_size=-32000;")?;
+        upgrade(&mut c, Some(path))?;
+        Ok(Self { path: path.into(), writer: Mutex::new(c), readers: Mutex::default() })
+    }
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let ready = self.readers.lock().unwrap().pop();
+        let c = match ready {
+            Some(c) => c,
+            None => {
+                let c = read_only(&self.path)?;
+                c.execute_batch("PRAGMA busy_timeout=5000; PRAGMA cache_size=-32000; PRAGMA mmap_size=268435456;")?;
+                c.set_prepared_statement_cache_capacity(64);
+                c
+            }
+        };
+        let out = f(&c);
+        let mut pool = self.readers.lock().unwrap();
+        if pool.len() < 8 { pool.push(c); }
+        out
+    }
+    /// Everything in `f` happens, or nothing does.
+    pub fn write<T>(&self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+        // After a panic in an earlier write its transaction was rolled back, so the connection is fine.
+        let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let out = f(&tx)?;
+        tx.commit()?;
+        Ok(out)
+    }
+    pub fn setting<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
+        let v: Option<String> = self.read(|c| Ok(c.query_row("SELECT value FROM server_settings WHERE name=?1", [name], |r| r.get(0)).optional()?))?;
+        v.map(|v| Ok(serde_json::from_str(&v)?)).transpose()
+    }
+}
+pub fn set_setting(c: &Connection, name: &str, value: &impl Serialize) -> Result<()> {
+    c.execute("INSERT INTO server_settings VALUES(?1,?2) ON CONFLICT DO UPDATE SET value=excluded.value", (name, serde_json::to_string(value)?))?;
+    Ok(())
 }
 
 /// Runs the steps this database hasn't had, each completely or not at all.

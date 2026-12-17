@@ -1,9 +1,22 @@
+mod api;
+mod auth;
+mod body;
 mod db;
 mod filters;
+mod index;
 mod measure;
+mod pictures;
+mod play;
+mod problem;
+mod scenes;
+mod serve;
 mod stash;
 
+#[cfg(test)]
+mod tests;
+
 use anyhow::{Context, Result};
+pub use serve::{App, Play, Ticket};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -19,6 +32,20 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Starts the server
+    Serve {
+        /// Overrides the address in config.toml
+        #[arg(long)]
+        listen: Option<std::net::SocketAddr>,
+        /// Makes a new link for setting the administrator's name and password, if it was forgotten
+        #[arg(long)]
+        set_up_again: bool,
+    },
+    /// Prints the description of the API (OpenAPI)
+    Openapi,
+    /// Converts one video for a player; the server starts these itself
+    #[command(hide = true)]
+    Play,
     /// Moves everything from Stash, which is only read. Without --start it only looks
     MoveFromStash {
         /// Stash's database, stash-go.sqlite
@@ -48,6 +75,9 @@ fn pair(s: &str) -> Result<(String, String), String> {
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
+        Command::Serve { listen, set_up_again } => return serve::run(&args.data, listen, set_up_again),
+        Command::Openapi => println!("{}", serve::description()),
+        Command::Play => return play::helper(),
         Command::MoveFromStash { database, pictures, map, leave_tags, owner, start } => {
             let o = stash::Options { database, pictures, map, leave: leave_tags, owner };
             let l = stash::look(&o)?;

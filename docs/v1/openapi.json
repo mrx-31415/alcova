@@ -1,0 +1,2621 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "utoipa-axum",
+    "description": "Utoipa's axum bindings for seamless integration for the two",
+    "contact": {
+      "name": "Juha Kukkonen",
+      "email": "juha7kukkonen@gmail.com"
+    },
+    "license": {
+      "name": "MIT OR Apache-2.0",
+      "identifier": "MIT OR Apache-2.0"
+    },
+    "version": "1.0.0-dev"
+  },
+  "paths": {
+    "/api/v1/fields": {
+      "get": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "What scenes can be filtered and sorted by",
+        "operationId": "fields",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Field"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Who am I, and what may I do?",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Change my name, password or settings. A new password signs out my other devices",
+        "operationId": "change_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/continue": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "What I can go on watching, latest first",
+        "operationId": "unfinished",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Card"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/favorites/{kind}/{id}": {
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Make something a favourite",
+        "operationId": "favorite",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "A favourite now"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "No longer a favourite",
+        "operationId": "unfavorite",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No longer a favourite"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/filters": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "My saved filters",
+        "operationId": "filters",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SavedFilter"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Save a filter. One with the same name on the same page is replaced",
+        "operationId": "save_filter",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedFilter"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/filters/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Remove a saved filter",
+        "operationId": "remove_filter",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/history": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "What I watched, latest first",
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Seen"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/keys": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "My API keys",
+        "operationId": "keys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Key"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Make an API key for a script",
+        "operationId": "make_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewKey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/keys/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Remove a key. Whatever uses it stops working",
+        "operationId": "remove_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/plays": {
+      "post": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Report what I am watching, about every 10 seconds, when pausing and when leaving",
+        "operationId": "watched",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Watched"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Counted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/ratings/{kind}/{id}": {
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Rate something",
+        "operationId": "rate",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Rated"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Take my rating away",
+        "operationId": "unrate",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No longer rated"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/{ticket}": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "The video",
+        "operationId": "media",
+        "parameters": [
+          {
+            "name": "ticket",
+            "in": "path",
+            "description": "From `/scenes/{id}/playback`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "description": "In seconds, for video that is converted",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The video",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "206": {
+            "description": "The part that was asked for"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/names": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "The names for some ids, so a saved filter can show them",
+        "operationId": "names",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ids"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Names"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pictures/{hash}": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "A cover or photo, as WebP",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "description": "At most this wide: 480, 960 or 1440",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 960,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture. It never changes, so keep it",
+            "content": {
+              "image/webp": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/facets": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Count tags, performers and studios within a filter",
+        "operationId": "count_scenes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneQuery"
+              },
+              "example": {
+                "filter": {
+                  "field": "duration",
+                  "op": "gte",
+                  "value": 1800
+                },
+                "limit": 20
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Facets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/query": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Find scenes",
+        "description": "`filter` is a tree. A condition is `{\"field\": \"duration\", \"op\": \"gte\", \"value\": 1200}`; join several with `{\"all\": […]}` or\n`{\"any\": […]}`, and turn one around with `{\"not\": …}`. `GET /fields` lists the fields. For tags and studios, `\"children\": true`\nincludes everything below them. `{\"performer\": {\"age\": [30, 40], \"cup\": [4, null], \"in\": {\"type\": [\"Natural\"]}}}` means one and the\nsame performer fits all of it, with the age they had then.",
+        "operationId": "find_scenes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneQuery"
+              },
+              "examples": {
+                "Newest": {
+                  "summary": "The newest",
+                  "value": {
+                    "desc": true,
+                    "limit": 10,
+                    "sort": "date"
+                  }
+                },
+                "No studio": {
+                  "summary": "Without a studio or without performers",
+                  "value": {
+                    "filter": {
+                      "any": [
+                        {
+                          "field": "studio",
+                          "op": "is_null"
+                        },
+                        {
+                          "field": "performers",
+                          "op": "is_null"
+                        }
+                      ]
+                    },
+                    "limit": 10
+                  }
+                },
+                "Not watched, long": {
+                  "summary": "Over 30 minutes and not watched yet",
+                  "value": {
+                    "filter": {
+                      "all": [
+                        {
+                          "field": "duration",
+                          "op": "gte",
+                          "value": 1800
+                        },
+                        {
+                          "field": "my.plays",
+                          "op": "eq",
+                          "value": 0
+                        }
+                      ]
+                    },
+                    "limit": 10
+                  }
+                },
+                "One performer": {
+                  "summary": "With a performer in their thirties, 170 cm or taller",
+                  "value": {
+                    "desc": true,
+                    "filter": {
+                      "performer": {
+                        "age": [
+                          30,
+                          39
+                        ],
+                        "cm": [
+                          170,
+                          null
+                        ]
+                      }
+                    },
+                    "limit": 10,
+                    "sort": "date"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}": {
+      "get": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Everything about one scene",
+        "operationId": "scene",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/playback": {
+      "post": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "Say what you can play, get the address to use",
+        "operationId": "playback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Can"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playback"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/preview": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "A short silent preview, if there is one",
+        "operationId": "preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The preview",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/sprites": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "81 pictures from the whole video on one sheet, 9 by 9, if there is one",
+        "operationId": "sprites",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sheet",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Search everything as you type",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "a"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many of each kind, at most 50",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 6,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hits"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/sign-in": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Turn signing in on or off. Off only works while one person uses this server",
+        "operationId": "require_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequireSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Where am I signed in?",
+        "operationId": "sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Session"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Sign in",
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Signed in. The session is a cookie"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Sign out here or on another device",
+        "operationId": "sign_out",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "From the list, or `current`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup": {
+      "post": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Set up a new server: your name, and a password or none",
+        "operationId": "set_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done. With a password you are now signed in"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "tags": [
+          "Start"
+        ],
+        "summary": "Is the server ready, and do I have to sign in?",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Can": {
+        "type": "object",
+        "description": "What a device can play beyond H.264 and AAC, which everything can.",
+        "properties": {
+          "ac3": {
+            "type": "boolean",
+            "description": "Dolby Digital sound",
+            "default": false
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "False if playing the file itself failed and it should come in pieces instead",
+            "default": true
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most lines of picture it wants; 0 for as many as there are",
+            "default": 0
+          },
+          "hevc": {
+            "type": "boolean",
+            "description": "H.265 video",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "ac3": false,
+          "hevc": true
+        }
+      },
+      "Card": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "performers",
+          "moments",
+          "has_preview",
+          "missing",
+          "my"
+        ],
+        "properties": {
+          "cover": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As much as is known: 2019, 2019-04 or 2019-04-30",
+            "example": "2019-04-30"
+          },
+          "duration": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "has_preview": {
+            "type": "boolean"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Lines of picture",
+            "example": 1080
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "The file isn't there"
+          },
+          "moments": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "my": {
+            "$ref": "#/components/schemas/Mine"
+          },
+          "performers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            }
+          },
+          "studio": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "The file name if it has no title"
+          }
+        }
+      },
+      "Cast": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When this was made"
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ChangeMe": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Alex"
+          },
+          "old_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed to change a password"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "settings": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Only what changes; null removes a setting"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Counted": {
+        "type": "object",
+        "required": [
+          "counted"
+        ],
+        "properties": {
+          "counted": {
+            "type": "boolean",
+            "description": "Whether this counts as a play by now: after a minute, or a tenth of a short one"
+          }
+        }
+      },
+      "Facet": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Facets": {
+        "type": "object",
+        "required": [
+          "total",
+          "tags",
+          "performers",
+          "studios"
+        ],
+        "properties": {
+          "performers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Field": {
+        "type": "object",
+        "required": [
+          "field",
+          "label",
+          "kind",
+          "ops",
+          "sortable"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`number`, `date`, `text`, `yesno`, or what the ids are of"
+          },
+          "label": {
+            "type": "string"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sortable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "File": {
+        "type": "object",
+        "required": [
+          "path",
+          "size"
+        ],
+        "properties": {
+          "audio_codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bit_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "frame_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "video_codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "Hit": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scenes"
+        ],
+        "properties": {
+          "also": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The other name that matched"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many scenes, with what is below it",
+            "minimum": 0
+          }
+        }
+      },
+      "Hits": {
+        "type": "object",
+        "required": [
+          "performers",
+          "tags",
+          "studios",
+          "scenes"
+        ],
+        "properties": {
+          "performers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            }
+          },
+          "scenes": {
+            "$ref": "#/components/schemas/Page"
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            }
+          }
+        }
+      },
+      "How": {
+        "type": "string",
+        "enum": [
+          "direct",
+          "repack",
+          "audio",
+          "convert"
+        ]
+      },
+      "Ids": {
+        "type": "object",
+        "properties": {
+          "performers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "performers": [],
+          "studios": [],
+          "tags": [
+            1
+          ]
+        }
+      },
+      "Key": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string",
+            "example": "Backup script"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "MakeKey": {
+        "type": "object",
+        "required": [
+          "name",
+          "scope"
+        ],
+        "properties": {
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How long it works; leave it out for no end",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "`read` changes nothing, `edit` changes the library, `admin` can do everything you can"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "days": 365,
+          "name": "Backup script",
+          "scope": "read"
+        }
+      },
+      "Me": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "administrator",
+          "can_edit",
+          "scope",
+          "has_password",
+          "settings"
+        ],
+        "properties": {
+          "administrator": {
+            "type": "boolean"
+          },
+          "can_edit": {
+            "type": "boolean"
+          },
+          "has_password": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "settings": {
+            "type": "object",
+            "description": "Whatever clients keep for this person"
+          }
+        }
+      },
+      "Mine": {
+        "type": "object",
+        "description": "What is the asking person's own",
+        "required": [
+          "favorite",
+          "plays",
+          "o",
+          "resume_at"
+        ],
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "last_played": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "o": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 80
+          },
+          "resume_at": {
+            "type": "number",
+            "format": "double",
+            "description": "Where to go on, in seconds"
+          }
+        }
+      },
+      "Moment": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "seconds"
+        ],
+        "properties": {
+          "end_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "Names": {
+        "type": "object",
+        "required": [
+          "tags",
+          "performers",
+          "studios"
+        ],
+        "properties": {
+          "performers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            }
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            }
+          }
+        }
+      },
+      "NewKey": {
+        "type": "object",
+        "required": [
+          "id",
+          "key"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "key": {
+            "type": "string",
+            "description": "Shown only this once",
+            "example": "alc_…"
+          }
+        }
+      },
+      "Page": {
+        "type": "object",
+        "required": [
+          "total",
+          "offset",
+          "revision",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "If this changes while scrolling, reload what is visible",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Playback": {
+        "type": "object",
+        "required": [
+          "url",
+          "how",
+          "mime"
+        ],
+        "properties": {
+          "duration": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "how": {
+            "$ref": "#/components/schemas/How"
+          },
+          "mime": {
+            "type": "string",
+            "description": "What the pieces contain, for a browser's MediaSource"
+          },
+          "url": {
+            "type": "string",
+            "description": "Where the video is. It works without signing in, for a day, also in other players. If `how` isn't `direct`, add `?start=` with the second to start from"
+          }
+        }
+      },
+      "ProblemBody": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ProblemInfo"
+          }
+        }
+      },
+      "ProblemInfo": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stays the same between versions, so programs can rely on it",
+            "example": "not_found"
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field it is about, if there is one"
+          },
+          "message": {
+            "type": "string",
+            "description": "For people",
+            "example": "There is no such scene"
+          }
+        }
+      },
+      "Rating": {
+        "type": "object",
+        "required": [
+          "rating"
+        ],
+        "properties": {
+          "rating": {
+            "type": "integer",
+            "format": "int64",
+            "description": "1 to 100; a star is 20",
+            "maximum": 100,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "rating": 80
+        }
+      },
+      "Ref": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RequireSignIn": {
+        "type": "object",
+        "required": [
+          "required"
+        ],
+        "properties": {
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "required": true
+        }
+      },
+      "SaveFilter": {
+        "type": "object",
+        "required": [
+          "page",
+          "name",
+          "query"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          },
+          "query": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "name": "Not watched yet",
+          "page": "scenes",
+          "query": {
+            "desc": true,
+            "filter": {
+              "field": "my.plays",
+              "op": "eq",
+              "value": 0
+            },
+            "sort": "date"
+          }
+        }
+      },
+      "SavedFilter": {
+        "type": "object",
+        "required": [
+          "id",
+          "page",
+          "name",
+          "query"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string",
+            "example": "scenes"
+          },
+          "query": {
+            "type": "object",
+            "description": "What `/{page}/query` takes"
+          }
+        }
+      },
+      "Scene": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Card"
+          },
+          {
+            "type": "object",
+            "required": [
+              "organized",
+              "created_at",
+              "cast",
+              "tags",
+              "moments_list",
+              "links",
+              "services"
+            ],
+            "properties": {
+              "cast": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Cast"
+                }
+              },
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "details": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "director": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/File"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "moments_list": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Moment"
+                }
+              },
+              "organized": {
+                "type": "boolean"
+              },
+              "services": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Service"
+                },
+                "description": "Where else this scene is known, such as StashDB"
+              },
+              "sprites": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Address of a sheet of 9 by 9 pictures from the whole video"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SceneTag"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SceneQuery": {
+        "type": "object",
+        "properties": {
+          "desc": {
+            "type": "boolean",
+            "default": false
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A condition, or a tree of them. Leave it out for everything"
+          },
+          "q": {
+            "type": "string",
+            "description": "Words in the title, names, studio, details or file name. The start of a word is enough",
+            "default": ""
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "With `random`: the same number gives the same order, so pages fit together",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort": {
+            "type": "string",
+            "description": "`date`, `created_at`, `title`, `duration`, `size`, `my.rating`, `my.last_played`, `random` and more: see `/fields`",
+            "default": "",
+            "example": "date"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SceneTag": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scenes"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The outermost tag above it"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Scope": {
+        "type": "string",
+        "enum": [
+          "read",
+          "edit",
+          "admin"
+        ]
+      },
+      "Seen": {
+        "type": "object",
+        "required": [
+          "at",
+          "scene"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "Service": {
+        "type": "object",
+        "required": [
+          "service",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "id",
+          "device",
+          "signed_in_at",
+          "used_at",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "The one asking"
+          },
+          "device": {
+            "type": "string",
+            "example": "Firefox on Android"
+          },
+          "id": {
+            "type": "string"
+          },
+          "signed_in_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "used_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SetUp": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "From the link the server printed when it started"
+          },
+          "name": {
+            "type": "string",
+            "example": "Alex"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave it out to use this server without signing in. Anyone who can reach it can then use it"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SignIn": {
+        "type": "object",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Alex"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Status": {
+        "type": "object",
+        "required": [
+          "version",
+          "needs_setup",
+          "sign_in",
+          "signed_in"
+        ],
+        "properties": {
+          "needs_setup": {
+            "type": "boolean",
+            "description": "Nobody has set up this server yet: that comes first"
+          },
+          "sign_in": {
+            "type": "boolean",
+            "description": "False if this server is used by one person who doesn't sign in"
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Watched": {
+        "type": "object",
+        "required": [
+          "scene",
+          "position"
+        ],
+        "properties": {
+          "position": {
+            "type": "number",
+            "format": "double",
+            "description": "Where it is, in seconds"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "started": {
+            "type": "boolean",
+            "description": "True with the first report after opening it"
+          },
+          "watched": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds watched since the last report"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "position": 95.5,
+          "scene": 1,
+          "watched": 10
+        }
+      }
+    },
+    "securitySchemes": {
+      "key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API key"
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "alcova_session",
+        "description": "What signing in gives a browser"
+      }
+    }
+  },
+  "security": [
+    {
+      "session": []
+    },
+    {
+      "key": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Start",
+      "description": "Is the server ready, and signing in"
+    },
+    {
+      "name": "Me",
+      "description": "The person asking: account, devices, keys, ratings, favourites and what was watched. No request can name someone else"
+    },
+    {
+      "name": "Scenes",
+      "description": "Finding scenes, and everything about one"
+    },
+    {
+      "name": "Search",
+      "description": "Finding performers, tags and studios by name"
+    },
+    {
+      "name": "Playing",
+      "description": "Video and pictures"
+    },
+    {
+      "name": "Server",
+      "description": "For administrators"
+    }
+  ]
+}

@@ -1,0 +1,191 @@
+//! What is told about scenes, in lists and one by one.
+use crate::{App, auth::Who, index, stash};
+use anyhow::{Result, ensure};
+use rand::{SeedableRng, seq::SliceRandom};
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
+use utoipa::ToSchema;
+
+#[derive(Deserialize, Serialize, ToSchema, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct SceneQuery {
+    /// A condition, or a tree of them. Leave it out for everything
+    #[schema(value_type = Option<Object>)] pub filter: Option<Value>,
+    /// Words in the title, names, studio, details or file name. The start of a word is enough
+    pub q: String,
+    /// `date`, `created_at`, `title`, `duration`, `size`, `my.rating`, `my.last_played`, `random` and more: see `/fields`
+    #[schema(example = "date")] pub sort: String,
+    pub desc: bool,
+    /// With `random`: the same number gives the same order, so pages fit together
+    pub seed: u64,
+    #[serde(skip_serializing)] pub offset: usize,
+    /// At most 500; 60 if left out
+    #[serde(skip_serializing)] #[schema(example = 10)] pub limit: Option<usize>,
+}
+#[derive(Serialize, ToSchema)]
+pub struct Page { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<Card> }
+#[derive(Serialize, ToSchema, Clone)]
+pub struct Ref { pub id: i64, pub name: String }
+#[derive(Serialize, ToSchema, Clone)]
+pub struct Card {
+    pub id: i64, /** The file name if it has no title */ pub title: String, /** As much as is known: 2019, 2019-04 or 2019-04-30 */ #[schema(example = "2019-04-30")] pub date: Option<String>,
+    pub duration: Option<f64>, /** Lines of picture */ #[schema(example = 1080)] pub height: Option<i64>, /** For `/pictures/{hash}` */ pub cover: Option<String>,
+    pub studio: Option<Ref>, pub performers: Vec<Ref>, pub moments: i64, pub has_preview: bool, /** The file isn't there */ pub missing: bool,
+    pub my: Mine,
+}
+/// What is the asking person's own
+#[derive(Serialize, ToSchema, Clone, Default)]
+pub struct Mine { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, pub plays: i64, pub last_played: Option<i64>, pub o: i64, /** Where to go on, in seconds */ pub resume_at: f64 }
+#[derive(Serialize, ToSchema)]
+pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet> }
+#[derive(Serialize, ToSchema)]
+pub struct Facet { pub id: i64, pub name: String, pub count: u64 }
+#[derive(Serialize, ToSchema)]
+pub struct Scene {
+    #[serde(flatten)] pub card: Card,
+    pub code: Option<String>, pub director: Option<String>, pub details: Option<String>, pub organized: bool, pub created_at: i64,
+    pub cast: Vec<Cast>, pub tags: Vec<SceneTag>, pub moments_list: Vec<Moment>, pub links: Vec<String>,
+    /// Where else this scene is known, such as StashDB
+    pub services: Vec<Service>,
+    pub file: Option<File>, /** Address of a sheet of 9 by 9 pictures from the whole video */ pub sprites: Option<String>,
+}
+#[derive(Serialize, ToSchema)]
+pub struct Cast { pub id: i64, pub name: String, pub picture: Option<String>, pub gender: Option<String>, /** When this was made */ pub age: Option<i64> }
+#[derive(Serialize, ToSchema)]
+pub struct SceneTag { pub id: i64, pub name: String, /** The outermost tag above it */ pub group: Option<String>, pub scenes: u64 }
+#[derive(Serialize, ToSchema)]
+pub struct Moment { pub id: i64, pub title: String, pub seconds: f64, pub end_seconds: Option<f64> }
+#[derive(Serialize, ToSchema)]
+pub struct Service { pub service: String, pub id: String }
+#[derive(Serialize, ToSchema)]
+pub struct File { pub path: String, pub size: i64, pub width: Option<i64>, pub height: Option<i64>, pub video_codec: Option<String>, pub audio_codec: Option<String>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64> }
+#[derive(Serialize, ToSchema)]
+pub struct Field { pub field: &'static str, pub label: &'static str, /** `number`, `date`, `text`, `yesno`, or what the ids are of */ pub kind: &'static str, pub ops: Vec<&'static str>, pub sortable: bool }
+
+pub fn fields() -> Vec<Field> {
+    [("title", "Title", "text", true), ("date", "Release date", "date", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
+     ("size", "File size in bytes", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
+     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("id", "Scene", "scenes", false),
+     ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
+        .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
+            "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "text list" => vec!["any", "is_null"],
+            _ if field == "age_at_scene" => vec!["eq", "gt", "gte", "lt", "lte", "between"], _ => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null"],
+        } }).collect()
+}
+
+/// Every word must be the start of some word in the title, names, studio, file or details.
+pub fn words(q: &str) -> String { q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| format!("\"{w}\"*")).collect::<Vec<_>>().join(" ") }
+
+pub type Cache = Mutex<Vec<(String, Arc<Vec<i64>>)>>;
+pub fn ids(a: &App, c: &Connection, who: &Who, q: &SceneQuery) -> Result<Arc<Vec<i64>>> {
+    // Each person has their own, since ratings, plays and libraries differ.
+    let key = format!("{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.id), serde_json::to_string(q)?);
+    { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
+    let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("id", false), s => (s, q.desc) };
+    let mut v = a.index.query(c, &who.viewer, q.filter.as_ref(), &words(&q.q), sort, desc)?;
+    if q.sort == "random" { v.shuffle(&mut rand::rngs::StdRng::seed_from_u64(q.seed)); }
+    let v = Arc::new(v);
+    let mut l = a.cache.lock().unwrap();
+    if l.len() >= 32 { l.remove(0); }
+    l.push((key, v.clone()));
+    Ok(v)
+}
+pub fn page(a: &App, who: &Who, q: &SceneQuery) -> Result<Page> {
+    let limit = q.limit.unwrap_or(60);
+    ensure!(limit <= 500, "limit is at most 500");
+    a.db.read(|c| {
+        let revision = a.revision.load(Relaxed);
+        let all = ids(a, c, who, q)?;
+        let some: Vec<i64> = all.iter().skip(q.offset).take(limit).copied().collect();
+        Ok(Page { total: all.len(), offset: q.offset, revision, items: cards(a, c, who, &some)? })
+    })
+}
+pub fn facets(a: &App, who: &Who, q: &SceneQuery) -> Result<Facets> {
+    a.db.read(|c| {
+        let (total, [tags, performers, studios]) = a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000))?;
+        let f = |l: Vec<index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
+        Ok(Facets { total, tags: f(tags), performers: f(performers), studios: f(studios) })
+    })
+}
+
+/// Cards for these scenes, in this order. The caller has checked that the person may see them.
+pub fn cards(a: &App, c: &Connection, who: &Who, ids: &[i64]) -> Result<Vec<Card>> {
+    let arg = serde_json::to_string(ids)?;
+    let mut people: HashMap<i64, Vec<Ref>> = HashMap::new();
+    let mut q = c.prepare_cached("SELECT x.scene_id,p.id,p.name FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id IN (SELECT value FROM json_each(?1)) ORDER BY p.gender='MALE',p.name")?;
+    let mut rows = q.query([&arg])?;
+    while let Some(r) = rows.next()? { people.entry(r.get(0)?).or_default().push(Ref { id: r.get(1)?, name: r.get(2)? }); }
+    let mut by_id: HashMap<i64, Card> = c.prepare_cached(
+        "SELECT s.id,s.title,s.date,f.duration,f.height,s.cover,t.id,t.name,(SELECT count(*) FROM markers WHERE scene_id=s.id),(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),f.id IS NULL OR f.missing_since IS NOT NULL,f.name,
+            (SELECT rating FROM ratings WHERE person_id=?2 AND kind='scene' AND item=s.id),EXISTS(SELECT 1 FROM favorites WHERE person_id=?2 AND kind='scene' AND item=s.id),
+            (SELECT count(*) FROM history WHERE person_id=?2 AND scene_id=s.id AND what='play'),(SELECT max(at) FROM history WHERE person_id=?2 AND scene_id=s.id AND what='play'),
+            (SELECT count(*) FROM history WHERE person_id=?2 AND scene_id=s.id AND what='o'),coalesce((SELECT resume_at FROM progress WHERE person_id=?2 AND scene_id=s.id),0)
+         FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN studios t ON t.id=s.studio_id WHERE s.id IN (SELECT value FROM json_each(?1))")?
+        .query_map((&arg, who.id), |r| {
+            let (id, name): (i64, Option<String>) = (r.get(0)?, r.get(11)?);
+            let title = r.get::<_, Option<String>>(1)?.or_else(|| name.map(|n| n.rsplit_once('.').map_or(n.clone(), |x| x.0.into()))).unwrap_or_else(|| "Untitled".into());
+            let hash: Option<String> = r.get(9)?;
+            Ok((id, Card { id, title, date: r.get(2)?, duration: r.get(3)?, height: r.get(4)?, cover: r.get(5)?, studio: r.get::<_, Option<i64>>(6)?.map(|i| Ok::<_, rusqlite::Error>(Ref { id: i, name: r.get(7)? })).transpose()?,
+                performers: vec![], moments: r.get(8)?, has_preview: hash.is_some_and(|h| preview_file(a, &h).is_some()), missing: r.get(10)?,
+                my: Mine { rating: r.get(12)?, favorite: r.get(13)?, plays: r.get(14)?, last_played: r.get(15)?, o: r.get(16)?, resume_at: r.get(17)? } }))
+        })?.collect::<rusqlite::Result<_>>()?;
+    Ok(ids.iter().filter_map(|i| { let mut c = by_id.remove(i)?; c.performers = people.remove(i).unwrap_or_default(); Some(c) }).collect())
+}
+
+pub const FILE: &str = "FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE s.id=?1";
+pub const PATH: &str = "r.path||iif(d.path='','','/'||d.path)||'/'||f.name";
+
+pub fn one(a: &App, who: &Who, id: i64) -> Result<Option<Scene>> {
+    if !a.index.can_see(&who.viewer, id) { return Ok(None); }
+    a.db.read(|c| {
+        let Some(card) = cards(a, c, who, &[id])?.pop() else { return Ok(None) };
+        let cast = c.prepare_cached("SELECT p.id,p.name,p.picture,p.gender,p.birthdate FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=?1 ORDER BY p.gender='MALE',p.name")?
+            .query_map([id], |r| { let born: Option<String> = r.get(4)?; Ok(Cast { id: r.get(0)?, name: r.get(1)?, picture: r.get(2)?, gender: r.get(3)?, age: born.zip(card.date.clone()).and_then(|(b, d)| index::age(&b, &d)).map(|a| a as i64) }) })?.collect::<rusqlite::Result<_>>()?;
+        let tags: Vec<Ref> = c.prepare_cached("SELECT t.id,t.name FROM scene_tags x JOIN tags t ON t.id=x.tag_id WHERE x.scene_id=?1 ORDER BY t.name")?.query_map([id], |r| Ok(Ref { id: r.get(0)?, name: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+        let uses = a.index.uses_tags(c, &who.viewer, &tags.iter().map(|t| t.id).collect::<Vec<_>>());
+        let tags = tags.into_iter().zip(uses).map(|(t, (group, scenes))| SceneTag { id: t.id, name: t.name, group, scenes }).collect();
+        let moments_list = c.prepare_cached("SELECT m.id,coalesce(m.title,t.name,''),m.seconds,m.end_seconds FROM markers m LEFT JOIN tags t ON t.id=m.tag_id WHERE m.scene_id=?1 ORDER BY m.seconds")?
+            .query_map([id], |r| Ok(Moment { id: r.get(0)?, title: r.get(1)?, seconds: r.get(2)?, end_seconds: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?;
+        let links = c.prepare_cached("SELECT url FROM links WHERE kind='scene' AND item=?1 ORDER BY position")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let services = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='scene' AND item=?1")?.query_map([id], |r| Ok(Service { service: r.get(0)?, id: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+        let file = c.prepare_cached(&format!("SELECT {PATH},f.size,f.width,f.height,f.video_codec,f.audio_codec,f.frame_rate,f.bit_rate {FILE}"))?
+            .query_row([id], |r| Ok(File { path: r.get(0)?, size: r.get(1)?, width: r.get(2)?, height: r.get(3)?, video_codec: r.get(4)?, audio_codec: r.get(5)?, frame_rate: r.get(6)?, bit_rate: r.get(7)? })).optional()?;
+        let sprites = oshash(c, id)?.and_then(|h| sprite_file(a, &h)).map(|_| format!("/api/v1/scenes/{id}/sprites"));
+        Ok(Some(c.prepare_cached("SELECT code,director,details,organized,created_at FROM scenes WHERE id=?1")?.query_row([id], |r| Ok(Scene { code: r.get(0)?, director: r.get(1)?, details: r.get(2)?, organized: r.get(3)?, created_at: r.get(4)?, card, cast, tags, moments_list, links, services, file, sprites }))?))
+    })
+}
+
+pub fn oshash(c: &Connection, scene: i64) -> Result<Option<String>> {
+    Ok(c.prepare_cached("SELECT p.value FROM scenes s JOIN fingerprints p ON p.file_id=s.file_id AND p.type='oshash' WHERE s.id=?1")?.query_row([scene], |r| r.get(0)).optional()?)
+}
+/// The names of everything Stash has made, listed once in the background.
+pub fn list_made(a: &App) {
+    let Some(g) = &a.config.stash_generated else { return };
+    let all = ["screenshots", "vtt"].iter().filter_map(|f| std::fs::read_dir(g.join(f)).ok()).flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.ends_with(".mp4") || n.ends_with("_sprite.jpg")).collect();
+    let _ = a.made.set(all);
+}
+/// Previews and timeline pictures Stash made earlier, read from where it keeps them.
+fn from_stash(a: &App, hash: &str, folder: &str, end: &str) -> Option<PathBuf> {
+    if !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
+    let name = format!("{hash}{end}");
+    let path = a.config.stash_generated.as_ref()?.join(folder).join(&name);
+    // Asking a network disk about every card in a list is slow, so what is known to be there isn't asked again.
+    let known = a.made.get().is_some_and(|m| m.contains(&name));
+    (known || path.is_file()).then_some(path)
+}
+pub fn preview_file(a: &App, hash: &str) -> Option<PathBuf> { from_stash(a, hash, "screenshots", ".mp4") }
+pub fn sprite_file(a: &App, hash: &str) -> Option<PathBuf> { from_stash(a, hash, "vtt", "_sprite.jpg") }
+
+/// Pictures have no owner of their own: someone sees one if they see something that uses it.
+pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {
+    if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.data.join("pictures"), hash).exists()); }
+    a.db.read(|c| {
+        let mut q = c.prepare_cached("SELECT 'scene',id FROM scenes WHERE cover=?1 UNION ALL SELECT 'performers',id FROM performers WHERE picture=?1 UNION ALL SELECT 'studio',id FROM studios WHERE picture=?1 UNION ALL SELECT 'tags',id FROM tags WHERE picture=?1")?;
+        let used: Vec<(String, i64)> = q.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(used.iter().any(|(kind, id)| if kind == "scene" { a.index.can_see(&who.viewer, *id) } else { a.index.name(c, &who.viewer, kind, *id).is_some() }))
+    })
+}

@@ -1,0 +1,123 @@
+//! The running server: what it keeps in memory, and starting it.
+use crate::{api, auth, db, index::Index, play, problem::Problem, scenes};
+use anyhow::{Context, Result, ensure};
+use axum::Router;
+use axum::extract::Request;
+use axum::http::{HeaderName, HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use tokio::sync::Semaphore;
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub listen: SocketAddr,
+    /// Names this server is reached by, besides plain addresses and localhost.
+    pub hosts: Vec<String>,
+    /// Stash's `generated` folder, to use the previews and timeline pictures it has made. Only read.
+    pub stash_generated: Option<PathBuf>,
+}
+impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None } } }
+
+/// Lets a player have one file, without the player knowing who it is for.
+pub struct Ticket { pub path: PathBuf, pub plan: play::Plan, pub session: Option<Vec<u8>>, pub until: Instant }
+pub struct Play { pub watched: f64, pub counted: bool, pub at: Instant }
+
+pub struct App {
+    pub data: PathBuf,
+    pub config: Config,
+    pub db: db::Db,
+    pub index: Index,
+    pub cache: scenes::Cache,
+    /// Goes up when the library changes.
+    pub revision: AtomicU64,
+    mine: Mutex<HashMap<i64, u64>>,
+    pub sign_in: AtomicBool,
+    pub setup: Mutex<Option<String>>,
+    pub guesses: auth::Guesses,
+    pub passwords: Semaphore,
+    pub tickets: Mutex<HashMap<String, Ticket>>,
+    pub plays: Mutex<HashMap<(i64, i64), Play>>,
+    pub helpers: play::Helpers,
+    pub converting: Arc<Semaphore>,
+    pub drawing: Arc<Semaphore>,
+    pub made: std::sync::OnceLock<std::collections::HashSet<String>>,
+}
+impl App {
+    pub fn open(data: &Path, config: Config, set_up_again: bool) -> Result<Arc<Self>> {
+        let path = data.join("alcova.db");
+        ensure!(path.exists(), "there is no library in {} yet. Move one from Stash first: alcova move-from-stash", data.display());
+        let db = db::Db::open(&path)?;
+        let sign_in: Option<bool> = db.setting("sign_in")?;
+        let setup = (sign_in.is_none() || set_up_again).then(auth::secret);
+        let index = Index::default();
+        index.load(&db)?;
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        // Until it is set up nobody gets in, so sign-in counts as on.
+        Ok(Arc::new(Self { data: data.into(), config, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default() }))
+    }
+    pub fn mine_revision(&self, person: i64) -> u64 { self.mine.lock().unwrap().get(&person).copied().unwrap_or(0) }
+    pub fn changed_mine(&self, person: i64, scene: i64) -> Result<()> {
+        self.index.changed_mine(&self.db, person, scene)?;
+        *self.mine.lock().unwrap().entry(person).or_default() += 1;
+        Ok(())
+    }
+}
+
+pub fn description() -> String { serde_json::to_string_pretty(&api::routes().1).unwrap() }
+
+pub fn router(app: Arc<App>) -> Router {
+    let (api, description) = api::routes();
+    let text: Arc<str> = serde_json::to_string(&description).unwrap().into();
+    api.route("/api/v1/openapi.json", axum::routing::get(move || async move { ([(header::CONTENT_TYPE, "application/json")], text.to_string()) }))
+        .fallback(web)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), auth::gate))
+        .layer(axum::middleware::map_response(|mut r: Response| async move {
+            for (k, v) in [(header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "no-referrer"), (header::X_FRAME_OPTIONS, "DENY"), (HeaderName::from_static("cross-origin-resource-policy"), "same-origin")] { r.headers_mut().insert(k, HeaderValue::from_static(v)); }
+            r
+        }))
+        .with_state(app)
+}
+
+#[derive(rust_embed::RustEmbed)]
+#[folder = "web/dist"]
+#[allow_missing = true]
+struct Web;
+async fn web(req: Request) -> Response {
+    let path = req.uri().path().trim_start_matches('/');
+    if path.starts_with("api/v1") { return Problem::not_found().into_response(); }
+    let name = match path { "api" | "api/" => "api.html", p if Web::get(p).is_some() => p, _ => "index.html" };
+    let Some(f) = Web::get(name) else { return "The web app isn't built: run `npm ci && npm run build` in server/web, then build the server again.".into_response() };
+    let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
+    // Nothing is ever loaded from or sent to another site.
+    let rules = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
+}
+
+pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
+    tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
+    let file = data.join("config.toml");
+    let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => toml::from_str(&t).with_context(|| format!("reading {}", file.display()))?, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
+    if let Some(l) = listen { config.listen = l; }
+    let t = Instant::now();
+    let app = App::open(data, config, set_up_again)?;
+    tokio::runtime::Runtime::new()?.block_on(async move {
+        let l = tokio::net::TcpListener::bind(app.config.listen).await.with_context(|| format!("listening on {}", app.config.listen))?;
+        app.helpers.refill();
+        let a = app.clone();
+        std::thread::spawn(move || scenes::list_made(&a));
+        let at = l.local_addr()?;
+        println!("Alcova is ready after {:.1} s on port {}", t.elapsed().as_secs_f32(), at.port());
+        if let Some(code) = app.setup.lock().unwrap().as_ref() { println!("Set it up by opening http://{}/#/setup/{code}", if at.ip().is_unspecified() { format!("localhost:{}", at.port()) } else { at.to_string() }); }
+        if !app.sign_in.load(Relaxed) && !at.ip().is_loopback() { println!("Signing in is off: everyone who can reach this address can use it."); }
+        axum::serve(l, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+        Ok(())
+    })
+}
