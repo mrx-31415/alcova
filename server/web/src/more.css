@@ -10,3 +10,4 @@
 /* Safari counts the text of the unseen menu over the icon as part of the page's width. */
 @media(max-width:760px){.head .sel{overflow:hidden}}
 .mkkey select{appearance:none;background:var(--up);color:var(--ink);border:0;border-radius:12px;padding:0 14px}
+.snav .about{color:var(--dim);font-size:13.5px;line-height:1.5;padding:18px 12px}.snav .about a{display:inline;padding:0;min-height:0;font-size:inherit;color:inherit;text-decoration:underline}

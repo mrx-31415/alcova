@@ -18,7 +18,6 @@ dense and lacks much a product needs. Start version 1 from the design and take p
 | `src/api.rs` | HTTP API, one shared token | Redesign: described API, real sign-in |
 | `web/` | Grid, filters, bulk edits, panels | Rebuild on a proper design; keep the grid's approach |
 | `extension/` | Scrapers by clicking | Keep `core.js`; connect it to the server |
-| `compat/scraperd/` | Stash's scraper engine in a box (AGPL) | Optional plugin |
 
 **Known gaps:** no migrations, users or HTTPS; the token travels over plain HTTP; covers made by older
 plugin settings aren't cleaned up; no Shift-click selection; the filters and the edit bar take too much

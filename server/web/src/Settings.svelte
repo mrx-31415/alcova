@@ -16,7 +16,7 @@
 {#snippet pick(label: string, opts: string[][], now: string, set: (v: string) => void)}<div class="set1" class:tall={opts.length > 2}><div><h3>{label}</h3></div><div class="seg" role="group" aria-label={label}>{#each opts as [v, t] (v)}<button aria-pressed={v === now} onclick={() => set(v)}>{t}</button>{/each}</div></div>{/snippet}
 <div class="settings" class:in={!!app.path[1]}>
   <div class="head">{#if app.path[1]}<a class="sback" href="#/settings" aria-label="All settings"><Icon name="back" /></a>{/if}<h1>Settings</h1></div>
-  <nav class="snav" aria-label="Settings">{#each shown as [p, l] (p)}<div><h4>{p}</h4>{#each l as [id, t] (id)}<a href="#/settings/{id}" aria-current={id === here ? 'page' : undefined}>{t}</a>{/each}</div>{/each}</nav>
+  <nav class="snav" aria-label="Settings">{#each shown as [p, l] (p)}<div><h4>{p}</h4>{#each l as [id, t] (id)}<a href="#/settings/{id}" aria-current={id === here ? 'page' : undefined}>{t}</a>{/each}</div>{/each}<p class="about">Alcova {app.status?.version}<br /><a href="https://github.com/mrx-31415/alcova" target="_blank" rel="noreferrer noopener">Source code, free under the AGPL</a></p></nav>
   <div class="sbody"><section>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
     {#if here === 'look'}<h2>Look</h2><div class="sets">{@render pick('Colours', [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']], device.mode, v => device.set('mode', v))}{@render flip('Play previews under the mouse', '', device.previews, v => device.set('previews', v))}</div>

@@ -37,15 +37,16 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with: { name: what-the-browsers-saw, path: "server/web/playwright-report\nserver/web/test-results", retention-days: 7, if-no-files-found: ignore }
-  image:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  linux:
+    # Both kinds of processor for a release, which is checked by hand or by release.yml; one for every other change.
+    strategy: { fail-fast: false, matrix: { on: "${{ fromJSON(github.event_name == 'workflow_dispatch' && '[\"ubuntu-latest\",\"ubuntu-24.04-arm\"]' || '[\"ubuntu-latest\"]') }}" } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg >/dev/null
-      - run: docker build -t alcova:check . && scripts/image-check.sh alcova:check
+      - uses: ./.github/actions/linux
   merge:
-    needs: [title, check, image]
+    needs: [title, check, linux]
     if: >-
       github.event_name == 'pull_request' && !github.event.pull_request.draft
       && github.event.pull_request.head.repo.full_name == github.repository

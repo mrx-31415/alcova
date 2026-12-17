@@ -95,7 +95,7 @@ Other single files: 3.0 s (720p HEVC), 3.7 s (1080p), 6.5 s (4K).
 
 ## 5. Community scrapers
 
-104 scrapers ran in both Stash and an isolated helper (`compat/scraperd`) built around Stash's engine.
+104 scrapers ran in both Stash and an isolated helper (`compat/scraperd`, since removed; see the tag `prototype-and-design`) built around Stash's engine.
 
 | | Same data | Nothing from either | Different |
 |---|---|---|---|
@@ -109,7 +109,7 @@ Other single files: 3.0 s (720p HEVC), 3.7 s (1080p), 6.5 s (4K).
 - **Safety:** a hostile scraper could first read another scraper's settings and plant files there.
   Landlock closed that. After it, none of the attempts to reach files, the home network or the host worked.
 - Some sites refuse any server. That isn't solvable reliably, and led to the browser extension.
-- **Licence:** the helper contains Stash's engine and is therefore AGPL-3.0. Keep it separate.
+- **Licence:** the helper contains Stash's engine and is therefore AGPL-3.0.
 - Not tested: scraping from a scene's existing details, sites with a login. About a dozen scrapers call
   Stash's own API and would need an imitation of it.
 

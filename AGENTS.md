@@ -13,7 +13,7 @@ when something here stops being true.**
 | `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
 | `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn |
 | `docs/` | `decisions.md` what was decided and why, `v1/` database and API, `findings.md` measurements |
-| `src/`, `web/`, `sdk/`, `examples/`, `compat/`, `extension/` | The finished prototype. A source of parts; not maintained, not tested on pull requests |
+| `src/`, `web/`, `sdk/`, `examples/`, `extension/` | The finished prototype. A source of parts; not maintained, not tested on pull requests |
 | `experiments/10-look/` | The agreed design, as a working mockup. New screens follow it |
 
 ## Commands
@@ -46,6 +46,7 @@ Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-d
 - What someone can't see doesn't exist: 404, and no count includes it. `my.` fields always mean the person asking.
 - Nothing blinks: old results stay until the new ones are here.
 - Lists answer in a few milliseconds with 25,000 scenes. Measure when touching `index.rs` or `scenes.rs`.
+- It has to keep working on Windows, Mac and Linux, and on arm64. What only one system has gets a place of its own.
 - Text in the interface is plain and short. Comments say why, not what.
 - **Never commit anything from a real library:** no names, titles, pictures, paths, addresses or keys, also not in commit
   messages or pull requests. `data/` is ignored for that reason.
@@ -56,4 +57,5 @@ Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-d
    perf: build: ci: chore:`. `!` after the word marks a change that breaks something.
 3. When every check passes it is **merged automatically**. Make it a draft, or add the label `hold`, to prevent that.
 4. release-please keeps a pull request open with the next version and its changes. Merging that one makes the release
-   and puts its image at `ghcr.io/mrx-31415/alcova`. `scripts/image-check.sh IMAGE` tries an image on the made-up library.
+   with the programs for Linux (Intel/AMD and arm64) and the image `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
+   built by `scripts/ffmpeg.sh`. `docker build -t alcova:try . && scripts/image-check.sh alcova:try` does the same here.

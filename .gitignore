@@ -4,6 +4,5 @@ node_modules
 /web/dist
 /server/web/dist
 /.ffmpeg-dev
-/compat/scraperd/scraperd
 __pycache__
 /extension/companion.xpi

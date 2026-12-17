@@ -4,7 +4,8 @@
     "title": "Alcova",
     "description": "Everything Alcova's own pages do goes through this API, so scripts and other apps can do the same.\n\n**Trying it here** uses your own sign-in, on your own library. Requests that change something really change it.\n\n**From a script**, make a key under *Me* (`POST /me/keys`) and send it as `Authorization: Bearer alc_…`. A key with the scope `read` can't change anything.",
     "license": {
-      "name": ""
+      "name": "AGPL-3.0-or-later",
+      "identifier": "AGPL-3.0-or-later"
     },
     "version": "0.0.0"
   },

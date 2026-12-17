@@ -3,6 +3,8 @@
 What the tests and discussions settled, and why. Change them when there's a reason, but know the reason.
 
 ## Foundation
+- **Licence:** AGPL-3.0-or-later. Version 1 has no code from Stash.
+- **One file that needs nothing installed**, for every common system, with ffmpeg inside. Docker is a choice, not a must.
 - **Rust server, SQLite only, one HTTP API, Svelte UI.** Design mattered more than language: most gains
   came from asking in parallel, answering from memory and sending less. Postgres was rejected because
   it doubles queries, search and migrations for a single-household app.
@@ -44,7 +46,7 @@ What the tests and discussions settled, and why. Change them when there's a reas
 
 ## Metadata
 - **Our own scrapers are data made by clicking**, never code from someone else.
-- The old community scrapers stay an optional, removable plugin, partly because of their licence.
+- The old community scrapers aren't supported. Details come from stash-boxes and from our own scrapers.
 - **What can be worked out isn't tagged.** Age and body groups come from the performer's own facts. The tags a
   Stash plugin made for that are left behind in the move: they were partly out of date, and most performers
   ended up as "medium".

@@ -37,7 +37,8 @@ target/release/alcova --data data/v1 serve
 `data/v1/config.toml` can hold `listen = "0.0.0.0:8600"` to reach it from other devices, `hosts = ["alcova.example.org"]` for
 names it is reached by, and `stash_generated = "/path/to/generated"` to show the previews Stash made. They are only read.
 
-Or with the image of a release, which has everything in it:
+Each [release](https://github.com/mrx-31415/alcova/releases) has the program for Linux, for Intel/AMD and arm64, as one file that needs
+nothing else installed. There is also an image:
 
 ```sh
 docker run -d --name alcova -p 8600:8600 --user 1000:1000 -v /srv/alcova:/data -v /mnt/videos:/mnt/videos:ro ghcr.io/mrx-31415/alcova
@@ -85,13 +86,6 @@ target/release/alcova-prototype serve                            # prints a link
 Editing text fields, reviewing unsure matches, performer pages, per-plugin tokens and schedules, showing sprites in the player,
 submitting fingerprints, users, images and galleries, a described API.
 
-## Stash scrapers
-
-`compat/scraperd` runs Stash's own scraper engine (pinned to v0.32.1) as a helper process: JSON lines in, JSON lines out.
-It is not connected to the server yet. Build it with `CGO_ENABLED=0 go build -o scraperd .`, then build the image from the `Dockerfile`.
-Scripts run under Landlock and see only their own folder and the libraries they declare. The container has no network except
-through `egress.py`, which refuses private addresses. The engine is AGPL-3.0, so the helper is too.
-
 ## Browser extension
 
 `extension/` makes scrapers by clicking. Press the toolbar button, choose a field and click it on the page; each click is kept as several
@@ -116,3 +110,7 @@ and the app draws it. `examples/plugins/` has four, one of which misbehaves on p
 
 Plugins run apart from the server with a memory limit and are started again when they fail. That
 contains mistakes, not bad intentions: there is no sandbox yet.
+
+## Licence
+
+[AGPL-3.0-or-later](LICENSE). [What else is inside](THIRD-PARTY.md).

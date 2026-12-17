@@ -1,0 +1,23 @@
+# Builds the program and its image for the kind of processor this runs on, and tries them. Leaves the image `alcova:built`
+# and the file `alcova` behind.
+name: Linux program and image
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        load: true
+        tags: alcova:built
+        labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+        # ffmpeg takes minutes and rarely changes.
+        cache-from: type=gha,scope=${{ runner.arch }}
+        cache-to: type=gha,mode=max,scope=${{ runner.arch }}
+    - shell: bash
+      run: |
+        command -v ffmpeg >/dev/null || { sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg >/dev/null; }
+        scripts/image-check.sh alcova:built
+        id=$(docker create alcova:built) && docker cp -q "$id:/usr/local/bin/alcova" alcova && docker rm "$id" >/dev/null
+        # Straight on this machine too, which isn't the system it was built on.
+        ./alcova --version

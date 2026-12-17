@@ -17,21 +17,30 @@ jobs:
       - if: steps.release.outputs.pr
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BRANCH: "${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}" }
         run: gh workflow run check.yml --ref "$BRANCH"
-  # The image of a release, at ghcr.io. It is only sent there after it has been tried.
-  image:
+  # Everything below is sent only after it has been tried.
+  linux:
     needs: release
     if: needs.release.outputs.made == 'true'
-    runs-on: ubuntu-latest
-    permissions: { contents: read, packages: write }
-    env: { IMAGE: "ghcr.io/${{ github.repository }}", VERSION: "${{ needs.release.outputs.version }}" }
+    strategy: { matrix: { include: [{ on: ubuntu-latest, arch: amd64 }, { on: ubuntu-24.04-arm, arch: arm64 }] } }
+    runs-on: ${{ matrix.on }}
+    permissions: { contents: write, packages: write }
+    env: { IMAGE: "ghcr.io/${{ github.repository }}:${{ needs.release.outputs.version }}-${{ matrix.arch }}", NAME: "alcova-${{ needs.release.outputs.version }}-linux-${{ matrix.arch }}", GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: "${{ needs.release.outputs.tag }}" }
-      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg >/dev/null
+      - uses: ./.github/actions/linux
       - run: |
-          docker build -t "$IMAGE:$VERSION" -t "$IMAGE:latest" --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" .
-          scripts/image-check.sh "$IMAGE:$VERSION"
-      - env: { TOKEN: "${{ github.token }}" }
-        run: |
+          mkdir "$NAME" && mv alcova LICENSE THIRD-PARTY.md "$NAME/" && tar -czf "$NAME.tar.gz" "$NAME" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
+          gh release upload "${{ needs.release.outputs.tag }}" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag alcova:built "$IMAGE" && docker push -q "$IMAGE"
+  # One name for both images; Docker takes the one that fits.
+  image:
+    needs: [release, linux]
+    runs-on: ubuntu-latest
+    permissions: { packages: write }
+    env: { IMAGE: "ghcr.io/${{ github.repository }}", VERSION: "${{ needs.release.outputs.version }}", TOKEN: "${{ github.token }}" }
+    steps:
+      - run: |
           echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push -q "$IMAGE:$VERSION" && docker push -q "$IMAGE:latest"
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"

@@ -6,6 +6,9 @@
 !src
 !csrc
 !server
+!scripts/ffmpeg.sh
+!LICENSE
+!THIRD-PARTY.md
 server/web/node_modules
 server/web/dist
 server/web/test-*
