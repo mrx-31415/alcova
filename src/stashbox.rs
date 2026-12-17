@@ -47,24 +47,47 @@ impl StashBox {
     }
 }
 
-/// How sure we are that `found` is our file. An exact file hash settles it. A phash also has to be
-/// close and the running time has to agree, since compilations and trailers share frames.
-pub fn judge(oshash: Option<&str>, phash: Option<i64>, duration: Option<f64>, found: &Value) -> (bool, String) {
-    let (mut best, mut exact) = (u32::MAX, false);
-    for f in found["fingerprints"].as_array().into_iter().flatten() {
-        let hash = f["hash"].as_str().unwrap_or("");
+/// How strongly a service's scene is tied to our file. The order matters: only the strongest are compared.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Evidence { None, Pictures, File }
+
+/// The oshash only covers the ends of a file, so it also needs the same length. Similar pictures need a
+/// length within 5 seconds, both where the phash was reported and on the scene itself: people have reported
+/// fingerprints for the wrong scene. (The limits are those of Stash's tagger and the Scene Import plugin.)
+pub fn evidence(oshash: Option<&str>, phash: Option<i64>, duration: Option<f64>, found: &Value) -> Evidence {
+    let apart = |v: &Value| match (duration, v.as_f64()) { (Some(a), Some(b)) if a > 0.0 && b > 0.0 => Some((a - b).abs()), _ => None };
+    let elsewhere = apart(&found["duration"]).is_some_and(|d| d > 5.0);
+    found["fingerprints"].as_array().into_iter().flatten().map(|f| {
+        let (hash, off) = (f["hash"].as_str().unwrap_or(""), apart(&f["duration"]).unwrap_or(f64::INFINITY));
         match f["algorithm"].as_str() {
-            Some("OSHASH") => exact |= oshash == Some(hash),
-            Some("PHASH") => if let (Some(p), Ok(h)) = (phash, u64::from_str_radix(hash, 16)) {
-                let close = match (duration, f["duration"].as_f64()) { (Some(a), Some(b)) => (a - b).abs() <= (a * 0.02).max(5.0), _ => false };
-                if close { best = best.min((p as u64 ^ h).count_ones()); }
+            Some("OSHASH") if off <= 1.0 && oshash.is_some_and(|o| o.eq_ignore_ascii_case(hash)) => Evidence::File,
+            Some("PHASH") if off <= 5.0 && !elsewhere => match (phash, u64::from_str_radix(hash, 16)) {
+                (Some(p), Ok(h)) if (p as u64 ^ h).count_ones() <= 8 => Evidence::Pictures,
+                _ => Evidence::None,
             },
-            _ => {}
+            _ => Evidence::None,
         }
+    }).max().unwrap_or(Evidence::None)
+}
+
+/// The scene this file certainly is, or why a person has to look. How many people reported a fingerprint
+/// doesn't settle a tie.
+pub fn choose<'a>(oshash: Option<&str>, phash: Option<i64>, duration: Option<f64>, found: &'a [Value]) -> std::result::Result<(&'a Value, &'static str), String> {
+    // A service may answer with the same scene more than once, each with some of its fingerprints.
+    let mut by_id: std::collections::BTreeMap<&str, (usize, Evidence)> = Default::default();
+    for (i, c) in found.iter().enumerate() {
+        let Some(id) = c["id"].as_str() else { continue };
+        let e = evidence(oshash, phash, duration, c);
+        by_id.entry(id).and_modify(|b| b.1 = b.1.max(e)).or_insert((i, e));
     }
-    if exact { return (true, "file hash".into()); }
-    if best == u32::MAX { return (false, "no fingerprint with a similar running time".into()); }
-    (best <= 4, format!("phash distance {best}"))
+    let best = by_id.values().map(|b| b.1).max().unwrap_or(Evidence::None);
+    let top: Vec<usize> = by_id.values().filter(|b| b.1 == best).map(|b| b.0).collect();
+    match (best, top.as_slice()) {
+        (Evidence::None, _) => Err("nothing with the same file or similar pictures and length".into()),
+        (Evidence::File, [i]) => Ok((&found[*i], "same file and length")),
+        (Evidence::Pictures, [i]) => Ok((&found[*i], "similar pictures, same length")),
+        (_, many) => Err(format!("{} scenes match equally well", many.len())),
+    }
 }
 
 /// Works through everything pending, in batches. Files arriving while a request is under way end up
@@ -84,17 +107,15 @@ pub fn lookup(app: &App, ctx: &Ctx) -> Result<String> {
         ctx.step("stashdb request", rows.len() as i64, || b.find(&json!(prints))).and_then(|found| {
             ensure!(found.len() == rows.len(), "the stash-box answered for {} scenes instead of {}", found.len(), rows.len());
             for ((scene, oshash, phash, duration), candidates) in rows.iter().zip(&found) {
-                let judged: Vec<_> = candidates.iter().map(|c| (judge(oshash.as_deref(), *phash, *duration, c), c)).collect();
-                let sure: Vec<_> = judged.iter().filter(|j| j.0.0).collect();
-                match sure.as_slice() {
-                    [(why, m)] => {
+                match choose(oshash.as_deref(), *phash, *duration, candidates) {
+                    Ok((m, why)) => {
                         // The picture first, outside the transaction; a failed download isn't worth losing the match.
                         let cover = ctx.step("cover download", *scene, || fetch_cover(app, b, m)).unwrap_or_else(|e| { tracing::warn!("cover for scene {scene}: {e:#}"); None });
-                        ctx.step("apply match", *scene, || app.db.write(|c| apply(c, &b.endpoint, *scene, m, &why.1, cover.as_deref(), &app.config.performer_genders)))?;
+                        ctx.step("apply match", *scene, || app.db.write(|c| apply(c, &b.endpoint, *scene, m, why, cover.as_deref(), &app.config.performer_genders)))?;
                         if cover.is_some() { app.queue.enqueue(&crate::media::thumb_job(*scene, NORMAL + 10))?; }
                     }
-                    _ => {
-                        let (state, note) = if candidates.is_empty() { ("none", String::new()) } else if sure.len() > 1 { ("unsure", format!("{} scenes match equally well", sure.len())) } else { ("unsure", judged[0].0.1.clone()) };
+                    Err(why) => {
+                        let (state, note) = if candidates.is_empty() { ("none", String::new()) } else { ("unsure", why) };
                         let id = candidates.first().and_then(|c| c["id"].as_str());
                         app.db.write(|c| 
                             // If the phash arrived while we were asking without it, stay pending and ask again.
@@ -131,6 +152,8 @@ fn resolve(c: &Connection, kind: &str, endpoint: &str, v: &Value, create: bool) 
     if let Some(id) = c.prepare_cached(&format!("SELECT local_id FROM external_ids JOIN {table} ON id=local_id WHERE kind=?1 AND endpoint=?2 AND ext_id=?3"))?.query_row([kind, endpoint, ext], |r| r.get(0)).optional()? {
         return Ok(Some(id));
     }
+    // Many people share a first name, so one alone says nothing: a person has to choose.
+    if kind == "performer" && v["disambiguation"].as_str().unwrap_or("").is_empty() && !name.contains(char::is_whitespace) { return Ok(None); }
     // A namesake already tied to another record on this site is somebody else.
     let mut same: Vec<i64> = c.prepare_cached(&format!("SELECT id FROM {table} t WHERE name=?1 COLLATE NOCASE AND NOT EXISTS(SELECT 1 FROM external_ids WHERE kind=?2 AND endpoint=?3 AND local_id=t.id)"))?
         .query_map([name, kind, endpoint], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -153,6 +176,12 @@ fn resolve(c: &Connection, kind: &str, endpoint: &str, v: &Value, create: bool) 
 }
 
 fn apply(c: &Connection, endpoint: &str, scene: i64, m: &Value, why: &str, cover: Option<&str>, genders: &[String]) -> Result<()> {
+    let ext = m["id"].as_str().unwrap_or("");
+    // Already tied to another scene there: one of the two is wrong, and only a person can tell which.
+    if c.prepare("SELECT 1 FROM external_ids WHERE kind='scene' AND endpoint=?1 AND local_id=?2 AND ext_id<>?3")?.exists(params![endpoint, scene, ext])? {
+        c.execute("UPDATE lookups SET state='unsure',ext_id=?2,note='already linked to another scene',at=?3 WHERE scene_id=?1", params![scene, ext, now()])?;
+        return refresh_scene(c, scene);
+    }
     let source = |field: &str| -> Result<()> { c.execute("INSERT OR REPLACE INTO scene_sources VALUES(?1,?2,?3)", params![scene, field, endpoint])?; Ok(()) };
     let studio = if m["studio"].is_object() { resolve(c, "studio", endpoint, &m["studio"], true)? } else { None };
     for (field, value) in [("title", m["title"].as_str()), ("date", m["date"].as_str()), ("cover", cover)] {
@@ -161,10 +190,11 @@ fn apply(c: &Connection, endpoint: &str, scene: i64, m: &Value, why: &str, cover
     if let Some(s) = studio && c.execute("UPDATE scenes SET studio_id=?2 WHERE id=?1 AND studio_id IS NULL", [scene, s])? > 0 { source("studio")?; }
     if let Some(d) = m["details"].as_str().filter(|d| !d.is_empty()) && c.execute("INSERT OR IGNORE INTO scene_details VALUES(?1,?2)", params![scene, d])? > 0 { source("details")?; }
     let empty = |table: &str| -> Result<bool> { Ok(!c.prepare(&format!("SELECT 1 FROM {table} WHERE scene_id=?1"))?.exists([scene])?) };
+    let mut unnamed = 0;
     if empty("scene_performers")? {
         for p in m["performers"].as_array().into_iter().flatten() {
             if !genders.is_empty() && !genders.iter().any(|g| p["performer"]["gender"] == g.as_str()) { continue; }
-            if let Some(id) = resolve(c, "performer", endpoint, &p["performer"], true)? { c.execute("INSERT OR IGNORE INTO scene_performers VALUES(?1,?2)", [scene, id])?; source("performers")?; }
+            if let Some(id) = resolve(c, "performer", endpoint, &p["performer"], true)? { c.execute("INSERT OR IGNORE INTO scene_performers VALUES(?1,?2)", [scene, id])?; source("performers")?; } else { unnamed += 1; }
         }
     }
     let mut unknown = 0;
@@ -174,8 +204,9 @@ fn apply(c: &Connection, endpoint: &str, scene: i64, m: &Value, why: &str, cover
             match resolve(c, "tag", endpoint, t, false)? { Some(id) => { c.execute("INSERT OR IGNORE INTO scene_tags VALUES(?1,?2)", [scene, id])?; source("tags")?; } None => unknown += 1 }
         }
     }
-    let note = if unknown > 0 { format!("{why}; {unknown} tags not in this library") } else { why.into() };
-    let ext = m["id"].as_str().unwrap_or("");
+    let mut note = why.to_string();
+    if unknown > 0 { note += &format!("; {unknown} tags not in this library"); }
+    if unnamed > 0 { note += &format!("; {unnamed} performers to choose"); }
     c.execute("INSERT OR IGNORE INTO external_ids VALUES('scene',?1,?2,?3)", params![endpoint, ext, scene])?;
     c.execute("UPDATE lookups SET state='matched',ext_id=?2,note=?3,at=?4 WHERE scene_id=?1", params![scene, ext, note, now()])?;
     refresh_scene(c, scene)
@@ -191,13 +222,47 @@ mod tests {
             "fingerprints": [{"algorithm": "PHASH", "hash": "ff", "duration": 600}, {"algorithm": "OSHASH", "hash": "abc", "duration": 10}]})
     }
 
+    fn scene(id: &str, length: Option<f64>, prints: &[(&str, &str, f64)]) -> Value {
+        json!({"id": id, "duration": length, "fingerprints": prints.iter().map(|(a, h, d)| json!({"algorithm": a, "hash": h, "duration": d})).collect::<Vec<_>>()})
+    }
+
     #[test]
-    fn certainty() {
-        let j = |o: Option<&str>, p: Option<i64>, d: f64| judge(o, p, Some(d), &found()).0;
-        assert!(j(Some("abc"), None, 99.0));
-        assert!(j(None, Some(0xfe), 604.0));
-        assert!(!j(None, Some(0xff), 700.0), "same pictures, different length");
-        assert!(!j(None, Some(0), 600.0));
+    fn only_the_strongest_evidence_is_compared() {
+        // Our file: oshash abc, phash a82d0d837f7984dc, 2014 seconds.
+        let pick = |found: &[Value]| choose(Some("abc"), Some(0xa82d0d837f7984dc_u64 as i64), Some(2014.07), found).map(|(m, _)| m["id"].as_str().unwrap().to_string()).map_err(|_| ());
+        let file = scene("file", None, &[("OSHASH", "ABC", 2014.0)]);
+        let pictures = scene("pictures", Some(2014.0), &[("PHASH", "a82d0d837f7984de", 2015.0)]);
+        assert_eq!(pick(&[pictures.clone(), file.clone()]), Ok("file".into()));
+        assert_eq!(pick(&[scene("other", None, &[("OSHASH", "abc", 2300.0)]), pictures.clone()]), Ok("pictures".into()), "a file hash needs the same length");
+        assert_eq!(pick(&[file.clone(), scene("twin", None, &[("OSHASH", "abc", 2014.0)])]), Err(()), "equally strong");
+        assert_eq!(pick(&[pictures.clone(), scene("long", None, &[("PHASH", "a82d0d837f7984dc", 2230.0)])]), Ok("pictures".into()));
+        assert_eq!(pick(&[scene("far", None, &[("PHASH", "57d2f27c80867b23", 2014.0)])]), Err(()), "different pictures");
+        assert_eq!(pick(&[scene("stray", Some(1696.0), &[("PHASH", "a82d0d837f7984dc", 2014.0)]), pictures.clone()]), Ok("pictures".into()), "reported for the wrong scene");
+        let popular = scene("popular", None, &[("PHASH", "a82d0d837f7984dc", 2014.0); 19]);
+        assert_eq!(pick(&[popular, pictures.clone()]), Err(()), "many reports don't settle it");
+        assert_eq!(pick(&[file.clone(), scene("file", None, &[]), pictures]), Ok("file".into()), "the same scene twice");
+        assert_eq!(pick(&[]), Err(()));
+        assert_eq!(choose(Some("abc"), None, None, &[file]).ok(), None, "a length we don't know");
+    }
+
+    #[test]
+    fn unclear_people_and_links_wait_for_a_person() {
+        let t = tempfile::tempdir().unwrap();
+        let db = crate::db::Db::open(&t.path().join("b.db")).unwrap();
+        db.write(|c| {
+            c.execute_batch("INSERT INTO scenes(id,created_at) VALUES(1,1),(2,1); INSERT INTO lookups VALUES(1,'pending',NULL,NULL,0),(2,'pending',NULL,NULL,0);
+                INSERT INTO performers(id,name) VALUES(5,'Anna'); INSERT INTO external_ids VALUES('scene','e','another',2);")?;
+            let mut m = found();
+            m["performers"] = json!([{"performer": {"id": "p1", "name": "Anna", "gender": "FEMALE"}}, {"performer": {"id": "p2", "name": "Anna", "disambiguation": "the other", "gender": "FEMALE"}}]);
+            m["performers"][1]["performer"]["name"] = json!("Bella");
+            apply(c, "e", 1, &m, "x", None, &[])?;
+            apply(c, "e", 2, &m, "x", None, &[])?;
+            let one = |q: &str| c.query_row(q, [], |r| r.get::<_, String>(0)).unwrap();
+            assert_eq!(one("SELECT group_concat(name) FROM performers JOIN scene_performers ON performer_id=id"), "Bella");
+            assert!(one("SELECT note FROM lookups WHERE scene_id=1").ends_with("1 performers to choose"));
+            assert_eq!(one("SELECT state||ifnull((SELECT title FROM scenes WHERE id=2),'') FROM lookups WHERE scene_id=2"), "unsure");
+            Ok(())
+        }).unwrap();
     }
 
     #[test]

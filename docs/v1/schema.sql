@@ -202,6 +202,13 @@ CREATE TABLE matches (                             -- found, but not certain eno
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','applied','refused')), at INTEGER NOT NULL,
   UNIQUE (kind, item, service, external_id)
 ) STRICT;
+-- What many changes at once replaced, so a run can be undone.
+CREATE TABLE runs (id INTEGER PRIMARY KEY, person_id INTEGER REFERENCES people ON DELETE SET NULL, what TEXT NOT NULL, at INTEGER NOT NULL, undone_at INTEGER) STRICT;
+CREATE TABLE changes (
+  run_id INTEGER NOT NULL REFERENCES runs ON DELETE CASCADE, kind TEXT NOT NULL, item INTEGER NOT NULL, field TEXT NOT NULL,
+  before TEXT, before_source TEXT, after TEXT,     -- values as JSON
+  PRIMARY KEY (run_id, kind, item, field)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE plugins (
   id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
   settings TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings)),

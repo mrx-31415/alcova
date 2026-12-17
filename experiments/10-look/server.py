@@ -133,14 +133,16 @@ HAS={p for v in PARENTS.values() for p in v}
 TAGLIST=tag_list(); WIDE_N={t['id']:t['scenes'] for t in TAGLIST}; NAMES=[(k,i,n,p,WIDE_N.get(i,c) if k=='tags' else c,l,a) for k,i,n,p,c,l,a in everything()]
 # Examples for filling in details. They come from the library, as if a service had answered with them.
 COUNT=collections.Counter(p for ps in PEOPLE.values() for p in ps)
+HELD={p['id'] for p in ALL if COUNT[p['id']]<2 and p['birthdate'] and p['measurements'] and p['pic'] and p['gender']!='MALE'}
 def scene_fields(i):
     s=db('select id,title,code,date,details,studio_id from scenes where id=?',i)[0]; x=scene(i)
-    return {'title':s['title'],'studio':{'id':s['studio_id'],'name':SNAME[s['studio_id']]} if s['studio_id'] else None,'date':s['date'],'performers':[{'id':p['id'],'name':p['name'],'pic':p['pic'],'fresh':COUNT[p['id']]<2} for p in x['performers']],'tags':[{'id':t['id'],'name':t['name']} for t in x['tags']],'details':s['details'],'code':s['code'],'urls':x['urls'],'cover':i}
+    return {'title':s['title'],'studio':{'id':s['studio_id'],'name':SNAME[s['studio_id']]} if s['studio_id'] else None,'date':s['date'],'performers':[{'id':p['id'],'name':p['name'],'pic':p['pic'],**({'fresh':True,'d':person_fields(p['id'])} if p['id'] in HELD else {})} for p in x['performers']],'tags':[{'id':t['id'],'name':t['name']} for t in x['tags']],'details':s['details'],'code':s['code'],'urls':x['urls'],'cover':i}
 def person_fields(i):
     p=performer(i); return {k:p[k] for k in('name','aliases','birthdate','country','height','measurements','type','hair_color','eye_color','tattoos','piercings','details','urls')}|{'photo':p['pic']}
-def found(f,why='Same file',sure=True): return {'source':'StashDB','why':why,'sure':sure,'fields':f}
+def near_of(i): return [s for s in SCENE if s!=i and SCENE[s]['date'] and SCENE[s]['studio_id']==SCENE[i]['studio_id'] and set(PEOPLE.get(s,()))&set(PEOPLE[i])]
+def found(f,why='same file and length',sure=True): return {'source':'StashDB','why':why,'sure':sure,'fields':f}
 def draft(kind,i,q):
-    f=(scene_fields if kind=='scene' else person_fields)(i); now=dict(f); r={'found':[found(f,'Same file' if kind=='scene' else 'Same name')]}
+    f=(scene_fields if kind=='scene' else person_fields)(i); now=dict(f); r={'found':[found(f,'same file and length' if kind=='scene' else 'same name')]}
     if 'gaps' in q:
         for k in('date','details','code') if kind=='scene' else('height','measurements','type','hair_color','eye_color','tattoos','details'): now[k]=None
         if kind=='scene': now['tags']=f['tags'][:3]
@@ -152,17 +154,18 @@ def files():
 FILES=files()
 def newest():
     size={r['s']:r['h'] for r in db('select x.scene_id s,v.height h from scenes_files x join video_files v on v.file_id=x.file_id where x."primary"')}; out=[]
-    for r in db('select id from scenes where title<>"" and studio_id is not null and date is not null order by created_at desc limit 60'):
-        i=r['id']
+    for r in db('select id from scenes where title<>"" and studio_id is not null and date is not null order by created_at desc limit 600'):
+        i=r['id']; n=len(out); anew=bool(set(PEOPLE.get(i,()))&HELD)
+        if n in(1,2,5) and not anew or n not in(1,2,5) and anew: continue
         if i not in FILES or not PEOPLE.get(i): continue
-        n=len(out); f=scene_fields(i); state='choice' if n in(1,4) else 'none' if n in(2,7) else 'done'; c=[found(f)]
+        f=scene_fields(i); state='choice' if n in(1,4) else 'none' if n in(2,7) else 'done'; c=[found(f)]
         if state=='choice':
-            near=sorted((s for s in SCENE if s!=i and SCENE[s]['date'] and SCENE[s]['studio_id']==SCENE[i]['studio_id'] and set(PEOPLE.get(s,()))&set(PEOPLE[i])),key=lambda s:SCENE[s]['date'],reverse=True)[:1]
-            c=[found(f,'similar pictures, length differs by 4 s',False)]+[found(scene_fields(s),'same people and studio, other length',False) for s in near]
+            near=sorted(near_of(i),key=lambda s:SCENE[s]['date'],reverse=True)[:1]
+            if not near_of(i): c=[found(f,'similar pictures, but the length differs by 40 s',False)]
+            else: c=[found(f,'similar pictures, same length',False)]+[found(scene_fields(s),'similar pictures, same length',False) for s in near]
         out.append({'id':i,'file':FILES[i],'duration':DUR.get(i),'height':size.get(i),'state':state,'found':c})
         if len(out)==12: break
     return out
-HELD={p['id'] for p in ALL if COUNT[p['id']]<2 and p['birthdate'] and p['measurements'] and p['pic'] and p['gender']!='MALE'}
 def addable(q):
     t=q.strip().lower(); r=random.Random(3)
     return {'here':[p for p in find(q)['performers'] if p['id'] not in HELD],'found':[found(person_fields(i),'same name' if PNAME[i].lower()==t else 'similar name',PNAME[i].lower()==t) for i in sorted((i for i in HELD if t in PNAME[i].lower()),key=lambda i:(PNAME[i].lower()!=t,PNAME[i]))[:5]] if len(t)>1 else [],'tryit':[PNAME[i] for i in r.sample(sorted(HELD),3)] if HELD else []}

@@ -88,6 +88,8 @@ the server checks that the person can see something that uses them.
 | `POST /{items}/{id}/lookup` | Ask services and scrapers. Answers candidates, changes nothing |
 | `POST /{items}/lookup` | The same for someone or something not in the library yet, by name or link |
 | `POST /{items}/{id}/apply` | Take chosen fields from a candidate |
+| `POST /{items}/lookup-many` | The same for a list or a query, in the background: which fields, replace or not, what to do with new performers |
+| `POST /runs/{id}/undo` | Put back what a run changed, except where someone has changed it since |
 | `GET /matches`, `POST /matches/{id}` | Uncertain ones waiting for a person: apply or refuse |
 | `POST /extension/page` | What the browser extension read, with the link; answers likely scenes |
 | `/recipes` | Scrapers made by clicking: plain data, with a sample and what it should give |

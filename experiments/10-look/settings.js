@@ -26,10 +26,12 @@ export function settingsPage({el,icon,num,get,main,local,sfw,setSfw}){
       ['Skip files named','Separate with commas.',field('skip','*.part, sample*')],
       ['When a file disappears','Scenes keep their details, in case the file comes back.',pick('gone',[['keep','Keep and mark'],['ask','Ask after 30 days']],'keep')]]},
     {id:'metadata',part:'Server',name:'Metadata',rows:[
-      ['Databases','Asked from the top down.',lines([['StashDB','Key saved','Replace key'],['ThePornDB','No key yet','Add key']],'Add database')],
+      ['Databases','The first with a certain match fills in the details. The others only add their link.',lines([['StashDB','Key saved','Replace key'],['ThePornDB','No key yet','Add key']],'Add database')],
       ['Scrapers','Made by clicking in the companion extension.',lines([['Example site','Works, checked yesterday','Edit']],'Add scraper')],
       ['Look up new scenes','',flip('lookup',true)],
-      ['Fill in without asking','Only empty fields. What a person wrote is never replaced.',pick('fill',[['sure','Certain matches'],['no','Never']],'sure')],
+      ['Fill in without asking','Certain means the same file and length, or similar pictures and the same length, with no other scene matching as well.',pick('fill',[['sure','Certain matches'],['no','Never']],'sure')],
+      ['New performers on a scene','Added together with the scene. Somebody known by a first name only always waits for you.',pick('people',[['full','Add with details'],['name','Name only'],['no','Ask me']],'full')],
+      ['Add men too','Otherwise they are left off the scene. You can always add them yourself.',flip('men',false)],
       ['Tags Alcova doesn’t know','',pick('unknown',[['list','List for review'],['make','Create'],['drop','Ignore']],'list')],
       ['Tall from','Used for the height groups.',field('tall','170','cm')]]},
     {id:'work',part:'Server',name:'Background work',rows:[

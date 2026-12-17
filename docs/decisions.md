@@ -18,6 +18,16 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - Previews are made ahead. On demand only moves them to the front.
 - The source of every value is recorded. Automation fills empty fields and never overwrites a person.
 - Only certain matches are applied; unclear ones wait for review. Unknown tags are counted, not created.
+- **What makes a match certain** (the rules of the Scene Import plugin, which proved stricter than the prototype's):
+  - The same MD5, if Stash had one. Then the same oshash with a length within 1 second. Then a phash within 8 bits
+    with a length within 5 seconds. Only the strongest kind found is compared, and there it has to be the only one.
+  - A phash doesn't count if the scene's own length disagrees: people report fingerprints for the wrong scene.
+  - How many people reported a fingerprint never settles a tie. A single answer without such evidence isn't certain.
+  - The evidence is checked again just before saving. A scene already linked to another one waits for a person.
+  - The first service with a certain match fills in the details, the next ones only add their link. A scene stays
+    in the queue until every service has answered, and can be asked about again later.
+  - Performers known by a first name only are never added or linked on their own. Tags and studios are also
+    recognised by their other names. Men are left off unless the setting says otherwise.
 
 ## Plugins
 - Long-lived processes, not a program started per request, talking plain JSON lines.
@@ -99,8 +109,13 @@ Three directions were tried with a real library; this is what was chosen from th
   value came from, each with an undo. Where a value exists, the other one is offered beside it, never put in.
 - **New scenes have their own page** with three parts: which one is it, nothing found, and filled in. Only the first
   two need a person and are counted in the menu. Choosing can be undone.
-- **Performers are added with their scene**, with everything found about them, or from the Performers page. That
-  starts with the name and shows who is already in the library first, so nobody is added twice.
+- **New performers on a scene** are shown with what was found about them: add with details, add the name only, use
+  someone already there, or leave out. Their details can be checked first without leaving the scene.
+- **Performers can also be added on their own.** That starts with the name and shows who is already in the library
+  first, so nobody is added twice.
+- **Several can be handled together** on Scenes, Performers and New scenes: find details, edit, or take the first
+  suggestions. Also everything a filter gives. Finding asks which fields, and whether to replace what is there; what
+  a person typed is always kept. Each run can be undone as a whole.
 - **What is missing is a filter** on performers, and everyone it finds can be looked up at once.
 - **SFW mode is built in** and reachable everywhere: the top bar, the menu, the player and Alt+S. It covers pictures,
   videos, names and tags, turns the sound off, keeps titles out of the browser tab, and all open tabs follow. It's a

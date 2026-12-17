@@ -33,6 +33,7 @@ function node(s,without){
   const all=[],f=(kind,value)=>({field:kind,op:'any',value,children:true}),num=(field,op,value)=>all.push({field,op,value}),r=k=>s.r[k]||['','']
   for(const kind of['tags','performers','studio']){const a=ins(s,kind).map(c=>c.id);if(a.length&&kind!==without)anyOf(s,kind)?all.push(f(kind,a)):a.forEach(i=>all.push(f(kind,[i])));outs(s,kind).forEach(c=>all.push({not:f(kind,[c.id])}))}
   const[m1,m2]=r('min'),[y1,y2]=r('year');if(m1)num('duration','gte',m1*60);if(m2)num('duration','lt',m2*60+60);if(y1)num('date','gte',String(y1));if(y2)num('date','lt',String(+y2+1));if(s.height)num('height','gte',s.height);if(s.unplayed)num('play_count','eq',0)
+  const lack=c=>({field:LACK[c.id],op:'is_null'});if(ins(s,'missing').length)all.push({any:ins(s,'missing').map(lack)});outs(s,'missing').forEach(c=>all.push({not:lack(c)}))
   // One and the same performer has to fit all of this.
   const w={},part=(k,l)=>{for(const c of l)((w[k]||={})[c.kind.slice(2)]||=[]).push(c.id)};part('in',s.chips.filter(c=>c.kind.startsWith('w.')&&!c.not));part('out',s.chips.filter(c=>c.kind.startsWith('w.')&&c.not));if(r('wage').some(Boolean))w.age=r('wage');for(const k of['cm','cup','hips'])if(r('w'+k).some(Boolean))w[k]=r('w'+k);if(Object.keys(w).length)all.push({performer:w})
   return{all}
@@ -90,7 +91,7 @@ function fill(...k){const y=side.scrollTop,a=document.activeElement,key=side.con
 const tick=(t,k)=>{const s=cur();return el('section',{},el('label',{class:'tick'},(()=>{const i=el('input',{type:'checkbox',onchange:e=>{s[k]=e.target.checked;refresh()}});i.checked=s[k];return i})(),t))}
 const chips=s=>parts(s).map(p=>el('span',{class:'chip'+(p.not?' not':'')},p.flip?el('button',{title:p.not?'Include instead':'Exclude instead',onclick:()=>{p.flip();refresh()}},(p.not?'Not ':'')+p.text):el('span',{class:'fixed'},p.text),el('button',{'aria-label':'Remove '+p.text,onclick:()=>{p.drop();refresh()}},icon('close'))))
 const allChips=v=>v.sets.filter(s=>parts(s).length).flatMap((s,i)=>[i?el('span',{class:'or'},'or'):null,...chips(s)]).filter(Boolean)
-const select=(label,v,opts,set)=>el('label',{class:'sel'},el('span',{},label),(()=>{const s=el('select',{onchange:e=>set(e.target.value)},opts.map(([a,b])=>el('option',{value:a},b)));s.value=v;return s})())
+const select=(label,v,opts,set)=>el('label',{class:'sel'},el('span',{},label),icon('sort'),(()=>{const s=el('select',{onchange:e=>set(e.target.value)},opts.map(([a,b])=>el('option',{value:a},b)));s.value=v;return s})())
 function badge(){const n=state().sets?.reduce((n,s)=>n+parts(s).length,0)||0;$('#count').hidden=!n;$('#count').textContent=n;const d=$('#dcount');d.hidden=!n;d.textContent=n}
 let found1=null;const counted=f=>n=>{f.n.textContent=num(n);found1=n;const e=side.querySelector('.top .n');if(e)e.textContent=num(n)}
 /** The head of the panel: what is chosen, and other sets after "or". It stays in view. */
@@ -102,9 +103,14 @@ function top(){
 }
 
 const frame=(name,title,sorts,v)=>{if(main.dataset.frame!==name){main.dataset.frame=name;found1=null;main.replaceChildren(el('div',{class:'head'},el('h1',{},title+' ',el('span',{class:'n'})),el('div',{class:'chips'}),select('Sort','',sorts,x=>{state().sort=x;refresh()})),el('div',{class:'box'}));side.replaceChildren()}const f={n:$('.head .n'),chips:$('.head .chips'),sort:$('.head select'),box:$('#main>.box')};f.sort.value=v.sort;if(v.sets)f.chips.replaceChildren(...allChips(v));badge();return f}
+/** Buttons beside the title of a page. */
+function heads(f,kind){if($('.headb'))return;const b=(i,t,label,onclick)=>el('button',{class:'headb',title:label,'aria-label':label,onclick},icon(i),el('span',{},t));f.sort.closest('.sel').before(...[kind==='performer'&&b('plus','Add','Add performer',()=>meta.addPerformer()),b('check','Select','Select several',()=>root.hasAttribute('data-choosing')?meta.stop():meta.bulk(kind))].filter(Boolean))}
+/** Offers to look up everything that lacks something. */
+function strip(kind,n){const old=$('#main>.strip');if(!state().sets.some(s=>ins(s,'missing').length)||!n)return old?.remove();const s=old||el('div',{class:'strip'});s.replaceChildren(el('span',{},'Fills in only what is missing. Unclear ones wait for you.'),el('button',{class:'do main',onclick:()=>meta.findAll(kind,n)},`Look up ${n===1?'this one':`all ${num(n)}`}`));if(!old)$('#main>.box').before(s)}
+const LACK={Studio:'studio',Performers:'performers',Tags:'tags',Date:'date'}
 function scenes(){
   const f=frame('scenes','Scenes',[['date','Release date'],['created_at','Newest added'],['rating','Rating'],['duration','Length'],['title','Title'],['random','Shuffled']],S)
-  grid(f.box,sceneAsk(query(S)),s=>sceneCard(s),counted(f));lists()
+  heads(f,'scene');grid(f.box,sceneAsk(query(S)),s=>sceneCard(s),n=>{counted(f)(n);strip('scene',n)});lists()
 }
 // Clips of moments. Those in view play by themselves, four loading at a time; the picture stays until a clip moves.
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches||navigator.connection?.saveData,playing=()=>!sfwOn()&&(localStorage.clips??(calm?'off':'on'))==='on',clips=new Map();let loading=0
@@ -131,7 +137,7 @@ async function lists(){
   const me=++fid,here=page,F=LISTS[here]||={tags:[],performers:[],studio:[]},s=cur(),v=state()
   const seg=(k,o)=>el('div',{class:'seg'},o.map(([x,t])=>el('button',{'data-key':k+x,'aria-pressed':String(s[k]===x),onclick:()=>{s[k]=x;refresh()}},t)))
   const who=()=>{const n=s.chips.some(c=>c.kind.startsWith('w.'))||['wage','wcm','wcup','whips'].some(k=>s.r[k]),l=(k,name,o,extra)=>chooser('w.'+k,name,o.map(x=>({id:k==='hair'?x.toLowerCase():x,name:x})),extra),d=el('details',{class:'whobox',ontoggle:e=>lists.open=e.target.open},el('summary',{},'With a performer who is…'),el('p',{class:'hint2'},'One performer has to fit all of this.'),ranged('wage',18,99),ranged('wcm',120,220),l('type','Breasts are',['Natural','Fake']),l('breasts','Breast size',['Small','Medium','Large','Very large']),el('section',{},el('h4',{},'Cup'),cups('wcup')),l('butt','Butt',['Small','Medium','Large','Very large'],range('whips',20,60)),l('shape','Shape',['Hourglass','Top-heavy','Pear','Straight']),l('hair','Hair',['Blonde','Brunette','Black','Red','Auburn']));d.open=lists.open??!!n;return d}
-  const draw=()=>fill(top(),chooser('tags','Tags',F.tags),chooser('performers','Performers',F.performers),here==='scenes'&&who(),chooser('studio','Studios',F.studio),...here==='scenes'?[ranged('min',0,600),ranged('year',1960,2100),el('section',{},el('h4',{},'Quality'),seg('height',[[0,'Any'],[720,'720p+'],[1080,'1080p+'],[2000,'4K']])),tick('Not watched yet','unplayed')]:[])
+  const draw=()=>fill(top(),chooser('tags','Tags',F.tags),chooser('performers','Performers',F.performers),here==='scenes'&&who(),chooser('studio','Studios',F.studio),...here==='scenes'?[ranged('min',0,600),ranged('year',1960,2100),el('section',{},el('h4',{},'Quality'),seg('height',[[0,'Any'],[720,'720p+'],[1080,'1080p+'],[2000,'4K']])),chooser('missing','Details missing',Object.keys(LACK).map(x=>({id:x,name:x}))),tick('Not watched yet','unplayed')]:[])
   draw()
   // Where "any of these" holds, more choices widen the result, so their counts leave out what is chosen there.
   const kinds=['tags','performers','studio'],wide=kinds.filter(k=>anyOf(s,k)&&ins(s,k).length),ask=w=>get(here==='moments'?'/d/markers':'/api/v1/scenes/facets',{filter:node(s,w),q:v.q,...here==='moments'?{facets:true}:{limit:5000}})
@@ -148,8 +154,7 @@ async function performers(){
   const f=frame('performers','Performers',[['scenes','Most scenes'],['name','Name'],['rating','Rating'],['young','Youngest'],['old','Oldest'],['height','Tallest']],P);counted(f)(a.length)
   const list=(k,name,extra)=>{const m=new Map();for(const p of people)if(named(p)&&fits(c,p,anyOf(c,k)&&k))for(const v of of[k](p))m.set(v,(m.get(v)||0)+1);return chooser(k,name,[...m].map(([id,count])=>({id,count,name:k==='tags'?people.names[id]:k==='country'?country(id):k==='hair'?cap(id):id})).filter(x=>x.name).sort((x,y)=>ORDER.includes(x.id)?ORDER.indexOf(x.id)-ORDER.indexOf(y.id):k==='cup'?(people.step[x.id]??99)-(people.step[y.id]??99)||x.id.localeCompare(y.id):y.count-x.count),extra)}
   fill(top(),ranged('age',18,99),list('tall','Height, cm',range('cm',120,220)),list('type','Breasts are'),list('breasts','Breast size'),list('cup','Cup',cups('cup')),list('shape','Shape'),list('butt','Butt, hips in inches',range('hips',20,60)),list('hair','Hair'),list('country','Countries'),ranged('stars',0,5,.1),ranged('n',0,9999),list('tags','Tags'),list('missing','Details missing'),tick('Favourites only','fav'))
-  if(!$('.headb'))f.sort.closest('.sel').before(el('button',{class:'headb',title:'Add performer','aria-label':'Add performer',onclick:()=>meta.addPerformer()},icon('plus'),el('span',{},'Add')))
-  const lacks=P.sets.some(s=>ins(s,'missing').length)&&a.length,strip=$('#main>.strip');if(!lacks)strip?.remove();else{const t=`Look up ${a.length===1?'this one':`all ${num(a.length)}`}`,s=strip||el('div',{class:'strip'});s.replaceChildren(el('span',{},'Fills in only what is missing. Unclear ones wait for you.'),el('button',{class:'do main',onclick:()=>meta.say('In the real version this runs in the background.')},t));if(!strip)f.box.before(s)}
+  heads(f,'performer');strip('performer',a.length)
   const old=new Map([...f.box.querySelectorAll('.person')].map(c=>[c.dataset.id,c])),g=el('div',{class:'people'}),end=el('div',{class:'end'},a.length?'':'No performers match. Remove a filter to see more.'),card=p=>old.get(String(p.id))||personCard(p),first=a.slice(0,60).map(card);let off=60
   if(old.size){await ready(first.slice(0,21));if(me!==run)return}
   const more=()=>{g.append(...a.slice(off,off+60).map(card));off+=60;if(off<a.length&&end.getBoundingClientRect().top<innerHeight+1200)more()}
