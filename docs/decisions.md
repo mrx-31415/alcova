@@ -95,6 +95,12 @@ Three directions were tried with a real library; this is what was chosen from th
   3 per second with four at once. All 63,717 would be about 10 GB and 6 hours, so v1 makes them as a background job.
 - **Cup and hips have a from and a to.** Cups are compared by step, so DD and E count as the same size, and so do DDD
   and F. The band is left out here; the breast size groups include it.
+- **SFW mode is built in** and reachable everywhere: the top bar, the menu, the player and Alt+S. It covers pictures,
+  videos, names and tags, turns the sound off, keeps titles out of the browser tab, and all open tabs follow. It's a
+  choice of the device, set before the page is drawn, so nothing shows first. It hides what is on the screen; it is
+  not a lock.
+- **Settings are in three parts:** this device, you, and the server (only for administrators). They are described as
+  data, so one search finds them all, and plugins' settings can join. Phones show the list first, then one part.
 - **Moments and tags are in a menu**, not in the bar. A tag shows its scenes, or its moments. Counts include the tags
   below it. Fake or natural is a fact of its own beside the measurements.
 - **Pictures come in three widths** (480, 960, 1440), and the browser picks one for the screen. The prototype's

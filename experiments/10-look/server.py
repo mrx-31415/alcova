@@ -216,7 +216,7 @@ class H(BaseHTTPRequestHandler):
                 if h and os.path.exists(f'{BLOBS}/{h[:2]}/{h[2:4]}/{h}'): return self.send(200,picture(h,WIDE[q.get('w')]),'image/webp',cache_control='private, max-age=31536000, immutable')
                 self.path=f'/api/v1/scenes/{m[1]}/thumb'; return self.proxy(None)
             f={'/':'index.html'}.get(p,p[1:])
-            if re.fullmatch(r'(index\.html|look\.css|look\.js|player\.js|fonts/[a-z]+\.woff2)',f): return self.send(200,open(f'{HERE}/{f}','rb').read(),TYPES[os.path.splitext(f)[1]],cache_control='no-cache')
+            if re.fullmatch(r'(index\.html|look\.css|look\.js|player\.js|settings\.js|fonts/[a-z]+\.woff2)',f): return self.send(200,open(f'{HERE}/{f}','rb').read(),TYPES[os.path.splitext(f)[1]],cache_control='no-cache')
             self.send(404)
         except (BrokenPipeError,ConnectionResetError): self.close_connection=True
         except (FileNotFoundError,subprocess.TimeoutExpired): self.send(404)

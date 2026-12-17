@@ -1,9 +1,11 @@
 import {play} from '/stream.js'
 import {player} from '/player.js'
+import {settingsPage} from '/settings.js'
 const root=document.documentElement,$=s=>document.querySelector(s),side=$('#side'),main=$('#main'),qbox=$('#q')
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p)){if(v==null||v===false)continue;if(a.startsWith('on'))e.addEventListener(a.slice(2),v);else if(a==='class')e.className=v;else e.setAttribute(a,v===true?'':v)}e.append(...k.flat().filter(x=>x!=null&&x!==false));return e}
 const icon=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS('http://www.w3.org/2000/svg','use');u.setAttribute('href','#i-'+n);s.append(u);return s}
 const get=async(u,b)=>{const r=await fetch(u,b?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}:{});if(!r.ok)throw new Error(r.status+' '+await r.text());return r.json()}
+let titled='Alcova';const sfwOn=()=>root.hasAttribute('data-sfw'),name=()=>document.title=sfwOn()?'Alcova':titled
 const num=n=>n.toLocaleString('en'),time=s=>{if(s==null)return'';s=Math.round(s);const h=s/3600|0,m=(s/60|0)%60,x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`}
 const MON='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '),day=d=>{if(!d)return'';const[y,m,x]=d.slice(0,10).split('-');return[x&&+x,m&&MON[m-1],y].filter(Boolean).join(' ')}
 const age=(b,at)=>{if(!b)return null;const[y,m=1,d=1]=b.slice(0,10).split('-').map(Number),n=at?at.slice(0,10).split('-').map(Number):[new Date().getFullYear(),new Date().getMonth()+1,new Date().getDate()];return n[0]-y-((n[1]||1)<m||((n[1]||1)===m&&(n[2]||1)<d)?1:0)}
@@ -12,8 +14,8 @@ const stars=r=>r?el('span',{class:'stars','aria-label':`Rated ${(r/20).toFixed(1
 
 // What is shown. A filter is one or more sets; a result has to fit one of them completely.
 const set0=()=>({chips:[],any:{},r:{},height:0,unplayed:false,fav:false}),fresh=sort=>()=>({q:'',sort,sets:[set0()],cur:0}),blank=fresh('date'),pblank=fresh('scenes'),kblank=fresh('added')
-let S=blank(),P=pblank(),K=kblank(),G={q:'',group:'',sort:'scenes'},page='',people=null,run=0,serial=0,again=null,leave=null,watcher=null,detail=null
-const state=()=>({performers:P,moments:K,tags:G})[page]||S,cur=()=>{const v=state();return v.sets[v.cur]},draws=()=>({performers,moments,tags})[page]||scenes
+let S=blank(),P=pblank(),K=kblank(),G={q:'',group:'',sort:'scenes'},Z={q:''},page='',people=null,run=0,serial=0,again=null,leave=null,watcher=null,detail=null
+const state=()=>({performers:P,moments:K,tags:G,settings:Z})[page]||S,cur=()=>{const v=state();return v.sets[v.cur]},draws=()=>({performers,moments,tags,settings})[page]||scenes
 function refresh(){const v=state();if(v.sets?.length>1){const c=v.sets[v.cur];v.sets=v.sets.filter(s=>s===c||parts(s).length);v.cur=v.sets.indexOf(c)}draws()()}
 // A scene has one studio and a person one hair colour, so several of those always mean "any of these".
 const ONE=new Set(['studio','cup','hair','country','tall','breasts','type','butt','shape']),anyOf=(s,kind)=>ONE.has(kind)||kind.startsWith('w.')||!!s.any[kind],ins=(s,kind)=>s.chips.filter(c=>c.kind===kind&&!c.not),outs=(s,kind)=>s.chips.filter(c=>c.kind===kind&&c.not)
@@ -39,7 +41,7 @@ const query=(v,extra)=>{const sets=v.sets.filter(s=>parts(s).length).map(s=>node
 const img=(u,sizes)=>el('img',{srcset:[480,960,1440].map(w=>`${u}?w=${w} ${w}w`).join(),sizes,src:u+'?w=960',alt:'',loading:'lazy',decoding:'async'})
 function sceneCard(s,born){
   const pic=el('span',{class:'pic'},img('/d/cover/'+s.id,'(max-width:760px) 94vw, 400px'),el('span',{class:'len'},(s.height>=2000?'4K  ':'')+time(s.duration)))
-  if(s.has_preview&&matchMedia('(hover:hover)').matches){let t=0,v=null;pic.addEventListener('mouseenter',()=>t=setTimeout(()=>{v=el('video',{src:`/api/v1/scenes/${s.id}/preview`,loop:true,playsinline:true});v.muted=true;pic.append(v);v.play().catch(()=>{})},130));pic.addEventListener('mouseleave',()=>{clearTimeout(t);if(v){v.pause();v.removeAttribute('src');v.load();v.remove();v=null}})}
+  if(s.has_preview&&matchMedia('(hover:hover)').matches){let t=0,v=null;pic.addEventListener('mouseenter',()=>t=setTimeout(()=>{if(sfwOn())return;v=el('video',{src:`/api/v1/scenes/${s.id}/preview`,loop:true,playsinline:true});v.muted=true;pic.append(v);v.play().catch(()=>{})},130));pic.addEventListener('mouseleave',()=>{clearTimeout(t);if(v){v.pause();v.removeAttribute('src');v.load();v.remove();v=null}})}
   const at=born&&s.date?age(born,s.date):null
   return el('article',{class:'card','data-id':s.id},
     el('a',{class:'cover',href:'#/scene/'+s.id,'aria-label':s.title||'Untitled'},pic),
@@ -104,7 +106,7 @@ function scenes(){
   grid(f.box,sceneAsk(query(S)),s=>sceneCard(s),counted(f));lists()
 }
 // Clips of moments. Those in view play by themselves, four loading at a time; the picture stays until a clip moves.
-const calm=matchMedia('(prefers-reduced-motion:reduce)').matches||navigator.connection?.saveData,playing=()=>(localStorage.clips??(calm?'off':'on'))==='on',clips=new Map();let loading=0
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches||navigator.connection?.saveData,playing=()=>!sfwOn()&&(localStorage.clips??(calm?'off':'on'))==='on',clips=new Map();let loading=0
 function nextClip(){for(const[pic,c]of clips){if(loading>=4)return;if(c.v||!c.due)continue
   const v=c.v=el('video',{class:'clip',loop:true,playsinline:true});v.muted=true;loading++;c.busy=true;const done=()=>{if(c.busy){c.busy=false;loading--;nextClip()}};c.done=done
   v.addEventListener('playing',()=>{v.classList.add('on');done()},{once:true});v.addEventListener('error',()=>{v.remove();done()},{once:true});v.src=pic.dataset.clip;pic.querySelector('.len').before(v);v.play().catch(()=>{})}}
@@ -112,8 +114,10 @@ function startClip(pic,wait){if(clips.has(pic))return;const c={due:false};clips.
 function stopClip(pic){const c=clips.get(pic);if(!c)return;clips.delete(pic);clearTimeout(c.t);if(c.v){c.v.pause();c.v.remove();c.v.removeAttribute('src');c.v.load();c.done()}}
 const inView=new IntersectionObserver(es=>{for(const e of es)e.isIntersecting&&playing()?startClip(e.target,250):stopClip(e.target)},{threshold:.5})
 /** Lets a picture play its moment: by itself when in view, or only under the mouse. */
-function moving(pic,u,self){pic.dataset.clip='/d/clip/'+u;if(self)inView.observe(pic);if(matchMedia('(hover:hover)').matches){pic.addEventListener('mouseenter',()=>(self&&playing())||startClip(pic,130));pic.addEventListener('mouseleave',()=>(self&&playing())||stopClip(pic))}return pic}
-function playSwitch(){const b=el('button',{class:'plays',onclick:()=>{localStorage.clips=playing()?'off':'on';draw();for(const p of main.querySelectorAll('.mark1 .pic')){stopClip(p);inView.unobserve(p);inView.observe(p)}}}),draw=()=>{b.setAttribute('aria-label','Play previews');b.setAttribute('aria-pressed',String(playing()));b.title=playing()?'Show pictures only':'Play the moments in view';b.replaceChildren(icon(playing()?'pause':'play'),el('span',{},'Previews'))};draw();return b}
+function moving(pic,u,self){pic.dataset.clip='/d/clip/'+u;if(self)inView.observe(pic);if(matchMedia('(hover:hover)').matches){pic.addEventListener('mouseenter',()=>(self&&playing())||sfwOn()||startClip(pic,130));pic.addEventListener('mouseleave',()=>(self&&playing())||stopClip(pic))}return pic}
+function playSwitch(){const b=el('button',{class:'plays',onclick:()=>{if(sfwOn())return;localStorage.clips=playing()?'off':'on';draw();lookAgain()}}),draw=()=>{b.setAttribute('aria-label','Play previews');b.setAttribute('aria-pressed',String(playing()));b.title=playing()?'Show pictures only':'Play the moments in view';b.replaceChildren(icon(playing()?'pause':'play'),el('span',{},'Previews'))};b.draw=draw;draw();return b}
+/** Starts or stops the clips in view after a change of mind. */
+const lookAgain=()=>main.querySelectorAll('.mark1 .pic').forEach(p=>{stopClip(p);inView.unobserve(p);inView.observe(p)})
 function moments(){
   const f=frame('moments','Moments',[['added','Newest added'],['date','Release date'],['title','Name'],['random','Shuffled']],K);if(!$('.plays'))f.sort.closest('.sel').before(playSwitch())
   grid(f.box,p=>get('/d/markers',{...query(K),...p}),markerCard,counted(f));lists()
@@ -185,7 +189,7 @@ async function performer(id){
 const people2=a=>a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a.at(-1)
 async function scene(id,from){
   const me=run=++serial;watcher?.disconnect();const[s,x]=await Promise.all([get('/api/v1/scenes/'+id),get('/d/scene/'+id)]);if(me!==run)return
-  main.dataset.frame='scene';document.title=(s.title||'Untitled')+' · Alcova'
+  main.dataset.frame='scene';titled=(s.title||'Untitled')+' · Alcova';name()
   const size=s.file?.height>=2000?'4K':s.file?.height?s.file.height+'p':null,who=x.performers.length?x.performers:s.performers,order=g=>g==='FEMALE'?0:1
   const view=player({id,title:s.title||'Untitled',duration:s.duration,ratio:s.file?.width&&s.file.height?s.file.width/s.file.height:16/9,markers:s.markers,sprite:x.sprite,icon,el,time,back:()=>history.length>1?history.back():location.hash='#/scenes'})
   const groups=new Map();for(const t of x.tags.length?x.tags:s.tags.filter(t=>!t.name.startsWith('['))){const g=t.group||'Other';groups.set(g,[...groups.get(g)||[],t])}
@@ -204,7 +208,7 @@ async function scene(id,from){
       el('section',{class:'file'},el('h2',{},'File'),el('p',{},[s.file?.width&&`${s.file.width} × ${s.file.height}`,s.file?.video_codec,s.file?.audio_codec,s.file?.frame_rate&&`${Math.round(s.file.frame_rate*100)/100} frames/s`,s.file?.size&&`${(s.file.size/1e9).toFixed(2)} GB`].filter(Boolean).join(' · ')),links.length>0&&el('p',{class:'links'},links.slice(0,6).map(([h,u])=>el('a',{href:u,target:'_blank',rel:'noreferrer noopener'},h)))),
       who.length>0&&more)))
   if(s.file?.missing)view.fail('The file is missing from disk.')
-  else{const stop=play(view.video,id,view.fail,h=>view.video.dataset.how=h);leave=()=>{view.close();stop()};view.start();if(from)view.video.addEventListener('loadedmetadata',()=>view.video.currentTime=from,{once:true})}
+  else{const stop=play(view.video,id,view.fail,h=>view.video.dataset.how=h);leave=()=>{view.close();stop()};if(sfwOn())hush(view.video);view.start();if(from)view.video.addEventListener('loadedmetadata',()=>view.video.currentTime=from,{once:true})}
   view.onmoment(i=>main.querySelectorAll('.mk').forEach((m,k)=>{if(m.classList.toggle('now',k===i)){const r=m.parentElement;r.scrollTo({left:m.offsetLeft-r.offsetLeft-r.clientWidth/2+m.clientWidth/2,behavior:'smooth'})}}))
   if(who.length){const r=await get('/api/v1/scenes/query',{filter:{all:[{field:'performers',op:'any',value:who.filter(p=>p.gender!=='MALE').map(p=>p.id).concat(who.every(p=>p.gender==='MALE')?who.map(p=>p.id):[])}]},q:'',sort:'date',desc:true,offset:0,limit:25});if(me!==run)return;const c=r.items.filter(o=>o.id!==id).slice(0,24);c.length?rest.append(...c.map(o=>sceneCard(o))):more.remove()}
 }
@@ -215,16 +219,33 @@ function go(){
   const[,p,id,from]=location.hash.split('/')
   if(at!=null&&at!==location.hash&&page!=='scene'&&again){kept.set(at,{main:[...main.childNodes],side:[...side.childNodes],frame:main.dataset.frame,y:lastY,again,detail,mark:mark(),q:qbox.value});if(kept.size>8)kept.delete(kept.keys().next().value)}
   watcher?.disconnect();run=++serial;fid++;leave?.();leave=again=null;at=location.hash
-  page=['performers','performer','scene','moments','tags'].includes(p)?p:'scenes';if($('#menu').matches(':popover-open'))$('#menu').hidePopover();const k=kept.get(at)
+  page=['performers','performer','scene','moments','tags','settings'].includes(p)?p:'scenes';if($('#menu').matches(':popover-open'))$('#menu').hidePopover();const k=kept.get(at)
   root.dataset.page=page;panel(false);document.querySelectorAll('[data-page]').forEach(a=>a!==root&&a.toggleAttribute('aria-current',page.startsWith(a.dataset.page.slice(0,-1))))
-  qbox.placeholder={performers:'Search performers',performer:'Search their scenes',moments:'Search moments',tags:'Search tags'}[page]||'Search scenes';qbox.setAttribute('aria-label',qbox.placeholder)
-  if(k&&k.mark===mark()){main.replaceChildren(...k.main);side.replaceChildren(...k.side);main.dataset.frame=k.frame;detail=k.detail;qbox.value=k.q;badge();again=k.again;again();document.title='Alcova';return scrollTo(0,k.y)}
-  detail=null;qbox.value=page==='performer'||page==='scene'?'':state().q;document.title='Alcova';scrollTo(0,0)
+  qbox.placeholder={performers:'Search performers',performer:'Search their scenes',moments:'Search moments',tags:'Search tags',settings:'Search settings'}[page]||'Search scenes';qbox.setAttribute('aria-label',qbox.placeholder)
+  if(k&&k.mark===mark()){main.replaceChildren(...k.main);side.replaceChildren(...k.side);main.dataset.frame=k.frame;detail=k.detail;qbox.value=k.q;badge();again=k.again;again();$('.plays')?.draw();lookAgain();titled='Alcova';name();return scrollTo(0,k.y)}
+  detail=null;qbox.value=page==='performer'||page==='scene'?'':state().q;titled='Alcova';name();scrollTo(0,0)
   Promise.resolve(page==='performer'?performer(+id):page==='scene'?scene(+id,+from||0):draws()()).catch(e=>{main.dataset.frame='';main.replaceChildren(el('p',{class:'end'},"Couldn't load this page: "+e.message))})
 }
 let typing=0;qbox.addEventListener('input',()=>{clearTimeout(typing);typing=setTimeout(()=>{const v=qbox.value.trim();if(page==='performer')detail?.(v);else if(page==='scene'){S=blank();S.q=v;location.hash='#/scenes'}else{state().q=v;draws()()}},160)})
+const settings=()=>drawSettings(location.hash.split('/')[2]||'',Z.q)
+// Choices for this device. Yes and no are kept as "on" and "off".
+const device={get:(k,first)=>{if(k==='clips')return(localStorage.clips??(calm?'off':'on'))==='on';const v=localStorage[k];return v==null?first:v==='on'?true:v==='off'?false:v},set:(k,v)=>{localStorage[k]=v===true?'on':v===false?'off':v;apply()}}
+const light=matchMedia('(prefers-color-scheme:light)');light.onchange=()=>apply()
+// SFW mode: covers pictures, videos and words, and turns the sound off. All open tabs follow.
+function hush(v){if(!v.muted){v.muted=true;v.dataset.hushed=1}}
+function apply(){
+  const m=device.get('mode','dark'),was=root.hasAttribute('data-sfw'),on=localStorage.sfw==='on';root.dataset.mode=m==='auto'?light.matches?'light':'dark':m;shown()
+  root.dataset.pics=device.get('sfwPics','blur');root.toggleAttribute('data-words',device.get('sfwWords',true));root.toggleAttribute('data-peek',device.get('sfwPeek',false));root.toggleAttribute('data-sfw',on)
+  document.querySelectorAll('.sfwb').forEach(b=>{b.setAttribute('aria-pressed',String(on));b.querySelector('use').setAttribute('href',on?'#i-hide':'#i-show')});name()
+  if(was!==on){const v=$('.player video');if(v){if(on)hush(v);else if(v.dataset.hushed){v.muted=false;delete v.dataset.hushed}}}
+  $('.plays')?.draw();lookAgain()
+}
+const setSfw=on=>{localStorage.sfw=on?'on':'off';apply()},swap=()=>{setSfw(!sfwOn());if(page==='settings')settings()}
+const drawSettings=settingsPage({el,icon,num,get,main,local:device,sfw:sfwOn,setSfw})
+document.querySelectorAll('.sfwb').forEach(b=>b.onclick=()=>{swap();if($('#menu').matches(':popover-open'))$('#menu').hidePopover()});addEventListener('sfw',swap)
+addEventListener('storage',()=>{apply();if(page==='settings')settings()});addEventListener('keydown',e=>{if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.code==='KeyS'){e.preventDefault();swap()}},true)
 const shown=()=>$('#mode span').textContent=root.dataset.mode==='dark'?'Light colours':'Dark colours'
-$('#mode').onclick=()=>{localStorage.mode=root.dataset.mode=root.dataset.mode==='dark'?'light':'dark';shown()}
+$('#mode').onclick=()=>device.set('mode',root.dataset.mode==='dark'?'light':'dark')
 $('#filter').onclick=$('#dfilter').onclick=()=>panel(!root.classList.contains('open'));$('#veil').onclick=()=>panel(false);
 // Search everything. The back button closes it, as people expect on a phone.
 const dlg=$('#find'),fq=$('#fq'),found=$('#found');let asked=0,waiting=0
@@ -246,4 +267,4 @@ dlg.oncancel=e=>{e.preventDefault();closeFind()};dlg.onclick=e=>{if(e.target===d
 dlg.onkeydown=e=>{const a=[...found.querySelectorAll('a,button')],i=a.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();a[Math.min(a.length-1,i+1)]?.focus()}else if(e.key==='ArrowUp'){e.preventDefault();i<=0?fq.focus():a[i-1].focus()}else if(e.key==='Enter'&&document.activeElement===fq){e.preventDefault();found.querySelector('a,section>div button')?.click()}}
 $('#all').onclick=$('#dsearch').onclick=openFind
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();openFind();return}if(dlg.open)return;if(e.key==='Escape')panel(false);if(e.key==='/'&&!/INPUT|SELECT/.test(document.activeElement.tagName)){e.preventDefault();qbox.focus()}})
-addEventListener('hashchange',go);shown();go()
+if(!location.hash&&device.get('start','scenes')!=='scenes')history.replaceState(null,'','#/'+device.get('start'));addEventListener('hashchange',go);apply();go()
