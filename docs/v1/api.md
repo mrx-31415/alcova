@@ -53,7 +53,7 @@ A query is a tree, and also what a saved filter stores:
   the person asking; no request can name someone else.
 - Several values mean any of them. "All of these" is one condition per value, and leaving something out is `not`.
   Counts for a list where any is enough leave out what is already chosen in that list.
-- On performers: `age`, `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
+- On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
 - `GET /fields` lists every field with its kind, its operations and a label, so a client can build its filter
   screen from it. Fields that plugins add will appear there too.
 - A page says `total` and the library's `revision`. If that changes while scrolling, reload what is visible.

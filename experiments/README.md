@@ -107,6 +107,7 @@ The tests of the extension itself are in [`extension/test/`](../extension/test).
 | Script | What it does |
 |---|---|
 | [`move.py`](09-v1-schema/move.py) | Moves a whole Stash database into the proposed tables and compares every count. |
+| [`body.py`](09-v1-schema/body.py) | Works out height, breast, butt and shape groups from measurements, and how evenly they divide a library. |
 
 ## Look
 

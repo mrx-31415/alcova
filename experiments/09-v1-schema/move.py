@@ -43,14 +43,18 @@ for k in ('scene','performer','studio','tag'):
     c.execute(f"insert into external_ids select '{k}',{k}_id,endpoint,stash_id,unixepoch(updated_at) from s.{k}_stash_ids"); c.execute(f"insert into custom_fields select '{k}',{k}_id,field,value from s.{k}_custom_fields")
     if k!='tag': c.execute(f"insert into ratings select 1,'{k}',id,rating from s.{k}s where rating between 1 and 100")
     if k!='scene': c.execute(f"insert into favorites select 1,'{k}',id from s.{k}s where favorite")
+# Tags a plugin worked out from measurements are left behind, because Alcova works that out itself.
+LEFT="select id from s.tags where description like '%Managed By: PBC Plugin%'"
+for t in ('performer_tags','scene_tags','marker_tags'): c.execute(f'delete from main.{t} where tag_id in ({LEFT})')
+c.execute(f'delete from main.tags where id in ({LEFT})')
 c.commit(); c.execute('analyze main'); print(f'moved in {time.time()-t0:.1f} s, {os.path.getsize(OUT)>>20} MB')
 bad=0
 def same(what,a,b):
     global bad; x,y=one(a),one(b); bad+=x!=y; print('ok  ' if x==y else 'DIFF',what,x,'' if x==y else f'(Stash {y})')
-for ours,theirs in (('scenes','scenes'),('performers','performers'),('studios','studios'),('tags','tags'),('files','video_files'),('folders','folders'),('scene_files','scenes_files'),('scene_tags','scenes_tags'),('scene_performers','performers_scenes'),('performer_tags','performers_tags'),('markers','scene_markers'),('marker_tags','scene_markers_tags'),('tag_parents','tags_relations'),('pictures','blobs'),('saved_filters','saved_filters')): same(ours,f'select count(*) from main.{ours}',f'select count(*) from s.{theirs}'+(' where zip_file_id is null' if theirs=='folders' else ''))
+for ours,theirs in (('scenes','scenes'),('performers','performers'),('studios','studios'),('tags','tags'),('files','video_files'),('folders','folders'),('scene_files','scenes_files'),('scene_tags','scenes_tags'),('scene_performers','performers_scenes'),('performer_tags','performers_tags'),('markers','scene_markers'),('marker_tags','scene_markers_tags'),('tag_parents','tags_relations'),('pictures','blobs'),('saved_filters','saved_filters')): same(ours,f'select count(*) from main.{ours}',f'select count(*) from s.{theirs}'+{'folders':' where zip_file_id is null','tags':f' where id not in ({LEFT})','performers_tags':f' where tag_id not in ({LEFT})'}.get(theirs,''))
 for t,f in (('aliases','{}_aliases'),('links','{}_urls'),('external_ids','{}_stash_ids'),('custom_fields','{}_custom_fields')):
     for k in ('scene','performer','studio','tag'):
-        if one('select count(*) from s.sqlite_master where name=?',f.format(k)): same(f'{k} {t}',f"select count(*) from main.{t} where kind='{k}'",f"select count({'distinct '+k+'_id||char(0)||lower(alias)' if t=='aliases' else '*'}) from s.{f.format(k)}"+(" where alias<>''" if t=='aliases' else ''))
+        if one('select count(*) from s.sqlite_master where name=?',f.format(k)): same(f'{k} {t}',f"select count(*) from main.{t} where kind='{k}'",f"select count({'distinct '+k+'_id||char(0)||lower(alias)' if t=='aliases' else '*'}) from s.{f.format(k)}"+(" where alias<>''" if t=='aliases' else '')+(f' and tag_id not in ({LEFT})' if (t,k)==('aliases','tag') else f' where tag_id not in ({LEFT})' if k=='tag' else ''))
 same('plays',"select count(*) from history where what='play'",'select count(*) from s.scenes_view_dates'); same('o',"select count(*) from history where what='o'",'select count(*) from s.scenes_o_dates')
 same('scene ratings',"select count(*) from ratings where kind='scene'",'select count(*) from s.scenes where rating is not null'); same('performer ratings',"select count(*) from ratings where kind='performer'",'select count(*) from s.performers where rating is not null')
 same('watched seconds','select cast(sum(watched) as int) from progress','select cast(sum(play_duration) as int) from s.scenes')

@@ -21,6 +21,18 @@ as a check: every count matched, no reference was broken, and it took about 2 se
 - **Measurements** keep the original text. Bust, cup, waist and hips are read from it where it has the usual
   form, which covered over 99% of those filled in. Cup letters differ between countries, so filtering by
   cup compares the letter as written.
+- **Body groups are worked out, never stored or tagged.** Height, breasts, butt and shape come from the height and
+  measurements, so they change when those do and can be filtered like any field. The limits are in one place
+  ([`body.py`](../../experiments/09-v1-schema/body.py)) and will be a setting:
+
+  | | Groups |
+  |---|---|
+  | Height | Petite under 158 cm, average, tall from 170 cm |
+  | Breasts | Cup and band together, since a 36C is as large as a 34D: small (up to 34A), medium (B, C), large (D, DD), very large |
+  | Butt | Hips: small under 34 inches, medium, large from 36, very large from 39 |
+  | Shape | Straight when the waist is under 7 inches narrower. Otherwise top-heavy (bust 4 or more over hips), pear (hips 2 or more over bust) or hourglass |
+
+  Cup letters are read as American unless only British sizes have them. BMI is left out: few have a weight.
 - **Aliases, links, ids at other services, custom fields and sources** look the same for every kind, so they
   share tables. Triggers clean up, because such rows can't have a normal reference.
 - **Every value has a source.** Automation fills empty fields, and may replace what the same source gave
@@ -35,8 +47,9 @@ as a check: every count matched, no reference was broken, and it took about 2 se
 3. Ratings, favourites, history, progress and filters go to the person doing the move. Values that came
    from Stash get the source `stash`: lookups don't replace them, since nobody can tell which were typed.
 4. Covers and photos are copied, and previews are reused where they exist.
-5. It ends with a report that compares counts, like the check above.
-6. **A complete copy of Stash's database stays in `archive/`.** Groups, images and galleries have no tables
+5. Tags that a plugin only used to label measurements are left behind. The move lists them first and asks.
+6. It ends with a report that compares counts, like the check above.
+7. **A complete copy of Stash's database stays in `archive/`.** Groups, images and galleries have no tables
    yet. When they do, they can be brought over from there, even if Stash is long gone. Pictures used by
    groups are copied already.
 

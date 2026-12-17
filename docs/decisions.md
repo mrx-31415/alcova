@@ -31,6 +31,9 @@ What the tests and discussions settled, and why. Change them when there's a reas
 ## Metadata
 - **Our own scrapers are data made by clicking**, never code from someone else.
 - The old community scrapers stay an optional, removable plugin, partly because of their licence.
+- **What can be worked out isn't tagged.** Age and body groups come from the performer's own facts. The tags a
+  Stash plugin made for that are left behind in the move: they were partly out of date, and most performers
+  ended up as "medium".
 - The extension works from the user's own browser, slowly, and stops at any human check. No tools for
   getting around blocks.
 

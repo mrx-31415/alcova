@@ -2,6 +2,9 @@
 import http.client,json,os,re,sqlite3,sys,threading,tomllib,urllib.parse as U
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image,ImageOps
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../09-v1-schema')); from body import body
+# Tags that a plugin worked out from measurements. Alcova does that itself.
+MANAGED="coalesce(description,'') like '%Managed By: PBC Plugin%'"
 HERE=os.path.dirname(os.path.abspath(__file__)); PORT=int(sys.argv[1]) if len(sys.argv)>1 else 8591; APP=int(os.environ.get('APP','8590'))
 TOKEN=open('data/token').read().strip(); BLOBS=tomllib.load(open('data/config.toml','rb'))['stash_blobs']; PICS='data/look-pics'; os.makedirs(PICS,exist_ok=True)
 READ_ONLY={'/api/v1/scenes/query','/api/v1/scenes/facets','/api/v1/names'}
@@ -14,9 +17,9 @@ def size(m):
     g=re.match(r'^\s*(\d{2,3})\s*([A-Za-z]{0,4})\s*(?:-\s*(\d{2,3})\s*-\s*(\d{2,3}))?\s*$',m or ''); return (int(g[1]),g[2].upper() or None,g[3] and int(g[3]),g[4] and int(g[4])) if g else (None,)*4
 def performers():
     n={r['p']:r['n'] for r in db('select performer_id p,count(*) n from performers_scenes group by 1')}; out=[]; tags={}
-    for r in db('select performer_id p,tag_id t from performers_tags'): tags.setdefault(r['p'],[]).append(r['t'])
+    for r in db(f'select performer_id p,tag_id t from performers_tags where tag_id not in (select id from tags where {MANAGED})'): tags.setdefault(r['p'],[]).append(r['t'])
     for r in db('select id,name,gender,birthdate,death_date,country,hair_color hair,height,measurements,rating,favorite,image_blob pic from performers'):
-        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); r['tags']=tags.get(r['id'],[]); out.append(r)
+        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); r['tags']=tags.get(r['id'],[]); r['body']=body(r['height'],r['measurements']); out.append(r)
     return out
 ALL=performers()
 COVER={r['id']:r['cover_blob'] for r in db('select id,cover_blob from scenes where cover_blob is not null')}
@@ -26,10 +29,10 @@ def everything():
     for kind,t,n in (('performers','performer','select performer_id,count(*) from performers_scenes group by 1'),('tags','tag','select tag_id,count(*) from scenes_tags group by 1'),('studio','studio','select studio_id,count(*) from scenes where studio_id is not null group by 1')):
         num=dict(tuple(r.values()) for r in db(n)); alias={}
         for r in db(f'select {t}_id i,alias from {t}_aliases'): alias.setdefault(r['i'],[]).append(r['alias'])
-        for r in db(f"select id,name{',image_blob pic' if t=='performer' else ''} from {t}s"):
+        for r in db(f"select id,name{',image_blob pic' if t=='performer' else ''} from {t}s"+(f' where not {MANAGED}' if t=='tag' else '')):
             if not r['name'].startswith('['): out.append((kind,r['id'],r['name'],r.get('pic'),num.get(r['id'],0),[r['name'].lower(),*(a.lower() for a in alias.get(r['id'],[]))],alias.get(r['id'],[])))
     return out
-NAMES=everything(); TAGS={r['id']:r['name'] for r in db("select id,name from tags where id in (select tag_id from performers_tags) and name not like '[%'")}
+NAMES=everything(); TAGS={r['id']:r['name'] for r in db("select id,name from tags where id in (select tag_id from performers_tags) and name not like '[%' and not "+MANAGED)}
 def find(q):
     q=q.strip().lower(); out={'performers':[],'tags':[],'studio':[]}
     if not q: return out
@@ -40,7 +43,7 @@ def find(q):
 def performer(i):
     r=db('select * from performers where id=?',i)
     if not r: return None
-    r=r[0]; r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['pic']=r.pop('image_blob')
+    r=r[0]; r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['pic']=r.pop('image_blob'); r['body']=body(r['height'],r['measurements'])
     r['aliases']=[x['alias'] for x in db('select alias from performer_aliases where performer_id=? order by 1',i)]; r['urls']=[x['url'] for x in db('select url from performer_urls where performer_id=? order by position',i)]
     return r
 def picture(h,w):
