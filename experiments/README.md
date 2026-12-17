@@ -111,6 +111,8 @@ The tests of the extension itself are in [`extension/test/`](../extension/test).
 
 ## Look
 
+[`11-file-names/`](11-file-names) measures how often a file name alone leads to the right scene.
+
 [`10-look/`](10-look) holds the chosen design of the app, with the real library behind it:
 `python3 -B experiments/10-look/server.py 8591`, with Alcova itself running on port 8590. It can only read, needs
 the same access code, and takes performers and covers from a copy of Stash's data. The three directions it came

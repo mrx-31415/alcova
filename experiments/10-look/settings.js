@@ -23,6 +23,7 @@ export function settingsPage({el,icon,num,get,main,local,sfw,setSfw}){
       ['Libraries','Sets of folders, seen by everyone or only by the people you choose.',lines([['Main library',`${n.scenes} scenes, ${n.bytes}, everyone`,'Edit']],'Add library')],
       ['Add new files as they appear','Alcova watches the folders.',flip('watch',true)],
       ['When a scan finds new files','Details are only added by themselves when the match is certain: the same file and length, or similar pictures and the same length, with no other scene matching as well.',pick('scanned',SCANNED,'auto')],
+      ['If the file isn’t known, use its name','Sure means that the studio, the date, a performer or the title, and the length all agree with one scene only. Anything less is a suggestion.',pick('names',[['add','Add when sure'],['suggest','Only suggest'],['no','Don’t']],'add')],
       ['Check all folders','Finds changes that watching missed, such as on network drives.',pick('scan',[['hour','Hourly'],['night','Nightly'],['no','Never']],'night')],
       ['Scan now','Looks through all folders for new, changed and missing files.',act('Scan now')],
       ['Skip files named','Separate with commas.',field('skip','*.part, sample*')],

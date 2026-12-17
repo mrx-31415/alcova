@@ -152,20 +152,47 @@ def draft(kind,i,q):
 def files():
     c=sqlite3.connect('file:data/library.db?mode=ro',uri=True); r={i:os.path.basename(p) for i,p in c.execute('select id,path from scenes') if p}; c.close(); return r
 FILES=files()
+sys.path.insert(0,os.path.join(HERE,'../11-file-names')); from names import words,glue,dates,FILLER
+ONDAY=collections.defaultdict(list); WITH=grouped('select performer_id p,scene_id s from performers_scenes')
+for s_ in SCENE.values():
+    if s_['date']: ONDAY[s_['date'][:10]].append(s_['id'])
+def facts(n,i):
+    "Which facts about a scene are in a file name."
+    s=SCENE[i]; g=glue(n); w=set(words(n)); t=[x for x in words(s['title']) if x not in FILLER]
+    return {k for k,v in (('studio',any(len(glue(SNAME[x]))>2 and glue(SNAME[x]) in g for x in above(s['studio_id'],OWNER)) if s['studio_id'] else 0),('date',(s['date'] or '')[:10] in dates(n)),('performer',any(len(words(PNAME[p]))>1 and glue(PNAME[p]) in g for p in PEOPLE.get(i,()))),('title',len(t)>1 and sum(x in w for x in t)>=.8*len(t))) if v}
+def byname(i):
+    "What the name leads to: (certain, scenes). The length has to agree as well."
+    n=os.path.splitext(FILES[i])[0]; g=glue(n); c={s for d in dates(n) for s in ONDAY.get(d,())}|{s for p,x in PNAME.items() if len(words(x))>1 and glue(x) in g for s in WITH.get(p,())}
+    f={s:facts(n,s) for s in c if abs((DUR.get(s) or 0)-(DUR.get(i) or 1e9))<=5}; sure=[s for s in f if {'studio','date'}<=f[s] and f[s]&{'performer','title'}]
+    if len(sure)==1: return True,[(sure[0],f[sure[0]])]
+    return False,sorted(((s,x) for s,x in f.items() if len(x)>1),key=lambda x:-len(x[1]))[:3]
+ORDER=('studio','date','performer','title')
+def agree(x): x=[k for k in ORDER if k in x]; return 'file name: '+(', '.join(x[:-1])+' and '+x[-1] if len(x)>1 else x[0])+' agree, same length'
 def newest():
-    size={r['s']:r['h'] for r in db('select x.scene_id s,v.height h from scenes_files x join video_files v on v.file_id=x.file_id where x."primary"')}; out=[]
-    for r in db('select id from scenes where title<>"" and studio_id is not null and date is not null order by created_at desc limit 600'):
-        i=r['id']; n=len(out); anew=bool(set(PEOPLE.get(i,()))&HELD)
-        if n in(1,2,5) and not anew or n not in(1,2,5) and anew: continue
+    size={r['s']:r['h'] for r in db('select x.scene_id s,v.height h from scenes_files x join video_files v on v.file_id=x.file_id where x."primary"')}; out=[]; plan=['file','two','name','file','two','file','file','maybe','file','file','none','file']
+    for r in db('select id from scenes where title<>"" and studio_id is not null and date is not null order by created_at desc limit 900'):
+        i=r['id']
         if i not in FILES or not PEOPLE.get(i): continue
-        f=scene_fields(i); state='choice' if n in(1,4) else 'none' if n in(2,7) else 'done'; c=[found(f)]
-        if state=='choice':
-            near=sorted(near_of(i),key=lambda s:SCENE[s]['date'],reverse=True)[:1]
-            if not near_of(i): c=[found(f,'similar pictures, but the length differs by 40 s',False)]
-            else: c=[found(f,'similar pictures, same length',False)]+[found(scene_fields(s),'similar pictures, same length',False) for s in near]
-        out.append({'id':i,'file':FILES[i],'duration':DUR.get(i),'height':size.get(i),'state':state,'found':c})
-        if len(out)==12: break
+        n=len(out); want=plan[n]; anew=bool(set(PEOPLE[i])&HELD)
+        if n in(1,2,5) and not anew or n not in(1,2,5) and anew: continue
+        e={'id':i,'file':FILES[i],'duration':DUR.get(i),'height':size.get(i),'by':'name' if want in('name','maybe') else 'file','state':'done'}
+        if want in('name','maybe','none'):
+            sure,c=byname(i)
+            if {'name':not sure or c[0][0]!=i,'maybe':sure or not c or c[0][0]!=i,'none':bool(c)}[want]: continue
+            e['found']=[found(scene_fields(s),agree(x),sure) for s,x in c]; e['state']={'name':'done','maybe':'choice','none':'none'}[want]
+        elif want=='two':
+            near=sorted(near_of(i),key=lambda s:SCENE[s]['date'],reverse=True)[:1]; e['state']='choice'
+            e['found']=[found(scene_fields(i),'similar pictures, same length' if near else 'similar pictures, but the length differs by 40 s',False)]+[found(scene_fields(s),'similar pictures, same length',False) for s in near]
+        else: e['found']=[found(scene_fields(i))]
+        out.append(e)
+        if len(out)==len(plan): break
     return out
+TEXT={i:set(words(s['title']))|set(words(SNAME.get(s['studio_id'],'')))|{w for p in PEOPLE.get(i,()) for w in words(PNAME[p])}|set((s['date'] or '').split('-')) for i,s in SCENE.items()}
+def search(q):
+    "Scenes by words, like a service's own search: the library stands in for it."
+    w=[x for x in dict.fromkeys(words(q)) if x not in FILLER]
+    if not w: return []
+    best=sorted(((sum(x in t for x in w),i) for i,t in TEXT.items()),reverse=True)[:4]; return [found(scene_fields(i),f'{n} of {len(w)} words agree',False) for n,i in best if n>=max(min(2,len(w)),len(w)*.4)]
 def addable(q):
     t=q.strip().lower(); r=random.Random(3)
     return {'here':[p for p in find(q)['performers'] if p['id'] not in HELD],'found':[found(person_fields(i),'same name' if PNAME[i].lower()==t else 'similar name',PNAME[i].lower()==t) for i in sorted((i for i in HELD if t in PNAME[i].lower()),key=lambda i:(PNAME[i].lower()!=t,PNAME[i]))[:5]] if len(t)>1 else [],'tryit':[PNAME[i] for i in r.sample(sorted(HELD),3)] if HELD else []}
@@ -247,6 +274,7 @@ class H(BaseHTTPRequestHandler):
             if m:=re.fullmatch(r'/d/moment/(\d+)/(\d{1,5})',p): return self.send(200,moment(int(m[1]),int(m[2])),'image/jpeg',cache_control='private, max-age=31536000')
             if m:=re.fullmatch(r'/d/clip/(\d+)/(\d{1,5})',p): return self.part(clip(int(m[1]),int(m[2])),'video/mp4')
             if p=='/d/new': return self.send(200,newest())
+            if p=='/d/search': return self.send(200,search(q.get('q','')))
             if p=='/d/addable': return self.send(200,addable(q.get('q','')))
             if m:=re.fullmatch(r'/d/draft/(scene|performer)/(\d+)',p): return self.send(200,draft(m[1],int(m[2]),q)) if (SCENE if m[1]=='scene' else BORN).get(int(m[2])) else self.send(404)
             if p=='/d/find': return self.send(200,find(q.get('q','')))

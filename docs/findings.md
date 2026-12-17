@@ -178,3 +178,18 @@ Without HEVC, about 23% need full conversion.
 - A hanging cover plugin costs the first covers 15 s; after that it is skipped for a minute.
 - **No sandbox yet.** Mistakes are contained, bad intentions aren't. Test 5 shows a way.
 - Not tested: scheduled plugin jobs, plugins adding pages or filters, a real TV app.
+
+## 11. File names
+Asked the library about itself: 23,311 file names as questions, its own scenes as the answers
+([script](../experiments/11-file-names/names.py)). Nothing was sent anywhere.
+
+| Found in the name, and the length agrees | Right | Wrong | Several |
+|---|---|---|---|
+| studio + date + performer or title | 4,507 | 1 | 0 |
+| studio + performer + title | 3,294 | 4 | 5 |
+| performer + title | 7,771 | 13 | 71 |
+
+- Without comparing lengths, performer + title was wrong 224 times.
+- Newly added files are named better: the first rule found 615 of the last 949, all right.
+- **Not shown by this:** a service knows many more scenes than one library, so more may look alike, and its lengths may
+  differ from the file's, so fewer will be certain. Check it on real lookups before trusting the numbers.

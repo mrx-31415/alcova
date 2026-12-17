@@ -23,6 +23,10 @@ What the tests and discussions settled, and why. Change them when there's a reas
     with a length within 5 seconds. Only the strongest kind found is compared, and there it has to be the only one.
   - A phash doesn't count if the scene's own length disagrees: people report fingerprints for the wrong scene.
   - How many people reported a fingerprint never settles a tie. A single answer without such evidence isn't certain.
+  - **Then the file name**, when the file itself isn't known. It's certain when studio, date, a performer or the title,
+    and a length within 5 seconds all agree with one scene only. Less than that, or a service that gives no length, is a
+    suggestion. A setting can limit names to suggestions or turn them off. (The plugin leaves names out; see
+    [findings](findings.md#11-file-names) for why we don't.)
   - The evidence is checked again just before saving. A scene already linked to another one waits for a person.
   - The first service with a certain match fills in the details, the next ones only add their link. A scene stays
     in the queue until every service has answered, and can be asked about again later.

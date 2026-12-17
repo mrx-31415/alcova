@@ -43,14 +43,14 @@ export function metadata({el,icon,num,get,main,time,day,img,photo,country,opened
         return el('div',{class:'newp1'},el('div',{class:'npt'},who(y),el('div',{},el('b',{},y.name,' ',el('em',{},'new')),el('small',{},y.d?facts(y.d)||'Little is known':'Nothing looked up yet'),y.d&&el('small',{class:'why sure'},icon('check'),'StashDB: linked from this scene'))),
           y.d&&el('div',{class:'seg',role:'group','aria-label':'How to add '+y.name},[['full','Add with details'],['name','Name only']].map(([h,t])=>el('button',{type:'button','aria-pressed':String(how===h),onclick:()=>set(h)},t))),
           el('div',{class:'npb'},el('button',{class:'do',type:'button',onclick:check},y.d?'Check details':'Find details'),el('button',{class:'lnk',type:'button',onclick:()=>{y.swap=!y.swap;draw()}},'Someone I have'),el('button',{class:'lnk',type:'button',onclick:()=>swap(null)},'Leave out')),inp,y.swap&&sug)}
-      const p=kind==='scene'?'cover':'photo',q=el('input',{type:'text','aria-label':'Look up',value:o.query??(v.title||v.name||d.file||''),placeholder:'Name, title or link',onkeydown:e=>e.key==='Enter'&&look()})
-      const look=()=>{looking=true;draw()}
+      const p=kind==='scene'?'cover':'photo',q=el('input',{type:'text','aria-label':'Look up',value:o.query??(v.title||v.name||(d.file||'').replace(/\.\w{2,4}$/,'')),placeholder:'Name, title or link',onkeydown:e=>e.key==='Enter'&&look()})
+      const look=async()=>{const t=q.value.trim();if(kind==='scene'&&(o.fresh||t!==q.defaultValue)){o.query=t;d.found=await get('/d/search?q='+encodeURIComponent(t));if(!dlg.open)return}looking=true;draw()}
       const found=looking&&el('div',{class:'cands'},d.found.length?d.found.map(c=>cand(c,kind,c=>{take(c);looking=false;draw()},'Use this')):el('p',{class:'mock'},'Nothing found. Try other words, or paste a link to the page.'))
       dlg.replaceChildren(head(o.title||(kind==='scene'?'Edit scene':'Edit performer')),el('div',{class:'ebody'},
         (o.find===true||o.fresh)&&el('p',{class:'mock'},o.find?'Example: some details are left out here to show how they get filled in.':'Example: nothing is really looked up or saved.'),
-        many&&el('p',{class:'mock'},o.help),!many&&el('div',{class:'lookup'},q,el('button',{class:'do main',onclick:look},icon('search'),'Find details')),kind==='scene'&&!looking&&el('p',{class:'hint2'},'The file itself is checked first, so the words only matter if that finds nothing.'),found,
+        many&&el('p',{class:'mock'},o.help),!many&&el('div',{class:'lookup'},q,el('button',{class:'do main',onclick:look},icon('search'),'Find details')),kind==='scene'&&!looking&&el('p',{class:'hint2'},o.fresh?'Change the words if the file name says too little, or paste a link.':'The file itself is checked first, then the words.'),found,
         !many&&el('div',{class:'epic is-'+kind},v[p]?kind==='scene'?pic(v[p]):who({name:v.name||'?',pic:v[p]}):el('span',{class:kind==='scene'?'pic':'photo'}),el('div',{},took[p]&&el('small',{},'From '+took[p]),el('button',{class:'do',onclick:()=>say(kind==='scene'?'In the real version: pick a moment of the video, or a file.':'In the real version: pick from the photos found, or a file.')},kind==='scene'?'Change cover':'Change photo'))),
-        ...F[kind].map(field)),el('div',{class:'efoot'},d.file&&el('small',{},d.file),el('button',{class:'do',onclick:close},'Cancel'),el('button',{class:'do main',onclick:()=>{if(o.back)return o.back(v);o.done?.();close();setTimeout(()=>say('This is a mockup, so nothing was saved.'),60)}},o.save||savetext())))
+        ...F[kind].map(field)),el('div',{class:'efoot'},d.file&&el('small',{},d.file),el('button',{class:'do',onclick:close},'Cancel'),el('button',{class:'do main',onclick:()=>{if(o.back)return o.back(v);o.done?.(v);close();setTimeout(()=>say('This is a mockup, so nothing was saved.'),60)}},o.save||savetext())))
       dlg.querySelector('.ebody').scrollTop=looking?0:y}
     if(o.take)take(o.take);else if(o.find)looking=true;draw()
   }
@@ -67,20 +67,22 @@ export function metadata({el,icon,num,get,main,time,day,img,photo,country,opened
   }
   // New scenes. What a scan may do by itself is one setting, shown here and under Libraries.
   let fresh=null,last=null;const load=async()=>fresh||=await get('/d/new'),scan=()=>tried.scanned??'auto'
-  const where=s=>s.settled?'done':scan()==='no'&&!s.looked?'raw':s.state==='done'&&scan()!=='auto'?'ready':s.state
+  // When the file isn't recognised its name is tried, and a setting says what that may do.
+  const named=()=>tried.names??'add',kind=s=>s.by!=='name'||named()==='add'?s.state:named()==='no'?'none':'choice'
+  const where=s=>s.settled?'done':scan()==='no'&&!s.looked?'raw':kind(s)==='done'&&scan()!=='auto'?'ready':kind(s)
   const badge=()=>load().then(()=>document.querySelectorAll('.newn').forEach(e=>{const n=fresh.filter(s=>where(s)!=='done').length;e.hidden=!n;if(!e.classList.contains('dot'))e.textContent=n})).catch(()=>{})
   const settle1=(s,c,how='Chosen by you')=>{s.settled=true;s.pick=c;s.how=how},unsettle=s=>{s.settled=false;s.pick=null},again=()=>{newPage();badge()}
   const FIELD={Title:'title',Studio:'studio',Date:'date',Performers:'performers',Tags:'tags',About:'details',Links:'urls'}
   /** Adds the details of many at once: the certain ones, and the first suggestion of the others if asked to. */
   function addMany(list,{first=false,chosenFields=false}={}){
     const before=list.map(s=>[s,s.looked]),done=[];let pickOne=0,nothing=0
-    for(const s of list){s.looked=true;if(s.state==='none'){nothing++;continue}if(s.state==='choice'&&!first){pickOne++;continue}
+    for(const s of list){s.looked=true;if(kind(s)==='none'){nothing++;continue}if(kind(s)==='choice'&&!first){pickOne++;continue}
       const c=structuredClone(s.found[0]),f=c.fields;if(chosenFields){for(const w of off.scene)if(FIELD[w])f[FIELD[w]]=FIELD[w]==='performers'?[]:null;if(plan.people==='no')f.performers=f.performers.filter(p=>!p.fresh)}settle1(s,c,'Added by you');done.push(s)}
     last={text:[`${done.length===1?'1 scene':done.length+' scenes'} filled in`,pickOne&&`${pickOne} to choose`,nothing&&`${nothing} not found`].filter(Boolean).join(', ')+'.',undo:()=>{done.forEach(unsettle);before.forEach(([s,l])=>s.looked=l);last=null;again()},any:done.length>0}
     stop();again();scrollTo({top:0,behavior:'smooth'})}
   const people=list=>[...new Map(list.flatMap(s=>s.found[0]?.fields.performers.filter(p=>p.fresh)||[]).map(p=>[p.id,p.name])).values()]
   async function newPage(){
-    await load();if(location.hash.split('/')[1]!=='new')return;main.dataset.frame='new';const settle=(s,c)=>{last=null;settle1(s,c);again()},edit=(s,o)=>editor('scene',s.id,{title:'New scene',fresh:true,done:()=>!s.settled&&settle(s,s.found[0]),...o}),y=scrollY,of=x=>fresh.filter(s=>where(s)===x)
+    await load();if(location.hash.split('/')[1]!=='new')return;main.dataset.frame='new';const settle=(s,c)=>{last=null;settle1(s,c);again()},edit=(s,o)=>editor('scene',s.id,{title:'New scene',fresh:true,done:v=>!s.settled&&settle(s,{source:'You',why:'',fields:{performers:[],cover:s.id,...v}}),...o}),y=scrollY,of=x=>fresh.filter(s=>where(s)===x)
     const file=s=>el('div',{class:'nfile'},pic(s.id),el('div',{},el('b',{class:'fn'},s.file),el('small',{},[time(s.duration),s.height>=2000?'4K':s.height&&s.height+'p'].filter(Boolean).join(' · '))))
     const result=(s,button)=>{const c=s.pick||s.found[0],f=c.fields;return el('div',{class:'nw one done','data-id':s.id},tickbox(s),el('a',{class:'nfile',href:'#/scene/'+s.id},pic(s.id),el('div',{},el('b',{},f.title||s.file),el('small',{},[f.studio?.name,day(f.date)].filter(Boolean).join(' · ')),el('small',{},f.performers.map((p,i)=>[i?', ':'',p.name,p.fresh&&el('em',{},'new')]).flat()),el('small',{class:'why sure'},icon('check'),s.settled?s.how:`${c.source}: ${c.why}`))),button)}
     const tickbox=s=>el('button',{class:'ck',role:'checkbox','aria-checked':String(chosen.has(s.id)),'aria-label':'Select '+s.file,onclick:()=>toggle(s.id)},icon('check')),all=st=>{const ids=of(st).map(s=>s.id),on=ids.every(i=>chosen.has(i));return el('button',{class:'lnk',onclick:()=>{ids.forEach(i=>on?chosen.delete(i):chosen.add(i));bulk('scene',true);newPage()}},on?'Select none':'Select all')}
@@ -91,7 +93,7 @@ export function metadata({el,icon,num,get,main,time,day,img,photo,country,opened
       part('raw','Not looked up yet','Find details for all of them, or select some.',s=>el('div',{class:'nw one','data-id':s.id},tickbox(s),file(s),el('button',{class:'do',onclick:()=>addMany([s])},'Find details')),k=>[el('button',{class:'do main',onclick:()=>findAll('scene',k.length,()=>addMany(k,{chosenFields:true}))},icon('search'),`Find details for ${k.length===1?'it':'all '+k.length}`)]),
       part('ready','Ready to add','Each of these has one certain match.',s=>result(s,el('div',{class:'two1'},el('button',{class:'do',onclick:()=>edit(s)},'Check'),el('button',{class:'do',onclick:()=>addMany([s])},'Add'))),k=>[el('button',{class:'do main',onclick:()=>addMany(k)},icon('check'),`Add details to ${k.length===1?'it':'all '+k.length}`),el('button',{class:'do',onclick:()=>findAll('scene',k.length,()=>addMany(k,{chosenFields:true}))},'Choose what to add'),does(k,true)]),
       part('choice','Which one is it?','More than one scene could be this file, or the match isn’t certain.',s=>el('div',{class:'nw','data-id':s.id},el('div',{class:'nrow'},tickbox(s),file(s)),el('div',{class:'cands'},s.found.map(c=>cand(c,'scene',c=>settle(s,c),'Use this')),el('button',{class:'lnk',onclick:()=>edit(s)},'None of these')))),
-      part('none','Nothing found','Search with other words, paste a link, or fill it in yourself.',s=>el('div',{class:'nw one','data-id':s.id},tickbox(s),file(s),el('button',{class:'do',onclick:()=>edit(s)},'Fill in'))),
+      part('none','Nothing found',named()==='no'?'The file isn’t known. Search by name, paste a link, or fill it in yourself.':'Neither the file nor its name led anywhere. Try other words, paste a link, or fill it in yourself.',s=>el('div',{class:'nw one','data-id':s.id},tickbox(s),file(s),el('button',{class:'do',onclick:()=>edit(s)},'Fill in'))),
       part('done','Filled in',scan()==='auto'?'These were certain or chosen by you, so they need nothing more.':'These need nothing more.',s=>result(s,el('button',{class:'do',onclick:()=>{if(s.settled){last=null;unsettle(s);again()}else edit(s,{title:'Edit scene',fresh:false})}},s.settled?'Undo':'Edit')))))
     scrollTo(0,y);bulk.kind&&paint()
   }
