@@ -24,7 +24,8 @@ scripts/check.sh              # everything a pull request needs, about 4 minutes
 (cd server/web && npm ci && npm run build) && cargo build --release -p alcova     # the web app is built into the program
 python3 server/fixtures/library.py target/release/alcova /tmp/lib                 # a library to play with
 target/release/alcova --data /tmp/lib/data serve                                  # prints the link to set it up
-(cd server/web && npm run dev)                                                    # live web app in front of that server
+scripts/dev.py DATA            # shows changes as they are saved, on port 8601: screens at once, the server in about 3 seconds.
+                               # With a copy of DATA, such as your own library's; everyone on the network can open it
 (cd server/web && ALCOVA=../../target/release/alcova npx playwright test --project=iphone)   # one kind of client
 ```
 Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-dev.sh`), Python 3, and for the full check
@@ -57,6 +58,9 @@ Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-d
   messages or pull requests. `data/` is ignored for that reason.
 
 ## Pull requests
+Show a change with `scripts/dev.py` first, and only then spend the checks' 16 minutes. Put small changes that belong together in one
+pull request. Releases are for other people: the maintainer's own server runs a build from here.
+
 1. Branch from `main`, change, run `scripts/check.sh`, open a pull request.
 2. Its title becomes the commit, and decides the version: `feat: …` (new), `fix: …` (repaired), or `docs: refactor: test:
    perf: build: ci: chore:`. `!` after the word marks a change that breaks something.

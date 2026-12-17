@@ -38,7 +38,7 @@ impl T {
     }
     fn options(&self, mode: Mode) -> scan::Options { scan::Options { mode, path: None, skip: scan::skips("*~Orig.*, unwanted*"), force: false, settle_s: 30 } }
     fn scan(&self, mode: Mode) -> Found { self.with(self.options(mode)).unwrap() }
-    fn with(&self, o: scan::Options) -> anyhow::Result<Found> { let (f, s) = scan::run(&self.a.db, &o, &|_| {})?; self.a.library_changed(&s)?; Ok(f) }
+    fn with(&self, o: scan::Options) -> anyhow::Result<Found> { let (f, s) = scan::run(&self.a.db, &o, &|_, _| {})?; self.a.library_changed(&s)?; Ok(f) }
     fn n(&self, sql: &str) -> i64 { self.a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap() }
     /// What reading would do, for files that aren't really videos.
     fn pretend(&self) { self.a.db.write(|c| Ok(c.execute_batch("INSERT INTO scenes(created_at,updated_at,file_id) SELECT 0,0,id FROM files WHERE id NOT IN (SELECT file_id FROM scene_files) ORDER BY id; INSERT INTO scene_files SELECT file_id,id FROM scenes WHERE file_id NOT IN (SELECT file_id FROM scene_files); DELETE FROM jobs")?)).unwrap(); self.a.index.load(&self.a.db).unwrap(); }

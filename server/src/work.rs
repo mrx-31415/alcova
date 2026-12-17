@@ -77,7 +77,7 @@ pub fn add(c: &Connection, j: &NewJob) -> Result<i64> {
 struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i64 }
 /// Something that is being done right now.
 #[derive(Clone)]
-pub struct Now { pub kind: &'static str, pub item: i64, pub since: i64, pub done: Option<f64> }
+pub struct Now { pub kind: &'static str, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64> }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
@@ -113,7 +113,7 @@ fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
 /// Does one piece of work of this kind, if there is one.
 fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let Some(j) = claim(a, kind)? else { return Ok(false) };
-    a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None });
+    a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None, files: None });
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
@@ -185,13 +185,16 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
     let s: Scan = serde_json::from_value(j.options.clone())?;
     let o = scan::Options { mode: s.mode, skip: scan::skips(&a.work.settings().skip), force: s.force, settle_s: if s.path.is_some() { 0 } else { 30 }, path: s.path };
     let (began, at) = (now(), Instant::now());
-    let last = Mutex::new(Instant::now());
+    // When the numbers were last brought up to date, and when clients were last told.
+    let last = Mutex::new((Instant::now(), Instant::now()));
     let known: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM folders", [], |r| r.get(0))?))?;
-    let found = scan::run(&a.db, &o, &|n| {
+    let found = scan::run(&a.db, &o, &|n, files| {
         let Ok(mut l) = last.try_lock() else { return };
-        if l.elapsed() < Duration::from_millis(500) { return; }
-        *l = Instant::now();
-        if let Some(x) = a.work.now.lock().unwrap().get_mut(&j.id) { x.done = (known > 0).then(|| (n as f64 / known as f64).min(0.99)); }
+        if l.0.elapsed() < Duration::from_millis(40) { return; }
+        l.0 = Instant::now();
+        if let Some(x) = a.work.now.lock().unwrap().get_mut(&j.id) { x.done = (known > 0).then(|| (n as f64 / known as f64).min(0.99)); x.files = Some(files as i64); }
+        if l.1.elapsed() < Duration::from_millis(500) { return; }
+        l.1 = Instant::now();
         let _ = a.work.events.send(Event::Work);
     });
     a.db.write(|c| {

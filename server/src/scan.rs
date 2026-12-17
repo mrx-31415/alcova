@@ -68,7 +68,8 @@ struct Walk<'a> {
     out: Mutex<Out>,
     checked: &'a AtomicUsize,
     files_checked: &'a AtomicUsize,
-    tick: &'a (dyn Fn(usize) + Sync),
+    /// Told how many folders and files were looked at so far.
+    tick: &'a (dyn Fn(usize, usize) + Sync),
 }
 
 /// Stash keeps whole seconds, so times from there match on those alone until the file was seen once.
@@ -84,7 +85,7 @@ impl Walk<'_> {
         self.out.lock().unwrap().bad.push(rel.into());
     }
     fn visit<'s>(&'s self, s: &rayon::Scope<'s>, rel: String, recurse: bool) {
-        (self.tick)(self.checked.fetch_add(1, Relaxed) + 1);
+        (self.tick)(self.checked.fetch_add(1, Relaxed) + 1, self.files_checked.load(Relaxed));
         let abs = at(&self.root.path, &rel);
         // The folder's time is taken before listing it, so a change made meanwhile is seen next time.
         let time = match fs::metadata(&abs) {
@@ -142,7 +143,7 @@ impl Walk<'_> {
 }
 
 /// What was found, and the scenes that look different because of it.
-pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize) + Sync)) -> Result<(Found, Vec<i64>)> {
+pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result<(Found, Vec<i64>)> {
     let (roots, mut folders, files) = db.read(|c| {
         let roots: Vec<Root> = c.prepare("SELECT id,path FROM roots ORDER BY id")?.query_map([], |r| Ok(Root { id: r.get(0)?, path: r.get::<_, String>(1)?.into() }))?.collect::<rusqlite::Result<_>>()?;
         let mut folders: HashMap<i64, HashMap<String, (i64, i64)>> = HashMap::new();

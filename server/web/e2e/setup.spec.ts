@@ -49,7 +49,9 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await page.getByLabel('Skip files and folders named').fill('*.part'); await page.getByRole('button', { name: 'Save' }).click(); await expect(page.getByRole('status')).toContainText('Saved')
   // Its file goes. The made-up library has another one like that, which other tests need, so nothing is removed here.
   unlinkSync(more + '/deeper/Fresh start.mp4')
+  // It counts the files while it looks, and says how many there were and how long it took.
   await page.getByRole('button', { name: 'Look now' }).click()
+  await expect(page.getByText(/^\d+ files checked in [\d.]+ s$/)).toBeVisible()
   await page.getByRole('button', { name: 'Show them' }).click(); await expect(total(page)).toHaveText('2')
   await page.goto('/#/settings/libraries')
   await page.getByRole('button', { name: 'Remove them' }).click(); await expect(page.getByRole('button', { name: 'Remove 2', exact: true })).toBeVisible()

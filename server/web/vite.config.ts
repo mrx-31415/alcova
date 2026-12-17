@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [svelte()],
   build: { target: 'es2022', rollupOptions: { input: ['index.html', 'api.html'] } },
-  server: { proxy: { '/api': 'http://127.0.0.1:8600' } },
+  // The server compares the address with the page a request comes from, so it has to stay what the browser used.
+  server: { proxy: { '/api': { target: process.env.ALCOVA_SERVER ?? 'http://127.0.0.1:8600', changeOrigin: false } } },
   test: { include: ['src/**/*.test.ts'], coverage: { include: ['src/lib/{filter,format}.ts'], thresholds: { lines: 95, functions: 95, branches: 85 } } },
 })

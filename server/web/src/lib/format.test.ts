@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ago, bytes, day, found, lines, num, time, together } from './format'
+import { ago, bytes, day, found, lines, num, time, together, took } from './format'
 import { isWay, nearest, type Box } from './arrows'
 it('says times and dates', () => {
   expect([time(65), time(3725), time(0), time(null), time(59.6)]).toEqual(['1:05', '1:02:05', '0:00', '', '1:00'])
@@ -19,4 +19,7 @@ it('says sizes and what a scan found', () => {
   expect([0, 999, 1500, 25e6, 5.24e12, 1e18].map(bytes)).toEqual(['0 bytes', '999 bytes', '1.5 kB', '25 MB', '5.2 TB', '1000 PB'])
   expect(found({ added: 1200, moved: 1, missing: 2 })).toBe('1,200 new, 1 moved and 2 gone')
   expect([found({}), found({ offline: 1 }), found({ changed: 1, offline: 2 })]).toEqual(['nothing new', 'a folder can’t be reached', '1 changed and 2 folders can’t be reached'])
+})
+it('says how long something took', () => {
+  expect([0, 134, 584, 994, 996, 18_500, 125_000].map(took)).toEqual(['0.01 s', '0.13 s', '0.58 s', '0.99 s', '1.0 s', '18.5 s', '2:05 minutes'])
 })

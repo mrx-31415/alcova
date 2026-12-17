@@ -2980,6 +2980,7 @@
       "PastScan": {
         "type": "object",
         "required": [
+          "id",
           "mode",
           "started_at",
           "took_ms",
@@ -2995,6 +2996,10 @@
           },
           "found": {
             "$ref": "#/components/schemas/Found"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           },
           "mode": {
             "$ref": "#/components/schemas/Mode"
@@ -3146,6 +3151,14 @@
             ],
             "format": "double",
             "description": "From 0 to 1, if known"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many files a scan has looked at so far"
           },
           "kind": {
             "type": "string",

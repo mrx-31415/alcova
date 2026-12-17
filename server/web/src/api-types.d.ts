@@ -1077,6 +1077,8 @@ export interface components {
             /** @description Why nothing was changed, if it didn't work */
             error?: string | null;
             found: components["schemas"]["Found"];
+            /** Format: int64 */
+            id: number;
             mode: components["schemas"]["Mode"];
             /** Format: int64 */
             started_at: number;
@@ -1142,6 +1144,11 @@ export interface components {
              * @description From 0 to 1, if known
              */
             done?: number | null;
+            /**
+             * Format: int64
+             * @description How many files a scan has looked at so far
+             */
+            files?: number | null;
             /** @description `scan`, `read` or `pictures` */
             kind: string;
             /** @description The file it is about */

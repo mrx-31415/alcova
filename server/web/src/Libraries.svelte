@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { linear } from 'svelte/easing'
+  import { prefersReducedMotion, Tween } from 'svelte/motion'
   import { api, type Schemas } from './lib/api'
-  import { ago, bytes, found, num } from './lib/format'
+  import { ago, bytes, found, num, took } from './lib/format'
   import { app } from './lib/state.svelte'
   import Folders from './Folders.svelte'
   /** Where the videos are, and looking for new ones. */
@@ -18,6 +20,25 @@
   async function settings(change?: Partial<Schemas['Settings']>) { set = change ? await api.change<Schemas['Settings']>('/settings', change) : await api.get<Schemas['Settings']>('/settings'); skip = set.skip }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; sure = ''; try { await f(); note = done; await read() } catch (e) { wrong = (e as Error).message } }
   $effect(() => { void app.revision; void app.work; untrack(read) })
+  /** The files counted so far. The numbers are the server's; only the steps between them are filled in. */
+  const count = new Tween(0, { easing: linear })
+  let counting = $state(false)
+  const spin = (to: number, duration: number) => count.set(to, { duration: prefersReducedMotion.current ? 0 : duration })
+  const look = (force = false) => save(async () => {
+    const before = last?.id
+    counting = true; spin(0, 0)
+    try {
+      await api.post('/scans', force ? { force } : {})
+      for (;;) {
+        const j = await api.get<Schemas['Jobs']>('/jobs'), now = j.running.find(r => r.kind === 'scan')
+        if (!now && (j.paused || !j.waiting.some(w => w.kind === 'scan'))) break
+        if (now?.files) spin(now.files, 150)
+        await new Promise(r => setTimeout(r, 80))
+      }
+      await read()
+      if (last && last.id !== before && !last.error) await spin(last.found.files, 350)
+    } finally { counting = false }
+  })
   settings().catch(e => (wrong = e.message))
   async function add(path: string) {
     // The first folder makes the first library.
@@ -49,8 +70,10 @@
       {#if set.check === 'never'}<p class="first-look">Alcova isn't looking for new files yet. If Stash was told to skip some, name those first. Then choose how often to look.</p>{/if}
       <div class="set1 tall"><div><h3>Look for new files</h3><p>Looking is quick, also with a large library.</p></div><div class="seg wrap" role="group" aria-label="Look for new files">{#each CHECK as [v, t] (v)}<button aria-pressed={set.check === v} onclick={() => save(() => settings({ check: v }))}>{t}</button>{/each}</div></div>
       <form class="set1 tall" onsubmit={e => { e.preventDefault(); save(() => settings({ skip }), 'Saved. It counts from the next time Alcova looks.') }}><div><h3>Skip files and folders named</h3><p>Separate them with commas. * stands for anything.</p></div><label class="fld"><input aria-label="Skip files and folders named" placeholder="*.part, sample*" bind:value={skip} autocapitalize="off" spellcheck="false" /></label><button class="do add" disabled={skip === set.skip}>Save</button></form>
-      <div class="set1"><div><h3>Look now</h3><p>{running ? 'Looking…' : last ? `Last time ${ago(last.started_at)}: ${last.error ?? found(last.found)}` : 'Not looked yet'}</p>{#if failed}<p>{num(failed)} {failed === 1 ? 'file' : 'files'} didn't work. <a href="#/settings/work">See why</a></p>{/if}</div>
-        {#if last?.error?.includes('are gone') && !running}<button class="do danger" onclick={() => save(() => api.post('/scans', { force: true }))}>They are really gone</button>{/if}<button class="do" onclick={() => app.look()}>Show newest</button><button class="do" disabled={running} onclick={() => save(() => api.post('/scans', {}))}>Look now</button></div>
+      <div class="set1"><div><h3>Look now</h3>{#if counting}<p><b class="count">{num(Math.round(count.current))}</b> files checked</p><p>Looking…</p>
+        {:else if running}<p>Looking…</p>{:else if !last}<p>Not looked yet</p>{:else if last.error}<p>{last.error}</p><p class="result">{ago(last.started_at)}</p>
+        {:else}<p><b class="count">{num(last.mode === 'quick' ? last.found.folders : last.found.files)}</b> {last.mode === 'quick' ? 'folders' : 'files'} checked in {took(last.took_ms)}</p><p class="result">{ago(last.started_at)}: {found(last.found)}</p>{/if}{#if failed}<p>{num(failed)} {failed === 1 ? 'file' : 'files'} didn't work. <a href="#/settings/work">See why</a></p>{/if}</div>
+        {#if last?.error?.includes('are gone') && !running && !counting}<button class="do danger" onclick={() => look(true)}>They are really gone</button>{/if}<button class="do" onclick={() => app.look()}>Show newest</button><button class="do" disabled={running || counting} onclick={() => look()}>Look now</button></div>
       {#if missing}<div class="set1 tall"><div><h3>{num(missing)} {missing === 1 ? 'scene has' : 'scenes have'} lost {missing === 1 ? 'its' : 'their'} file</h3><p>They keep their details, in case the files come back.{sure === 'missing' ? ' Removing them also removes their ratings and history.' : ''}</p></div>
         <div class="buttons">{#if sure === 'missing'}<button class="do danger" onclick={() => save(() => api.post('/scenes/forget-missing', {}), 'Removed')}>Remove {num(missing)}</button><button class="do" onclick={() => (sure = '')}>Keep</button>{:else}<button class="do" onclick={() => app.look({ kind: 'missing', id: 'file', name: 'File' })}>Show them</button><button class="do" onclick={() => (sure = 'missing')}>Remove them</button>{/if}</div></div>{/if}
     </div>

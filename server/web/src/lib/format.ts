@@ -30,3 +30,5 @@ export function found(f: Partial<Record<'added' | 'changed' | 'moved' | 'missing
   if (f.offline) out.push(f.offline === 1 ? 'a folder can’t be reached' : `${f.offline} folders can’t be reached`)
   return out.length ? together(out) : 'nothing new'
 }
+/** How long something took, precise enough to be proud of. */
+export const took = (ms: number): string => (ms < 995 ? `${(Math.max(ms, 10) / 1000).toFixed(2)} s` : ms < 59_950 ? `${(ms / 1000).toFixed(1)} s` : time(ms / 1000) + ' minutes')

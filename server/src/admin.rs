@@ -183,13 +183,13 @@ async fn look_in_folder(who: Who, Query(q): Query<InFolder>) -> R<Json<Inside>> 
 // Scans ----------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct PastScan { mode: Mode, started_at: i64, took_ms: i64, found: Found, /** Why nothing was changed, if it didn't work */ error: Option<String> }
+struct PastScan { id: i64, mode: Mode, started_at: i64, took_ms: i64, found: Found, /** Why nothing was changed, if it didn't work */ error: Option<String> }
 /// What the last scans found, latest first. Quick ones that found nothing are left out
 #[utoipa::path(get, path = "/scans", tag = "Server", responses((status = 200, body = Vec<PastScan>)))]
 async fn scans(State(a): S, who: Who) -> R<Json<Vec<PastScan>>> {
     who.must_administer()?;
     blocking(move || a.db.read(|c| {
-        let all: Vec<PastScan> = c.prepare("SELECT mode,started_at,took_ms,found,error FROM scans ORDER BY id DESC LIMIT 500")?.query_map([], |r| Ok(PastScan { mode: match r.get::<_, String>(0)?.as_str() { "full" => Mode::Full, "path" => Mode::Path, _ => Mode::Quick }, started_at: r.get(1)?, took_ms: r.get(2)?, found: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(), error: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?;
+        let all: Vec<PastScan> = c.prepare("SELECT mode,started_at,took_ms,found,error,id FROM scans ORDER BY id DESC LIMIT 500")?.query_map([], |r| Ok(PastScan { id: r.get(5)?, mode: match r.get::<_, String>(0)?.as_str() { "full" => Mode::Full, "path" => Mode::Path, _ => Mode::Quick }, started_at: r.get(1)?, took_ms: r.get(2)?, found: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(), error: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?;
         // The latest always counts, so one can see that it ran.
         let says = |s: &PastScan| s.error.is_some() || s.found.added + s.found.changed + s.found.moved + s.found.missing + s.found.returned > 0;
         Ok(Json(all.into_iter().enumerate().filter(|(i, s)| *i == 0 || says(s)).map(|x| x.1).take(20).collect()))
@@ -232,7 +232,7 @@ async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<Status
 #[derive(Serialize, ToSchema)]
 struct Jobs { running: Vec<Running>, waiting: Vec<Waiting>, /** At most 100 */ failed: Vec<Failed>, failed_total: i64, paused: bool }
 #[derive(Serialize, ToSchema)]
-struct Running { /** `scan`, `read` or `pictures` */ kind: String, /** The file it is about */ name: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64> }
+struct Running { /** `scan`, `read` or `pictures` */ kind: String, /** The file it is about */ name: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64> }
 #[derive(Serialize, ToSchema)]
 struct Waiting { kind: String, count: i64 }
 #[derive(Serialize, ToSchema)]
@@ -251,7 +251,7 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
         let mut now: Vec<(i64, work::Now)> = a.work.now.lock().unwrap().iter().map(|(i, n)| (*i, n.clone())).collect();
         now.sort_by_key(|n| n.0);
         a.db.read(|c| {
-            let running = now.into_iter().map(|(_, n)| Ok(Running { kind: n.kind.into(), name: about(c, &who.viewer, n.kind, n.item)?, since: n.since, done: n.done })).collect::<Result<_>>()?;
+            let running = now.into_iter().map(|(_, n)| Ok(Running { kind: n.kind.into(), name: about(c, &who.viewer, n.kind, n.item)?, since: n.since, done: n.done, files: n.files })).collect::<Result<_>>()?;
             // A scan planned for later, when files have been written, isn't something to wait for now.
             let waiting = c.prepare_cached("SELECT kind,count(*) FROM jobs WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY kind ORDER BY kind DESC")?.query_map([], |r| Ok(Waiting { kind: r.get(0)?, count: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
             let failed: Vec<(i64, String, i64, Option<String>)> = c.prepare_cached("SELECT id,kind,item,error FROM jobs WHERE state='failed' ORDER BY id DESC LIMIT 100")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
