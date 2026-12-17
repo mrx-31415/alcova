@@ -4,3 +4,4 @@ node_modules
 /web/dist
 /.ffmpeg-dev
 /compat/scraperd/scraperd
+__pycache__
