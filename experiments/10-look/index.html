@@ -5,16 +5,20 @@
 <symbol id="i-people" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-4 3.7-6 7.5-6s6.9 2 7.5 6"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
 <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.5 4.5 8.5-9.5"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
 </defs></svg>
 <header id="bar">
   <a class="logo" href="#/scenes" aria-label="Alcova, scenes"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arch" d="M4 22V11a8 8 0 0 1 16 0v11z"/><path class="inner" d="M8.5 22V11.500a3.5 3.5 0 0 1 7 0V22z"/></svg><b>Alcova</b></a>
   <nav class="pages"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg><span>Scenes</span></a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg><span>Performers</span></a></nav>
+  <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)"><svg><use href="#i-search"/></svg><span>Search everything</span></button>
   <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off"></label>
   <button id="filter" class="icon" aria-expanded="false" aria-controls="side"><svg><use href="#i-filter"/></svg><span>Filter</span><i id="count" hidden></i></button>
 </header>
 <div id="frame"><aside id="side" aria-label="Filters"></aside><main id="main"></main></div><div id="veil"></div>
 <nav id="dock"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg>Scenes</a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg>Performers</a><button id="dsearch"><svg><use href="#i-search"/></svg>Search</button><button id="dfilter"><svg><use href="#i-filter"/></svg>Filter</button></nav>
+<dialog id="find" aria-label="Search everything"><div class="ask"><svg><use href="#i-search"/></svg><input id="fq" type="search" placeholder="Scenes, performers, tags, studios" aria-label="Search everything" autocomplete="off" enterkeyhint="search"><button id="fx" aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="found"></div></dialog>
 <button id="mode"></button>
 <script src="/look.js"></script></body></html>

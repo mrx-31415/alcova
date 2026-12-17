@@ -37,7 +37,7 @@ app's types are generated from that.
 | `POST /{items}`, `PATCH`, `DELETE` | Make, change, remove. Removing a scene never removes its files |
 | `POST /{items}/edit` | Change many: ids, or a query with exceptions. Answers which changed |
 | `POST /{items}/merge` | Two performers that are the same person |
-| `GET /suggest?q=` | Search-as-you-type over names and aliases |
+| `GET /search?q=` | Search everything as you type: the best few scenes, performers, tags and studios, by name or alias |
 
 A query is a tree, and also what a saved filter stores:
 
@@ -51,6 +51,8 @@ A query is a tree, and also what a saved filter stores:
 
 - `my.` marks personal fields (`my.rating`, `my.favorite`, `my.plays`, `my.last_played`). They always mean
   the person asking; no request can name someone else.
+- Several values mean any of them. "All of these" is one condition per value, and leaving something out is `not`.
+  Counts for a list where any is enough leave out what is already chosen in that list.
 - On performers: `age`, `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
 - `GET /fields` lists every field with its kind, its operations and a label, so a client can build its filter
   screen from it. Fields that plugins add will appear there too.

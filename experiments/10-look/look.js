@@ -11,9 +11,14 @@ const land=new Intl.DisplayNames(['en'],{type:'region'}),country=c=>{try{return/
 const stars=r=>r?el('span',{class:'stars','aria-label':`Rated ${(r/20).toFixed(1)} of 5`},'★ '+(r/20).toFixed(1)):null
 
 // What is shown. Scenes are filtered by the server, performers here.
-const blank=()=>({q:'',chips:[],minutes:0,height:0,unplayed:false,sort:'date'}),pblank=()=>({q:'',from:'',to:'',cup:'',hair:'',country:'',fav:false,sort:'scenes'})
-let S=blank(),P=pblank(),page='',people=null,run=0,watcher=null
-const query=(v,extra)=>{const all=v.chips.map(c=>{const f={field:c.kind,op:'any',value:[c.id],children:true};return c.not?{not:f}:f});if(extra)all.push(extra);if(v.minutes)all.push({field:'duration',op:'gte',value:v.minutes*60});if(v.height)all.push({field:'height',op:'gte',value:v.height});if(v.unplayed)all.push({field:'play_count',op:'eq',value:0});return{filter:{all},q:v.q,sort:v.sort,desc:v.sort!=='title',seed:7}}
+const blank=()=>({q:'',chips:[],any:{},minutes:0,height:0,unplayed:false,sort:'date'}),pblank=()=>({q:'',chips:[],any:{},from:'',to:'',fav:false,sort:'scenes'})
+let S=blank(),P=pblank(),page='',people=null,run=0,watcher=null,detail=null
+const state=()=>page==='performers'?P:S,refresh=()=>page==='performers'?performers():scenes()
+// A scene has one studio and a person one hair colour, so several of those always mean "any of these".
+const ONE=new Set(['studio','cup','hair','country']),anyOf=(v,kind)=>ONE.has(kind)||!!v.any[kind],ins=(v,kind)=>v.chips.filter(c=>c.kind===kind&&!c.not)
+const query=(v,extra,without)=>{const all=extra?[extra]:[],f=(kind,value)=>({field:kind,op:'any',value,children:true})
+  for(const kind of['tags','performers','studio']){const a=ins(v,kind).map(c=>c.id);if(a.length&&kind!==without)anyOf(v,kind)?all.push(f(kind,a)):a.forEach(i=>all.push(f(kind,[i])));v.chips.filter(c=>c.kind===kind&&c.not).forEach(c=>all.push({not:f(kind,[c.id])}))}
+  if(v.minutes)all.push({field:'duration',op:'gte',value:v.minutes*60});if(v.height)all.push({field:'height',op:'gte',value:v.height});if(v.unplayed)all.push({field:'play_count',op:'eq',value:0});return{filter:{all},q:v.q,sort:v.sort,desc:v.sort!=='title',seed:7}}
 
 const img=(u,sizes)=>el('img',{srcset:[480,960,1440].map(w=>`${u}?w=${w} ${w}w`).join(),sizes,src:u+'?w=960',alt:'',loading:'lazy',decoding:'async'})
 function sceneCard(s,born){
@@ -42,41 +47,58 @@ async function grid(box,q,born,onTotal){
 }
 /** Waits for the first pictures so they appear together, but never long. */
 const ready=cards=>Promise.race([new Promise(r=>setTimeout(r,250)),Promise.all(cards.filter(c=>!c.isConnected).map(c=>{const i=c.querySelector('img');if(!i)return;i.loading='eager';return i.decode().catch(()=>{})}))])
-function pick(kind,t){if(page!=='scenes'){S=blank();S.chips=[{kind,...t}];location.hash='#/scenes'}else{if(!S.chips.some(c=>c.kind===kind&&c.id===t.id))S.chips.push({kind,id:t.id,name:t.name});scenes()}scrollTo(0,0)}
+/** Includes or excludes something; asking for what it already is takes it away. */
+function choose(kind,t,not){const v=state(),c=v.chips.find(c=>c.kind===kind&&c.id===t.id);if(!c)v.chips.push({kind,id:t.id,name:t.name,not});else if(!!c.not===not)v.chips=v.chips.filter(x=>x!==c);else c.not=not;refresh()}
+function pick(kind,t){if(page!=='scenes'){S=blank();S.chips=[{kind,id:t.id,name:t.name,not:false}];location.hash='#/scenes'}else{S.chips=S.chips.filter(c=>c.kind!==kind||c.id!==t.id);choose(kind,t,false);scrollTo(0,0)}}
+/** One list of things to include or exclude. What is chosen stays at the top. */
+const typed={}
+function chooser(kind,name,items){
+  const v=state(),key=page+kind,chosen=v.chips.filter(c=>c.kind===kind),count=new Map(items.map(x=>[x.id,x.count])),ul=el('ul')
+  const row=(x,c)=>el('li',{class:c?(c.not?'out':'in'):null},el('button',{class:'yes','data-key':kind+x.id,'aria-pressed':String(!!c&&!c.not),title:'Include',onclick:()=>choose(kind,x,false)},el('span',{class:'mark'},c&&!c.not&&icon('check')),el('span',{class:'what'},x.name),!c?.not&&count.has(x.id)&&el('i',{},num(count.get(x.id)))),el('button',{class:'no','aria-pressed':String(!!c?.not),'aria-label':'Exclude '+x.name,title:'Exclude',onclick:()=>choose(kind,x,true)},icon('minus')))
+  const draw=()=>{const t=(typed[key]||'').toLowerCase(),rest=items.filter(x=>!chosen.some(c=>c.id===x.id)&&x.name.toLowerCase().includes(t));ul.replaceChildren(...chosen.map(c=>row(c,c)),...rest.slice(0,t?20:7).map(x=>row(x)));if(t&&!rest.length)ul.append(el('li',{class:'none'},'Nothing found'))}
+  const box=el('section',{},el('h4',{},name));if(!ONE.has(kind)&&ins(v,kind).length>1)box.append(el('div',{class:'seg small'},[[false,'All of these'],[true,'Any of these']].map(([a,t])=>el('button',{'aria-pressed':String(!!v.any[kind]===a),onclick:()=>{v.any[kind]=a;refresh()}},t))))
+  if(items.length>7||typed[key]){const i=el('input',{type:'search','data-key':'find'+kind,placeholder:'Find '+name.toLowerCase(),'aria-label':'Find '+name.toLowerCase(),oninput:e=>{typed[key]=e.target.value.trim();draw()}});i.value=typed[key]||'';box.append(i)}
+  draw();box.append(ul);return box
+}
+/** Changes the panel without losing the place or the focus in it. */
+function fill(...k){const y=side.scrollTop,a=document.activeElement,key=side.contains(a)&&a.dataset.key,at=key&&a.selectionStart;side.replaceChildren(...k);side.scrollTop=y;if(key){const e=[...side.querySelectorAll('[data-key]')].find(e=>e.dataset.key===key);e?.focus({preventScroll:true});if(e&&at!=null)try{e.setSelectionRange(at,at)}catch{}}}
+const tick=(t,on,set)=>el('section',{},el('label',{class:'tick'},(()=>{const i=el('input',{type:'checkbox',onchange:e=>set(e.target.checked)});i.checked=on;return i})(),t))
+const chips=v=>v.chips.map(c=>el('span',{class:'chip'+(c.not?' not':'')},el('button',{title:c.not?'Include instead':'Exclude instead',onclick:()=>{c.not=!c.not;refresh()}},(c.not?'Not ':'')+c.name),el('button',{'aria-label':'Remove '+c.name,onclick:()=>{v.chips=v.chips.filter(x=>x!==c);refresh()}},icon('close'))))
 const select=(label,v,opts,set)=>el('label',{class:'sel'},el('span',{},label),(()=>{const s=el('select',{onchange:e=>set(e.target.value)},opts.map(([a,b])=>el('option',{value:a},b)));s.value=v;return s})())
-const active=()=>page==='performers'?['from','to','cup','hair','country','fav'].filter(k=>P[k]).length:S.chips.length+!!S.minutes+!!S.height+!!S.unplayed
+const active=()=>page==='performers'?P.chips.length+!!P.from+!!P.to+P.fav:S.chips.length+!!S.minutes+!!S.height+S.unplayed
 function badge(){const n=active();$('#count').hidden=!n;$('#count').textContent=n}
 
 const frame=(name,title,sorts,sort)=>{if(main.dataset.frame!==name){main.dataset.frame=name;main.replaceChildren(el('div',{class:'head'},el('h1',{},title+' ',el('span',{class:'n'})),el('div',{class:'chips'}),select('Sort','',sorts,sort)),el('div',{class:'box'}));side.replaceChildren()}return{n:$('.head .n'),chips:$('.head .chips'),sort:$('.head select'),box:$('#main>.box')}}
 function scenes(){
   badge();const f=frame('scenes','Scenes',[['date','Release date'],['created_at','Newest added'],['rating','Rating'],['duration','Length'],['title','Title'],['random','Shuffled']],v=>{S.sort=v;scenes()})
-  f.sort.value=S.sort;f.chips.replaceChildren(...S.chips.map(c=>el('span',{class:'chip'+(c.not?' not':'')},el('button',{title:c.not?'Include again':'Exclude instead',onclick:()=>{c.not=!c.not;scenes()}},(c.not?'Not ':'')+c.name),el('button',{'aria-label':'Remove '+c.name,onclick:()=>{S.chips=S.chips.filter(x=>x!==c);scenes()}},icon('close')))))
+  f.sort.value=S.sort;f.chips.replaceChildren(...chips(S))
   grid(f.box,query(S),null,t=>f.n.textContent=num(t));filters()
 }
-let fid=0
+let fid=0,F={tags:[],performers:[],studio:[]}
 async function filters(){
-  const me=++fid,seg=(k,o)=>el('div',{class:'seg'},o.map(([v,t])=>el('button',{'aria-pressed':String(S[k]===v),onclick:()=>{S[k]=v;scenes()}},t)))
-  const lists=el('div',{class:'lists'}),keep=side.querySelector('.lists')
-  side.replaceChildren(top('Filter'),el('section',{},el('h4',{},'Length'),seg('minutes',[[0,'Any'],[10,'10+'],[30,'30+'],[60,'60+ min']])),el('section',{},el('h4',{},'Quality'),seg('height',[[0,'Any'],[720,'720p+'],[1080,'1080p+'],[2000,'4K']])),el('section',{},el('label',{class:'tick'},(()=>{const i=el('input',{type:'checkbox',onchange:e=>{S.unplayed=e.target.checked;scenes()}});i.checked=S.unplayed;return i})(),'Not watched yet')),lists)
-  if(keep)lists.replaceWith(keep)
-  const f=await get('/api/v1/scenes/facets',{...query(S),limit:400});if(me!==fid)return
-  const list=(kind,name)=>{const ul=el('ul'),all=(f[kind]||[]).filter(x=>!x.name.startsWith('[')&&!S.chips.some(c=>c.kind===kind&&c.id===x.id));const draw=t=>ul.replaceChildren(...all.filter(x=>x.name.toLowerCase().includes(t)).slice(0,t?20:8).map(x=>el('li',{},el('button',{onclick:()=>pick(kind,x)},el('span',{},x.name),el('i',{},num(x.count))))));draw('');return el('section',{},el('h4',{},name),el('input',{type:'search',placeholder:'Find '+name.toLowerCase(),'aria-label':'Find '+name.toLowerCase(),oninput:e=>draw(e.target.value.trim().toLowerCase())}),ul)}
-  side.querySelector('.lists')?.replaceWith(el('div',{class:'lists'},list('tags','Tags'),list('performers','Performers'),list('studio','Studios')))
+  const me=++fid,seg=(k,o)=>el('div',{class:'seg'},o.map(([v,t])=>el('button',{'data-key':k+v,'aria-pressed':String(S[k]===v),onclick:()=>{S[k]=v;scenes()}},t)))
+  const draw=()=>fill(top('Filter'),chooser('tags','Tags',F.tags),chooser('performers','Performers',F.performers),chooser('studio','Studios',F.studio),el('section',{},el('h4',{},'Length'),seg('minutes',[[0,'Any'],[10,'10+'],[30,'30+'],[60,'60+ min']])),el('section',{},el('h4',{},'Quality'),seg('height',[[0,'Any'],[720,'720p+'],[1080,'1080p+'],[2000,'4K']])),tick('Not watched yet',S.unplayed,v=>{S.unplayed=v;scenes()}))
+  draw()
+  // Where "any of these" holds, more choices widen the result, so their counts leave out what is chosen there.
+  const kinds=['tags','performers','studio'],wide=kinds.filter(k=>anyOf(S,k)&&ins(S,k).length),ask=w=>get('/api/v1/scenes/facets',{...query(S,null,w),limit:5000})
+  const[f,...more]=await Promise.all([ask(),...wide.map(ask)]);if(me!==fid||page!=='scenes')return
+  wide.forEach((k,i)=>f[k]=more[i][k]);for(const k of kinds)F[k]=(f[k]||[]).filter(x=>!x.name.startsWith('['));draw()
 }
-const top=t=>el('div',{class:'top'},el('h2',{},t),el('button',{onclick:()=>{if(page==='performers'){P=pblank();performers()}else{S=blank();qbox.value='';scenes()}}},'Clear'),el('button',{class:'x','aria-label':'Close',onclick:()=>panel(false)},icon('close')))
+const top=t=>el('div',{class:'top'},el('h2',{},t),el('button',{onclick:()=>{for(const k in typed)delete typed[k];qbox.value='';if(page==='performers')P=pblank();else S=blank();refresh()}},'Clear'),el('button',{class:'x','aria-label':'Close',onclick:()=>panel(false)},icon('close')))
 
 async function performers(){
-  badge();const me=++run;people||=await get('/d/performers');if(me!==run)return
-  const now=people.map(p=>({...p,age:p.death_date?age(p.birthdate,p.death_date):age(p.birthdate)})),t=P.q.toLowerCase()
-  const a=now.filter(p=>(!t||p.name.toLowerCase().includes(t))&&(!P.from||p.age>=+P.from&&p.age!=null)&&(!P.to||p.age<=+P.to&&p.age!=null)&&(!P.cup||p.cup===P.cup)&&(!P.hair||(p.hair||'').toLowerCase()===P.hair)&&(!P.country||p.country===P.country)&&(!P.fav||p.favorite))
-  const last=(x,y,k,d)=>(x[k]==null)-(y[k]==null)||d*(x[k]-y[k]);a.sort((x,y)=>(P.sort==='name'?0:P.sort==='young'?last(x,y,'age',1):P.sort==='old'?last(x,y,'age',-1):last(x,y,P.sort,-1))||x.name.localeCompare(y.name))
-  const f=frame('performers','Performers',[['scenes','Most scenes'],['name','Name'],['rating','Rating'],['young','Youngest'],['old','Oldest'],['height','Tallest']],v=>{P.sort=v;performers()});f.sort.value=P.sort;f.n.textContent=num(a.length)
-  const old=new Map([...f.box.querySelectorAll('.person')].map(c=>[c.dataset.id,c])),g=el('div',{class:'people'}),end=el('div',{class:'end'},a.length?'':'No performers match. Remove a filter to see more.');let off=0
-  const more=()=>{g.append(...a.slice(off,off+60).map(p=>old.get(String(p.id))||personCard(p)));off+=60;if(off<a.length&&end.getBoundingClientRect().top<innerHeight+1200)more()}
-  watcher?.disconnect();const first=a.slice(0,60).map(p=>old.get(String(p.id))||personCard(p));off=60;if(old.size){await ready(first.slice(0,21));if(me!==run)return}g.append(...first);f.box.replaceChildren(g,end);watcher=new IntersectionObserver(e=>e[0].isIntersecting&&off<a.length&&more(),{rootMargin:'1200px'});watcher.observe(end)
-  const opts=(k,f=x=>x)=>{const m=new Map();for(const p of people){const v=k==='hair'?(p.hair||'').toLowerCase():p[k];if(v)m.set(v,(m.get(v)||0)+1)}return[['','Any'],...[...m].sort((x,y)=>k==='cup'?x[0].length-y[0].length||x[0].localeCompare(y[0]):y[1]-x[1]).map(([v,n])=>[v,`${f(v)} (${num(n)})`])]}
-  const set=k=>v=>{P[k]=v;performers()},years=(k,l)=>el('input',{type:'number',min:18,max:99,inputmode:'numeric',placeholder:l,'aria-label':'Age '+l.toLowerCase(),value:P[k],onchange:e=>set(k)(e.target.value)})
-  side.replaceChildren(top('Filter'),el('section',{},el('h4',{},'Age'),el('div',{class:'two'},years('from','From'),years('to','To'))),el('section',{class:'stack'},select('Cup',P.cup,opts('cup'),set('cup')),select('Hair',P.hair,opts('hair',x=>x[0].toUpperCase()+x.slice(1)),set('hair')),select('Country',P.country,opts('country',country),set('country'))),el('section',{},el('label',{class:'tick'},(()=>{const i=el('input',{type:'checkbox',onchange:e=>set('fav')(e.target.checked)});i.checked=P.fav;return i})(),'Favourites only')))
+  badge();const me=++run;if(!people){const d=await get('/d/performers');people=d.people.map(p=>({...p,age:age(p.birthdate,p.death_date)}));people.names=d.tags}if(me!==run)return
+  const cap=x=>x[0].toUpperCase()+x.slice(1),t=P.q.toLowerCase(),of={cup:p=>p.cup?[p.cup]:[],hair:p=>p.hair?[p.hair.toLowerCase()]:[],country:p=>p.country?[p.country]:[],tags:p=>p.tags}
+  const fits=(p,without)=>(!t||p.name.toLowerCase().includes(t))&&(!P.from||p.age!=null&&p.age>=+P.from)&&(!P.to||p.age!=null&&p.age<=+P.to)&&(!P.fav||p.favorite)&&Object.keys(of).every(k=>{const has=of[k](p),a=ins(P,k);return!P.chips.some(c=>c.kind===k&&c.not&&has.includes(c.id))&&(k===without||!a.length||(anyOf(P,k)?a.some(c=>has.includes(c.id)):a.every(c=>has.includes(c.id))))})
+  const last=(x,y,k,d)=>(x[k]==null)-(y[k]==null)||d*(x[k]-y[k]),a=people.filter(p=>fits(p)).sort((x,y)=>(P.sort==='name'?0:P.sort==='young'?last(x,y,'age',1):P.sort==='old'?last(x,y,'age',-1):last(x,y,P.sort,-1))||x.name.localeCompare(y.name))
+  const f=frame('performers','Performers',[['scenes','Most scenes'],['name','Name'],['rating','Rating'],['young','Youngest'],['old','Oldest'],['height','Tallest']],v=>{P.sort=v;performers()});f.sort.value=P.sort;f.n.textContent=num(a.length);f.chips.replaceChildren(...chips(P))
+  const list=(k,name)=>{const m=new Map();for(const p of people)if(fits(p,anyOf(P,k)&&k))for(const v of of[k](p))m.set(v,(m.get(v)||0)+1);return chooser(k,name,[...m].map(([id,count])=>({id,count,name:k==='tags'?people.names[id]:k==='country'?country(id):k==='hair'?cap(id):id})).filter(x=>x.name).sort((x,y)=>y.count-x.count))}
+  const years=(k,l)=>el('input',{type:'number','data-key':k,min:18,max:99,inputmode:'numeric',placeholder:l,'aria-label':'Age '+l.toLowerCase(),value:P[k],onchange:e=>{P[k]=e.target.value;performers()}})
+  fill(top('Filter'),el('section',{},el('h4',{},'Age'),el('div',{class:'two'},years('from','From'),years('to','To'))),list('tags','Tags'),list('cup','Cup'),list('hair','Hair'),list('country','Countries'),tick('Favourites only',P.fav,v=>{P.fav=v;performers()}))
+  const old=new Map([...f.box.querySelectorAll('.person')].map(c=>[c.dataset.id,c])),g=el('div',{class:'people'}),end=el('div',{class:'end'},a.length?'':'No performers match. Remove a filter to see more.'),card=p=>old.get(String(p.id))||personCard(p),first=a.slice(0,60).map(card);let off=60
+  if(old.size){await ready(first.slice(0,21));if(me!==run)return}
+  const more=()=>{g.append(...a.slice(off,off+60).map(card));off+=60;if(off<a.length&&end.getBoundingClientRect().top<innerHeight+1200)more()}
+  g.append(...first);f.box.replaceChildren(g,end);watcher?.disconnect();watcher=new IntersectionObserver(e=>e[0].isIntersecting&&off<a.length&&more(),{rootMargin:'1200px'});watcher.observe(end)
 }
 const photo=(p,w)=>el('span',{class:'photo'},p.pic?(()=>{const i=img('/d/pic/'+p.pic,w);i.onerror=()=>i.replaceWith(el('span',{class:'letter'},p.name[0]));return i})():el('span',{class:'letter'},p.name[0]))
 const personCard=p=>el('a',{class:'person','data-id':p.id,href:'#/performer/'+p.id},photo(p,'(max-width:760px) 46vw, 220px'),el('span',{class:'name'},p.name),el('span',{class:'sub'},[p.age!=null&&(p.death_date?`died at ${p.age}`:String(p.age)),`${num(p.scenes)} scenes`].filter(Boolean).join(' · ')),p.rating&&stars(p.rating))
@@ -97,20 +119,39 @@ async function performer(id){
       p.details&&el('p',{class:'bio'},p.details),
       links.length>0&&el('p',{class:'links'},links.slice(0,6).map(([h,u])=>el('a',{href:u,target:'_blank',rel:'noreferrer noopener'},h)),links.length>6&&el('span',{},`+${links.length-6}`)))),
     el('div',{class:'head'},el('h2',{},'Scenes ',n),el('div',{class:'chips'})),box)
-  grid(box,query({...blank(),sort:'date'},{field:'performers',op:'any',value:[id]}),p.birthdate,t=>n.textContent=num(t))
+  detail=q=>grid(box,query({...blank(),q},{field:'performers',op:'any',value:[id]}),p.birthdate,t=>n.textContent=num(t));detail('')
 }
 function panel(on){root.classList.toggle('open',on);$('#filter').setAttribute('aria-expanded',String(on));if(on)side.querySelector('.x')?.focus({preventScroll:true})}
 const where={}
 function go(){
   const[,p,id]=location.hash.split('/');where[page]=scrollY;page=p==='performers'?'performers':p==='performer'?'performer':'scenes'
   root.dataset.page=page;panel(false);document.querySelectorAll('[data-page]').forEach(a=>a!==root&&a.toggleAttribute('aria-current',page.startsWith(a.dataset.page.slice(0,-1))))
-  qbox.value=page==='performers'?P.q:page==='scenes'?S.q:'';qbox.placeholder=page==='performers'?'Search performers':'Search scenes';scrollTo(0,0)
+  qbox.value=page==='performers'?P.q:page==='scenes'?S.q:'';detail=null;qbox.placeholder=page==='performers'?'Search performers':page==='performer'?'Search their scenes':'Search scenes';qbox.setAttribute('aria-label',qbox.placeholder);scrollTo(0,0)
   Promise.resolve(page==='performers'?performers():page==='performer'?performer(+id):scenes()).catch(e=>main.replaceChildren(el('p',{class:'end'},"Couldn't load this page: "+e.message)))
 }
-let typing=0;qbox.addEventListener('input',()=>{clearTimeout(typing);typing=setTimeout(()=>{const v=qbox.value.trim();if(page==='performers'){P.q=v;performers()}else{S.q=v;if(page==='scenes')scenes();else location.hash='#/scenes'}},160)})
+let typing=0;qbox.addEventListener('input',()=>{clearTimeout(typing);typing=setTimeout(()=>{const v=qbox.value.trim();if(page==='performers'){P.q=v;performers()}else if(page==='performer')detail?.(v);else{S.q=v;scenes()}},160)})
 const shown=()=>$('#mode').textContent=root.dataset.mode==='dark'?'Light':'Dark'
 $('#mode').onclick=()=>{localStorage.mode=root.dataset.mode=root.dataset.mode==='dark'?'light':'dark';shown()}
-$('#filter').onclick=$('#dfilter').onclick=()=>panel(!root.classList.contains('open'));$('#veil').onclick=()=>panel(false);$('#dsearch').onclick=()=>{panel(false);scrollTo(0,0);qbox.focus()}
-addEventListener('keydown',e=>{if(e.key==='Escape')panel(false);if(e.key==='/'&&!/INPUT|SELECT/.test(document.activeElement.tagName)){e.preventDefault();qbox.focus()}})
+$('#filter').onclick=$('#dfilter').onclick=()=>panel(!root.classList.contains('open'));$('#veil').onclick=()=>panel(false);
+// Search everything. The back button closes it, as people expect on a phone.
+const dlg=$('#find'),fq=$('#fq'),found=$('#found');let asked=0,waiting=0
+function openFind(){if(dlg.open)return;panel(false);fq.value='';found.replaceChildren(hint());history.pushState(null,'');dlg.showModal();fq.focus()}
+const closeFind=()=>{if(dlg.open){dlg.close();history.back()}},hint=()=>el('p',{class:'hint'},'Type a title, a name or a tag. Other names count too.')
+const to=(hash,before)=>e=>{e.preventDefault();asked++;before?.();dlg.close();if(location.hash===hash){history.back();go()}else location.replace(hash)}
+async function look(){
+  const me=++asked,q=fq.value.trim();if(!q)return found.replaceChildren(hint())
+  const[f,s]=await Promise.all([get('/d/find?q='+encodeURIComponent(q)),get('/api/v1/scenes/query',{filter:{all:[]},q,sort:'date',desc:true,offset:0,limit:6})]).catch(e=>{if(me===asked)found.replaceChildren(el('p',{class:'hint'},"Couldn't search: "+e.message));return[]});if(me!==asked||!f)return
+  const only=(kind,t)=>()=>{S=blank();S.chips=[{kind,id:t.id,name:t.name,not:false}]},part=(t,k,cls,more)=>k.length&&el('section',{},el('h4',{},t,more),el('div',{class:cls},k)),also=x=>x.also&&el('small',{},'also '+x.also)
+  const k=[part('Performers',f.performers.map(p=>el('a',{class:'fp',href:'#/performer/'+p.id,onclick:to('#/performer/'+p.id)},photo(p,'90px'),el('span',{},p.name,also(p)||el('small',{},num(p.scenes)+' scenes')))),'fps'),
+    part('Tags',f.tags.map(t=>el('button',{class:'ft',onclick:to('#/scenes',only('tags',t))},t.name,also(t),el('i',{},num(t.scenes)))),'fts'),
+    part('Studios',f.studio.map(t=>el('button',{class:'ft',onclick:to('#/scenes',only('studio',t))},t.name,also(t),el('i',{},num(t.scenes)))),'fts'),
+    part('Scenes',s.items.map(x=>el('a',{class:'fs',href:`http://${location.hostname}:8590/?scene=${x.id}`},el('span',{class:'pic'},img('/d/cover/'+x.id,'150px')),el('span',{},el('b',{},x.title||'Untitled'),el('small',{},[x.performers.slice(0,3).map(p=>p.name).join(', '),x.studio?.name].filter(Boolean).join(' · '))))),'fss',s.total>6&&el('button',{class:'every',onclick:to('#/scenes',()=>{S=blank();S.q=q})},`All ${num(s.total)}`))].filter(Boolean)
+  found.replaceChildren(...k.length?k:[el('p',{class:'hint'},`Nothing found for “${q}”.`)]);found.scrollTop=0
+}
+fq.oninput=()=>{clearTimeout(waiting);waiting=setTimeout(look,110)}
+dlg.oncancel=e=>{e.preventDefault();closeFind()};dlg.onclick=e=>{if(e.target===dlg)closeFind()};$('#fx').onclick=closeFind;addEventListener('popstate',()=>{if(dlg.open){asked++;dlg.close()}})
+dlg.onkeydown=e=>{const a=[...found.querySelectorAll('a,button')],i=a.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();a[Math.min(a.length-1,i+1)]?.focus()}else if(e.key==='ArrowUp'){e.preventDefault();i<=0?fq.focus():a[i-1].focus()}else if(e.key==='Enter'&&document.activeElement===fq){e.preventDefault();found.querySelector('a,section>div button')?.click()}}
+$('#all').onclick=$('#dsearch').onclick=openFind
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();openFind();return}if(dlg.open)return;if(e.key==='Escape')panel(false);if(e.key==='/'&&!/INPUT|SELECT/.test(document.activeElement.tagName)){e.preventDefault();qbox.focus()}})
 addEventListener('hashchange',go);shown();go()
 }

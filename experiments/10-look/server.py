@@ -13,12 +13,30 @@ def db(q,*a):
 def size(m):
     g=re.match(r'^\s*(\d{2,3})\s*([A-Za-z]{0,4})\s*(?:-\s*(\d{2,3})\s*-\s*(\d{2,3}))?\s*$',m or ''); return (int(g[1]),g[2].upper() or None,g[3] and int(g[3]),g[4] and int(g[4])) if g else (None,)*4
 def performers():
-    n={r['p']:r['n'] for r in db('select performer_id p,count(*) n from performers_scenes group by 1')}; out=[]
+    n={r['p']:r['n'] for r in db('select performer_id p,count(*) n from performers_scenes group by 1')}; out=[]; tags={}
+    for r in db('select performer_id p,tag_id t from performers_tags'): tags.setdefault(r['p'],[]).append(r['t'])
     for r in db('select id,name,gender,birthdate,death_date,country,hair_color hair,height,measurements,rating,favorite,image_blob pic from performers'):
-        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); out.append(r)
+        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); r['tags']=tags.get(r['id'],[]); out.append(r)
     return out
 ALL=performers()
 COVER={r['id']:r['cover_blob'] for r in db('select id,cover_blob from scenes where cover_blob is not null')}
+def everything():
+    "Names and other names of everything, for searching all kinds at once."
+    out=[]
+    for kind,t,n in (('performers','performer','select performer_id,count(*) from performers_scenes group by 1'),('tags','tag','select tag_id,count(*) from scenes_tags group by 1'),('studio','studio','select studio_id,count(*) from scenes where studio_id is not null group by 1')):
+        num=dict(tuple(r.values()) for r in db(n)); alias={}
+        for r in db(f'select {t}_id i,alias from {t}_aliases'): alias.setdefault(r['i'],[]).append(r['alias'])
+        for r in db(f"select id,name{',image_blob pic' if t=='performer' else ''} from {t}s"):
+            if not r['name'].startswith('['): out.append((kind,r['id'],r['name'],r.get('pic'),num.get(r['id'],0),[r['name'].lower(),*(a.lower() for a in alias.get(r['id'],[]))],alias.get(r['id'],[])))
+    return out
+NAMES=everything(); TAGS={r['id']:r['name'] for r in db("select id,name from tags where id in (select tag_id from performers_tags) and name not like '[%'")}
+def find(q):
+    q=q.strip().lower(); out={'performers':[],'tags':[],'studio':[]}
+    if not q: return out
+    for kind,i,name,pic,n,low,alias in NAMES:
+        best=min(((0 if x==q else 1 if x.startswith(q) else 2 if ' '+q in x else 3)+(1.5 if k else 0),k) for k,x in enumerate(low) if q in x) if any(q in x for x in low) else None
+        if best: out[kind].append((best[0],-n,{'id':i,'name':name,'pic':pic,'scenes':n,'also':alias[best[1]-1] if best[1] else None}))
+    return {k:[x[2] for x in sorted(v,key=lambda x:x[:2])[:8 if k=='tags' else 6]] for k,v in out.items()}
 def performer(i):
     r=db('select * from performers where id=?',i)
     if not r: return None
@@ -50,7 +68,8 @@ class H(BaseHTTPRequestHandler):
                 if body is not None and p not in READ_ONLY: return self.send(403,b'The designs can only read.')
                 return self.proxy(body)
             if body is not None: return self.send(405)
-            if p=='/d/performers': return self.send(200,ALL)
+            if p=='/d/performers': return self.send(200,{'people':ALL,'tags':TAGS})
+            if p=='/d/find': return self.send(200,find(q.get('q','')))
             if m:=re.fullmatch(r'/d/performer/(\d+)',p): r=performer(int(m[1])); return self.send(200,r) if r else self.send(404)
             if m:=re.fullmatch(r'/d/pic/([0-9a-f]{32})',p): return self.send(200,picture(m[1],WIDE[q.get('w')]),'image/webp',cache_control='private, max-age=31536000, immutable')
             if m:=re.fullmatch(r'/d/cover/(\d+)',p):

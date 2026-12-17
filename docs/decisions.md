@@ -71,6 +71,10 @@ Three directions were tried with a real library; this is what was chosen from th
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Photos are plain rounded rectangles.** Arches were a nice idea and looked worse. The arch stays in the logo.
 - Filters stay open at the side on wide screens and are a sheet on phones, which have a bar at the bottom.
+- **Two kinds of search.** The one at the top of a page searches that page. "Search everything", at the bottom on
+  phones and Ctrl K on a computer, covers scenes, performers, tags and studios. Names rank above aliases.
+- **Every filter list can include and exclude.** Tap a name to include it, the minus to exclude it. Tags and
+  scene performers can mean all or any of the chosen ones. Studio, cup, hair and country always mean any.
 - **Pictures come in three widths** (480, 960, 1440), and the browser picks one for the screen. The prototype's
   single 480 looked soft. As WebP a cover is about 18, 49 and 72 KB, so all three for 24,000 scenes take about
   3.5 GB. Make 960 ahead and the others when first asked for.
