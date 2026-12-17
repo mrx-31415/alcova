@@ -278,6 +278,10 @@ impl Data {
             }
             return Ok(out);
         }
+        if field == "id" {
+            let ids: std::collections::HashSet<i64> = value.as_array().ok_or_else(|| anyhow!("id needs a list"))?.iter().filter_map(Value::as_i64).collect();
+            return Ok(Bits::filter(n, |i| ids.contains(&self.ids[i])));
+        }
         if let "title" | "path" = field {
             let text = value.as_str().ok_or_else(|| anyhow!("{field} needs text"))?.to_lowercase();
             ensure!(op == "contains", "{field} supports contains, not {op:?}");
@@ -512,7 +516,8 @@ mod tests {
         }
         let ids: Vec<i64> = (0..r.random_range(1..4)).map(|_| r.random_range(1..12)).collect();
         let cmp = pick(r, &["eq", "gt", "gte", "lt", "lte", "is_null"]);
-        match r.random_range(0..8) {
+        match r.random_range(0..9) {
+            7 => json!({"field": "id", "op": "any", "value": ids}),
             0 | 1 => json!({"field": "tags", "op": pick(r, &["any", "all", "is_null"]), "value": ids, "children": r.random_bool(0.5)}),
             2 => json!({"field": "performers", "op": pick(r, &["any", "all", "is_null"]), "value": ids}),
             3 => json!({"field": "studio", "op": pick(r, &["any", "is_null"]), "value": ids, "children": r.random_bool(0.5)}),

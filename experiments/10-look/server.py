@@ -1,5 +1,5 @@
 """Serves the design with the real library behind them. It can only read: server.py [port]"""
-import http.client,json,os,re,sqlite3,subprocess,sys,threading,tomllib,urllib.parse as U
+import collections,http.client,json,os,random,re,sqlite3,subprocess,sys,threading,tomllib,urllib.parse as U
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image,ImageOps
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../09-v1-schema')); from body import body
@@ -7,7 +7,7 @@ sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../09
 MANAGED="coalesce(description,'') like '%Managed By: PBC Plugin%'"
 HERE=os.path.dirname(os.path.abspath(__file__)); PORT=int(sys.argv[1]) if len(sys.argv)>1 else 8591; APP=int(os.environ.get('APP','8590'))
 TOKEN=open('data/token').read().strip(); CFG=tomllib.load(open('data/config.toml','rb')); BLOBS=CFG['stash_blobs']; PICS='data/look-pics'; os.makedirs(PICS,exist_ok=True)
-READ_ONLY={'/api/v1/scenes/query','/api/v1/scenes/facets','/api/v1/names'}
+READ_ONLY={'/d/markers','/api/v1/scenes/query','/api/v1/scenes/facets','/api/v1/names'}
 TYPES={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2'}
 L=threading.local()
 def db(q,*a):
@@ -15,11 +15,12 @@ def db(q,*a):
     return [dict(r) for r in L.c.execute(q,a)]
 def size(m):
     g=re.match(r'^\s*(\d{2,3})\s*([A-Za-z]{0,4})\s*(?:-\s*(\d{2,3})\s*-\s*(\d{2,3}))?\s*$',m or ''); return (int(g[1]),g[2].upper() or None,g[3] and int(g[3]),g[4] and int(g[4])) if g else (None,)*4
+TYPE={'Fake':'Fake','Natural':'Natural'}
 def performers():
     n={r['p']:r['n'] for r in db('select performer_id p,count(*) n from performers_scenes group by 1')}; out=[]; tags={}
     for r in db(f'select performer_id p,tag_id t from performers_tags where tag_id not in (select id from tags where {MANAGED})'): tags.setdefault(r['p'],[]).append(r['t'])
-    for r in db('select id,name,gender,birthdate,death_date,country,hair_color hair,height,measurements,rating,favorite,image_blob pic from performers'):
-        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); r['tags']=tags.get(r['id'],[]); r['body']=body(r['height'],r['measurements']); out.append(r)
+    for r in db('select id,name,gender,birthdate,death_date,country,hair_color hair,height,measurements,fake_tits,rating,favorite,image_blob pic from performers'):
+        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); r['tags']=tags.get(r['id'],[]); r['body']=body(r['height'],r['measurements']); r['type']=TYPE.get(r.pop('fake_tits')); out.append(r)
     return out
 ALL=performers()
 COVER={r['id']:r['cover_blob'] for r in db('select id,cover_blob from scenes where cover_blob is not null')}
@@ -32,7 +33,7 @@ def everything():
         for r in db(f"select id,name{',image_blob pic' if t=='performer' else ''} from {t}s"+(f' where not {MANAGED}' if t=='tag' else '')):
             if not r['name'].startswith('['): out.append((kind,r['id'],r['name'],r.get('pic'),num.get(r['id'],0),[r['name'].lower(),*(a.lower() for a in alias.get(r['id'],[]))],alias.get(r['id'],[])))
     return out
-NAMES=everything(); TAGS={r['id']:r['name'] for r in db("select id,name from tags where id in (select tag_id from performers_tags) and name not like '[%' and not "+MANAGED)}
+TAGS={r['id']:r['name'] for r in db("select id,name from tags where id in (select tag_id from performers_tags) and name not like '[%' and not "+MANAGED)}
 def find(q):
     q=q.strip().lower(); out={'performers':[],'tags':[],'studio':[]}
     if not q: return out
@@ -43,9 +44,70 @@ def find(q):
 def performer(i):
     r=db('select * from performers where id=?',i)
     if not r: return None
-    r=r[0]; r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['pic']=r.pop('image_blob'); r['body']=body(r['height'],r['measurements'])
+    r=r[0]; r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['pic']=r.pop('image_blob'); r['body']=body(r['height'],r['measurements']); r['type']=TYPE.get(r['fake_tits'])
     r['aliases']=[x['alias'] for x in db('select alias from performer_aliases where performer_id=? order by 1',i)]; r['urls']=[x['url'] for x in db('select url from performer_urls where performer_id=? order by position',i)]
     return r
+# Asking for a tag or studio includes what is below it, so everything counts for its parents too.
+PARENTS={}
+for r in db('select parent_id p,child_id c from tags_relations'): PARENTS.setdefault(r['c'],[]).append(r['p'])
+OWNER={r['id']:[r['p']] for r in db('select id,parent_id p from studios where parent_id is not null')}
+def above(i,up,known={}):
+    k=(id(up),i)
+    if k not in known:
+        seen={i}; todo=[i]
+        while todo:
+            for p in up.get(todo.pop(),()):
+                if p not in seen: seen.add(p); todo.append(p)
+        known[k]=frozenset(seen)
+    return known[k]
+def widen(ids,up): return frozenset().union(*(above(i,up) for i in ids))
+def grouped(q):
+    out=collections.defaultdict(list)
+    for a,b in (tuple(r.values()) for r in db(q)): out[a].append(b)
+    return out
+PEOPLE=grouped('select scene_id s,performer_id p from performers_scenes'); BORN={p['id']:p for p in ALL}; PNAME={p['id']:p['name'] for p in ALL}; SNAME={r['id']:r['name'] for r in db('select id,name from studios')}
+SCENE={r['id']:r for r in db('select id,title,date,studio_id from scenes')}
+def years(born,at):
+    b=[int(x) for x in born[:10].split('-')]+[1,1]; a=[int(x) for x in at[:10].split('-')]+[1,1]; return a[0]-b[0]-((a[1],a[2])<(b[1],b[2]))
+CAST=[(s,BORN[p],years(BORN[p]['birthdate'],SCENE[s]['date']) if BORN[p]['birthdate'] and SCENE[s]['date'] else None) for s,ps in PEOPLE.items() for p in ps]
+FACT={'type':lambda p:p['type'],'hair':lambda p:(p['hair'] or '').lower(),**{k:(lambda p,k=k:p['body'][k]) for k in ('breasts','butt','shape')}}
+def between(v,r): a,b=((r or [])+['',''])[:2]; return (a in('',None) and b in('',None)) or v is not None and (a in('',None) or v>=float(a)) and (b in('',None) or v<=float(b))
+def with_performer(w):
+    "Scenes where one and the same performer fits everything, with the age they had then."
+    i=w.get('in',{}); o=w.get('out',{}); fits={p['id'] for p in ALL if between(p['height'],w.get('cm')) and all(FACT[k](p) in v for k,v in i.items()) and not any(FACT[k](p) in v for k,v in o.items())}
+    return sorted({s for s,p,a in CAST if p['id'] in fits and between(a,w.get('age'))})
+def expand(n):
+    if isinstance(n,list): return [expand(x) for x in n]
+    if not isinstance(n,dict): return n
+    if 'performer' in n: return {'field':'id','op':'any','value':with_performer(n['performer'])}
+    return {k:expand(v) if k in('all','any','not','filter') else v for k,v in n.items()}
+def load_markers():
+    extra=grouped('select scene_marker_id m,tag_id t from scene_markers_tags'); names={r['id']:r['name'] for r in db('select id,name from tags')}; out=[]
+    for r in db('select id,scene_id s,seconds t,title,primary_tag_id p,created_at c from scene_markers'):
+        sc=SCENE[r['s']]; tags=frozenset([r['p'],*extra.get(r['id'],())]); who=PEOPLE.get(r['s'],[]); title=r['title'] or names[r['p']]
+        out.append({'id':r['id'],'scene':r['s'],'t':r['t'],'title':title,'raw':tags,'tags':widen(tags,PARENTS),'performers':frozenset(who),'own':sc['studio_id'],'studio':above(sc['studio_id'],OWNER) if sc['studio_id'] else frozenset(),'date':sc['date'] or '','added':r['c'],'text':' '.join([title,*(names[t] for t in tags),sc['title'] or '',*(PNAME[p] for p in who)]).lower()})
+    return out
+MARKERS=load_markers()
+def test(n):
+    if 'all' in n: f=[test(x) for x in n['all']]; return lambda m:all(g(m) for g in f)
+    if 'any' in n: f=[test(x) for x in n['any']]; return lambda m:any(g(m) for g in f)
+    if 'not' in n: g=test(n['not']); return lambda m:not g(m)
+    k=n['field']; v=frozenset(n['value']); assert k in('tags','performers','studio') ; return lambda m:not v.isdisjoint(m[k])
+LAST={}
+def markers(b):
+    key=json.dumps([b.get('filter'),b.get('q'),b.get('sort')]); hit=LAST.get(key)
+    if hit is None:
+        f=test(b['filter']); w=(b.get('q') or '').lower().split(); hit=[m for m in MARKERS if f(m) and all(x in m['text'] for x in w)]; s=b.get('sort')
+        if s=='random': random.Random(7).shuffle(hit)
+        elif s=='title': hit.sort(key=lambda m:(m['title'].lower(),m['id']))
+        else: hit.sort(key=lambda m:(m['date'] if s=='date' else m['added'],m['scene'],-m['t']),reverse=True)
+        if len(LAST)>20: LAST.clear()
+        LAST[key]=hit
+    if b.get('facets'):
+        out={}
+        for k,f,names in (('tags',lambda m:m['raw'],TAG),('performers',lambda m:m['performers'],PNAME),('studio',lambda m:(m['own'],) if m['own'] else (),SNAME)): out[k]=[{'id':i,'name':names[i],'count':n} for i,n in collections.Counter(i for m in hit for i in f(m)).most_common()]
+        return out
+    o=int(b.get('offset',0)); return {'total':len(hit),'items':[{'id':m['id'],'scene':m['scene'],'t':m['t'],'title':m['title'],'in':SCENE[m['scene']]['title'],'performers':[{'id':p,'name':PNAME[p]} for p in sorted(m['performers'],key=lambda p:BORN[p]['gender']=='MALE')[:3]]} for m in hit[o:o+60]]}
 HASH={r['s']:r['h'] for r in db("select x.scene_id s,cast(f.fingerprint as text) h from scenes_files x join files_fingerprints f on f.file_id=x.file_id where x.\"primary\" and f.type='oshash'")}
 UP={}
 for r in db('select parent_id p,child_id c from tags_relations order by parent_id'): UP.setdefault(r['c'],[]).append(r['p'])
@@ -62,7 +124,21 @@ def scene(i):
     tags=[r['tag_id'] for r in db('select tag_id from scenes_tags where scene_id=?',i)]; p=sprite(i); wh=Image.open(p).size if p else None
     return {'tags':[{'id':t,'name':TAG[t],'group':top(t),'n':USED.get(t,0)} for t in tags if not TAG[t].startswith('[')],'urls':[r['url'] for r in db('select url from scene_urls where scene_id=? order by position',i)],
         'performers':db('select p.id,p.name,p.birthdate,p.image_blob pic,p.gender from performers_scenes x join performers p on p.id=x.performer_id where x.scene_id=?',i),'sprite':wh and {'w':wh[0]/9,'h':wh[1]/9}}
-MAKING=threading.Semaphore(4)
+def tag_list():
+    n=collections.Counter(); m=collections.Counter()
+    for t in grouped('select scene_id s,tag_id t from scenes_tags').values(): n.update(widen(t,PARENTS))
+    for x in MARKERS: m.update(x['tags'])
+    al=grouped('select tag_id t,alias from tag_aliases'); return [{'id':r['id'],'name':r['name'],'scenes':n[r['id']],'markers':m[r['id']],'group':top(r['id']) or (r['name'] if r['id'] in HAS else None),'also':al.get(r['id'],[])} for r in db(f"select id,name from tags where not {MANAGED}") if not r['name'].startswith('[')]
+HAS={p for v in PARENTS.values() for p in v}
+TAGLIST=tag_list(); WIDE_N={t['id']:t['scenes'] for t in TAGLIST}; NAMES=[(k,i,n,p,WIDE_N.get(i,c) if k=='tags' else c,l,a) for k,i,n,p,c,l,a in everything()]
+def frame(i,t):
+    "One picture cut out of the timeline sheet: small, but there at once."
+    import io
+    f=sprite(i); d=DUR.get(i)
+    if not f or not d: raise FileNotFoundError
+    im=Image.open(f); w,h=im.width/9,im.height/9; k=min(80,int(81*t/d)); b=io.BytesIO(); im.crop((int(k%9*w),int(k//9*h),int((k%9+1)*w),int((k//9+1)*h))).convert('RGB').save(b,'JPEG',quality=80); return b.getvalue()
+DUR={r['s']:r['d'] for r in db('select x.scene_id s,v.duration d from scenes_files x join video_files v on v.file_id=x.file_id where x."primary"')}
+MAKING=threading.Semaphore(6)
 def moment(i,t):
     "A picture of one moment, made from the video the first time."
     p=f'{PICS}/m{i}-{t}.jpg'
@@ -96,11 +172,15 @@ class H(BaseHTTPRequestHandler):
         try:
             if q.get('token')==TOKEN and p=='/': return self.send(303,location='/',set_cookie=f'alcova={TOKEN}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000')
             if f'alcova={TOKEN}' not in (self.headers.get('cookie') or '').split('; '): return self.send(401,'Open the link with the access code.'.encode())
+            if body is not None and p=='/d/markers': return self.send(200,markers(json.loads(body)))
             if p.startswith('/api/v1/'):
+                if body and b'"performer"' in body: body=json.dumps(expand(json.loads(body))).encode()
                 if body is not None and p not in READ_ONLY: return self.send(403,b'The designs can only read.')
                 return self.proxy(body)
             if body is not None: return self.send(405)
             if p=='/d/performers': return self.send(200,{'people':ALL,'tags':TAGS})
+            if p=='/d/tags': return self.send(200,TAGLIST)
+            if m:=re.fullmatch(r'/d/frame/(\d+)/(\d{1,5})',p): return self.send(200,frame(int(m[1]),int(m[2])),'image/jpeg',cache_control='private, max-age=86400')
             if p=='/stream.js': return self.send(200,PLAYER,'text/javascript',cache_control='no-cache')
             if m:=re.fullmatch(r'/d/scene/(\d+)',p): return self.send(200,scene(int(m[1])))
             if m:=re.fullmatch(r'/d/sprite/(\d+)',p): f=sprite(int(m[1])); return self.send(200,open(f,'rb').read(),'image/jpeg',cache_control='private, max-age=86400') if f else self.send(404)

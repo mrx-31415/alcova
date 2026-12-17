@@ -90,6 +90,7 @@ impl Build {
                 ensure!(op == "contains", "{field} supports contains, not {op:?}");
                 Ok(format!("instr(lower(coalesce(s.{field},'')),lower({}))>0", self.arg(text.to_string())))
             }
+            "id" => Ok(format!("s.id IN (SELECT value FROM json_each({}))", self.arg(value.to_string()))),
             "missing" => Ok(format!("EXISTS(SELECT 1 FROM files WHERE id=s.file_id AND missing_since IS NOT NULL)={}", value.as_bool().unwrap_or(true) as i32)),
             "rating" | "date" | "created_at" | "duration" | "height" | "size" | "play_count" | "last_played" | "o_count" | "marker_count" | "organized" => {
                 if op == "is_null" { return Ok(format!("s.{field} IS NULL")); }

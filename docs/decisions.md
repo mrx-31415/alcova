@@ -79,12 +79,17 @@ Three directions were tried with a real library; this is what was chosen from th
 - **Every filter list can include and exclude.** Tap a name to include it, the minus to exclude it. Tags and
   scene performers can mean all or any of the chosen ones. Studio, cup, hair and country always mean any.
 - **A scene's page** is the player first, with title, rating and performers (and their age then) beside it, or
-  below it on phones, where the player stays in view while scrolling. Then moments, text, tags, file, and more
-  with the same performers. Markers are called moments in the interface.
-- **Own player controls**, since browsers' own can't show moments on the timeline. Two taps at a side skip 10 seconds.
+  below it on phones, where the player stays in view while scrolling. Then markers, text, tags, file, and more
+  with the same performers.
+- **Own player controls**, since browsers' own can't show markers on the timeline. Two taps at a side skip 10 seconds.
 - **Tags on a scene are grouped by their outermost parent**, rarest first. Groups of one or two share a last line.
 - **Going back returns to the same place** in the list, with everything still loaded.
-- **Moment pictures** take 0.3 to 0.5 s each when made one by one, so make them with the other pictures of a file.
+- **Marker pictures** take 0.3 to 0.5 s each when made one by one, so make them with the other pictures of a file.
+- **What is chosen is always listed at the top of the filter panel**, and above the results.
+- **Combined filters are sets with "or" between them.** Within a set everything has to fit. Numbers have a from and a
+  to. This covers what people ask for without brackets or a query language.
+- **Markers and tags are in a menu**, not in the bar. A tag shows its scenes, or its markers. Counts include the tags
+  below it. Fake or natural is a fact of its own beside the measurements.
 - **Pictures come in three widths** (480, 960, 1440), and the browser picks one for the screen. The prototype's
   single 480 looked soft. As WebP a cover is about 18, 49 and 72 KB, so all three for 24,000 scenes take about
   3.5 GB. Make 960 ahead and the others when first asked for.
