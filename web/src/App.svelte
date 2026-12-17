@@ -8,7 +8,7 @@
   import JobsPanel from './JobsPanel.svelte'
   import SceneView from './SceneView.svelte'
 
-  let view = $state.raw<View>(fromHash()), scene = $state(0), panel = $state(false), browse = $state(false), jobs = $state.raw<Jobs>()
+  let view = $state.raw<View>(fromHash()), scene = $state(Number(new URLSearchParams(location.search).get('scene')) || 0), panel = $state(false), browse = $state(false), jobs = $state.raw<Jobs>()
   let total = $state(0), took = $state(0), revision = $state(0), offline = $state(false)
   const query = $derived(toQuery(view))
   const none: Selection = { all: false, ids: new Set() }

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { api, time, type Kind, type Scene } from './api'
+  import { play } from './stream'
   let { id, close, pick }: { id: number; close: () => void; pick: (kind: Kind, id: number, name: string) => void } = $props()
-  let s = $state<Scene>(), error = $state(''), unplayable = $state(false), player = $state<HTMLVideoElement>(), dialog: HTMLDialogElement
-  $effect(() => { dialog.showModal(); api<Scene>('/scenes/' + id).then(r => s = r, e => error = e.message)
-    // Dropping the source stops the download; removing the element alone may not.
-    return () => { if (player) { player.removeAttribute('src'); player.load() } } })
+  let s = $state<Scene>(), error = $state(''), unplayable = $state(''), how = $state(''), player = $state<HTMLVideoElement>(), dialog: HTMLDialogElement
+  $effect(() => { dialog.showModal(); api<Scene>('/scenes/' + id).then(r => s = r, e => error = e.message) })
+  $effect(() => { if (player) return play(player, id, e => unplayable = e, h => how = h) })
   function seek(t: number) { if (player) { player.currentTime = t; player.play().catch(() => {}) } }
 </script>
 
@@ -14,8 +14,8 @@
     {#if error}<p>Couldn't load the scene: {error}</p>{/if}
     {#if s}
       {#if s.file?.missing}<p class="bad">The file is missing from disk.</p>
-      {:else}<!-- svelte-ignore a11y_media_has_caption --><video bind:this={player} src="/api/v1/scenes/{id}/stream" controls autoplay onerror={() => unplayable = true}></video>{/if}
-      {#if unplayable}<p class="bad">This browser can't play the file directly ({s.file.video_codec}/{s.file.audio_codec}). The prototype doesn't transcode yet.</p>{/if}
+      {:else}<!-- svelte-ignore a11y_media_has_caption --><video bind:this={player} controls autoplay playsinline data-how={how}></video>{/if}
+      {#if unplayable}<p class="bad">Couldn't play this file ({s.file.video_codec}/{s.file.audio_codec}): {unplayable}</p>{/if}
       <p class="dim">{[s.date, time(s.duration), s.file && `${s.file.width}×${s.file.height} ${s.file.video_codec}`, s.rating && `${s.rating / 20}★`].filter(Boolean).join(' · ')}</p>
       <div class="names">
         {#if s.studio}<button onclick={() => pick('studio', s!.studio!.id, s!.studio!.name)}>{s.studio.name}</button>{/if}

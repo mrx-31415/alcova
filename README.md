@@ -55,3 +55,11 @@ through `egress.py`, which refuses private addresses. The engine is AGPL-3.0, so
 ways to find the same thing, so one can break without the scraper failing. "Record clicks" also remembers how you got there (search, open a
 result, show more), and a recipe can then run in a background tab. Recipes are data, never code. It stops when a site asks for a human check.
 Not connected to the server yet. `extension/test/e2e.py` runs it in Chromium against a made-up site.
+
+## Playback
+
+Files play as they are when the device can handle them. Otherwise only what it can't handle is
+converted: often just the sound, or nothing but the container (`src/play.rs` decides, `csrc/stream.c`
+does it, `web/src/stream.ts` plays it). The work runs in helper processes that wait in advance, uses
+libav directly instead of the ffmpeg program, pauses when the viewer is 30 seconds ahead, and ends
+when they leave. Conversion uses the processor only for now.

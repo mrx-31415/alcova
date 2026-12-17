@@ -6,6 +6,7 @@ mod index;
 mod jobs;
 mod media;
 mod pass;
+mod play;
 mod phash;
 mod query;
 mod scan;
@@ -36,6 +37,8 @@ enum Cmd {
     Scan { #[arg(value_enum, default_value = "quick")] mode: scan::Mode, #[arg(long, default_value = "")] path: String, #[arg(long)] force: bool },
     Serve { #[arg(long)] listen: Option<String> },
     /// Used by the server itself: decodes one file in a process of its own
+    #[command(hide = true)]
+    Play,
     #[command(hide = true)]
     Pass { file: PathBuf, duration: f64, hash: String, data: PathBuf, threads: usize },
     /// Treat files as just arrived, process them fully and print timings as JSON
@@ -78,6 +81,7 @@ pub struct App {
     pub queue: Arc<jobs::Queue>,
     pub index: index::Index,
     pub cache: query::Cache,
+    pub helpers: play::Helpers,
     pub config: Config,
     pub data: PathBuf,
     pub token: String,
@@ -119,6 +123,7 @@ fn token(data: &Path) -> Result<String> {
 fn main() -> Result<()> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
     let cli = Cli::parse();
+    if matches!(cli.cmd, Cmd::Play) { return play::helper(); }
     if let Cmd::Pass { file, duration, hash, data, threads } = &cli.cmd { return pass::run(file, *duration, hash, data, *threads); }
     let conf = cli.data.join("config.toml");
     let config: Config = toml::from_str(&std::fs::read_to_string(&conf).with_context(|| format!("reading {}", conf.display()))?)?;
@@ -132,7 +137,7 @@ fn main() -> Result<()> {
         }
         Cmd::Serve { listen } => serve(cli.data, config, &file, listen),
         Cmd::Ingest { files } => ingest(cli.data, config, &file, &files),
-        Cmd::Pass { .. } => unreachable!(),
+        Cmd::Pass { .. } | Cmd::Play => unreachable!(),
     }
 }
 
@@ -143,7 +148,7 @@ fn start(data: PathBuf, config: Config, file: &Path) -> Result<Arc<App>> {
     let queue = jobs::Queue::new(db.clone(), (cores as i64 / 2).max(1))?;
     options(&config, scan::Mode::Quick, String::new(), false)?; // report bad exclude patterns now
     let stashbox = config.stash_config.as_deref().map(stashbox::StashBox::from_stash_config).transpose()?;
-    let app = Arc::new(App { token: token(&data)?, slots: media::Slots::new(cores), stashbox, db, queue, index: Default::default(), cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
+    let app = Arc::new(App { token: token(&data)?, slots: media::Slots::new(cores), stashbox, db, queue, index: Default::default(), helpers: Default::default(), cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
 
     let t = std::time::Instant::now();
     app.index.load(&app.db)?;
@@ -224,6 +229,7 @@ async fn serve(data: PathBuf, config: Config, file: &Path, listen: Option<String
     let listen = listen.unwrap_or(app.config.listen.clone());
     tokio::spawn(app.queue.clone().run());
     let a = app.clone();
+    app.helpers.refill();
     tokio::task::spawn_blocking(move || match if a.config.thumbnails_ahead { media::backfill_thumbs(&a) } else { Ok(0) } {
         Ok(n) => tracing::info!("{n} thumbnails to make in the background"),
         Err(e) => tracing::error!("queueing thumbnails: {e:#}"),

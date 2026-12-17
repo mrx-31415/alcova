@@ -59,6 +59,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/scenes/{id}/thumb", get(thumb))
         .route("/scenes/{id}/preview", get(preview))
         .route("/scenes/{id}/stream", get(stream))
+        .route("/scenes/{id}/playback", get(playback))
+        .route("/scenes/{id}/convert", get(convert))
         .route("/events", get(events));
     Router::new().nest("/api/v1", api).fallback(web)
         .layer(middleware::from_fn_with_state(app.clone(), auth)).with_state(app)
@@ -210,6 +212,21 @@ async fn preview(State(a): S, Path(id): Path<i64>, req: Request) -> R<Response> 
     let ours = a.data.join("previews").join(format!("{hash}.mp4"));
     let path = if tokio::fs::try_exists(&ours).await.unwrap_or(false) { ours } else { a.config.stash_generated.join("screenshots").join(format!("{hash}.mp4")) };
     send(path, req, Some("private, max-age=86400")).await
+}
+async fn playback(State(a): S, Path(id): Path<i64>, Query(can): Query<crate::play::Can>) -> R { blocking(move || crate::play::plan_for(&a, id, &can)).await?.map(Json).ok_or_else(not_found) }
+async fn convert(State(a): S, Path(id): Path<i64>, Query(f): Query<crate::play::From>) -> R<Response> {
+    a.queue.playback_active();
+    let b = a.clone();
+    let path = blocking(move || crate::play::file(&b, id)).await?.ok_or_else(not_found)?;
+    let mut child = crate::play::start(&a, id, &f, path).await?;
+    let out = child.stdout.take().ok_or_else(|| anyhow::anyhow!("no output"))?;
+    // When the player goes away this is dropped, which ends the helper.
+    // If the helper failed, so does the download: otherwise it would look like the end of the video.
+    let end = futures_util::stream::once(async move {
+        match child.wait().await { Ok(s) if s.success() => Ok(Default::default()), Ok(s) => Err(std::io::Error::other(format!("the playback helper stopped: {s}"))), Err(e) => Err(e) }
+    });
+    let body = tokio_util::io::ReaderStream::with_capacity(out, 1 << 16).chain(end).inspect(move |_| a.queue.playback_active());
+    Ok(([(axum::http::header::CONTENT_TYPE, "video/mp4")], Body::from_stream(body)).into_response())
 }
 async fn stream(State(a): S, Path(id): Path<i64>, req: Request) -> R<Response> {
     a.queue.playback_active();
