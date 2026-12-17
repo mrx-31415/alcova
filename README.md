@@ -5,6 +5,7 @@ It never writes to the media library or to Stash's folders.
 
 - [What the tests showed](docs/findings.md)
 - [Decisions, and what version 1 contains](docs/decisions.md)
+- Version 1: [the database](docs/v1/database.md) and [the API](docs/v1/api.md)
 - [A tour of the code, and what to keep](docs/code.md)
 - [The test scripts](experiments/README.md)
 

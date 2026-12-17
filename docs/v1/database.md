@@ -1,0 +1,47 @@
+# Version 1: the database
+
+The tables are in [`schema.sql`](schema.sql). A complete Stash library (24,371 scenes) was moved into them
+as a check: every count matched, no reference was broken, and it took about 2 seconds
+([`move.py`](../../experiments/09-v1-schema/move.py)).
+
+## Four groups of tables
+1. **People and access:** people, sessions, API keys, libraries and who sees them.
+2. **Files:** what is on disk, below a library's folders. Only the scanner writes here.
+3. **The library:** scenes, performers, studios, tags and markers, shared by everyone who may see them.
+4. **Personal:** ratings, favourites, history, progress and saved filters, always with a person.
+
+## Choices worth knowing
+- **Access comes from files.** A scene belongs to the libraries its files are in. Nothing is stored twice,
+  and moving a file to another library changes who sees it.
+- **Performers, tags and studios** are visible to someone who can see at least one scene they are on.
+  Unused ones show only to people who may edit.
+- **Unknown parts of a date are left out:** `2019`, `2019-04` or `2019-04-30`. They still sort correctly.
+- **Age isn't stored.** It is worked out from the birthdate, for today (or the day of death) and for the
+  scene. If a date is only a year, the age is shown as "about 30".
+- **Measurements** keep the original text. Bust, cup, waist and hips are read from it where it has the usual
+  form, which covered over 99% of those filled in. Cup letters differ between countries, so filtering by
+  cup compares the letter as written.
+- **Aliases, links, ids at other services, custom fields and sources** look the same for every kind, so they
+  share tables. Triggers clean up, because such rows can't have a normal reference.
+- **Every value has a source.** Automation fills empty fields, and may replace what the same source gave
+  earlier, but never what a person entered.
+- **Pictures** are files named by their hash, so equal ones are stored once.
+- **Secrets aren't here.** Keys for StashDB and others are in `secrets.toml`, readable only by the server.
+- **Changes to the tables** are numbered steps, run at start-up after an automatic backup.
+
+## The move from Stash
+1. It reads a copy of Stash's database and never writes to Stash.
+2. It fills an empty Alcova. Ids stay the same, which keeps the move simple and checkable.
+3. Ratings, favourites, history, progress and filters go to the person doing the move. Values that came
+   from Stash get the source `stash`: lookups don't replace them, since nobody can tell which were typed.
+4. Covers and photos are copied, and previews are reused where they exist.
+5. It ends with a report that compares counts, like the check above.
+6. **A complete copy of Stash's database stays in `archive/`.** Groups, images and galleries have no tables
+   yet. When they do, they can be brought over from there, even if Stash is long gone. Pictures used by
+   groups are copied already.
+
+Saved filters have to be translated. Ones that can't be are listed in the report and kept as they were.
+
+## Open
+- Images and galleries are left out on purpose until someone designs their pages.
+- Merging a Stash library into an Alcova that already has scenes isn't planned for version 1.

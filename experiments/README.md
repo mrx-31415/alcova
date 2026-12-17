@@ -14,8 +14,8 @@ again, not as a test suite (that is `cargo test`). Most were written once, in a 
   contains the real library.
 
 **State:** some scripts were recovered from a log after their test folders had been deleted, and paths
-were made general. Rerun since then: `01-core/queries.py`, `07-playback/pick.py`, `07-playback/ours.py`
-and `08-plugins/chaos.py`. The others are only known to parse. The setup around the scraper tests
+were made general. Rerun since then: `01-core/queries.py`, `07-playback/pick.py`, `07-playback/ours.py`,
+`08-plugins/chaos.py` and `09-v1-schema/move.py`. The others are only known to parse. The setup around the scraper tests
 (containers, networks, a Stash to compare with) isn't scripted.
 
 ## Core
@@ -101,3 +101,9 @@ The tests of the extension itself are in [`extension/test/`](../extension/test).
 |---|---|
 | [`browser.py`](08-plugins/browser.py) | Plugin-made covers, scrolling with badges, settings and forms at desktop and phone size. |
 | [`chaos.py`](08-plugins/chaos.py) | Eleven kinds of misbehaviour, with the grid's response time measured throughout. |
+
+## Version 1
+
+| Script | What it does |
+|---|---|
+| [`move.py`](09-v1-schema/move.py) | Moves a whole Stash database into the proposed tables and compares every count. |

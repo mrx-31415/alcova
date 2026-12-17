@@ -34,7 +34,7 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - The extension works from the user's own browser, slowly, and stops at any human check. No tools for
   getting around blocks.
 
-## People and keys (proposed, not tested)
+## People and keys
 - **Several people from the start in the data and the API, few screens in version 1.** Adding an owner to
   ratings and history later would touch the schema, every query and every client.
 - Shared: files, titles, tags, performers, markers, covers. Personal: plays, resume points, ratings,
@@ -45,7 +45,7 @@ What the tests and discussions settled, and why. Change them when there's a reas
   Adding a second person requires setting passwords first. Without sign-in the server still refuses
   requests that other websites make through the browser, and warns if it can be reached from the internet.
 - Two roles: administrator and member, where a member may or may not edit the library.
-- **Libraries, not personal copies** (proposed). A library is a named set of folders, seen by everyone or
+- **Libraries, not personal copies** (decided). A library is a named set of folders, seen by everyone or
   only by chosen people. A private library is one that only its owner sees. Titles, tags and performers
   stay one shared set, so nothing is scraped or corrected twice.
 - What someone may not see must not show anywhere: lists, counts, suggestions, performers and tags found
