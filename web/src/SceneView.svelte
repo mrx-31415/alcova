@@ -1,9 +1,11 @@
 <script lang="ts">
   import { api, time, type Kind, type Scene } from './api'
+  import PluginActions from './PluginActions.svelte'
   import { play } from './stream'
   let { id, close, pick }: { id: number; close: () => void; pick: (kind: Kind, id: number, name: string) => void } = $props()
   let s = $state<Scene>(), error = $state(''), unplayable = $state(''), how = $state(''), player = $state<HTMLVideoElement>(), dialog: HTMLDialogElement
-  $effect(() => { dialog.showModal(); api<Scene>('/scenes/' + id).then(r => s = r, e => error = e.message) })
+  $effect(() => { dialog.showModal(); load() })
+  const load = () => api<Scene>('/scenes/' + id).then(r => { if (s) Object.assign(s, r); else s = r }, e => error = e.message)
   $effect(() => { if (player) return play(player, id, e => unplayable = e, h => how = h) })
   function seek(t: number) { if (player) { player.currentTime = t; player.play().catch(() => {}) } }
 </script>
@@ -21,6 +23,7 @@
         {#if s.studio}<button onclick={() => pick('studio', s!.studio!.id, s!.studio!.name)}>{s.studio.name}</button>{/if}
         {#each s.performers as p (p.id)}<button onclick={() => pick('performers', p.id, p.name)}>{p.name}</button>{/each}
       </div>
+      <PluginActions scene={id} done={load} />
       {#if s.details}<p class="details">{s.details}</p>{/if}
       {#if s.markers.length}<h2>Markers</h2><div class="names">{#each s.markers as m (m.id)}<button onclick={() => seek(m.seconds)}><span class="dim num">{time(m.seconds)}</span> {m.title}</button>{/each}</div>{/if}
       {#if s.tags.length}<h2>Tags</h2><div class="names">{#each s.tags as t (t.id)}<button onclick={() => pick('tags', t.id, t.name)}>{t.name}</button>{/each}</div>{/if}

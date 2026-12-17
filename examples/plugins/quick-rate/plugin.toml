@@ -1,0 +1,14 @@
+name = "Quick rate"
+description = "Rates a scene from a few questions."
+run = ["python3", "main.py"]
+
+[[actions]]
+id = "rate"
+label = "Rate with questions"
+
+[[settings]]
+key = "strict"
+label = "How strict"
+type = "choice"
+default = "Normal"
+options = ["Generous", "Normal", "Strict"]

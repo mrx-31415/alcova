@@ -1,0 +1,27 @@
+name = "Handy badges"
+description = "Marks long scenes, scenes nobody has watched and scenes that still need tags."
+run = ["python3", "main.py"]
+badges = true
+
+[[settings]]
+key = "long"
+label = "Long from"
+help = "Minutes. Scenes of at least this length get a badge."
+type = "number"
+default = 60
+min = 5
+max = 600
+step = 5
+
+[[settings]]
+key = "untagged"
+label = "Mark scenes without tags"
+type = "toggle"
+default = true
+
+[[settings]]
+key = "word"
+label = "Text for scenes nobody has watched"
+help = "Leave empty for no badge."
+type = "text"
+default = "New"

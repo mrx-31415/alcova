@@ -186,7 +186,7 @@ fn cards(c: &Connection, ids: &[i64]) -> Result<Vec<Value>> {
             let cover: Option<String> = r.get(8)?;
             Ok((id, json!({"id": id, "title": title, "date": r.get::<_, Option<String>>(2)?, "rating": r.get::<_, Option<i64>>(3)?,
                 "duration": r.get::<_, Option<f64>>(4)?, "height": r.get::<_, Option<i64>>(5)?, "play_count": r.get::<_, i64>(6)?, "marker_count": r.get::<_, i64>(7)?,
-                "thumb": format!("/api/v1/scenes/{id}/thumb?v={}", cover.as_deref().map(|c| &c[..c.len().min(8)]).unwrap_or("0")),
+                "thumb": format!("/api/v1/scenes/{id}/thumb?v={}{}", cover.as_deref().map(|c| &c[..c.len().min(8)]).unwrap_or("0"), crate::plugins::cover_tag()),
                 "has_preview": r.get::<_, Option<String>>(12)?.is_some(),
                 "studio": r.get::<_, Option<String>>(10)?.map(|n| json!({"id": r.get::<_, i64>(9).unwrap_or(0), "name": n})),
                 "missing": r.get::<_, bool>(13)?})))

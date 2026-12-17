@@ -271,8 +271,15 @@ pub fn thumb(app: &App, scene: i64) -> Result<PathBuf> {
     let (cover, file, duration): (Option<String>, Option<String>, Option<f64>) = app.db.read(|c| Ok(c.prepare_cached("SELECT cover,path,duration FROM scenes WHERE id=?1")?
         .query_row([scene], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?.ok_or_else(|| anyhow!("no scene {scene}"))?;
     let dest = thumb_path(app, scene, cover.as_deref());
-    if dest.exists() { return Ok(dest); }
+    let tag = crate::plugins::cover_tag();
+    let theirs = dest.with_extension(format!("{}.jpg", &tag[..]));
+    if !tag.is_empty() && theirs.exists() { return Ok(theirs); }
     std::fs::create_dir_all(dest.parent().unwrap())?;
+    if !tag.is_empty() && let Some(b) = crate::plugins::Plugins::cover(app, scene) {
+        save_thumb(&b, &theirs)?;
+        return Ok(theirs);
+    }
+    if dest.exists() { return Ok(dest); }
     let source = match &cover {
         Some(c) if c.len() > 4 && c.is_ascii() => std::fs::read(app.data.join("covers").join(c)).or_else(|_| std::fs::read(app.config.stash_blobs.join(&c[..2]).join(&c[2..4]).join(c))).with_context(|| format!("reading the cover of scene {scene}"))?,
         _ => {
@@ -281,10 +288,13 @@ pub fn thumb(app: &App, scene: i64) -> Result<PathBuf> {
                 .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "-"]), Duration::from_secs(60))?
         }
     };
-    let img = image::load_from_memory(&source).context("decoding the cover")?;
-    let img = if img.width() > THUMB_WIDTH { img.resize(THUMB_WIDTH, u32::MAX, image::imageops::FilterType::Triangle) } else { img };
-    save_jpeg(&img.to_rgb8(), &dest, 82)?;
+    save_thumb(&source, &dest)?;
     Ok(dest)
+}
+fn save_thumb(source: &[u8], dest: &Path) -> Result<()> {
+    let img = image::load_from_memory(source).context("decoding the cover")?;
+    let img = if img.width() > THUMB_WIDTH { img.resize(THUMB_WIDTH, u32::MAX, image::imageops::FilterType::Triangle) } else { img };
+    save_jpeg(&img.to_rgb8(), dest, 82)
 }
 
 /// Queues thumbnails that don't exist yet, newest scenes first.

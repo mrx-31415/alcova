@@ -6,9 +6,11 @@
   import Filters from './Filters.svelte'
   import Grid from './Grid.svelte'
   import JobsPanel from './JobsPanel.svelte'
+  import PluginsPanel from './PluginsPanel.svelte'
+  import { plugins } from './plugins.svelte'
   import SceneView from './SceneView.svelte'
 
-  let view = $state.raw<View>(fromHash()), scene = $state(Number(new URLSearchParams(location.search).get('scene')) || 0), panel = $state(false), browse = $state(false), jobs = $state.raw<Jobs>()
+  let view = $state.raw<View>(fromHash()), scene = $state(Number(new URLSearchParams(location.search).get('scene')) || 0), panel = $state<'' | 'jobs' | 'plugins'>(''), browse = $state(false), jobs = $state.raw<Jobs>()
   let total = $state(0), took = $state(0), revision = $state(0), offline = $state(false)
   const query = $derived(toQuery(view))
   const none: Selection = { all: false, ids: new Set() }
@@ -42,11 +44,11 @@
   const throttled = (f: () => void, ms: number) => { let t = 0; return () => { if (!t) t = window.setTimeout(() => { t = 0; f() }, ms) } }
   $effect(() => {
     const load = () => api<Jobs>('/jobs').then(j => jobs = j, () => {})
-    const soon = throttled(load, 1000), library = throttled(() => revision++, 3000)
+    const soon = throttled(load, 1000), plugs = throttled(plugins.load, 300), library = throttled(() => revision++, 3000)
     const es = new EventSource('/api/v1/events')
-    es.onopen = () => { offline = false; load() }
+    es.onopen = () => { offline = false; load(); plugins.load() }
     es.onerror = () => offline = true
-    es.onmessage = e => JSON.parse(e.data).type === 'library' ? library() : soon()
+    es.onmessage = e => { const m = JSON.parse(e.data); if (m.type === 'badges') plugins.add(m.scenes); else if (m.type === 'plugins') plugs(); else if (m.type === 'library') library(); else soon() }
     return () => es.close()
   })
 </script>
@@ -57,10 +59,11 @@
     <Filters {view} {change} />
     <button class:on={browse} aria-pressed={browse} onclick={() => browse = !browse}>Browse</button>
     <button class:on={selecting} aria-pressed={selecting} onclick={() => { selecting = !selecting; selection = none }}>Select</button>
-    <button class:on={panel} aria-expanded={panel} onclick={() => panel = !panel}>Jobs{#if active}<span class="num">&nbsp;{active.toLocaleString()}</span>{/if}</button>
+    <button class:on={panel === 'plugins'} aria-expanded={panel === 'plugins'} onclick={() => panel = panel === 'plugins' ? '' : 'plugins'}>Plugins</button>
+    <button class:on={panel === 'jobs'} aria-expanded={panel === 'jobs'} onclick={() => panel = panel === 'jobs' ? '' : 'jobs'}>Jobs{#if active}<span class="num">&nbsp;{active.toLocaleString()}</span>{/if}</button>
   </nav>
   <div class="status dim num">{total.toLocaleString()} scenes{#if took}&nbsp;· {took.toFixed(0)} ms{/if}{#if offline}<span class="off"> · Lost contact with the server, retrying</span>{/if}</div>
-  <section><div class="grid"><Grid {query} {revision} open={id => scene = id} {selection} toggle={selecting ? toggle : undefined} bind:total bind:took />{#if browse}<div class="over"><Browse {query} {revision} {pick} /></div>{/if}</div>{#if panel}<JobsPanel {jobs} close={() => panel = false} />{/if}</section>
+  <section><div class="grid"><Grid {query} {revision} open={id => scene = id} {selection} toggle={selecting ? toggle : undefined} bind:total bind:took />{#if browse}<div class="over"><Browse {query} {revision} {pick} /></div>{/if}</div>{#if panel === 'jobs'}<JobsPanel {jobs} close={() => panel = ''} />{:else if panel === 'plugins'}<PluginsPanel close={() => panel = ''} />{/if}</section>
   {#if selecting}<EditBar {selection} count={selected} {total} {query} all={() => selection = { all: true, ids: new Set() }} clear={() => selection = none} close={() => { selecting = false; selection = none }} edited={() => { if (selection.all) selection = none; revision++ }} />{/if}
 </main>
 {#if scene}{#key scene}<SceneView id={scene} close={() => scene = 0} {pick} />{/key}{/if}

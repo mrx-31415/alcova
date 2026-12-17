@@ -1,0 +1,13 @@
+name = "Cover from a moment"
+description = "Takes every cover from the same point of the video."
+run = ["python3", "main.py"]
+covers = true
+
+[[settings]]
+key = "percent"
+label = "Point in the video"
+help = "0 is the start, 100 the end."
+type = "number"
+default = 50
+min = 0
+max = 99

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, time, type Card, type Page, type Selection } from './api'
+  import { plugins } from './plugins.svelte'
   let { query, revision, open, selection, toggle, total = $bindable(0), took = $bindable(0) }: { query: object; revision: number; open: (id: number) => void; selection: Selection; toggle?: (id: number) => void; total?: number; took?: number } = $props()
 
   const PAGE = 60, GAP = 12, TEXT = 64
@@ -37,6 +38,16 @@
       for (const [p, c] of inflight) if (p < from || p > to + 1) { c.abort(); inflight.delete(p) }
       for (let p = from; p <= to + 1; p++) if (p * PAGE < total && !pages.has(p) && !inflight.has(p)) load(p)
     }, 40)
+    return () => clearTimeout(t)
+  })
+
+  // Badges come on their own, so a slow plugin never holds up the scenes.
+  $effect(() => {
+    if (!plugins.wanted) return
+    const cards: Card[] = []
+    for (let i = first; i < last; i++) { const s = pages.get(Math.floor(i / PAGE))?.[i % PAGE]; if (s) cards.push(s) }
+    plugins.list
+    const t = setTimeout(() => plugins.ask(cards), 80)
     return () => clearTimeout(t)
   })
 
@@ -81,6 +92,7 @@
               {#key s.thumb}<img src={s.thumb} alt="" decoding="async">{/key}
               {#if hover === s.id && s.has_preview}<!-- svelte-ignore a11y_media_has_caption --><video src="/api/v1/scenes/{s.id}/preview" autoplay muted loop playsinline></video>{/if}
               {#if toggle}<span class="check" class:on>{on ? '✓' : ''}</span>{/if}
+              {#if plugins.wanted}<span class="badges" class:below={!!toggle}>{#each plugins.of(s.id) as b}<span class="badge {b.tone}">{b.text}</span>{/each}</span>{/if}
               {#if s.missing}<span class="tag left">File missing</span>{/if}
               <span class="tag num">{s.height && s.height >= 2000 ? '4K · ' : ''}{time(s.duration)}</span>
             </span>
@@ -96,10 +108,11 @@
 <style>
   .scroll { height:100%; overflow-y:scroll; overflow-x:hidden } .note { padding:40px; text-align:center }
   .slot { position:absolute; top:0; left:0; contain:strict }
-  .card { display:block; width:100%; height:100%; padding:0; border:0; background:none; text-align:left; border-radius:6px } .card:focus-visible { outline-offset:-2px }
+  .card { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; width:100%; height:100%; padding:0; border:0; background:none; text-align:left; border-radius:6px } .card:focus-visible { outline-offset:-2px }
   .pic { display:block; position:relative; background:var(--panel); border-radius:6px; overflow:hidden }
   img,video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
   .tag { position:absolute; right:6px; bottom:6px; background:#000a; padding:1px 6px; border-radius:4px; font-size:12px } .tag.left { right:auto; left:6px; color:var(--bad) }
+  .badges { position:absolute; left:6px; top:6px; right:6px; display:flex; flex-wrap:wrap; gap:4px } .badges.below { left:36px } .badge { background:#000b; padding:1px 6px; border-radius:4px; font-size:12px; line-height:18px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .badge.accent { color:var(--accent) } .badge.good { color:var(--good) } .badge.bad { color:var(--bad) }
   .check { position:absolute; left:6px; top:6px; width:24px; height:24px; display:grid; place-items:center; border-radius:6px; border:2px solid #fffc; background:#0008 } .check.on { background:var(--accent); border-color:var(--accent); color:#14161a; font-weight:700 } .chosen .pic { box-shadow:inset 0 0 0 3px var(--accent) } .chosen img,.chosen video { opacity:.6 }
   .title,.sub { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .title { margin-top:7px; font-weight:550 } .sub { font-size:13px }
 </style>

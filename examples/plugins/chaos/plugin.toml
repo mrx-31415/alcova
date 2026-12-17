@@ -1,0 +1,16 @@
+name = "Chaos"
+description = "Misbehaves on purpose, to check that nothing else notices."
+run = ["python3", "main.py"]
+badges = true
+covers = true
+
+[[actions]]
+id = "poke"
+label = "Poke chaos"
+
+[[settings]]
+key = "mode"
+label = "Misbehaviour"
+type = "choice"
+default = "slow"
+options = ["slow", "hang", "crash", "crash at start", "nonsense", "flood", "endless line", "wrong badges", "memory", "busy", "other scenes"]

@@ -63,3 +63,13 @@ converted: often just the sound, or nothing but the container (`src/play.rs` dec
 does it, `web/src/stream.ts` plays it). The work runs in helper processes that wait in advance, uses
 libav directly instead of the ffmpeg program, pauses when the viewer is 30 seconds ahead, and ends
 when they leave. Conversion uses the processor only for now.
+
+## Plugins (first test)
+
+A plugin is a folder in `data/plugins/` with a `plugin.toml` and a program that keeps running and
+talks JSON lines (`src/plugins.rs`; Python gets the `stash_next` helper for free). It can show badges,
+add actions to scenes, have settings, and take over making covers. It describes what it wants to show
+and the app draws it. `examples/plugins/` has four, one of which misbehaves on purpose.
+
+Plugins run apart from the server with a memory limit and are started again when they fail. That
+contains mistakes, not bad intentions: there is no sandbox yet.

@@ -8,6 +8,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use crate::plugins::Plugins;
 use futures_util::StreamExt;
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
@@ -44,6 +45,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/scenes/facets", post(facets))
         .route("/scenes/edit", post(scenes_edit))
         .route("/suggest", get(suggest))
+        .route("/plugins", get(|State(a): S| async move { blocking(move || Ok(a.plugins.list())).await.map(Json) }))
+        .route("/badges", post(|State(a): S, Json(ids): Json<Vec<i64>>| async move { blocking(move || { anyhow::ensure!(ids.len() <= 500, "too many scenes"); Ok(Plugins::badges(&a, &ids)) }).await.map(Json) }))
+        .route("/slots/covers", post(|State(a): S, Json(id): Json<Option<String>>| async move { blocking(move || Plugins::choose_covers(&a, id)).await.map(|_| StatusCode::NO_CONTENT) }))
+        .route("/plugins/{id}", post(plugin_change))
+        .route("/plugins/{id}/actions/{action}", post(plugin_act))
         .route("/names", post(names))
         .route("/scans", post(start_scan))
         .route("/jobs", get(|State(a): S| async move { blocking(move || a.queue.overview()).await.map(Json) }).post(enqueue))
@@ -80,6 +86,13 @@ async fn auth(State(app): S, req: Request, next: Next) -> Response {
     }
     (StatusCode::UNAUTHORIZED, "Open the link with ?token=… that the server printed when it started.\n").into_response()
 }
+
+#[derive(Deserialize)]
+struct PluginChange { enabled: Option<bool>, settings: Option<serde_json::Map<String, Value>> }
+async fn plugin_change(State(a): S, Path(id): Path<String>, Json(c): Json<PluginChange>) -> R<StatusCode> { blocking(move || Plugins::change(&a, &id, c.enabled, c.settings.as_ref())).await.map(|_| StatusCode::NO_CONTENT) }
+#[derive(Deserialize)]
+struct PluginAct { scene: i64, #[serde(default)] form: Value }
+async fn plugin_act(State(a): S, Path((id, action)): Path<(String, String)>, Json(b): Json<PluginAct>) -> R { Ok(Json(json!(Plugins::act(&a, &id, &action, b.scene, b.form).await?))) }
 
 async fn stats(State(a): S) -> R {
     blocking(move || a.db.read(|c| Ok(c.query_row(
@@ -197,12 +210,15 @@ async fn thumb(State(a): S, Path(id): Path<i64>, req: Request) -> R<Response> {
         let cover: Option<Option<String>> = b.db.read(|c| Ok(c.prepare_cached("SELECT cover FROM scenes WHERE id=?1")?.query_row([id], |r| r.get(0)).optional()?))?;
         Ok(cover.map(|c| media::thumb_path(&b, id, c.as_deref())).map(|p| (p.exists(), p)))
     }).await?.ok_or_else(not_found)?;
-    let path = if cached.0 { cached.1 } else {
+    let tag = crate::plugins::cover_tag();
+    let path = if cached.0 && tag.is_empty() { cached.1 } else {
         // Someone is looking at it: make it now, but only a few at a time. If they scroll away, the
         // browser drops the request and this is cancelled while still waiting for a permit.
         let permit = a.thumb_permits.clone().acquire_owned().await.map_err(|e| anyhow::anyhow!(e))?;
         blocking(move || { let _p = permit; media::thumb(&a, id) }).await?
     };
+    // The plugin that should have made this one couldn't, so ask again before long.
+    if !tag.is_empty() && !path.to_string_lossy().contains(&tag) { return send(path, req, Some("private, max-age=60")).await; }
     send(path, req, Some("private, max-age=31536000, immutable")).await
 }
 async fn preview(State(a): S, Path(id): Path<i64>, req: Request) -> R<Response> {

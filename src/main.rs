@@ -7,6 +7,7 @@ mod jobs;
 mod media;
 mod pass;
 mod play;
+mod plugins;
 mod phash;
 mod query;
 mod scan;
@@ -82,6 +83,8 @@ pub struct App {
     pub index: index::Index,
     pub cache: query::Cache,
     pub helpers: play::Helpers,
+    pub plugins: plugins::Plugins,
+    pub runtime: tokio::runtime::Handle,
     pub config: Config,
     pub data: PathBuf,
     pub token: String,
@@ -97,6 +100,7 @@ impl App {
             tracing::error!("updating the index: {e:#}; loading it again");
             if let Err(e) = self.index.load(&self.db) { tracing::error!("loading the index: {e:#}"); }
         }
+        self.plugins.forget(scenes);
         self.db.library_changed();
     }
 }
@@ -148,7 +152,7 @@ fn start(data: PathBuf, config: Config, file: &Path) -> Result<Arc<App>> {
     let queue = jobs::Queue::new(db.clone(), (cores as i64 / 2).max(1))?;
     options(&config, scan::Mode::Quick, String::new(), false)?; // report bad exclude patterns now
     let stashbox = config.stash_config.as_deref().map(stashbox::StashBox::from_stash_config).transpose()?;
-    let app = Arc::new(App { token: token(&data)?, slots: media::Slots::new(cores), stashbox, db, queue, index: Default::default(), helpers: Default::default(), cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
+    let app = Arc::new(App { token: token(&data)?, slots: media::Slots::new(cores), stashbox, db, queue, index: Default::default(), helpers: Default::default(), plugins: plugins::Plugins::load(&data)?, runtime: tokio::runtime::Handle::current(), cache: Default::default(), config, data, thumb_permits: Arc::new(tokio::sync::Semaphore::new((cores - 1).max(1))) });
 
     let t = std::time::Instant::now();
     app.index.load(&app.db)?;
@@ -230,6 +234,7 @@ async fn serve(data: PathBuf, config: Config, file: &Path, listen: Option<String
     tokio::spawn(app.queue.clone().run());
     let a = app.clone();
     app.helpers.refill();
+    plugins::Plugins::start(&app);
     tokio::task::spawn_blocking(move || match if a.config.thumbnails_ahead { media::backfill_thumbs(&a) } else { Ok(0) } {
         Ok(n) => tracing::info!("{n} thumbnails to make in the background"),
         Err(e) => tracing::error!("queueing thumbnails: {e:#}"),
