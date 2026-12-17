@@ -40,7 +40,18 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - Shared: files, titles, tags, performers, markers, covers. Personal: plays, resume points, ratings,
   favourites, saved filters, settings.
 - The server knows who is asking from the sign-in. Requests never name a user, except in administration.
+- **Ratings are personal** (decided). Those from Stash go to the person who does the move.
+- **Sign-in can be off when there is only one person** (decided). Every request then acts as that person.
+  Adding a second person requires setting passwords first. Without sign-in the server still refuses
+  requests that other websites make through the browser, and warns if it can be reached from the internet.
 - Two roles: administrator and member, where a member may or may not edit the library.
+- **Libraries, not personal copies** (proposed). A library is a named set of folders, seen by everyone or
+  only by chosen people. A private library is one that only its owner sees. Titles, tags and performers
+  stay one shared set, so nothing is scraped or corrected twice.
+- What someone may not see must not show anywhere: lists, counts, suggestions, performers and tags found
+  only there, covers, jobs, plugins' answers. So access is applied in one place, below every query. In the
+  index it is one more bitmap per library.
+- A scene with files in several libraries is visible to anyone who can see one of them.
 - The in-memory index keeps personal columns per person, and cached results are per person.
 - **People** sign in with a password (stored with Argon2id) and get a session that can be ended. A TV shows
   a code that is confirmed on a phone.
@@ -58,8 +69,7 @@ In: complete move from Stash, automatic library, metadata from stash-boxes, clic
 performers (including age now and at the scene, and measurements), scenes page with search and filters,
 hand editing, watch progress, backups, setup without a config file, a proper modern theme.
 
-Proposed for later: public plugin index, pages for groups and images, TV app, hardware conversion,
-hiding parts of the library from some people.
+Proposed for later: public plugin index, pages for groups and images, TV app, hardware conversion.
 
 The move must copy everything, even what has no page yet. The prototype doesn't copy: performer
 details, photos, links and aliases; scene links and custom fields; single play dates; groups, images
