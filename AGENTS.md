@@ -55,4 +55,5 @@ Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-d
 2. Its title becomes the commit, and decides the version: `feat: …` (new), `fix: …` (repaired), or `docs: refactor: test:
    perf: build: ci: chore:`. `!` after the word marks a change that breaks something.
 3. When every check passes it is **merged automatically**. Make it a draft, or add the label `hold`, to prevent that.
-4. release-please keeps a pull request open with the next version and its changes. Merging that one makes the release.
+4. release-please keeps a pull request open with the next version and its changes. Merging that one makes the release
+   and puts its image at `ghcr.io/mrx-31415/alcova`. `scripts/image-check.sh IMAGE` tries an image on the made-up library.

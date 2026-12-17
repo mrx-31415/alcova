@@ -4,10 +4,12 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 concurrency: { group: release }
-permissions: { contents: write, pull-requests: write, issues: write, actions: write }
+permissions: { contents: read }
 jobs:
   release:
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write }
     runs-on: ubuntu-latest
+    outputs: { made: "${{ steps.release.outputs.release_created }}", tag: "${{ steps.release.outputs.tag_name }}", version: "${{ steps.release.outputs.version }}" }
     steps:
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
@@ -15,3 +17,21 @@ jobs:
       - if: steps.release.outputs.pr
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BRANCH: "${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}" }
         run: gh workflow run check.yml --ref "$BRANCH"
+  # The image of a release, at ghcr.io. It is only sent there after it has been tried.
+  image:
+    needs: release
+    if: needs.release.outputs.made == 'true'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    env: { IMAGE: "ghcr.io/${{ github.repository }}", VERSION: "${{ needs.release.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ needs.release.outputs.tag }}" }
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg >/dev/null
+      - run: |
+          docker build -t "$IMAGE:$VERSION" -t "$IMAGE:latest" --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" .
+          scripts/image-check.sh "$IMAGE:$VERSION"
+      - env: { TOKEN: "${{ github.token }}" }
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push -q "$IMAGE:$VERSION" && docker push -q "$IMAGE:latest"

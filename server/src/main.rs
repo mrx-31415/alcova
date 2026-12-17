@@ -24,7 +24,7 @@ use std::path::PathBuf;
 #[command(name = "alcova", version, about = "A fast home for your video library")]
 struct Args {
     /// Where Alcova keeps its own files
-    #[arg(long, global = true, default_value = "data/v1")]
+    #[arg(long, global = true, env = "ALCOVA_DATA", default_value = "data/v1")]
     data: PathBuf,
     #[command(subcommand)]
     command: Command,

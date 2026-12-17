@@ -1,0 +1,13 @@
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!build.rs
+!src
+!csrc
+!server
+server/web/node_modules
+server/web/dist
+server/web/test-*
+server/web/playwright-report
+server/web/coverage

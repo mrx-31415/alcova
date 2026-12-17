@@ -37,6 +37,15 @@ target/release/alcova --data data/v1 serve
 `data/v1/config.toml` can hold `listen = "0.0.0.0:8600"` to reach it from other devices, `hosts = ["alcova.example.org"]` for
 names it is reached by, and `stash_generated = "/path/to/generated"` to show the previews Stash made. They are only read.
 
+Or with the image of a release, which has everything in it:
+
+```sh
+docker run -d --name alcova -p 8600:8600 --user 1000:1000 -v /srv/alcova:/data -v /mnt/videos:/mnt/videos:ro ghcr.io/mrx-31415/alcova
+docker logs alcova    # prints the link to set it up
+```
+
+The videos need the same path in the container as when the library was moved.
+
 ## Run the prototype
 
 ```sh
