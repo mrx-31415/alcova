@@ -5,8 +5,16 @@
   /** Looking around in the folders of the server's computer, as a phone can't. */
   let { choose, cancel }: { choose: (path: string) => Promise<void>; cancel: () => void } = $props()
   let here = $state<Schemas['Inside'] | null>(null), path = $state(''), wrong = $state(''), busy = $state(false)
+  let turn = 0
   async function go(p: string) {
-    try { here = await api.get<Schemas['Inside']>('/server/folders?path=' + encodeURIComponent(p)); path = here.path; wrong = '' } catch (e) { wrong = (e as Error).message }
+    const me = ++turn, before = path
+    try {
+      const r = await api.get<Schemas['Inside']>('/server/folders?path=' + encodeURIComponent(p))
+      if (me !== turn) return
+      // A slow answer never replaces what was typed meanwhile.
+      if (path === before) path = r.path
+      here = r; wrong = ''
+    } catch (e) { if (me === turn) wrong = (e as Error).message }
   }
   async function use() { busy = true; wrong = ''; try { await choose(path) } catch (e) { wrong = (e as Error).message } busy = false }
   const last = (p: string) => p.split(/[\\/]/).filter(Boolean).at(-1) ?? p

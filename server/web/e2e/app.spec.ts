@@ -88,8 +88,14 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
   await open(page); await page.goto('/#/settings/libraries')
   await expect(page.locator('.library')).toContainText('150 scenes')
   const path = (await page.locator('.library .path').first().textContent())!, above = path.slice(0, path.lastIndexOf('/'))
+  // The first answer comes late, after something was typed and opened: it may not take its place.
+  let late: Promise<void> | undefined
+  await page.route(/folders\?path=$/, route => (late = new Promise(done => setTimeout(() => route.continue().then(done), 1500))))
   await page.getByRole('button', { name: 'Add folder' }).click()
   await page.getByLabel('Folder on the server').fill(above); await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.locator('.folders')).toContainText('videos')
+  await late; await page.waitForTimeout(300)
+  await expect(page.getByLabel('Folder on the server')).toHaveValue(above)
   await page.locator('.folders').getByRole('button', { name: 'videos', exact: true }).click()
   await expect(page.getByLabel('Folder on the server')).toHaveValue(path)
   await noSideScroll(page)
