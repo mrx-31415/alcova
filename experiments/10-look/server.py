@@ -2,7 +2,7 @@
 import collections,http.client,json,os,random,re,sqlite3,subprocess,sys,threading,tomllib,urllib.parse as U
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image,ImageOps
-sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../09-v1-schema')); from body import body
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../09-v1-schema')); from body import body,CUP
 # Tags that a plugin worked out from measurements. Alcova does that itself.
 MANAGED="coalesce(description,'') like '%Managed By: PBC Plugin%'"
 HERE=os.path.dirname(os.path.abspath(__file__)); PORT=int(sys.argv[1]) if len(sys.argv)>1 else 8591; APP=int(os.environ.get('APP','8590'))
@@ -14,13 +14,13 @@ def db(q,*a):
     if not hasattr(L,'c'): L.c=sqlite3.connect('file:data/stash-source.sqlite?mode=ro',uri=True); L.c.row_factory=sqlite3.Row
     return [dict(r) for r in L.c.execute(q,a)]
 def size(m):
-    g=re.match(r'^\s*(\d{2,3})\s*([A-Za-z]{0,4})\s*(?:-\s*(\d{2,3})\s*-\s*(\d{2,3}))?\s*$',m or ''); return (int(g[1]),g[2].upper() or None,g[3] and int(g[3]),g[4] and int(g[4])) if g else (None,)*4
+    g=re.match(r'^\s*(\d{2,3})\s*([A-Za-z]{0,4})\s*(?:-\s*(\d{2,3})\s*-\s*(\d{2,3}))?\s*$',m or ''); return (int(g[1]),g[2].upper() or None,int(g[3] or 0) or None,int(g[4] or 0) or None) if g else (None,)*4
 TYPE={'Fake':'Fake','Natural':'Natural'}
 def performers():
     n={r['p']:r['n'] for r in db('select performer_id p,count(*) n from performers_scenes group by 1')}; out=[]; tags={}
     for r in db(f'select performer_id p,tag_id t from performers_tags where tag_id not in (select id from tags where {MANAGED})'): tags.setdefault(r['p'],[]).append(r['t'])
     for r in db('select id,name,gender,birthdate,death_date,country,hair_color hair,height,measurements,fake_tits,rating,favorite,image_blob pic from performers'):
-        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); r['tags']=tags.get(r['id'],[]); r['body']=body(r['height'],r['measurements']); r['type']=TYPE.get(r.pop('fake_tits')); out.append(r)
+        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['step']=CUP.get(r['cup']); r['scenes']=n.get(r['id'],0); r['tags']=tags.get(r['id'],[]); r['body']=body(r['height'],r['measurements']); r['type']=TYPE.get(r.pop('fake_tits')); out.append(r)
     return out
 ALL=performers()
 COVER={r['id']:r['cover_blob'] for r in db('select id,cover_blob from scenes where cover_blob is not null')}
@@ -74,7 +74,7 @@ FACT={'type':lambda p:p['type'],'hair':lambda p:(p['hair'] or '').lower(),**{k:(
 def between(v,r): a,b=((r or [])+['',''])[:2]; return (a in('',None) and b in('',None)) or v is not None and (a in('',None) or v>=float(a)) and (b in('',None) or v<=float(b))
 def with_performer(w):
     "Scenes where one and the same performer fits everything, with the age they had then."
-    i=w.get('in',{}); o=w.get('out',{}); fits={p['id'] for p in ALL if between(p['height'],w.get('cm')) and all(FACT[k](p) in v for k,v in i.items()) and not any(FACT[k](p) in v for k,v in o.items())}
+    i=w.get('in',{}); o=w.get('out',{}); fits={p['id'] for p in ALL if between(p['height'],w.get('cm')) and between(p['step'],w.get('cup')) and between(p['hips'],w.get('hips')) and all(FACT[k](p) in v for k,v in i.items()) and not any(FACT[k](p) in v for k,v in o.items())}
     return sorted({s for s,p,a in CAST if p['id'] in fits and between(a,w.get('age'))})
 def expand(n):
     if isinstance(n,list): return [expand(x) for x in n]
@@ -149,6 +149,23 @@ def moment(i,t):
         if not out: raise FileNotFoundError
         n=f'{p}.{threading.get_ident()}'; open(n,'wb').write(out); os.replace(n,p)
     return open(p,'rb').read()
+CLIPPING=threading.Semaphore(4)
+def clip(i,t):
+    "Six seconds from one moment, small and silent, made the first time."
+    p=f'{PICS}/c{i}-{t}.mp4'
+    if not os.path.exists(p):
+        c=sqlite3.connect('file:data/library.db?mode=ro',uri=True); r=c.execute('select path from scenes where id=?',(i,)).fetchone(); c.close()
+        if not r or not r[0]: raise FileNotFoundError
+        n=f'{p}.{threading.get_ident()}'
+        with CLIPPING:
+            if not os.path.exists(p):
+                try:
+                    ok=subprocess.run(['ffmpeg','-v','error','-y','-threads','2','-ss',str(t),'-t','6','-i',os.path.join(CFG['library'],r[0]),'-an','-sn','-vf','scale=480:-2,fps=24','-c:v','libx264','-preset','veryfast','-crf','27','-pix_fmt','yuv420p','-threads','2','-movflags','+faststart','-map_metadata','-1','-f','mp4',n],capture_output=True,timeout=30,stdin=subprocess.DEVNULL).returncode==0
+                    if not ok or os.path.getsize(n)<2000: raise FileNotFoundError
+                    os.replace(n,p)
+                finally:
+                    if os.path.exists(n): os.remove(n)
+    return open(p,'rb').read()
 # The prototype's own player, with its types taken out.
 PLAYER=subprocess.run(['node','-e',"const t=require('./web/node_modules/typescript');process.stdout.write(t.transpileModule(require('fs').readFileSync('web/src/stream.ts','utf8'),{compilerOptions:{target:'es2022',module:'esnext'}}).outputText)"],capture_output=True,check=True).stdout
 def picture(h,w):
@@ -165,6 +182,11 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header('content-type',type); self.send_header('content-length',str(len(body)))
         for k,v in h.items(): self.send_header(k.replace('_','-'),v)
         self.end_headers(); self.wfile.write(body)
+    def part(self,b,type):
+        "A video, or the part of it asked for; some browsers only play when that works."
+        m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('range') or ''); h={'accept_ranges':'bytes','cache_control':'private, max-age=31536000'}
+        if not m or int(m[1])>=len(b): return self.send(200,b,type,**h)
+        a=int(m[1]); z=min(int(m[2] or len(b)),len(b)-1); self.send(206,b[a:z+1],type,content_range=f'bytes {a}-{z}/{len(b)}',**h)
     def do_GET(self): self.go(None)
     def do_POST(self): self.go(self.rfile.read(int(self.headers.get('content-length') or 0)))
     def go(self,body):
@@ -185,6 +207,7 @@ class H(BaseHTTPRequestHandler):
             if m:=re.fullmatch(r'/d/scene/(\d+)',p): return self.send(200,scene(int(m[1])))
             if m:=re.fullmatch(r'/d/sprite/(\d+)',p): f=sprite(int(m[1])); return self.send(200,open(f,'rb').read(),'image/jpeg',cache_control='private, max-age=86400') if f else self.send(404)
             if m:=re.fullmatch(r'/d/moment/(\d+)/(\d{1,5})',p): return self.send(200,moment(int(m[1]),int(m[2])),'image/jpeg',cache_control='private, max-age=31536000')
+            if m:=re.fullmatch(r'/d/clip/(\d+)/(\d{1,5})',p): return self.part(clip(int(m[1]),int(m[2])),'video/mp4')
             if p=='/d/find': return self.send(200,find(q.get('q','')))
             if m:=re.fullmatch(r'/d/performer/(\d+)',p): r=performer(int(m[1])); return self.send(200,r) if r else self.send(404)
             if m:=re.fullmatch(r'/d/pic/([0-9a-f]{32})',p): return self.send(200,picture(m[1],WIDE[q.get('w')]),'image/webp',cache_control='private, max-age=31536000, immutable')

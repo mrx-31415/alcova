@@ -88,7 +88,14 @@ Three directions were tried with a real library; this is what was chosen from th
 - **What is chosen is always listed at the top of the filter panel**, and above the results.
 - **Combined filters are sets with "or" between them.** Within a set everything has to fit. Numbers have a from and a
   to. This covers what people ask for without brackets or a query language.
-- **Markers and tags are in a menu**, not in the bar. A tag shows its scenes, or its markers. Counts include the tags
+- **Markers are called moments in the interface.** The database and API keep "markers".
+- **Moments play by themselves when in view**, with a switch to show pictures only (then they play under the mouse).
+  Off from the start for people who ask their device for less motion or less data. The picture stays until the clip
+  moves, and at most four load at a time. A clip is 6 silent seconds, 480 pixels wide: about 150 KB and 1 s to make,
+  3 per second with four at once. All 63,717 would be about 10 GB and 6 hours, so v1 makes them as a background job.
+- **Cup and hips have a from and a to.** Cups are compared by step, so DD and E count as the same size, and so do DDD
+  and F. The band is left out here; the breast size groups include it.
+- **Moments and tags are in a menu**, not in the bar. A tag shows its scenes, or its moments. Counts include the tags
   below it. Fake or natural is a fact of its own beside the measurements.
 - **Pictures come in three widths** (480, 960, 1440), and the browser picks one for the screen. The prototype's
   single 480 looked soft. As WebP a cover is about 18, 49 and 72 KB, so all three for 24,000 scenes take about

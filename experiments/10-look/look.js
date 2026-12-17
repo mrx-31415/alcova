@@ -13,15 +13,17 @@ const stars=r=>r?el('span',{class:'stars','aria-label':`Rated ${(r/20).toFixed(1
 // What is shown. A filter is one or more sets; a result has to fit one of them completely.
 const set0=()=>({chips:[],any:{},r:{},height:0,unplayed:false,fav:false}),fresh=sort=>()=>({q:'',sort,sets:[set0()],cur:0}),blank=fresh('date'),pblank=fresh('scenes'),kblank=fresh('added')
 let S=blank(),P=pblank(),K=kblank(),G={q:'',group:'',sort:'scenes'},page='',people=null,run=0,serial=0,again=null,leave=null,watcher=null,detail=null
-const state=()=>({performers:P,markers:K,tags:G})[page]||S,cur=()=>{const v=state();return v.sets[v.cur]},draws=()=>({performers,markers,tags})[page]||scenes
+const state=()=>({performers:P,moments:K,tags:G})[page]||S,cur=()=>{const v=state();return v.sets[v.cur]},draws=()=>({performers,moments,tags})[page]||scenes
 function refresh(){const v=state();if(v.sets?.length>1){const c=v.sets[v.cur];v.sets=v.sets.filter(s=>s===c||parts(s).length);v.cur=v.sets.indexOf(c)}draws()()}
 // A scene has one studio and a person one hair colour, so several of those always mean "any of these".
 const ONE=new Set(['studio','cup','hair','country','tall','breasts','type','butt','shape']),anyOf=(s,kind)=>ONE.has(kind)||kind.startsWith('w.')||!!s.any[kind],ins=(s,kind)=>s.chips.filter(c=>c.kind===kind&&!c.not),outs=(s,kind)=>s.chips.filter(c=>c.kind===kind&&c.not)
-const RANGE={age:['Age',''],cm:['Height',' cm'],n:['Scenes',''],stars:['Rating',''],min:['Length',' min'],year:['Year',''],wage:['Performer’s age',''],wcm:['Performer’s height',' cm']}
+const RANGE={age:['Age',''],cm:['Height',' cm'],n:['Scenes',''],stars:['Rating',''],min:['Length',' min'],year:['Year',''],wage:['Performer’s age',''],wcm:['Performer’s height',' cm'],cup:['Cup',''],wcup:['Performer’s cup',''],hips:['Hips','″'],whips:['Performer’s hips','″']}
+// Cup steps as the server counts them. Sizes that hold the same share a step.
+const CUPS=['AA','A','B','C','D','DD / E','DDD / F','G','H','I','J','K','L','M'],said=(k,v)=>v&&/cup$/.test(k)?CUPS[v]:v
 /** Everything chosen in a set, as text with a way to take it away. */
 function parts(s){
   const out=s.chips.map(c=>({text:(c.kind.startsWith('w.')?'Performer: ':'')+c.name,not:c.not,flip:()=>c.not=!c.not,drop:()=>s.chips=s.chips.filter(x=>x!==c)}))
-  for(const[k,[name,unit]]of Object.entries(RANGE)){const[a,b]=s.r[k]||[];if(a||b)out.push({text:a&&b?`${name} ${a} to ${b}${unit}`:a?`${name} ${a}${unit} or more`:`${name} up to ${b}${unit}`,drop:()=>delete s.r[k]})}
+  for(const[k,[name,unit]]of Object.entries(RANGE)){const[a,b]=(s.r[k]||[]).map(v=>said(k,v));if(a||b)out.push({text:a&&b?`${name} ${a} to ${b}${unit}`:a?`${name} ${a}${unit} or more`:`${name} up to ${b}${unit}`,drop:()=>delete s.r[k]})}
   if(s.height)out.push({text:s.height>=2000?'4K':`${s.height}p or better`,drop:()=>s.height=0});if(s.unplayed)out.push({text:'Not watched yet',drop:()=>s.unplayed=false});if(s.fav)out.push({text:'Favourites',drop:()=>s.fav=false});return out
 }
 function node(s,without){
@@ -29,7 +31,7 @@ function node(s,without){
   for(const kind of['tags','performers','studio']){const a=ins(s,kind).map(c=>c.id);if(a.length&&kind!==without)anyOf(s,kind)?all.push(f(kind,a)):a.forEach(i=>all.push(f(kind,[i])));outs(s,kind).forEach(c=>all.push({not:f(kind,[c.id])}))}
   const[m1,m2]=r('min'),[y1,y2]=r('year');if(m1)num('duration','gte',m1*60);if(m2)num('duration','lt',m2*60+60);if(y1)num('date','gte',String(y1));if(y2)num('date','lt',String(+y2+1));if(s.height)num('height','gte',s.height);if(s.unplayed)num('play_count','eq',0)
   // One and the same performer has to fit all of this.
-  const w={},part=(k,l)=>{for(const c of l)((w[k]||={})[c.kind.slice(2)]||=[]).push(c.id)};part('in',s.chips.filter(c=>c.kind.startsWith('w.')&&!c.not));part('out',s.chips.filter(c=>c.kind.startsWith('w.')&&c.not));if(r('wage').some(Boolean))w.age=r('wage');if(r('wcm').some(Boolean))w.cm=r('wcm');if(Object.keys(w).length)all.push({performer:w})
+  const w={},part=(k,l)=>{for(const c of l)((w[k]||={})[c.kind.slice(2)]||=[]).push(c.id)};part('in',s.chips.filter(c=>c.kind.startsWith('w.')&&!c.not));part('out',s.chips.filter(c=>c.kind.startsWith('w.')&&c.not));if(r('wage').some(Boolean))w.age=r('wage');for(const k of['cm','cup','hips'])if(r('w'+k).some(Boolean))w[k]=r('w'+k);if(Object.keys(w).length)all.push({performer:w})
   return{all}
 }
 const query=(v,extra)=>{const sets=v.sets.filter(s=>parts(s).length).map(s=>node(s)),all=extra?[extra]:[];if(sets.length)all.push({any:sets});return{filter:{all},q:v.q,sort:v.sort,desc:v.sort!=='title',seed:7}}
@@ -79,6 +81,7 @@ function chooser(kind,name,items,extra){
 /** From and to, either of which may be left out. */
 function range(k,min,max,step=1){const s=cur(),one=(i,l)=>el('input',{type:'number','data-key':k+i,min,max,step,inputmode:step<1?'decimal':'numeric',placeholder:l,'aria-label':`${RANGE[k][0]} ${l.toLowerCase()}`,value:s.r[k]?.[i]??'',onchange:e=>{const r=[...(s.r[k]||['',''])];r[i]=e.target.value;s.r[k]=r;refresh()}});return el('div',{class:'two'},one(0,'From'),one(1,'To'))}
 const ranged=(k,min,max,step)=>el('section',{},el('h4',{},RANGE[k][0]+(RANGE[k][1]&&`, ${RANGE[k][1].trim()}`)),range(k,min,max,step))
+const cups=k=>{const s=cur(),one=(i,l)=>{const e=el('select',{'data-key':k+i,'aria-label':`${RANGE[k][0]} ${l.toLowerCase()}`,onchange:e=>{const r=[...(s.r[k]||['',''])];r[i]=e.target.value;s.r[k]=r;refresh()}},el('option',{value:''},l),CUPS.map((c,n)=>el('option',{value:n},c)));e.value=s.r[k]?.[i]??'';return e};return el('div',{class:'two'},one(0,'From'),one(1,'To'))}
 /** Changes the panel without losing the place or the focus in it. */
 function fill(...k){const y=side.scrollTop,a=document.activeElement,key=side.contains(a)&&a.dataset.key,at=key&&a.type==='search'&&a.selectionStart;side.replaceChildren(...k.filter(Boolean));side.scrollTop=y;if(key){const e=[...side.querySelectorAll('[data-key]')].find(e=>e.dataset.key===key);e?.focus({preventScroll:true});if(e&&Number.isInteger(at))e.setSelectionRange(at,at)}}
 const tick=(t,k)=>{const s=cur();return el('section',{},el('label',{class:'tick'},(()=>{const i=el('input',{type:'checkbox',onchange:e=>{s[k]=e.target.checked;refresh()}});i.checked=s[k];return i})(),t))}
@@ -100,35 +103,46 @@ function scenes(){
   const f=frame('scenes','Scenes',[['date','Release date'],['created_at','Newest added'],['rating','Rating'],['duration','Length'],['title','Title'],['random','Shuffled']],S)
   grid(f.box,sceneAsk(query(S)),s=>sceneCard(s),counted(f));lists()
 }
-function markers(){
-  const f=frame('markers','Markers',[['added','Newest added'],['date','Release date'],['title','Name'],['random','Shuffled']],K)
+// Clips of moments. Those in view play by themselves, four loading at a time; the picture stays until a clip moves.
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches||navigator.connection?.saveData,playing=()=>(localStorage.clips??(calm?'off':'on'))==='on',clips=new Map();let loading=0
+function nextClip(){for(const[pic,c]of clips){if(loading>=4)return;if(c.v||!c.due)continue
+  const v=c.v=el('video',{class:'clip',loop:true,playsinline:true});v.muted=true;loading++;c.busy=true;const done=()=>{if(c.busy){c.busy=false;loading--;nextClip()}};c.done=done
+  v.addEventListener('playing',()=>{v.classList.add('on');done()},{once:true});v.addEventListener('error',()=>{v.remove();done()},{once:true});v.src=pic.dataset.clip;pic.querySelector('.len').before(v);v.play().catch(()=>{})}}
+function startClip(pic,wait){if(clips.has(pic))return;const c={due:false};clips.set(pic,c);c.t=setTimeout(()=>{c.due=true;nextClip()},wait)}
+function stopClip(pic){const c=clips.get(pic);if(!c)return;clips.delete(pic);clearTimeout(c.t);if(c.v){c.v.pause();c.v.remove();c.v.removeAttribute('src');c.v.load();c.done()}}
+const inView=new IntersectionObserver(es=>{for(const e of es)e.isIntersecting&&playing()?startClip(e.target,250):stopClip(e.target)},{threshold:.5})
+/** Lets a picture play its moment: by itself when in view, or only under the mouse. */
+function moving(pic,u,self){pic.dataset.clip='/d/clip/'+u;if(self)inView.observe(pic);if(matchMedia('(hover:hover)').matches){pic.addEventListener('mouseenter',()=>(self&&playing())||startClip(pic,130));pic.addEventListener('mouseleave',()=>(self&&playing())||stopClip(pic))}return pic}
+function playSwitch(){const b=el('button',{class:'plays',onclick:()=>{localStorage.clips=playing()?'off':'on';draw();for(const p of main.querySelectorAll('.mark1 .pic')){stopClip(p);inView.unobserve(p);inView.observe(p)}}}),draw=()=>{b.setAttribute('aria-label','Play previews');b.setAttribute('aria-pressed',String(playing()));b.title=playing()?'Show pictures only':'Play the moments in view';b.replaceChildren(icon(playing()?'pause':'play'),el('span',{},'Previews'))};draw();return b}
+function moments(){
+  const f=frame('moments','Moments',[['added','Newest added'],['date','Release date'],['title','Name'],['random','Shuffled']],K);if(!$('.plays'))f.sort.closest('.sel').before(playSwitch())
   grid(f.box,p=>get('/d/markers',{...query(K),...p}),markerCard,counted(f));lists()
 }
-const markerCard=m=>{const u=`${m.scene}/${Math.floor(m.t)}`,i=el('img',{src:'/d/moment/'+u,alt:'',loading:'lazy',decoding:'async'}),pic=el('span',{class:'pic'},i,el('span',{class:'len'},time(m.t)));i.onerror=()=>i.remove();pic.style.backgroundImage=`url(/d/frame/${u})`
+const markerCard=m=>{const u=`${m.scene}/${Math.floor(m.t)}`,i=el('img',{src:'/d/moment/'+u,alt:'',loading:'lazy',decoding:'async'}),pic=el('span',{class:'pic'},i,el('span',{class:'len'},time(m.t)));i.onerror=()=>i.remove();pic.style.backgroundImage=`url(/d/frame/${u})`;moving(pic,u,true)
   return el('article',{class:'card mark1','data-id':m.id},el('a',{class:'cover',href:'#/scene/'+u,'aria-label':m.title},pic),el('div',{class:'text'},el('h3',{},m.title),el('p',{class:'who'},m.performers.map((p,i)=>[i?', ':'',el('a',{href:'#/performer/'+p.id},p.name)]).flat()),el('p',{class:'from'},el('span',{},m.in||'Untitled'))))}
 // The lists of the panel for scenes and markers, with counts from the server.
 let fid=0;const LISTS={}
 async function lists(){
   const me=++fid,here=page,F=LISTS[here]||={tags:[],performers:[],studio:[]},s=cur(),v=state()
   const seg=(k,o)=>el('div',{class:'seg'},o.map(([x,t])=>el('button',{'data-key':k+x,'aria-pressed':String(s[k]===x),onclick:()=>{s[k]=x;refresh()}},t)))
-  const who=()=>{const n=s.chips.some(c=>c.kind.startsWith('w.'))||s.r.wage||s.r.wcm,l=(k,name,o)=>chooser('w.'+k,name,o.map(x=>({id:k==='hair'?x.toLowerCase():x,name:x}))),d=el('details',{class:'whobox',ontoggle:e=>lists.open=e.target.open},el('summary',{},'With a performer who is…'),el('p',{class:'hint2'},'One performer has to fit all of this.'),ranged('wage',18,99),ranged('wcm',120,220),l('type','Breasts are',['Natural','Fake']),l('breasts','Breast size',['Small','Medium','Large','Very large']),l('butt','Butt',['Small','Medium','Large','Very large']),l('shape','Shape',['Hourglass','Top-heavy','Pear','Straight']),l('hair','Hair',['Blonde','Brunette','Black','Red','Auburn']));d.open=lists.open??!!n;return d}
+  const who=()=>{const n=s.chips.some(c=>c.kind.startsWith('w.'))||['wage','wcm','wcup','whips'].some(k=>s.r[k]),l=(k,name,o,extra)=>chooser('w.'+k,name,o.map(x=>({id:k==='hair'?x.toLowerCase():x,name:x})),extra),d=el('details',{class:'whobox',ontoggle:e=>lists.open=e.target.open},el('summary',{},'With a performer who is…'),el('p',{class:'hint2'},'One performer has to fit all of this.'),ranged('wage',18,99),ranged('wcm',120,220),l('type','Breasts are',['Natural','Fake']),l('breasts','Breast size',['Small','Medium','Large','Very large']),el('section',{},el('h4',{},'Cup'),cups('wcup')),l('butt','Butt',['Small','Medium','Large','Very large'],range('whips',20,60)),l('shape','Shape',['Hourglass','Top-heavy','Pear','Straight']),l('hair','Hair',['Blonde','Brunette','Black','Red','Auburn']));d.open=lists.open??!!n;return d}
   const draw=()=>fill(top(),chooser('tags','Tags',F.tags),chooser('performers','Performers',F.performers),here==='scenes'&&who(),chooser('studio','Studios',F.studio),...here==='scenes'?[ranged('min',0,600),ranged('year',1960,2100),el('section',{},el('h4',{},'Quality'),seg('height',[[0,'Any'],[720,'720p+'],[1080,'1080p+'],[2000,'4K']])),tick('Not watched yet','unplayed')]:[])
   draw()
   // Where "any of these" holds, more choices widen the result, so their counts leave out what is chosen there.
-  const kinds=['tags','performers','studio'],wide=kinds.filter(k=>anyOf(s,k)&&ins(s,k).length),ask=w=>get(here==='markers'?'/d/markers':'/api/v1/scenes/facets',{filter:node(s,w),q:v.q,...here==='markers'?{facets:true}:{limit:5000}})
+  const kinds=['tags','performers','studio'],wide=kinds.filter(k=>anyOf(s,k)&&ins(s,k).length),ask=w=>get(here==='moments'?'/d/markers':'/api/v1/scenes/facets',{filter:node(s,w),q:v.q,...here==='moments'?{facets:true}:{limit:5000}})
   const[f,...more]=await Promise.all([ask(),...wide.map(ask)]);if(me!==fid||page!==here)return
   wide.forEach((k,i)=>f[k]=more[i][k]);for(const k of kinds)F[k]=(f[k]||[]).filter(x=>!x.name.startsWith('['));draw()
 }
 
 async function performers(){
-  const me=run=++serial;fid++;if(!people){const d=await get('/d/performers');people=d.people.map(p=>({...p,age:age(p.birthdate,p.death_date)}));people.names=d.tags}if(me!==run)return
+  const me=run=++serial;fid++;if(!people){const d=await get('/d/performers');people=d.people.map(p=>({...p,age:age(p.birthdate,p.death_date)}));people.names=d.tags;people.step=Object.fromEntries(people.map(p=>[p.cup,p.step]))}if(me!==run)return
   const cap=x=>x[0].toUpperCase()+x.slice(1),t=P.q.toLowerCase(),c=cur(),of={cup:p=>p.cup?[p.cup]:[],hair:p=>p.hair?[p.hair.toLowerCase()]:[],country:p=>p.country?[p.country]:[],tags:p=>p.tags,type:p=>p.type?[p.type]:[],tall:p=>p.body.height?[p.body.height]:[],...Object.fromEntries(['breasts','butt','shape'].map(k=>[k,p=>p.body[k]?[p.body[k]]:[]]))},ORDER='Petite Small Average Medium Tall Large'.split(' ').concat('Very large')
-  const val={age:p=>p.age,cm:p=>p.height,n:p=>p.scenes,stars:p=>p.rating&&p.rating/20},named=p=>!t||p.name.toLowerCase().includes(t)
+  const val={age:p=>p.age,cm:p=>p.height,cup:p=>p.step,hips:p=>p.hips,n:p=>p.scenes,stars:p=>p.rating&&p.rating/20},named=p=>!t||p.name.toLowerCase().includes(t)
   const fits=(s,p,without)=>(!s.fav||p.favorite)&&Object.keys(val).every(k=>{const[a,b]=s.r[k]||[],x=val[k](p);return!a&&!b||x!=null&&(!a||x>=+a)&&(!b||x<=+b)})&&Object.keys(of).every(k=>{const has=of[k](p),a=ins(s,k);return!outs(s,k).some(c=>has.includes(c.id))&&(k===without||!a.length||(anyOf(s,k)?a.some(c=>has.includes(c.id)):a.every(c=>has.includes(c.id))))})
   const sets=P.sets.filter(s=>parts(s).length),last=(x,y,k,d)=>(x[k]==null)-(y[k]==null)||d*(x[k]-y[k]),a=people.filter(p=>named(p)&&(!sets.length||sets.some(s=>fits(s,p)))).sort((x,y)=>(P.sort==='name'?0:P.sort==='young'?last(x,y,'age',1):P.sort==='old'?last(x,y,'age',-1):last(x,y,P.sort,-1))||x.name.localeCompare(y.name))
   const f=frame('performers','Performers',[['scenes','Most scenes'],['name','Name'],['rating','Rating'],['young','Youngest'],['old','Oldest'],['height','Tallest']],P);counted(f)(a.length)
-  const list=(k,name,extra)=>{const m=new Map();for(const p of people)if(named(p)&&fits(c,p,anyOf(c,k)&&k))for(const v of of[k](p))m.set(v,(m.get(v)||0)+1);return chooser(k,name,[...m].map(([id,count])=>({id,count,name:k==='tags'?people.names[id]:k==='country'?country(id):k==='hair'?cap(id):id})).filter(x=>x.name).sort((x,y)=>ORDER.includes(x.id)?ORDER.indexOf(x.id)-ORDER.indexOf(y.id):k==='cup'?x.id[0].localeCompare(y.id[0])||x.id.length-y.id.length:y.count-x.count),extra)}
-  fill(top(),ranged('age',18,99),list('tall','Height, cm',range('cm',120,220)),list('type','Breasts are'),list('breasts','Breast size'),list('cup','Cup'),list('shape','Shape'),list('butt','Butt'),list('hair','Hair'),list('country','Countries'),ranged('stars',0,5,.1),ranged('n',0,9999),list('tags','Tags'),tick('Favourites only','fav'))
+  const list=(k,name,extra)=>{const m=new Map();for(const p of people)if(named(p)&&fits(c,p,anyOf(c,k)&&k))for(const v of of[k](p))m.set(v,(m.get(v)||0)+1);return chooser(k,name,[...m].map(([id,count])=>({id,count,name:k==='tags'?people.names[id]:k==='country'?country(id):k==='hair'?cap(id):id})).filter(x=>x.name).sort((x,y)=>ORDER.includes(x.id)?ORDER.indexOf(x.id)-ORDER.indexOf(y.id):k==='cup'?(people.step[x.id]??99)-(people.step[y.id]??99)||x.id.localeCompare(y.id):y.count-x.count),extra)}
+  fill(top(),ranged('age',18,99),list('tall','Height, cm',range('cm',120,220)),list('type','Breasts are'),list('breasts','Breast size'),list('cup','Cup',cups('cup')),list('shape','Shape'),list('butt','Butt, hips in inches',range('hips',20,60)),list('hair','Hair'),list('country','Countries'),ranged('stars',0,5,.1),ranged('n',0,9999),list('tags','Tags'),tick('Favourites only','fav'))
   const old=new Map([...f.box.querySelectorAll('.person')].map(c=>[c.dataset.id,c])),g=el('div',{class:'people'}),end=el('div',{class:'end'},a.length?'':'No performers match. Remove a filter to see more.'),card=p=>old.get(String(p.id))||personCard(p),first=a.slice(0,60).map(card);let off=60
   if(old.size){await ready(first.slice(0,21));if(me!==run)return}
   const more=()=>{g.append(...a.slice(off,off+60).map(card));off+=60;if(off<a.length&&end.getBoundingClientRect().top<innerHeight+1200)more()}
@@ -141,10 +155,10 @@ const personCard=p=>el('a',{class:'person','data-id':p.id,href:'#/performer/'+p.
 let tagList=null
 async function tags(){
   const me=run=++serial;fid++;watcher?.disconnect();tagList||=await get('/d/tags');if(me!==run)return
-  const f=frame('tags','Tags',[['scenes','Most scenes'],['markers','Most markers'],['name','Name']],G),t=G.q.toLowerCase(),by=(a,b)=>G.sort==='name'?a.name.localeCompare(b.name):b[G.sort]-a[G.sort]||a.name.localeCompare(b.name)
+  const f=frame('tags','Tags',[['scenes','Most scenes'],['markers','Most moments'],['name','Name']],G),t=G.q.toLowerCase(),by=(a,b)=>G.sort==='name'?a.name.localeCompare(b.name):b[G.sort]-a[G.sort]||a.name.localeCompare(b.name)
   const hit=tagList.filter(x=>!t||x.name.toLowerCase().includes(t)||x.also.some(a=>a.toLowerCase().includes(t))),groups=new Map();for(const x of hit){const g=x.group||'Other';groups.set(g,[...groups.get(g)||[],x])}
   const order=[...groups].sort((a,b)=>(a[0]==='Other')-(b[0]==='Other')||b[1].length-a[1].length);if(G.group&&!groups.has(G.group)&&!t)G.group='';f.n.textContent=num(hit.length)
-  const tile=x=>{const a=t&&!x.name.toLowerCase().includes(t)&&x.also.find(a=>a.toLowerCase().includes(t));return el('div',{class:'tile'},el('button',{onclick:()=>pick('tags',x)},el('b',{},x.name),el('small',{},a?`also ${a}`:`${num(x.scenes)} scenes`)),x.markers>0&&el('button',{class:'mks',title:'Its markers','aria-label':`${x.markers} markers with ${x.name}`,onclick:()=>{K=kblank();K.sets[0].chips=[{kind:'tags',id:x.id,name:x.name,not:false}];location.hash='#/markers'}},icon('marker'),num(x.markers)))}
+  const tile=x=>{const a=t&&!x.name.toLowerCase().includes(t)&&x.also.find(a=>a.toLowerCase().includes(t));return el('div',{class:'tile'},el('button',{onclick:()=>pick('tags',x)},el('b',{},x.name),el('small',{},a?`also ${a}`:`${num(x.scenes)} scenes`)),x.markers>0&&el('button',{class:'mks',title:'Its moments','aria-label':`${x.markers} moments with ${x.name}`,onclick:()=>{K=kblank();K.sets[0].chips=[{kind:'tags',id:x.id,name:x.name,not:false}];location.hash='#/moments'}},icon('marker'),num(x.markers)))}
   const go1=g=>()=>{G.group=g;tags();scrollTo(0,0)},bar=el('div',{class:'gbar'},[['',hit.length],...order.map(([g,l])=>[g,l.length])].map(([g,n])=>el('button',{'aria-pressed':String(G.group===g),onclick:go1(g)},g||'All',el('i',{},num(n))))),x0=f.box.querySelector('.gbar')?.scrollLeft||0
   const show=G.group?order.filter(([g])=>g===G.group):order
   f.box.replaceChildren(bar,...show.length?show.map(([g,l])=>{l.sort(by);const n=G.group?l.length:12;return el('section',{class:'tgroup'},el('h2',{},g,' ',el('span',{class:'n'},num(l.length)),l.length>n&&el('button',{class:'every',onclick:go1(g)},'Show all')),el('div',{class:'tiles'},l.slice(0,n).map(tile)))}):[el('p',{class:'end'},'No tags found.')]);bar.scrollLeft=x0;again=()=>{run=me}
@@ -178,7 +192,7 @@ async function scene(id,from){
   // Groups of one or two would each take a line, so they share the last one.
   const big=[...groups].filter(([g,t])=>g!=='Other'&&t.length>2).sort((a,b)=>b[1].length-a[1].length),small=[...groups].filter(([g,t])=>g==='Other'||t.length<3).flatMap(([,t])=>t),tags=small.length?[...big,[big.length?'Also':'All',small]]:big
   let mine=s.rating?Math.round(s.rating/20):0;const note=el('small',{}),rate=el('div',{class:'rate',role:'group','aria-label':'Your rating'}),draw=()=>rate.replaceChildren(...[1,2,3,4,5].map(n=>el('button',{class:n<=mine?'on':null,'aria-label':`${n} of 5`,'aria-pressed':String(n===mine),onclick:()=>{mine=mine===n?0:n;note.textContent='Not saved in this mockup';draw()}},'★')),note);draw()
-  const marks=s.markers.length>0&&el('section',{class:'marks'},el('h2',{},'Markers ',el('span',{class:'n'},s.markers.length)),el('div',{class:'row'},s.markers.map(m=>el('button',{class:'mk','data-t':m.seconds,onclick:()=>{view.seek(m.seconds);if(innerWidth>760)scrollTo({top:0,behavior:'smooth'})}},el('span',{class:'pic'},(()=>{const i=el('img',{src:`/d/moment/${id}/${Math.floor(m.seconds)}`,alt:'',loading:'lazy',decoding:'async'});i.onerror=()=>i.remove();return i})(),el('span',{class:'len'},time(m.seconds))),el('span',{class:'what'},m.title)))))
+  const marks=s.markers.length>0&&el('section',{class:'marks'},el('h2',{},'Moments ',el('span',{class:'n'},s.markers.length)),el('div',{class:'row'},s.markers.map(m=>el('button',{class:'mk','data-t':m.seconds,onclick:()=>{view.seek(m.seconds);if(innerWidth>760)scrollTo({top:0,behavior:'smooth'})}},moving(el('span',{class:'pic'},(()=>{const i=el('img',{src:`/d/moment/${id}/${Math.floor(m.seconds)}`,alt:'',loading:'lazy',decoding:'async'});i.onerror=()=>i.remove();return i})(),el('span',{class:'len'},time(m.seconds))),`${id}/${Math.floor(m.seconds)}`),el('span',{class:'what'},m.title)))))
   const links=[...new Map(x.urls.filter(u=>/^https?:/.test(u)).map(u=>{try{return[new URL(u).hostname.replace(/^www\./,''),u]}catch{return null}}).filter(Boolean))]
   const text=el('p',{class:'about'},s.details),rest=el('div',{class:'row wide'}),more=el('section',{class:'same'},el('h2',{},`More with ${people2(who.slice(0,3).map(p=>p.name))}`),rest)
   main.replaceChildren(el('div',{class:'scene'},el('div',{class:'stage'},view.box),
@@ -201,9 +215,9 @@ function go(){
   const[,p,id,from]=location.hash.split('/')
   if(at!=null&&at!==location.hash&&page!=='scene'&&again){kept.set(at,{main:[...main.childNodes],side:[...side.childNodes],frame:main.dataset.frame,y:lastY,again,detail,mark:mark(),q:qbox.value});if(kept.size>8)kept.delete(kept.keys().next().value)}
   watcher?.disconnect();run=++serial;fid++;leave?.();leave=again=null;at=location.hash
-  page=['performers','performer','scene','markers','tags'].includes(p)?p:'scenes';if($('#menu').matches(':popover-open'))$('#menu').hidePopover();const k=kept.get(at)
+  page=['performers','performer','scene','moments','tags'].includes(p)?p:'scenes';if($('#menu').matches(':popover-open'))$('#menu').hidePopover();const k=kept.get(at)
   root.dataset.page=page;panel(false);document.querySelectorAll('[data-page]').forEach(a=>a!==root&&a.toggleAttribute('aria-current',page.startsWith(a.dataset.page.slice(0,-1))))
-  qbox.placeholder={performers:'Search performers',performer:'Search their scenes',markers:'Search markers',tags:'Search tags'}[page]||'Search scenes';qbox.setAttribute('aria-label',qbox.placeholder)
+  qbox.placeholder={performers:'Search performers',performer:'Search their scenes',moments:'Search moments',tags:'Search tags'}[page]||'Search scenes';qbox.setAttribute('aria-label',qbox.placeholder)
   if(k&&k.mark===mark()){main.replaceChildren(...k.main);side.replaceChildren(...k.side);main.dataset.frame=k.frame;detail=k.detail;qbox.value=k.q;badge();again=k.again;again();document.title='Alcova';return scrollTo(0,k.y)}
   detail=null;qbox.value=page==='performer'||page==='scene'?'':state().q;document.title='Alcova';scrollTo(0,0)
   Promise.resolve(page==='performer'?performer(+id):page==='scene'?scene(+id,+from||0):draws()()).catch(e=>{main.dataset.frame='';main.replaceChildren(el('p',{class:'end'},"Couldn't load this page: "+e.message))})

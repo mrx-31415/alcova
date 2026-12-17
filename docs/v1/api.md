@@ -53,8 +53,9 @@ A query is a tree, and also what a saved filter stores:
   the person asking; no request can name someone else.
 - Several values mean any of them. "All of these" is one condition per value, and leaving something out is `not`.
   Counts for a list where any is enough leave out what is already chosen in that list.
-- **One performer who fits everything** is one condition: `{"performer": {"age": ["", 29], "cm": [176, ""], "in": {"type":
-  ["Natural"]}, "out": {}}}`. Age means the age in that scene. Two separate conditions could be met by two people.
+- **One performer who fits everything** is one condition: `{"performer": {"age": ["", 29], "cm": [176, ""],
+  "cup": [4, ""], "hips": [38, ""], "in": {"type": ["Natural"]}, "out": {}}}`. Age means the age in that scene, cup is
+  a step (AA is 0, D is 4) and hips are in inches. Two separate conditions could be met by two people.
 - The interface makes sets joined by "or", each with everything in it required: `{"any": [{"all": […]}, {"all": […]}]}`.
   Any other tree is allowed here, also ones the interface can't show.
 - On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
