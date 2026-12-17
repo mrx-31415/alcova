@@ -107,6 +107,9 @@ Three directions were tried with a real library; this is what was chosen from th
   and F. The band is left out here; the breast size groups include it.
 - **One editor for scenes and performers, which lookups fill in.** Empty fields are filled and marked with where the
   value came from, each with an undo. Where a value exists, the other one is offered beside it, never put in.
+- **What a scan does with new files is a setting**, shown under Libraries and on the New scenes page: add details when
+  the match is certain (the start value), look them up but ask first, or only list the files. With the last two,
+  all or some can be looked up and added in one go, and that can be undone in one go.
 - **New scenes have their own page** with three parts: which one is it, nothing found, and filled in. Only the first
   two need a person and are counted in the menu. Choosing can be undone.
 - **New performers on a scene** are shown with what was found about them: add with details, add the name only, use

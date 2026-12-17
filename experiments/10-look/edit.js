@@ -1,5 +1,6 @@
 // One editor for scenes and performers. A lookup fills what is empty, and offers the rest to choose.
 // In this mockup nothing is looked up anywhere and nothing is saved; the examples come from the library itself.
+import {tried,SCANNED} from '/settings.js'
 export function metadata({el,icon,num,get,main,time,day,img,photo,country,opened,refresh}){
   const dlg=el('dialog',{id:'edit'}),note=el('div',{id:'note',role:'status'});document.body.append(dlg,note);let gone=0,before=null
   const say=t=>{(dlg.open?dlg:document.body).append(note);note.textContent=t;note.classList.add('on');clearTimeout(gone);gone=setTimeout(()=>note.classList.remove('on'),3200)}
@@ -64,19 +65,34 @@ export function metadata({el,icon,num,get,main,time,day,img,photo,country,opened
         el('button',{class:'do add',onclick:blank},`Add “${t}” by hand`)].filter(Boolean))}
     dlg.replaceChildren(head('Add performer'),el('div',{class:'ebody'},el('div',{class:'lookup'},q),out));q.focus();ask()
   }
-  // New scenes: what was filled in, and what needs a person.
-  let fresh=null;const load=async()=>fresh||=await get('/d/new'),waiting=()=>fresh.filter(s=>s.state!=='done').length
-  const badge=()=>load().then(()=>document.querySelectorAll('.newn').forEach(e=>{const n=waiting();e.hidden=!n;if(!e.classList.contains('dot'))e.textContent=n})).catch(()=>{})
-  const settle1=(s,c)=>{s.was=s.state;s.state='done';s.pick=c;s.how='Chosen by you'}
+  // New scenes. What a scan may do by itself is one setting, shown here and under Libraries.
+  let fresh=null,last=null;const load=async()=>fresh||=await get('/d/new'),scan=()=>tried.scanned??'auto'
+  const where=s=>s.settled?'done':scan()==='no'&&!s.looked?'raw':s.state==='done'&&scan()!=='auto'?'ready':s.state
+  const badge=()=>load().then(()=>document.querySelectorAll('.newn').forEach(e=>{const n=fresh.filter(s=>where(s)!=='done').length;e.hidden=!n;if(!e.classList.contains('dot'))e.textContent=n})).catch(()=>{})
+  const settle1=(s,c,how='Chosen by you')=>{s.settled=true;s.pick=c;s.how=how},unsettle=s=>{s.settled=false;s.pick=null},again=()=>{newPage();badge()}
+  const FIELD={Title:'title',Studio:'studio',Date:'date',Performers:'performers',Tags:'tags',About:'details',Links:'urls'}
+  /** Adds the details of many at once: the certain ones, and the first suggestion of the others if asked to. */
+  function addMany(list,{first=false,chosenFields=false}={}){
+    const before=list.map(s=>[s,s.looked]),done=[];let pickOne=0,nothing=0
+    for(const s of list){s.looked=true;if(s.state==='none'){nothing++;continue}if(s.state==='choice'&&!first){pickOne++;continue}
+      const c=structuredClone(s.found[0]),f=c.fields;if(chosenFields){for(const w of off.scene)if(FIELD[w])f[FIELD[w]]=FIELD[w]==='performers'?[]:null;if(plan.people==='no')f.performers=f.performers.filter(p=>!p.fresh)}settle1(s,c,'Added by you');done.push(s)}
+    last={text:[`${done.length===1?'1 scene':done.length+' scenes'} filled in`,pickOne&&`${pickOne} to choose`,nothing&&`${nothing} not found`].filter(Boolean).join(', ')+'.',undo:()=>{done.forEach(unsettle);before.forEach(([s,l])=>s.looked=l);last=null;again()},any:done.length>0}
+    stop();again();scrollTo({top:0,behavior:'smooth'})}
+  const people=list=>[...new Map(list.flatMap(s=>s.found[0]?.fields.performers.filter(p=>p.fresh)||[]).map(p=>[p.id,p.name])).values()]
   async function newPage(){
-    await load();main.dataset.frame='new';const settle=(s,c)=>{settle1(s,c);newPage();badge()},back=s=>{s.state=s.was||'none';s.was=null;newPage();badge()}
-    const file=s=>el('div',{class:'nfile'},pic(s.id),el('div',{},el('b',{class:'fn'},s.file),el('small',{},[time(s.duration),s.height>=2000?'4K':s.height&&s.height+'p'].filter(Boolean).join(' · ')))),edit=(s,o)=>editor('scene',s.id,{title:'New scene',fresh:true,done:()=>s.state!=='done'&&settle(s,s.found[0]),...o})
-    const tickbox=s=>el('button',{class:'ck',role:'checkbox','aria-checked':String(chosen.has(s.id)),'aria-label':'Select '+s.file,onclick:()=>toggle(s.id)},icon('check')),all=st=>{const ids=of(st).map(s=>s.id),on=ids.every(i=>chosen.has(i));return el('button',{class:'lnk',onclick:()=>{ids.forEach(i=>on?chosen.delete(i):chosen.add(i));bulk('scene',true)}},on?'Select none':'Select all')}
-    const part=(t,help,k,st)=>k.length>0&&el('section',{class:'npart'},el('h2',{},t,' ',el('span',{class:'n'},k.length),all(st)),el('p',{class:'mock'},help),k),of=x=>fresh.filter(s=>s.state===x),y=scrollY
-    main.replaceChildren(el('div',{class:'newp'},el('div',{class:'head'},el('h1',{},'New scenes')),el('p',{class:'mock'},'An example made from your newest scenes. Nothing is looked up or saved.'),
-      part('Which one is it?','More than one scene could be this file.',of('choice').map(s=>el('div',{class:'nw','data-id':s.id},el('div',{class:'nrow'},tickbox(s),file(s)),el('div',{class:'cands'},s.found.map(c=>cand(c,'scene',c=>settle(s,c),'Use this')),el('button',{class:'lnk',onclick:()=>edit(s)},'None of these')))),'choice'),
-      part('Nothing found','Search with other words, paste a link, or fill it in yourself.',of('none').map(s=>el('div',{class:'nw one','data-id':s.id},tickbox(s),file(s),el('button',{class:'do',onclick:()=>edit(s)},'Fill in'))),'none'),
-      part('Filled in','These were certain, so they need nothing from you.',of('done').map(s=>{const f=(s.pick||s.found[0]).fields;return el('div',{class:'nw one done','data-id':s.id},tickbox(s),el('a',{class:'nfile',href:'#/scene/'+s.id},pic(s.id),el('div',{},el('b',{},f.title||'Untitled'),el('small',{},[f.studio?.name,day(f.date)].filter(Boolean).join(' · ')),el('small',{},f.performers.map((p,i)=>[i?', ':'',p.name,p.fresh&&el('em',{},'new')]).flat()),el('small',{class:'why sure'},icon('check'),s.how||`${s.found[0].source}: ${s.found[0].why}`))),el('button',{class:'do',onclick:()=>s.was?back(s):edit(s,{title:'Edit scene',fresh:false})},s.was?'Undo':'Edit'))}),'done')))
+    await load();if(location.hash.split('/')[1]!=='new')return;main.dataset.frame='new';const settle=(s,c)=>{last=null;settle1(s,c);again()},edit=(s,o)=>editor('scene',s.id,{title:'New scene',fresh:true,done:()=>!s.settled&&settle(s,s.found[0]),...o}),y=scrollY,of=x=>fresh.filter(s=>where(s)===x)
+    const file=s=>el('div',{class:'nfile'},pic(s.id),el('div',{},el('b',{class:'fn'},s.file),el('small',{},[time(s.duration),s.height>=2000?'4K':s.height&&s.height+'p'].filter(Boolean).join(' · '))))
+    const result=(s,button)=>{const c=s.pick||s.found[0],f=c.fields;return el('div',{class:'nw one done','data-id':s.id},tickbox(s),el('a',{class:'nfile',href:'#/scene/'+s.id},pic(s.id),el('div',{},el('b',{},f.title||s.file),el('small',{},[f.studio?.name,day(f.date)].filter(Boolean).join(' · ')),el('small',{},f.performers.map((p,i)=>[i?', ':'',p.name,p.fresh&&el('em',{},'new')]).flat()),el('small',{class:'why sure'},icon('check'),s.settled?s.how:`${c.source}: ${c.why}`))),button)}
+    const tickbox=s=>el('button',{class:'ck',role:'checkbox','aria-checked':String(chosen.has(s.id)),'aria-label':'Select '+s.file,onclick:()=>toggle(s.id)},icon('check')),all=st=>{const ids=of(st).map(s=>s.id),on=ids.every(i=>chosen.has(i));return el('button',{class:'lnk',onclick:()=>{ids.forEach(i=>on?chosen.delete(i):chosen.add(i));bulk('scene',true);newPage()}},on?'Select none':'Select all')}
+    const part=(st,t,help,make,action)=>{const k=of(st);return k.length>0&&el('section',{class:'npart','data-part':st},el('h2',{},t,' ',el('span',{class:'n'},k.length),all(st)),el('p',{class:'mock'},help),action&&el('div',{class:'nact'},action(k)),k.map(make))},does=(k,add)=>{const p=people(k);return add&&p.length>0&&el('span',{},`Also adds ${p.length===1?'a performer':p.length+' performers'} you don’t have yet: ${p.join(', ')}.`)}
+    main.replaceChildren(el('div',{class:'newp'},el('div',{class:'head'},el('h1',{},'New scenes'),el('button',{class:'do',onclick:()=>say('In the real version this looks through your folders for new files.')},'Scan now')),el('p',{class:'mock'},'An example made from your newest scenes. Nothing is looked up or saved.'),
+      el('div',{class:'auto'},el('b',{},'When a scan finds new files'),el('div',{class:'seg',role:'group','aria-label':'When a scan finds new files'},SCANNED.map(([v,t])=>el('button',{'aria-pressed':String(scan()===v),onclick:()=>{tried.scanned=v;last=null;stop();again()}},t))),el('p',{},{auto:'Certain matches are filled in right away. The rest waits here.',ask:'Details are looked up, but nothing is filled in until you say so.',no:'New files are only listed. You choose when to look them up.'}[scan()])),
+      last&&el('div',{class:'strip',role:'status'},el('b',{},last.text),last.any&&el('button',{class:'do',onclick:last.undo},'Undo all')),
+      part('raw','Not looked up yet','Find details for all of them, or select some.',s=>el('div',{class:'nw one','data-id':s.id},tickbox(s),file(s),el('button',{class:'do',onclick:()=>addMany([s])},'Find details')),k=>[el('button',{class:'do main',onclick:()=>findAll('scene',k.length,()=>addMany(k,{chosenFields:true}))},icon('search'),`Find details for ${k.length===1?'it':'all '+k.length}`)]),
+      part('ready','Ready to add','Each of these has one certain match.',s=>result(s,el('div',{class:'two1'},el('button',{class:'do',onclick:()=>edit(s)},'Check'),el('button',{class:'do',onclick:()=>addMany([s])},'Add'))),k=>[el('button',{class:'do main',onclick:()=>addMany(k)},icon('check'),`Add details to ${k.length===1?'it':'all '+k.length}`),el('button',{class:'do',onclick:()=>findAll('scene',k.length,()=>addMany(k,{chosenFields:true}))},'Choose what to add'),does(k,true)]),
+      part('choice','Which one is it?','More than one scene could be this file, or the match isn’t certain.',s=>el('div',{class:'nw','data-id':s.id},el('div',{class:'nrow'},tickbox(s),file(s)),el('div',{class:'cands'},s.found.map(c=>cand(c,'scene',c=>settle(s,c),'Use this')),el('button',{class:'lnk',onclick:()=>edit(s)},'None of these')))),
+      part('none','Nothing found','Search with other words, paste a link, or fill it in yourself.',s=>el('div',{class:'nw one','data-id':s.id},tickbox(s),file(s),el('button',{class:'do',onclick:()=>edit(s)},'Fill in'))),
+      part('done','Filled in',scan()==='auto'?'These were certain or chosen by you, so they need nothing more.':'These need nothing more.',s=>result(s,el('button',{class:'do',onclick:()=>{if(s.settled){last=null;unsettle(s);again()}else edit(s,{title:'Edit scene',fresh:false})}},s.settled?'Undo':'Edit')))))
     scrollTo(0,y);bulk.kind&&paint()
   }
   // Choosing several, and what can be done with them together.
@@ -86,23 +102,23 @@ export function metadata({el,icon,num,get,main,time,day,img,photo,country,opened
   function toggle(i){if(whole){whole=0;chosen.clear()}chosen.has(i)?chosen.delete(i):chosen.add(i);bulk(bulk.kind||'scene',bulk.fresh??true)}
   function bulk(kind,isNew=false){
     bulk.kind=kind;bulk.fresh=isNew;const n=whole||chosen.size,word=k=>kind==='scene'?k===1?'scene':'scenes':k===1?'performer':'performers';if(isNew&&!n)return stop()
-    document.documentElement.toggleAttribute('data-choosing',!isNew);bar.hidden=false;const pickable=isNew?fresh.filter(s=>chosen.has(s.id)&&s.state==='choice'):[],t=total()
+    document.documentElement.toggleAttribute('data-choosing',!isNew);bar.hidden=false;const mine=isNew?fresh.filter(s=>chosen.has(s.id)):[],is=(...w)=>mine.filter(s=>w.includes(where(s))),pickable=is('choice','ready'),ask=isNew?is('raw','none'):null,t=total()
     bar.replaceChildren(el('b',{},n?`${num(n)} selected`:`Tap the ${word(2)} you want`),el('div',{},...[!isNew&&!whole&&t>chosen.size&&el('button',{class:'do',onclick:()=>{whole=t;bulk(kind,isNew)}},`All ${num(t)}`),
-      pickable.length&&el('button',{class:'do',onclick:()=>{pickable.forEach(s=>settle1(s,s.found[0]));stop();newPage();badge();say('Took the first suggestion. Undo is beside each one.')}},`Use first suggestion${pickable.length>1?'s':''}`),
+      pickable.length&&el('button',{class:'do',onclick:()=>addMany(pickable,{first:true})},is('choice').length?`Use first suggestion${pickable.length>1?'s':''}`:'Add details'),
       n>0&&el('button',{class:'do',onclick:()=>editor(kind==='scene'?'bulk':'people',0,{title:`Edit ${num(n)} ${word(n)}`,save:`Save ${num(n)}`,help:'Changes all of them. What you leave empty stays as it is.',draft:{now:{},found:[]}})},'Edit'),
-      n>0&&el('button',{class:'do main',onclick:()=>findAll(kind,n)},icon('search'),'Find details')].filter(Boolean)),el('button',{class:'ex','aria-label':'Stop selecting',onclick:stop},icon('close')));paint();if(!isNew)marks.observe(main,{childList:true,subtree:true})}
+      n>0&&(!ask||ask.length>0)&&el('button',{class:'do main',onclick:()=>ask?findAll(kind,ask.length,()=>addMany(ask,{chosenFields:true})):findAll(kind,n)},icon('search'),'Find details')].filter(Boolean)),el('button',{class:'ex','aria-label':'Stop selecting',onclick:stop},icon('close')));paint();if(!isNew)marks.observe(main,{childList:true,subtree:true})}
   function stop(){chosen.clear();whole=0;bulk.kind=null;bar.hidden=true;marks.disconnect();document.documentElement.removeAttribute('data-choosing');paint()}
   main.addEventListener('click',e=>{if(!document.documentElement.hasAttribute('data-choosing'))return;const c=e.target.closest('.card[data-id],.person[data-id]');if(c){e.preventDefault();e.stopPropagation();toggle(+c.dataset.id)}},true);addEventListener('hashchange',stop)
   /** Looking up many at once: what may be filled in, and what happens to what is there. */
   const want={scene:['Title','Studio','Date','Performers','Tags','Cover','About','Links'],performer:['Photo','Other names','Born','Country','Height','Measurements','Natural or fake','Hair and eyes','Tattoos and piercings','About','Links']},off={scene:new Set(),performer:new Set()},plan={keep:'keep',people:'full'}
-  function findAll(kind,n){
+  function findAll(kind,n,start){
     open();const word=kind==='scene'?n===1?'scene':'scenes':n===1?'performer':'performers',seg=(k,opts)=>el('div',{class:'seg'},opts.map(([x,t])=>el('button',{'aria-pressed':String(plan[k]===x),onclick:()=>{plan[k]=x;draw()}},t))),part=(t,help,...k)=>el('section',{class:'fa'},el('h3',{},t),help&&el('p',{},help),...k)
     const draw=()=>dlg.replaceChildren(head(`Find details for ${num(n)} ${word}`),el('div',{class:'ebody'},
       part('Fill in',null,el('div',{class:'sug'},want[kind].map(w=>el('button',{'aria-pressed':String(!off[kind].has(w)),onclick:()=>{off[kind].has(w)?off[kind].delete(w):off[kind].add(w);draw()}},!off[kind].has(w)&&icon('check'),w)))),
       part('If there is a value already','What a person typed is kept either way.',seg('keep',[['keep','Keep it'],['replace','Replace it']])),
       kind==='scene'&&!off.scene.has('Performers')&&part('Performers you don’t have yet','Somebody known by a first name only always waits for you.',seg('people',[['full','Add with details'],['name','Name only'],['no','Leave out']])),
       part('Only certain matches are used',kind==='scene'?'Unclear ones are listed under New scenes, so nothing is guessed. The whole run can be undone.':'If several people share a name, you choose. The whole run can be undone.')),
-      el('div',{class:'efoot'},el('button',{class:'do',onclick:close},'Cancel'),el('button',{class:'do main',disabled:off[kind].size===want[kind].length,onclick:()=>{close();stop();setTimeout(()=>say('In the real version this now runs in the background.'),60)}},'Start')));draw()}
+      el('div',{class:'efoot'},el('button',{class:'do',onclick:close},'Cancel'),el('button',{class:'do main',disabled:off[kind].size===want[kind].length,onclick:()=>{close();stop();setTimeout(()=>start?start():say('In the real version this now runs in the background.'),60)}},'Start')));draw()}
   const buttons=(kind,item)=>el('div',{class:'edits'},el('button',{class:'do',onclick:()=>editor(kind,item,{find:true})},icon('search'),'Find details'),el('button',{class:'do',onclick:()=>editor(kind,item)},'Edit'))
   return{bulk,findAll,stop,editor,addPerformer,newPage,buttons,badge,say}
 }
