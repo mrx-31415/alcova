@@ -1,0 +1,75 @@
+"""Serves the three design directions with the real library behind them. It can only read: server.py [port]"""
+import http.client,json,os,re,sqlite3,sys,threading,tomllib,urllib.parse as U
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from PIL import Image,ImageOps
+HERE=os.path.dirname(os.path.abspath(__file__)); PORT=int(sys.argv[1]) if len(sys.argv)>1 else 8591; APP=int(os.environ.get('APP','8590'))
+TOKEN=open('data/token').read().strip(); BLOBS=tomllib.load(open('data/config.toml','rb'))['stash_blobs']; PICS='data/look-pics'; os.makedirs(PICS,exist_ok=True)
+READ_ONLY={'/api/v1/scenes/query','/api/v1/scenes/facets','/api/v1/names'}
+TYPES={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2'}
+L=threading.local()
+def db(q,*a):
+    if not hasattr(L,'c'): L.c=sqlite3.connect('file:data/stash-source.sqlite?mode=ro',uri=True); L.c.row_factory=sqlite3.Row
+    return [dict(r) for r in L.c.execute(q,a)]
+def size(m):
+    g=re.match(r'^\s*(\d{2,3})\s*([A-Za-z]{0,4})\s*(?:-\s*(\d{2,3})\s*-\s*(\d{2,3}))?\s*$',m or ''); return (int(g[1]),g[2].upper() or None,g[3] and int(g[3]),g[4] and int(g[4])) if g else (None,)*4
+def performers():
+    n={r['p']:r['n'] for r in db('select performer_id p,count(*) n from performers_scenes group by 1')}; out=[]
+    for r in db('select id,name,gender,birthdate,death_date,country,hair_color hair,height,measurements,rating,favorite,image_blob pic from performers'):
+        r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['scenes']=n.get(r['id'],0); out.append(r)
+    return out
+ALL=performers()
+USE={r['t']:r['n'] for r in db('select tag_id t,count(*) n from scenes_tags group by 1')}
+def performer(i):
+    r=db('select * from performers where id=?',i)
+    if not r: return None
+    r=r[0]; r['bust'],r['cup'],r['waist'],r['hips']=size(r['measurements']); r['pic']=r.pop('image_blob')
+    r['aliases']=[x['alias'] for x in db('select alias from performer_aliases where performer_id=? order by 1',i)]; r['urls']=[x['url'] for x in db('select url from performer_urls where performer_id=? order by position',i)]
+    return r
+def tags(ids):
+    q=','.join('?'*len(ids)); out={}
+    for r in db(f"select x.scene_id s,t.id,t.name from scenes_tags x join tags t on t.id=x.tag_id where x.scene_id in ({q}) and t.name not like '[%'",*ids): out.setdefault(r['s'],[]).append(r)
+    # The rarest tags say most about a scene, apart from those hardly used at all.
+    return {s:[{'id':t['id'],'name':t['name']} for t in sorted(v,key=lambda t:(USE[t['id']]<25,USE[t['id']]))[:8]] for s,v in out.items()}
+def picture(h,w):
+    p=f'{PICS}/{h}-{w}.webp'
+    if not os.path.exists(p):
+        im=ImageOps.exif_transpose(Image.open(f'{BLOBS}/{h[:2]}/{h[2:4]}/{h}')).convert('RGB'); im.thumbnail((w,w*2)); t=f'{p}.{threading.get_ident()}'; im.save(t,'WEBP',quality=84); os.replace(t,p)
+    return open(p,'rb').read()
+class H(BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
+    def log_message(self,*a): pass
+    def send(self,code,body=b'',type='text/plain; charset=utf-8',**h):
+        if not isinstance(body,bytes): body=json.dumps(body).encode(); type='application/json'
+        self.send_response(code); self.send_header('content-type',type); self.send_header('content-length',str(len(body)))
+        for k,v in h.items(): self.send_header(k.replace('_','-'),v)
+        self.end_headers(); self.wfile.write(body)
+    def do_GET(self): self.go(None)
+    def do_POST(self): self.go(self.rfile.read(int(self.headers.get('content-length') or 0)))
+    def go(self,body):
+        u=U.urlsplit(self.path); q=dict(U.parse_qsl(u.query)); p=u.path
+        try:
+            if q.get('token')==TOKEN and p=='/': return self.send(303,location='/',set_cookie=f'alcova={TOKEN}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000')
+            if f'alcova={TOKEN}' not in (self.headers.get('cookie') or '').split('; '): return self.send(401,'Open the link with the access code.'.encode())
+            if p.startswith('/api/v1/'):
+                if body is not None and p not in READ_ONLY: return self.send(403,b'The designs can only read.')
+                return self.proxy(body)
+            if body is not None: return self.send(405)
+            if p=='/d/performers': return self.send(200,ALL)
+            if m:=re.fullmatch(r'/d/performer/(\d+)',p): r=performer(int(m[1])); return self.send(200,r) if r else self.send(404)
+            if p=='/d/tags': return self.send(200,tags([int(x) for x in q['ids'].split(',')][:200]))
+            if m:=re.fullmatch(r'/d/pic/([0-9a-f]{32})',p): return self.send(200,picture(m[1],900 if q.get('w')=='900' else 400),'image/webp',cache_control='private, max-age=31536000, immutable')
+            f={'/':'index.html'}.get(p,p[1:])
+            if re.fullmatch(r'(index\.html|look\.css|look\.js|fonts/[a-z]+\.woff2)',f): return self.send(200,open(f'{HERE}/{f}','rb').read(),TYPES[os.path.splitext(f)[1]],cache_control='no-cache')
+            self.send(404)
+        except (BrokenPipeError,ConnectionResetError): self.close_connection=True
+        except FileNotFoundError: self.send(404)
+    def proxy(self,body):
+        c=http.client.HTTPConnection('127.0.0.1',APP,timeout=60); h={k:v for k,v in self.headers.items() if k.lower() in('range','content-type','if-none-match')}; h['Authorization']='Bearer '+TOKEN
+        c.request('GET' if body is None else 'POST',self.path,body,h); r=c.getresponse(); n=r.getheader('content-length'); self.send_response(r.status)
+        for k,v in r.getheaders():
+            if k.lower() in('content-type','content-length','content-range','accept-ranges','cache-control','etag'): self.send_header(k,v)
+        if n is None and r.status not in(204,304): self.send_header('connection','close'); self.close_connection=True
+        self.end_headers()
+        while b:=r.read(65536): self.wfile.write(b)
+        c.close()
+ThreadingHTTPServer(('0.0.0.0',PORT),H).serve_forever()

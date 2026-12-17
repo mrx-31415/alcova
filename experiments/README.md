@@ -107,3 +107,10 @@ The tests of the extension itself are in [`extension/test/`](../extension/test).
 | Script | What it does |
 |---|---|
 | [`move.py`](09-v1-schema/move.py) | Moves a whole Stash database into the proposed tables and compares every count. |
+
+## Look
+
+[`10-look/`](10-look) holds three design directions for the scenes and performer pages, to compare with the real
+library behind them: `python3 -B experiments/10-look/server.py 8591`, with Alcova itself running on port 8590. It
+can only read, needs the same access code, and shows everything from a copy of Stash's database. The fonts are
+open (OFL, see `fonts/LICENSES.txt`) and served locally.
