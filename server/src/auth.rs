@@ -34,6 +34,12 @@ impl Who {
         if self.admin && self.scope == Scope::Admin { Ok(()) } else { Err(Problem::forbidden("Only an administrator can do this")) }
     }
 }
+impl Who {
+    pub fn must_edit(&self) -> R<()> {
+        if (self.admin || self.can_edit) && self.scope >= Scope::Edit { Ok(()) } else { Err(Problem::forbidden("You can look at this library, not change it")) }
+    }
+    pub fn sees_library(&self, id: i64) -> bool { self.viewer.libraries.as_ref().is_none_or(|l| l.contains(&id)) }
+}
 impl<S: Send + Sync> FromRequestParts<S> for Who {
     type Rejection = Problem;
     async fn from_request_parts(p: &mut Parts, _: &S) -> R<Self> { p.extensions.get::<Who>().cloned().ok_or_else(stranger) }

@@ -97,13 +97,26 @@ the server checks that the person can see something that uses them.
 | `POST /extension/page` | What the browser extension read, with the link; answers likely scenes |
 | `/recipes` | Scrapers made by clicking: plain data, with a sample and what it should give |
 
-## Work, plugins, events
+## Libraries, scans and work
+Built. Administrators only, except asking for a scan (a key that may edit is enough, for download tools) and events.
+
 | | |
 |---|---|
-| `/jobs`, `/jobs/claim`, … | The queue, as in the prototype, and for workers elsewhere |
+| `/libraries`, `/libraries/{id}/folders`, `/folders/{id}` | Libraries and their folders. Removing a folder removes its scenes, never its files |
+| `GET /server/folders?path=` | Look around on the server's computer, to choose a folder |
+| `POST /scans` | Look for new files: everywhere, or at one `path`. `force` accepts that many files are gone |
+| `GET /scans` | What the last ones found |
+| `GET /jobs`, `POST /jobs/retry`, `DELETE /jobs/failed` | What is being done, what waits, what failed and why |
+| `POST /scenes/make-pictures` | Covers, previews and timeline pictures that are missing |
+| `POST /scenes/forget-missing` | Removes scenes whose files are gone |
+| `GET`, `PATCH /settings` | How often to look, what to skip, what to make, and how hard to work |
+| `GET /events` | A stream: `{"library": n}` when there is something new to show, `{"work": true}` for administrators |
+
+## Plugins, workers, backups
+| | |
+|---|---|
+| `/jobs/claim` | For workers on other computers |
 | `/plugins`, `/slots/{name}`, `/badges` | As in the prototype, plus what a plugin asks to be allowed |
-| `GET /events` | One stream per client: what changed, not the data. Only what this person may see |
-| `GET /settings`, `PATCH /settings` | Every setting with name, help and kind, which is what makes them searchable |
 | `/backups` | Make, list, download |
 
 ## What a plugin's key allows

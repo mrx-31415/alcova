@@ -1,3 +1,4 @@
+mod admin;
 mod api;
 mod auth;
 mod body;
@@ -5,14 +6,20 @@ mod db;
 mod filters;
 mod index;
 mod measure;
+mod media;
+mod phash;
 mod pictures;
 mod play;
 mod problem;
+mod scan;
 mod scenes;
 mod serve;
 mod stash;
 mod system;
+mod work;
 
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod tests;
 
@@ -47,6 +54,9 @@ enum Command {
     /// Converts one video for a player; the server starts these itself
     #[command(hide = true)]
     Play,
+    /// Looks at one video file; the server starts these itself
+    #[command(hide = true)]
+    Look,
     /// Moves everything from Stash, which is only read. Without --start it only looks
     MoveFromStash {
         /// Stash's database, stash-go.sqlite
@@ -79,6 +89,7 @@ fn main() -> Result<()> {
         Command::Serve { listen, set_up_again } => return serve::run(&args.data, listen, set_up_again),
         Command::Openapi => println!("{}", serve::description()),
         Command::Play => return play::helper(),
+        Command::Look => return media::helper(),
         Command::MoveFromStash { database, pictures, map, leave_tags, owner, start } => {
             let o = stash::Options { database, pictures, map, leave: leave_tags, owner };
             let l = stash::look(&o)?;

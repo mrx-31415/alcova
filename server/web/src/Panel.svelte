@@ -13,6 +13,7 @@
   let turn = 0
   // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
   $effect(() => {
+    void app.revision
     const ask = (skip?: 'tags' | 'performers' | 'studio') => JSON.stringify({ filter: node(set, skip), q: view.q, limit: 5000 })
     const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }, me = ++turn
     const made = new Map<string, Promise<Counts>>()

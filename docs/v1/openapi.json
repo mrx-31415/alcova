@@ -10,6 +10,34 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Tells what changed, as it happens",
+        "description": "A stream of server-sent events. `{\"library\": 12}` is the library's revision: if it is newer than what you show, ask again.\n`{\"work\": true}` says that `GET /jobs` has something new; only administrators get it. The first one tells the current revision.",
+        "operationId": "events",
+        "responses": {
+          "200": {
+            "description": "One event per change, at most about three a second",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/fields": {
       "get": {
         "tags": [
@@ -26,6 +54,319 @@
                   "items": {
                     "$ref": "#/components/schemas/Field"
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/folders/{id}": {
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Take a folder out of its library, with the scenes in it and their ratings and history. The files stay as they are",
+        "operationId": "remove_folder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed from the library"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What is being done in the background, what waits, and what didn't work",
+        "operationId": "jobs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Jobs"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/failed": {
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Forget what didn't work",
+        "operationId": "forget_failed",
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/retry": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Try everything again that didn't work",
+        "operationId": "retry",
+        "responses": {
+          "204": {
+            "description": "It waits for its turn"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The libraries, and the folders they are made of",
+        "operationId": "libraries",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Library"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Make a library",
+        "operationId": "make_library",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeLibrary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeId"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/{id}": {
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Remove a library that has no folders",
+        "operationId": "remove_library",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Rename a library, or change whether everyone sees it",
+        "operationId": "change_library",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeLibrary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/{id}/folders": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Add a folder to a library. Alcova looks through it right away, and only ever reads it",
+        "operationId": "add_folder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeId"
                 }
               }
             }
@@ -770,6 +1111,71 @@
         }
       }
     },
+    "/api/v1/scans": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What the last scans found, latest first. Quick ones that found nothing are left out",
+        "operationId": "scans",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PastScan"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for new, changed and missing files now",
+        "operationId": "start_scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartScan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "It starts as soon as a running one is done"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/facets": {
       "post": {
         "tags": [
@@ -801,6 +1207,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Facets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/forget-missing": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Remove scenes whose files are all gone, with their ratings and history",
+        "operationId": "forget_missing",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HowMany"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/make-pictures": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Make covers, previews and timeline pictures for every scene that lacks some. New files go first",
+        "operationId": "make_pictures",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HowMany"
                 }
               }
             }
@@ -1147,6 +1613,48 @@
         }
       }
     },
+    "/api/v1/server/folders": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look around in the folders of the computer Alcova runs on, to choose one",
+        "operationId": "look_in_folder",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Leave it out for the beginning",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "/"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inside"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server/sign-in": {
       "put": {
         "tags": [
@@ -1284,6 +1792,77 @@
         }
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The settings of the server",
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Change settings of the server. Send only what changes",
+        "operationId": "change_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "check": "often"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/setup": {
       "post": {
         "tags": [
@@ -1357,6 +1936,22 @@
   },
   "components": {
     "schemas": {
+      "AddFolder": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Its whole address, on the computer Alcova runs on"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "path": "/mnt/videos"
+        }
+      },
       "Can": {
         "type": "object",
         "description": "What a device can play beyond H.264 and AAC, which everything can.",
@@ -1508,6 +2103,27 @@
           }
         }
       },
+      "ChangeLibrary": {
+        "type": "object",
+        "properties": {
+          "everyone": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "name": "Home videos"
+        }
+      },
       "ChangeMe": {
         "type": "object",
         "properties": {
@@ -1540,6 +2156,15 @@
           }
         },
         "additionalProperties": false
+      },
+      "Check": {
+        "type": "string",
+        "enum": [
+          "often",
+          "hourly",
+          "nightly",
+          "never"
+        ]
       },
       "Counted": {
         "type": "object",
@@ -1605,6 +2230,32 @@
           "total": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "Failed": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -1695,6 +2346,94 @@
           }
         }
       },
+      "Folder": {
+        "type": "object",
+        "required": [
+          "id",
+          "path",
+          "scenes",
+          "connected"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean",
+            "description": "False if it can't be opened, such as when its disk is off"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": "string",
+            "example": "/mnt/videos"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Found": {
+        "type": "object",
+        "description": "What a scan found",
+        "properties": {
+          "added": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "description": "Rewritten in place",
+            "default": 0,
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          "folders": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          "missing": {
+            "type": "integer",
+            "description": "Gone since the last scan",
+            "default": 0,
+            "minimum": 0
+          },
+          "moved": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          "offline": {
+            "type": "integer",
+            "description": "Library folders that can't be reached, such as on a disk that is off",
+            "default": 0,
+            "minimum": 0
+          },
+          "returned": {
+            "type": "integer",
+            "description": "Were gone and are there again",
+            "default": 0,
+            "minimum": 0
+          },
+          "unreadable": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Still being written; they are looked at again soon",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
       "Hit": {
         "type": "object",
         "required": [
@@ -1773,6 +2512,18 @@
           "convert"
         ]
       },
+      "HowMany": {
+        "type": "object",
+        "required": [
+          "scenes"
+        ],
+        "properties": {
+          "scenes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "Ids": {
         "type": "object",
         "properties": {
@@ -1805,6 +2556,76 @@
           "tags": [
             1
           ]
+        }
+      },
+      "Inside": {
+        "type": "object",
+        "required": [
+          "path",
+          "folders",
+          "videos"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Whole addresses"
+          },
+          "path": {
+            "type": "string"
+          },
+          "up": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder it is in"
+          },
+          "videos": {
+            "type": "integer",
+            "description": "Videos directly in it",
+            "minimum": 0
+          }
+        }
+      },
+      "Jobs": {
+        "type": "object",
+        "required": [
+          "running",
+          "waiting",
+          "failed",
+          "failed_total",
+          "paused"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Failed"
+            },
+            "description": "At most 100"
+          },
+          "failed_total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "running": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Running"
+            }
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Waiting"
+            }
+          }
         }
       },
       "Key": {
@@ -1856,6 +2677,62 @@
           "tag"
         ]
       },
+      "Library": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "everyone",
+          "scenes",
+          "missing",
+          "bytes",
+          "folders"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "False if only chosen people see it"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Folder"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes whose file is gone"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MadeId": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MakeKey": {
         "type": "object",
         "required": [
@@ -1885,6 +2762,26 @@
           "days": 365,
           "name": "Backup script",
           "scope": "read"
+        }
+      },
+      "MakeLibrary": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "everyone": {
+            "type": "boolean",
+            "description": "False to see it alone"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "everyone": true,
+          "name": "Home videos"
         }
       },
       "Me": {
@@ -1966,6 +2863,14 @@
             "description": "Where to go on, in seconds"
           }
         }
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "quick",
+          "full",
+          "path"
+        ]
       },
       "Moment": {
         "type": "object",
@@ -2072,6 +2977,38 @@
           }
         }
       },
+      "PastScan": {
+        "type": "object",
+        "required": [
+          "mode",
+          "started_at",
+          "took_ms",
+          "found"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why nothing was changed, if it didn't work"
+          },
+          "found": {
+            "$ref": "#/components/schemas/Found"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "took_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Playback": {
         "type": "object",
         "required": [
@@ -2099,6 +3036,14 @@
             "description": "Where the video is. It works without signing in, for a day, also in other players. If `how` isn't `direct`, add `?start=` with the second to start from"
           }
         }
+      },
+      "Power": {
+        "type": "string",
+        "enum": [
+          "low",
+          "half",
+          "all"
+        ]
       },
       "ProblemBody": {
         "type": "object",
@@ -2185,6 +3130,38 @@
         "additionalProperties": false,
         "example": {
           "required": true
+        }
+      },
+      "Running": {
+        "type": "object",
+        "required": [
+          "kind",
+          "since"
+        ],
+        "properties": {
+          "done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From 0 to 1, if known"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`scan`, `read` or `pictures`"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file it is about"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64"
+          }
         }
       },
       "SaveFilter": {
@@ -2499,6 +3476,48 @@
         },
         "additionalProperties": false
       },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/Check",
+            "description": "How often to look for new files",
+            "default": "often"
+          },
+          "night_only": {
+            "type": "boolean",
+            "description": "Make pictures only between 1 and 7 at night",
+            "default": false
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Start nothing new",
+            "default": false
+          },
+          "power": {
+            "$ref": "#/components/schemas/Power",
+            "description": "How much of the computer making pictures may use. Other programs go first either way",
+            "default": "all"
+          },
+          "previews": {
+            "type": "boolean",
+            "description": "Make previews, which play under the mouse",
+            "default": true
+          },
+          "skip": {
+            "type": "string",
+            "description": "Names of files and folders to leave out, separated by commas. `*` stands for anything",
+            "default": "",
+            "example": "*.part, sample*"
+          },
+          "sprites": {
+            "type": "boolean",
+            "description": "Make the pictures for the timeline",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
       "SignIn": {
         "type": "object",
         "required": [
@@ -2515,6 +3534,24 @@
           }
         },
         "additionalProperties": false
+      },
+      "StartScan": {
+        "type": "object",
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "description": "Also when a large part of the library is gone, which otherwise changes nothing"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for"
+          }
+        },
+        "additionalProperties": false,
+        "example": {}
       },
       "Status": {
         "type": "object",
@@ -2537,6 +3574,22 @@
             "type": "boolean"
           },
           "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Waiting": {
+        "type": "object",
+        "required": [
+          "kind",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
             "type": "string"
           }
         }

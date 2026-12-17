@@ -1,0 +1,334 @@
+//! Real files in a folder of their own: finding them, reading them, and what happens when they move or disappear.
+use crate::scan::{self, Found, Mode};
+use crate::tests::{Client, ffmpeg};
+use crate::{App, serve::Config, work};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+struct T { _t: tempfile::TempDir, a: Arc<App>, lib: PathBuf }
+/// An empty Alcova that one person uses without signing in, with one library.
+fn setup() -> T {
+    let t = tempfile::tempdir().unwrap();
+    let a = App::open(&t.path().join("data/new"), Config::default(), false).unwrap();
+    *a.setup.lock().unwrap() = None;
+    a.sign_in.store(false, std::sync::atomic::Ordering::Relaxed);
+    let lib = t.path().join("lib");
+    fs::create_dir_all(&lib).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO people(id,name,role,created_at) VALUES(1,'One','admin',0); INSERT INTO libraries(id,name) VALUES(1,'All')")?)).unwrap();
+    let x = T { _t: t, a, lib };
+    x.root(1, &x.lib);
+    x
+}
+impl T {
+    fn root(&self, library: i64, p: &Path) { self.a.db.write(|c| Ok(c.execute("INSERT INTO roots(library_id,path) VALUES(?1,?2)", (library, p.to_str().unwrap()))?)).unwrap(); }
+    fn put_aged(&self, p: &str, seed: u8, age: u64) {
+        let p = self.lib.join(p);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, vec![seed; 70_000 + seed as usize / 100 * 8]).unwrap();
+        fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+    }
+    fn put(&self, p: &str, seed: u8) { self.put_aged(p, seed, 1000) }
+    /// As if the changes to the folders were made a while ago.
+    fn age(&self, secs: u64) {
+        fn go(p: &Path, t: SystemTime) { for e in fs::read_dir(p).unwrap().flatten() { if e.file_type().unwrap().is_dir() { go(&e.path(), t) } } let _ = fs::File::open(p).unwrap().set_modified(t); }
+        go(&self.lib, SystemTime::now() - Duration::from_secs(secs));
+    }
+    fn options(&self, mode: Mode) -> scan::Options { scan::Options { mode, path: None, skip: scan::skips("*~Orig.*, unwanted*"), force: false, settle_s: 30 } }
+    fn scan(&self, mode: Mode) -> Found { self.with(self.options(mode)).unwrap() }
+    fn with(&self, o: scan::Options) -> anyhow::Result<Found> { let (f, s) = scan::run(&self.a.db, &o, &|_| {})?; self.a.library_changed(&s)?; Ok(f) }
+    fn n(&self, sql: &str) -> i64 { self.a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap() }
+    /// What reading would do, for files that aren't really videos.
+    fn pretend(&self) { self.a.db.write(|c| Ok(c.execute_batch("INSERT INTO scenes(created_at,updated_at,file_id) SELECT 0,0,id FROM files WHERE id NOT IN (SELECT file_id FROM scene_files) ORDER BY id; INSERT INTO scene_files SELECT file_id,id FROM scenes WHERE file_id NOT IN (SELECT file_id FROM scene_files); DELETE FROM jobs")?)).unwrap(); self.a.index.load(&self.a.db).unwrap(); }
+    fn hashes(&self) { for (id, p) in self.a.db.read(|c| Ok(c.prepare("SELECT f.id,iif(d.path='','',d.path||'/')||f.name FROM files f JOIN folders d ON d.id=f.folder_id")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap() { if let Ok(h) = crate::media::oshash(&self.lib.join(p)) { self.a.db.write(|c| Ok(c.execute("INSERT OR REPLACE INTO fingerprints VALUES(?1,'oshash',?2)", (id, h))?)).unwrap(); } } }
+}
+fn counts(f: &Found) -> [usize; 5] { [f.added, f.changed, f.moved, f.missing, f.returned] }
+
+#[test]
+fn an_unchanged_library_costs_next_to_nothing() {
+    let t = setup();
+    for (p, s) in [("a/1.mp4", 1), ("a/b/2.MKV", 2), ("a/3~orig.mp4", 3), ("@eaDir/x.mp4", 4), ("a/note.txt", 5), ("Unwanted things/y.mp4", 6), ("a/.hidden.mp4", 7)] { t.put(p, s); }
+    t.age(500);
+    assert_eq!(t.scan(Mode::Quick).added, 2);
+    let f = t.scan(Mode::Quick);
+    assert_eq!((f.files, counts(&f)), (0, [0; 5]), "nothing is even listed");
+    assert_eq!(t.n("SELECT count(*) FROM jobs WHERE kind='read'"), 2);
+    assert_eq!((t.scan(Mode::Full).files, counts(&t.scan(Mode::Full))), (2, [0; 5]));
+}
+
+#[test]
+fn added_moved_rewritten_deleted_and_back() {
+    let t = setup();
+    for i in 1..=4 { t.put(&format!("a/{i}.mp4"), i); }
+    t.age(500);
+    t.scan(Mode::Quick); t.pretend(); t.hashes();
+    let id = |name: &str| t.n(&format!("SELECT id FROM files WHERE name='{name}'"));
+    let (one, two) = (id("1.mp4"), t.n("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.name='2.mp4'"));
+    // Moved and renamed at once, deleted, and a new one of the same size as the one that moved.
+    fs::create_dir(t.lib.join("c")).unwrap();
+    fs::rename(t.lib.join("a/1.mp4"), t.lib.join("c/one.mp4")).unwrap();
+    fs::remove_file(t.lib.join("a/2.mp4")).unwrap();
+    t.put("c/new.mp4", 9);
+    assert_eq!(counts(&t.scan(Mode::Quick)), [1, 0, 1, 1, 0]);
+    assert_eq!(t.n("SELECT f.id FROM files f JOIN folders d ON d.id=f.folder_id WHERE d.path='c' AND f.name='one.mp4'"), one, "it keeps everything known about it");
+    assert_eq!(t.n("SELECT count(*) FROM scenes_fts WHERE scenes_fts MATCH 'one'"), 1, "and is found by its new name");
+    let who = crate::index::Viewer { person: 1, libraries: None };
+    let gone = |t: &T| t.a.db.read(|c| t.a.index.query(c, &who, Some(&json!({"field": "file", "op": "is_null"})), "", "id", false)).unwrap();
+    assert_eq!(gone(&t), [two]);
+    // Back again, and another one rewritten in place, which only a full scan sees.
+    t.put("a/2.mp4", 2); t.age(400);
+    assert_eq!(counts(&t.scan(Mode::Quick)), [0, 1, 0, 0, 1], "back, with another time than before");
+    assert!(gone(&t).is_empty());
+    t.put_aged("a/3.mp4", 33, 200);
+    assert_eq!(counts(&t.scan(Mode::Quick)), [0; 5]);
+    assert_eq!(counts(&t.scan(Mode::Full)), [0, 1, 0, 0, 0]);
+    // A whole folder that is gone.
+    fs::remove_dir_all(t.lib.join("c")).unwrap();
+    assert_eq!(counts(&t.scan(Mode::Quick)), [0, 0, 0, 2, 0]);
+    assert_eq!(counts(&t.scan(Mode::Quick)), [0; 5], "said once");
+}
+
+#[test]
+fn files_still_being_written_wait() {
+    let t = setup();
+    t.put_aged("a.mp4", 1, 5);
+    assert_eq!((t.scan(Mode::Quick).waiting, t.scan(Mode::Quick).added), (1, 0));
+    t.put_aged("a.mp4", 1, 60);
+    assert_eq!(t.scan(Mode::Quick).added, 1);
+    // Whoever asks for one folder knows that it's finished.
+    t.put_aged("new/b.mp4", 2, 0); t.put_aged("c.mp4", 3, 60);
+    let only = |p: &str, settle_s| t.with(scan::Options { path: Some(t.lib.join(p)), settle_s, ..t.options(Mode::Path) });
+    assert_eq!(only("new", 0).unwrap().added, 1);
+    assert!(t.with(scan::Options { path: Some("/elsewhere".into()), ..t.options(Mode::Path) }).is_err());
+    fs::remove_dir_all(t.lib.join("new")).unwrap();
+    assert_eq!(counts(&only("new", 0).unwrap()), [0, 0, 0, 1, 0]);
+}
+
+#[test]
+fn a_disk_that_is_off_is_not_an_empty_one() {
+    let t = setup();
+    let other = t.lib.parent().unwrap().join("other");
+    fs::create_dir(&other).unwrap();
+    t.root(1, &other);
+    for i in 0..80 { t.put(&format!("a/{i}.mp4"), i); }
+    t.put("../other/x.mp4", 99);
+    assert_eq!(t.scan(Mode::Quick).added, 81);
+    t.pretend(); t.hashes();
+    // Unmounted: the place is there and empty, or not there at all. The other folder is still looked at.
+    let away = t.lib.with_extension("away");
+    fs::rename(&t.lib, &away).unwrap();
+    for empty in [false, true] {
+        if empty { fs::create_dir(&t.lib).unwrap(); }
+        let f = t.scan(Mode::Full);
+        assert_eq!((f.offline, f.files, counts(&f)), (1, 1, [0; 5]));
+    }
+    // Much is gone while something is there: that needs a person to say so.
+    fs::write(t.lib.join("readme.txt"), "x").unwrap();
+    assert!(t.with(t.options(Mode::Full)).unwrap_err().to_string().contains("80 of 80"));
+    assert_eq!(t.n("SELECT count(*) FROM files WHERE missing_since IS NOT NULL"), 0);
+    assert_eq!(t.with(scan::Options { force: true, ..t.options(Mode::Full) }).unwrap().missing, 80);
+    // Moving everything to the other folder is no loss, and needs no force.
+    fs::rename(&away, other.join("all")).unwrap();
+    assert_eq!(counts(&t.scan(Mode::Full)), [0, 0, 80, 0, 0]);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_followed_but_not_in_circles() {
+    use std::os::unix::fs::symlink;
+    let t = setup();
+    let other = t.lib.parent().unwrap().join("other");
+    t.put("a/1.mp4", 1); t.put("../other/2.mp4", 2); t.put("../3.mp4", 3);
+    symlink(&other, t.lib.join("a/other")).unwrap(); symlink(&t.lib, t.lib.join("a/around")).unwrap(); symlink(t.lib.join("../3.mp4"), t.lib.join("3.mp4")).unwrap(); symlink("/nowhere", t.lib.join("4.mp4")).unwrap();
+    assert_eq!(t.scan(Mode::Quick).added, 3);
+    // A folder that can't be opened isn't an empty one. Not by its permissions, as these tests run as root on GitHub, who may open all:
+    // what a link leads to is away, or the link leads to itself.
+    fs::rename(t.lib.join("a"), t.lib.join("../kept")).unwrap();
+    for to in ["../away", "a"] {
+        symlink(to, t.lib.join("a")).unwrap();
+        for mode in [Mode::Quick, Mode::Full] { let f = t.scan(mode); assert_eq!((f.unreadable, f.missing), (1, 0), "{to}: {f:?}"); }
+        fs::remove_file(t.lib.join("a")).unwrap();
+    }
+    fs::rename(t.lib.join("../kept"), t.lib.join("a")).unwrap();
+    assert_eq!((t.scan(Mode::Full).unreadable, t.n("SELECT count(*) FROM files WHERE missing_since IS NOT NULL")), (0, 0));
+}
+
+const X264: [&str; 6] = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"];
+fn video(to: &Path, size: &str, seconds: u32, more: &[&str]) {
+    let (pic, snd) = (format!("testsrc2=s={size}:r=25:d={seconds}"), format!("sine=d={seconds}"));
+    ffmpeg(&[&["-f", "lavfi", "-i", &pic, "-f", "lavfi", "-i", &snd], more, &[to.to_str().unwrap()]].concat());
+}
+
+/// From nothing to a scene that can be found and looks good, through the same requests the app makes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_library_from_its_folder() {
+    let t = setup();
+    t.a.db.write(|c| Ok(c.execute_batch("DELETE FROM roots; DELETE FROM libraries")?)).unwrap();
+    let me = Client::new(&t.a);
+    let post = async |p: &str, b: Value| me.ask("POST", p, Some(b)).await;
+    let id = post("/libraries", json!({"name": "Mine"})).await.json()["id"].as_i64().unwrap();
+    for (p, f) in [("relative", "whole address"), ("/nowhere/at/all", "no such folder"), (t.a.data.to_str().unwrap(), "own files")] { let r = post(&format!("/libraries/{id}/folders"), json!({"path": p})).await; assert!(r.json()["error"]["message"].as_str().unwrap().contains(f), "{p}"); }
+    fs::create_dir_all(t.lib.join("new")).unwrap();
+    video(&t.lib.join("new/Long walk.mp4"), "1920x1080", 22, &[&X264[..], &["-c:a", "aac"]].concat());
+    video(&t.lib.join("new/upright.mkv"), "360x640", 12, &[&X264[..], &["-r", "5"]].concat());
+    video(&t.lib.join("short.webm"), "320x180", 3, &["-c:v", "libvpx", "-b:v", "300k"]);
+    fs::copy(t.lib.join("new/Long walk.mp4"), t.lib.join("new/the same.mp4")).unwrap();
+    fs::write(t.lib.join("broken.mp4"), vec![7; 100_000]).unwrap();
+    ffmpeg(&["-f", "lavfi", "-i", "sine=d=30", "-c:a", "aac", t.lib.join("song.mp4").to_str().unwrap()]);
+    let inside = me.ask("GET", &format!("/server/folders?path={}", t.lib.display()), None).await.json();
+    assert_eq!((inside["videos"].as_i64(), inside["folders"][0].as_str().unwrap().ends_with("new"), inside["up"].as_str()), (Some(3), true, t.lib.parent().unwrap().to_str()));
+    assert!(me.ask("GET", "/server/folders", None).await.json()["folders"].as_array().is_some());
+    let made = post(&format!("/libraries/{id}/folders"), json!({"path": t.lib})).await;
+    assert_eq!(made.status, 201, "{:?}", made.json());
+    for p in [t.lib.join("new"), t.lib.parent().unwrap().into()] { assert_eq!(post(&format!("/libraries/{id}/folders"), json!({"path": p})).await.json()["error"]["field"], "path", "no folder twice"); }
+    let mut events = t.a.work.events.subscribe();
+    let a = t.a.clone();
+    let finish = async || { let a = t.a.clone(); tokio::task::spawn_blocking(move || { a.db.write(|c| Ok(c.execute("UPDATE jobs SET run_after=0", [])?)).unwrap(); work::finish(&a); }).await.unwrap() };
+    for _ in 0..3 { finish().await; }
+    let mut heard = (false, false);
+    while let Ok(e) = events.try_recv() { match e { work::Event::Library(_) => heard.0 = true, work::Event::Work => heard.1 = true } }
+    assert_eq!(heard, (true, true));
+
+    let all = post("/scenes/query", json!({"sort": "title"})).await.json();
+    let titles: Vec<&str> = all["items"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
+    assert_eq!(titles.len(), 3, "the same file twice is one scene: {titles:?}");
+    for s in all["items"].as_array().unwrap() {
+        assert!(s["cover"].is_string() && s["has_preview"] == true, "{s}");
+        let i = s["id"].as_i64().unwrap();
+        let full = me.ask("GET", &format!("/scenes/{i}"), None).await.json();
+        assert!(full["sprites"].is_string());
+        assert_eq!(&me.ask("GET", &format!("/pictures/{}?w=480", s["cover"].as_str().unwrap()), None).await.body[8..12], b"WEBP");
+        let sheet = image::load_from_memory(&me.ask("GET", &format!("/scenes/{i}/sprites"), None).await.body).unwrap();
+        let (w, h) = (sheet.width() / 9, sheet.height() / 9);
+        assert_eq!(w.max(h), 160);
+        assert_eq!(h > w, s["title"] == "upright");
+        // Twelve parts of 0.75 s, each of whole pictures: with five a second that makes 0.8.
+        let preview = t._t.path().join("p.mp4");
+        fs::write(&preview, me.ask("GET", &format!("/scenes/{i}/preview"), None).await.body).unwrap();
+        let long = String::from_utf8(std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(&preview).output().unwrap().stdout).unwrap().trim().parse::<f64>().unwrap();
+        assert!((long - match s["title"].as_str().unwrap() { "short" => 3.0, "upright" => 9.6, _ => 9.0 }).abs() < 0.3, "{long} {s}");
+    }
+    let walk = post("/scenes/query", json!({"filter": {"field": "duration", "op": "gte", "value": 21}})).await.json();
+    let (walk, file) = (walk["items"][0]["id"].as_i64().unwrap(), &walk["items"][0]);
+    let mut two = ["Long walk", "the same"];
+    if file["title"] == "the same" { two.reverse(); }
+    assert_eq!(post("/scenes/query", json!({"q": two[0]})).await.json()["total"], 1);
+    assert_eq!((file["height"].as_i64(), t.n("SELECT count(*) FROM fingerprints WHERE type='phash'"), t.n("SELECT count(*) FROM fingerprints WHERE type='oshash'")), (Some(1080), 3, 4));
+    assert_eq!(post(&format!("/scenes/{walk}/playback"), json!({})).await.json()["how"], "direct");
+
+    // What didn't work is listed with a reason people understand, and can be tried again or forgotten.
+    let failed = |j: Value| { let mut v: Vec<(String, String)> = j["failed"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap().into(), f["error"].as_str().unwrap().into())).collect(); v.sort(); v };
+    let f = failed(me.ask("GET", "/jobs", None).await.json());
+    assert_eq!((f.len(), f[0].0.as_str(), f[1].1.as_str()), (2, "broken.mp4", "there is no video in it"), "{f:?}");
+    assert!(!f[0].1.contains(t.lib.to_str().unwrap()), "no addresses in messages");
+    assert_eq!(post("/jobs/retry", json!({})).await.status, 204);
+    assert_eq!(me.ask("GET", "/jobs", None).await.json()["waiting"], json!([{"kind": "read", "count": 2}]));
+    for _ in 0..3 { finish().await; }
+    assert_eq!(me.ask("DELETE", "/jobs/failed", None).await.status, 204);
+    assert_eq!(me.ask("GET", "/jobs", None).await.json()["failed_total"], 0);
+
+    // The one that is played goes; the same file elsewhere takes over. Then that goes too.
+    for (gone, missing) in [(two[0], false), (two[1], true)] {
+        fs::remove_file(t.lib.join(format!("new/{gone}.mp4"))).unwrap();
+        assert_eq!(post("/scans", json!({"path": t.lib.join("new")})).await.status, 202);
+        finish().await;
+        assert_eq!(me.ask("GET", &format!("/scenes/{walk}"), None).await.json()["missing"], missing, "{gone}");
+    }
+    let l = &me.ask("GET", "/libraries", None).await.json()[0];
+    assert_eq!((l["scenes"].as_i64(), l["missing"].as_i64(), l["folders"][0]["connected"].as_bool()), (Some(3), Some(1), Some(true)));
+    assert_eq!(post("/scenes/forget-missing", json!({})).await.json()["scenes"], 1);
+    assert_eq!(post("/scenes/forget-missing", json!({})).await.json()["scenes"], 0);
+    // Pictures someone deleted are made again; those that are there stay.
+    fs::remove_dir_all(a.data.join("cache/previews")).unwrap();
+    assert_eq!(post("/scenes/make-pictures", json!({})).await.json()["scenes"], 2);
+    finish().await;
+    assert_eq!(post("/scenes/make-pictures", json!({})).await.json()["scenes"], 0);
+    // A file that is rewritten gets new pictures.
+    let cover = async || post("/scenes/query", json!({"q": "short"})).await.json()["items"][0].clone();
+    let before = cover().await;
+    video(&t.lib.join("short.webm"), "640x480", 5, &["-c:v", "libvpx", "-b:v", "300k"]);
+    post("/scans", json!({"path": t.lib.join("short.webm")})).await;
+    finish().await;
+    let after = cover().await;
+    assert!(before["id"] == after["id"] && before["cover"] != after["cover"] && after["cover"].is_string() && after["height"] == 480, "{after}");
+    let s = me.ask("GET", "/scans", None).await.json();
+    assert!(s.as_array().unwrap().iter().any(|s| s["found"]["changed"] == 1 && s["mode"] == "path"), "{s}");
+
+    // Taking the folder away takes its scenes away, and leaves the files.
+    assert_eq!(me.ask("DELETE", &format!("/libraries/{id}"), None).await.json()["error"]["message"], "Remove its folders first");
+    assert_eq!(me.ask("DELETE", &format!("/folders/{}", made.json()["id"]), None).await.status, 204);
+    assert_eq!(post("/scenes/query", json!({})).await.json()["total"], 0);
+    assert!(t.lib.join("short.webm").exists());
+    assert_eq!(me.ask("DELETE", &format!("/libraries/{id}"), None).await.status, 204);
+}
+
+#[tokio::test]
+async fn private_libraries_stay_private() {
+    let t = setup();
+    t.a.db.write(|c| Ok(c.execute_batch("INSERT INTO people(id,name,role,can_edit,created_at) VALUES(2,'Two','admin',1,0)")?)).unwrap();
+    let me = Client::new(&t.a);
+    let id = me.ask("POST", "/libraries", Some(json!({"name": "Private", "everyone": false}))).await.json()["id"].as_i64().unwrap();
+    assert_eq!(me.ask("POST", "/libraries", Some(json!({"name": "private"}))).await.json()["error"]["field"], "name");
+    let p = t.lib.parent().unwrap().join("private");
+    fs::create_dir(&p).unwrap();
+    t.root(id, &p);
+    // The same file in both: not one scene, or one library would tell about the other.
+    for f in [p.join("a.mp4"), t.lib.join("b.mp4")] { video(&f, "320x180", 10, &X264); }
+    fs::write(p.join("bad secret.mp4"), [1; 70_000]).unwrap();
+    for _ in 0..4 { t.a.db.write(|c| { if c.query_row("SELECT count(*) FROM files", [], |r| r.get::<_, i64>(0))? == 0 { work::add(c, &work::scan(&work::Scan { mode: Mode::Path, path: Some(p.clone()), force: false }, 0)?)?; work::add(c, &work::scan(&work::Scan { mode: Mode::Path, path: Some(t.lib.clone()), force: false }, 0)?)?; } Ok(c.execute("UPDATE jobs SET run_after=0", [])?) }).unwrap(); let a = t.a.clone(); tokio::task::spawn_blocking(move || work::finish(&a)).await.unwrap(); }
+    assert_eq!(t.n("SELECT count(*) FROM scenes"), 2);
+    assert_eq!(me.ask("GET", "/jobs", None).await.json()["failed"][0]["name"], "bad secret.mp4");
+    // Also an administrator only sees what they were let into.
+    let key = |scope: &str, person: i64| { let k = format!("alc_{scope}{person}"); t.a.db.write(|c| Ok(c.execute("INSERT INTO api_keys(person_id,name,hash,scope,created_at) VALUES(?1,'k',?2,?3,0)", (person, crate::auth::hash(&k), scope))?)).unwrap(); Client { key: Some(k), ..Client::new(&t.a) } };
+    let two = key("admin", 2);
+    assert_eq!(two.ask("GET", "/jobs", None).await.json()["failed"][0]["name"], "A file in another library");
+    assert_eq!(two.ask("GET", "/libraries", None).await.json().as_array().unwrap().len(), 1);
+    for (m, at, b) in [("PATCH", format!("/libraries/{id}"), json!({"everyone": true})), ("POST", format!("/libraries/{id}/folders"), json!({"path": "/"})), ("DELETE", format!("/libraries/{id}"), json!({})), ("DELETE", "/folders/2".into(), json!({}))] { assert_eq!(two.ask(m, &at, Some(b)).await.status, 404, "{m} {at}"); }
+    let (here, nowhere) = (two.ask("POST", "/scans", Some(json!({"path": p}))).await, two.ask("POST", "/scans", Some(json!({"path": "/nowhere"}))).await);
+    assert_eq!((here.status.as_u16(), here.body), (400, nowhere.body));
+    // What keys may do.
+    assert_eq!(key("read", 1).ask("POST", "/scans", Some(json!({}))).await.code(), "forbidden");
+    let edit = key("edit", 1);
+    assert_eq!(edit.ask("POST", "/scans", Some(json!({"path": t.lib}))).await.status, 202, "a download tool needs no more than this");
+    assert_eq!(edit.ask("PATCH", "/settings", Some(json!({"paused": true}))).await.code(), "forbidden");
+    // Hidden from the others, but not from whoever did it.
+    assert_eq!(me.ask("PATCH", "/libraries/1", Some(json!({"everyone": false, "name": "Both"}))).await.status, 204);
+    assert_eq!((me.ask("GET", "/libraries", None).await.json().as_array().unwrap().len(), two.ask("GET", "/libraries", None).await.json().as_array().unwrap().len()), (2, 0));
+}
+
+#[tokio::test]
+async fn settings_decide_when_and_what() {
+    let t = setup();
+    let me = Client::new(&t.a);
+    let set = async |b: Value| me.ask("PATCH", "/settings", Some(b)).await;
+    assert_eq!(me.ask("GET", "/settings", None).await.json()["check"], "often");
+    for wrong in [json!({"check": "sometimes"}), json!({"nope": 1}), json!({"skip": "x".repeat(3000)})] { assert_eq!(set(wrong.clone()).await.status, 400, "{wrong}"); }
+    let waiting = || t.n("SELECT count(*) FROM jobs WHERE kind='scan' AND state='waiting'");
+    set(json!({"check": "never"})).await; work::is_time(&t.a);
+    assert_eq!(waiting(), 0);
+    let roots = t.a.db.write(|c| { let p: String = c.query_row("SELECT path FROM roots", [], |r| r.get(0))?; c.execute("DELETE FROM roots", [])?; Ok(p) }).unwrap();
+    set(json!({"check": "often"})).await; work::is_time(&t.a);
+    assert_eq!(waiting(), 0, "nowhere to look");
+    t.root(1, Path::new(&roots));
+    set(json!({"check": "often", "skip": "*.part, b*"})).await; work::is_time(&t.a); work::is_time(&t.a);
+    assert_eq!((waiting(), t.n("SELECT options LIKE '%full%' FROM jobs")), (1, 1), "the first time it looks at everything, and once is enough");
+    t.put("a.mp4", 1); t.put("b.mp4", 2); t.put_aged("new.mp4", 3, 1);
+    set(json!({"paused": true})).await; work::finish(&t.a);
+    assert_eq!((waiting(), me.ask("GET", "/jobs", None).await.json()["paused"].as_bool()), (1, Some(true)));
+    set(json!({"check": "nightly"})).await;
+    set(json!({"paused": false, "check": "hourly"})).await; work::finish(&t.a); work::is_time(&t.a);
+    assert_eq!((t.n("SELECT count(*) FROM files"), t.n("SELECT group_concat(options) LIKE '%quick%' AND min(run_after)>0 FROM jobs WHERE kind='scan'")), (1, 1), "b is skipped, and the one being written is looked at again soon");
+    assert_eq!(me.ask("GET", "/scans", None).await.json()[0]["found"]["waiting"], 1);
+    // It's all still so after a restart, also for work that was cut off.
+    t.a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; INSERT INTO jobs(kind,item,state,attempts,created_at) VALUES('read',1,'running',1,0),('read',2,'running',3,0); UPDATE scans SET started_at=started_at-4000")?)).unwrap();
+    let a = App::open(&t.a.data, Config::default(), false).unwrap();
+    assert_eq!((t.n("SELECT count(*) FROM jobs WHERE state='waiting'"), t.n("SELECT count(*) FROM jobs WHERE state='failed'")), (1, 1));
+    work::is_time(&a);
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='scan'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 1, "an hour has passed");
+    *a.setup.lock().unwrap() = None;
+    a.sign_in.store(false, std::sync::atomic::Ordering::Relaxed);
+    let s = Client::new(&a).ask("GET", "/settings", None).await.json();
+    assert_eq!((s["skip"].as_str(), s["check"].as_str()), (Some("*.part, b*"), Some("hourly")));
+}

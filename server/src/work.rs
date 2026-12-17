@@ -1,0 +1,326 @@
+//! Work in the background: looking for files, reading new ones, and making pictures. Jobs are rows, so they survive a
+//! restart. Each kind has its own threads, so a long one never keeps another kind waiting, and playing comes first.
+use crate::db::{self, now};
+use crate::media::{self, About, Made, Question, Wanted};
+use crate::scan::{self, Mode};
+use crate::{App, scenes, stash};
+use anyhow::{Context, Result, anyhow, ensure};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
+use utoipa::ToSchema;
+
+/// What there is to do, and how many at once.
+const KINDS: [(&str, usize); 3] = [("scan", 1), ("read", 4), ("pictures", 1)];
+const TRIES: i64 = 3;
+
+// Settings -------------------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Check { /** Every five minutes */ Often, Hourly, Nightly, Never }
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Power { /** A quarter of the processor */ Low, Half, All }
+#[derive(Serialize, Deserialize, ToSchema, Clone, PartialEq, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    /// How often to look for new files
+    pub check: Check,
+    /// Names of files and folders to leave out, separated by commas. `*` stands for anything
+    #[schema(example = "*.part, sample*")] pub skip: String,
+    /// Make previews, which play under the mouse
+    pub previews: bool,
+    /// Make the pictures for the timeline
+    pub sprites: bool,
+    /// How much of the computer making pictures may use. Other programs go first either way
+    pub power: Power,
+    /// Make pictures only between 1 and 7 at night
+    pub night_only: bool,
+    /// Start nothing new
+    pub paused: bool,
+}
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, sprites: true, power: Power::All, night_only: false, paused: false } } }
+impl Settings {
+    pub fn load(c: &Connection) -> Result<Self> {
+        let known = serde_json::to_value(Self::default())?;
+        let mut all = serde_json::Map::new();
+        let mut q = c.prepare("SELECT name,value FROM server_settings")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? { let k: String = r.get(0)?; if known.get(&k).is_some() { all.insert(k, serde_json::from_str(&r.get::<_, String>(1)?)?); } }
+        Ok(serde_json::from_value(all.into())?)
+    }
+}
+
+// The queue ------------------------------------------------------------------------------------
+
+pub struct NewJob { pub kind: &'static str, pub item: i64, pub options: Value, pub priority: i64, pub delay_s: i64 }
+pub fn read(file: i64) -> NewJob { NewJob { kind: "read", item: file, options: json!({}), priority: 50, delay_s: 0 } }
+pub fn pictures(scene: i64, priority: i64) -> NewJob { NewJob { kind: "pictures", item: scene, options: json!({}), priority, delay_s: 0 } }
+#[derive(Serialize, Deserialize)]
+pub struct Scan { pub mode: Mode, #[serde(default)] pub path: Option<PathBuf>, #[serde(default)] pub force: bool }
+pub fn scan(s: &Scan, delay_s: i64) -> Result<NewJob> { Ok(NewJob { kind: "scan", item: 0, options: serde_json::to_value(s)?, priority: if s.path.is_some() || s.force { 80 } else { 50 }, delay_s }) }
+
+/// Adds work. If the same is waiting already, that one keeps its place or gets a better one.
+pub fn add(c: &Connection, j: &NewJob) -> Result<i64> {
+    let options = j.options.to_string();
+    c.prepare_cached("DELETE FROM jobs WHERE kind=?1 AND item=?2 AND options=?3 AND state='failed'")?.execute(params![j.kind, j.item, options])?;
+    Ok(c.prepare_cached("INSERT INTO jobs(kind,item,options,priority,run_after,created_at) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT (kind,item,options) WHERE state='waiting' DO UPDATE SET priority=max(priority,excluded.priority),run_after=min(run_after,excluded.run_after) RETURNING id")?
+        .query_row(params![j.kind, j.item, options, j.priority, if j.delay_s > 0 { now() + j.delay_s } else { 0 }, now()], |r| r.get(0))?)
+}
+
+struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i64 }
+/// Something that is being done right now.
+#[derive(Clone)]
+pub struct Now { pub kind: &'static str, pub item: i64, pub since: i64, pub done: Option<f64> }
+#[derive(Clone, Debug)]
+pub enum Event { Library(u64), Work }
+
+pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
+impl Work {
+    pub fn new(db: &db::Db) -> Result<Self> {
+        // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
+        db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
+            DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'"))?))?;
+        Ok(Self { wake: Default::default(), now: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
+    }
+    /// Call it after adding work.
+    pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
+    /// Waits for new work. `seen` is what `turn` was before looking, so nothing that came meanwhile is slept through.
+    fn wait(&self, seen: u64, most: Duration) { let t = self.wake.0.lock().unwrap(); let _t = self.wake.1.wait_timeout_while(t, most, |t| *t == seen).unwrap(); }
+    fn turn(&self) -> u64 { *self.wake.0.lock().unwrap() }
+    fn settings(&self) -> Settings { self.settings.lock().unwrap().clone() }
+}
+
+pub fn playing(a: &App) -> bool { a.plays.lock().unwrap().values().any(|p| p.at.elapsed() < Duration::from_secs(20)) }
+/// The hour on the clock of this computer.
+fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%H','now','localtime') AS INT)", [], |r| r.get(0))?) }
+
+fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
+    let s = a.work.settings();
+    if s.paused { return Ok(None); }
+    // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
+    let some = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2")?.exists(params![kind, now()])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
+    if !some { return Ok(None); }
+    a.db.write(|c| Ok(c.prepare_cached("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts")?
+        .query_row(params![kind, now()], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
+}
+/// Does one piece of work of this kind, if there is one.
+fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
+    let Some(j) = claim(a, kind)? else { return Ok(false) };
+    a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None });
+    let _ = a.work.events.send(Event::Work);
+    // A mistake of ours in one job shouldn't end all work of that kind.
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    a.work.now.lock().unwrap().remove(&j.id);
+    a.db.write(|c| {
+        match &done {
+            Ok(()) => { c.prepare_cached("DELETE FROM jobs WHERE id=?1")?.execute([j.id])?; }
+            // Disks and networks have bad moments, so it gets another chance, unless the same is asked for again already.
+            Err(e) => {
+                let again = j.kind != "scan" && j.attempts < TRIES;
+                tracing::warn!("{} {} didn't work: {e:#}", j.kind, j.item);
+                let n = c.execute("UPDATE OR IGNORE jobs SET state=?2,error=?3,run_after=?4 WHERE id=?1", params![j.id, if again { "waiting" } else { "failed" }, format!("{e:#}"), now() + 30 * j.attempts])?;
+                if n == 0 || j.kind == "scan" { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
+            }
+        }
+        Ok(())
+    })?;
+    let _ = a.work.events.send(Event::Work);
+    Ok(true)
+}
+
+/// Starts the threads. They end with the program.
+pub fn start(a: &Arc<App>) {
+    for (kind, n) in KINDS {
+        for i in 0..n {
+            let a = a.clone();
+            std::thread::spawn(move || loop {
+                let turn = a.work.turn();
+                // While someone is watching, one of each is enough.
+                let busy = i > 0 && playing(&a);
+                match if busy { Ok(false) } else { once(&a, kind) } {
+                    Ok(true) => {}
+                    Ok(false) => a.work.wait(turn, Duration::from_secs(5)),
+                    Err(e) => { tracing::error!("{e:#}"); std::thread::sleep(Duration::from_secs(5)); }
+                }
+            });
+        }
+    }
+    let a = a.clone();
+    std::thread::spawn(move || loop {
+        if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
+        std::thread::sleep(Duration::from_secs(30));
+    });
+}
+/// Adds the next scan when it's time. Once a day it looks at every file, as a quick scan doesn't see one rewritten in place.
+fn look_for_files(a: &App) -> Result<()> {
+    let check = a.work.settings().check;
+    let due = a.db.read(|c| {
+        let last = |sql: &str| -> Result<i64> { Ok(now() - c.query_row(&format!("SELECT coalesce(max(started_at),0) FROM scans WHERE {sql}"), [], |r| r.get::<_, i64>(0))?) };
+        let (any, full) = (last("mode<>'path'")?, last("mode='full'")?);
+        let roots: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM roots)", [], |r| r.get(0))?;
+        let night = (1..6).contains(&hour(c)?);
+        Ok(match check {
+            _ if !roots => None,
+            Check::Never => None,
+            _ if night && full > 20 * 3600 || full > 7 * 86400 => Some(Mode::Full),
+            Check::Often if any >= 300 => Some(Mode::Quick),
+            Check::Hourly if any >= 3600 => Some(Mode::Quick),
+            _ => None,
+        })
+    })?;
+    if let Some(mode) = due { a.db.write(|c| add(c, &scan(&Scan { mode, path: None, force: false }, 0)?))?; a.work.changed(); }
+    Ok(())
+}
+
+// Doing it -------------------------------------------------------------------------------------
+
+fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
+    let s: Scan = serde_json::from_value(j.options.clone())?;
+    let o = scan::Options { mode: s.mode, skip: scan::skips(&a.work.settings().skip), force: s.force, settle_s: if s.path.is_some() { 0 } else { 30 }, path: s.path };
+    let (began, at) = (now(), Instant::now());
+    let last = Mutex::new(Instant::now());
+    let known: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM folders", [], |r| r.get(0))?))?;
+    let found = scan::run(&a.db, &o, &|n| {
+        let Ok(mut l) = last.try_lock() else { return };
+        if l.elapsed() < Duration::from_millis(500) { return; }
+        *l = Instant::now();
+        if let Some(x) = a.work.now.lock().unwrap().get_mut(&j.id) { x.done = (known > 0).then(|| (n as f64 / known as f64).min(0.99)); }
+        let _ = a.work.events.send(Event::Work);
+    });
+    a.db.write(|c| {
+        c.execute("INSERT INTO scans(mode,started_at,took_ms,found,error) VALUES(?1,?2,?3,?4,?5)", params![serde_json::to_value(o.mode)?.as_str(), began, at.elapsed().as_millis() as i64, serde_json::to_string(&found.as_ref().map(|f| f.0.clone()).unwrap_or_default())?, found.as_ref().err().map(|e| format!("{e:#}"))])?;
+        c.execute("DELETE FROM scans WHERE id<=(SELECT max(id) FROM scans)-500 AND id NOT IN (SELECT max(id) FROM scans GROUP BY mode)", [])?;
+        // Files that were still being written are looked at again soon.
+        if found.as_ref().is_ok_and(|f| f.0.waiting > 0) { add(c, &scan(&Scan { mode: Mode::Quick, path: None, force: false }, 45)?)?; }
+        Ok(())
+    })?;
+    let (f, changed) = found?;
+    if f.added + f.changed > 0 { a.work.changed(); }
+    if !changed.is_empty() { a.library_changed(&changed)?; }
+    Ok(())
+}
+
+/// Reads what is in a new or changed file, and makes a scene for it if it has none.
+fn do_read(a: &Arc<App>, j: &Job) -> Result<()> {
+    type Row = (String, i64, Option<i64>, i64);
+    let Some((path, library, had, size)): Option<Row> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {},r.library_id,(SELECT scene_id FROM scene_files WHERE file_id=f.id),f.size FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.id=?1 AND f.missing_since IS NULL", scenes::PATH))?
+        .query_row([j.item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))? else { return Ok(()) };
+    let mut about: Option<About> = None;
+    media::ask(&Question::About { path: path.into() }, Duration::from_secs(90), |x| { about = Some(x); Ok(()) })?;
+    let x = about.context("the helper said nothing")?;
+    let scene = a.db.write(|c| {
+        // It may have been taken out of the library meanwhile.
+        let n = c.execute("UPDATE files SET duration=?2,container=?3,video_codec=?4,audio_codec=?5,width=?6,height=?7,frame_rate=?8,bit_rate=?9 WHERE id=?1", params![j.item, x.duration, x.container, x.video, x.audio, x.width, x.height, x.frame_rate, x.bit_rate])?;
+        if n == 0 { return Ok(None); }
+        c.execute("DELETE FROM fingerprints WHERE file_id=?1", [j.item])?;
+        if let Some(h) = &x.oshash { c.execute("INSERT INTO fingerprints VALUES(?1,'oshash',?2)", params![j.item, h])?; }
+        // The same file twice in one library is one scene. In another library it isn't, as other people may see that one.
+        let twin: Option<i64> = match &x.oshash {
+            Some(h) if had.is_none() => c.prepare_cached("SELECT sf.scene_id FROM fingerprints p JOIN files f ON f.id=p.file_id JOIN scene_files sf ON sf.file_id=f.id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE p.type='oshash' AND p.value=?1 AND f.size=?2 AND r.library_id=?3 AND f.id<>?4 LIMIT 1")?.query_row(params![h, size, library, j.item], |r| r.get(0)).optional()?,
+            _ => None,
+        };
+        let scene = match had.or(twin) { Some(s) => s, None => { c.execute("INSERT INTO scenes(created_at,updated_at,file_id) VALUES(?1,?1,?2)", [now(), j.item])?; c.last_insert_rowid() } };
+        if had.is_none() { c.execute("INSERT INTO scene_files VALUES(?1,?2)", [j.item, scene])?; scan::choose_file(c, scene)?; }
+        // A cover made from what the file was before.
+        else { c.execute("UPDATE scenes SET cover=NULL WHERE id=?1 AND EXISTS(SELECT 1 FROM sources WHERE kind='scene' AND item=?1 AND field='cover' AND source='file')", [scene])?; }
+        scenes::words_changed(c, scene)?;
+        add(c, &pictures(scene, 50))?;
+        Ok(Some(scene))
+    })?;
+    if let Some(s) = scene { a.library_changed(&[s])?; a.work.changed(); }
+    Ok(())
+}
+
+pub fn made_file(a: &App, what: &str, hash: &str, end: &str) -> PathBuf { a.data.join("cache").join(what).join(&hash[..2]).join(format!("{hash}.{end}")) }
+
+/// What a scene still lacks: fingerprint, cover, timeline pictures and preview, whichever are wanted.
+fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
+    type Row = (String, i64, Option<f64>, Option<String>, bool, bool);
+    let Some((path, file, duration, hash, phash, cover)): Option<Row> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {},f.id,f.duration,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash'),s.cover IS NOT NULL {} AND f.missing_since IS NULL", scenes::PATH, scenes::FILE))?
+        .query_row([j.item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))? else { return Ok(()) };
+    let hash = hash.filter(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit())).context("the file is too small to be a video")?;
+    let s = a.work.settings();
+    let place = |on: bool, has: Option<PathBuf>, what: &str, end: &str| -> Result<Option<PathBuf>> {
+        if !on || has.is_some() { return Ok(None); }
+        let p = made_file(a, what, &hash, end);
+        std::fs::create_dir_all(p.parent().unwrap())?;
+        Ok(Some(p))
+    };
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = match s.power { _ if playing(a) => cores / 4, Power::Low => cores / 4, Power::Half => cores / 2, Power::All => cores }.max(1);
+    let new_cover = a.data.join("cache").join(format!("cover-{}.jpg", j.id));
+    std::fs::create_dir_all(a.data.join("cache"))?;
+    let w = Wanted { path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
+    if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() { return Ok(()); }
+    let result = media::ask(&Question::Pictures(w), Duration::from_secs(600), |m| match m {
+        Made::Phash(v) => a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) }),
+        Made::Cover { width, height } => { save_cover(a, j.item, &new_cover, width, height)?; a.library_changed(&[j.item]) }
+        Made::Sprites | Made::Preview => Ok(()),
+    });
+    let _ = std::fs::remove_file(&new_cover);
+    result
+}
+fn save_cover(a: &App, scene: i64, from: &std::path::Path, width: u32, height: u32) -> Result<()> {
+    use md5::Digest;
+    let b = std::fs::read(from)?;
+    let hash: String = md5::Md5::digest(&b).iter().map(|b| format!("{b:02x}")).collect();
+    let to = stash::picture(&a.data.join("pictures"), &hash);
+    std::fs::create_dir_all(to.parent().unwrap())?;
+    // Written beside its place first: the folder for pictures can be on another disk, where a file can't simply be moved to.
+    let part = to.with_extension("part");
+    std::fs::write(&part, &b)?;
+    std::fs::rename(part, &to)?;
+    a.db.write(|c| {
+        c.execute("INSERT OR IGNORE INTO pictures VALUES(?1,?2,?3,?4)", params![hash, width, height, b.len() as i64])?;
+        // Someone may have chosen one while this was being made.
+        if c.execute("UPDATE scenes SET cover=?2 WHERE id=?1 AND cover IS NULL", params![scene, hash])? > 0 { c.execute("INSERT OR REPLACE INTO sources VALUES('scene',?1,'cover','file',?2)", [scene, now()])?; }
+        Ok(())
+    })
+}
+
+/// Makes what is missing for scenes that were here before Alcova could, after everything newer.
+pub fn make_missing(a: &App) -> Result<usize> {
+    let s = a.work.settings();
+    let all: Vec<(i64, Option<String>, bool)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),s.cover IS NOT NULL AND EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash') FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL ORDER BY s.id DESC")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
+    let lacks: Vec<i64> = all.into_iter().filter(|(_, h, rest)| h.as_ref().is_some_and(|h| !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none())).map(|x| x.0).collect();
+    a.db.write(|c| lacks.iter().try_for_each(|i| add(c, &pictures(*i, 10)).map(drop)))?;
+    a.work.changed();
+    Ok(lacks.len())
+}
+/// Takes scenes out of the library when none of their files is there any more. The files themselves are never touched.
+pub fn forget(a: &App, scenes: &[i64]) -> Result<usize> {
+    if scenes.is_empty() { return Ok(0); }
+    let list = serde_json::to_string(scenes)?;
+    let n = a.db.write(|c| {
+        c.execute("DELETE FROM files WHERE id IN (SELECT file_id FROM scene_files WHERE scene_id IN (SELECT value FROM json_each(?1)))", [&list])?;
+        Ok(c.execute("DELETE FROM scenes WHERE id IN (SELECT value FROM json_each(?1))", [&list])?)
+    })?;
+    a.library_changed(scenes)?;
+    Ok(n)
+}
+/// Settings that make no sense are refused before they are kept.
+pub fn change_settings(a: &App, change: &serde_json::Map<String, Value>) -> Result<Settings> {
+    let mut now = a.work.settings.lock().unwrap();
+    let mut all = serde_json::to_value(&*now)?;
+    for (k, v) in change { all[k] = v.clone(); }
+    let new: Settings = serde_json::from_value(all)?;
+    ensure!(new.skip.len() < 2000, "that is too much to skip");
+    a.db.write(|c| { for (k, v) in change { db::set_setting(c, k, v)?; } Ok(()) })?;
+    *now = new.clone();
+    drop(now);
+    a.work.changed();
+    Ok(new)
+}
+/// Does all work that is waiting, one after the other. For tests.
+#[cfg(test)]
+pub fn finish(a: &Arc<App>) { while KINDS.iter().any(|k| once(a, k.0).unwrap()) {} }
+#[cfg(test)]
+pub fn is_time(a: &App) { look_for_files(a).unwrap() }

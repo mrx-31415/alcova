@@ -41,6 +41,13 @@ as a check: every count matched, no reference was broken, and it took about 2 se
 - **Secrets aren't here.** Keys for StashDB and others are in `secrets.toml`, readable only by the server.
 - **Changes to the tables** are numbered steps, run at start-up after an automatic backup.
 
+## Looking for files and working in the background
+- **A scan compares, and deletes nothing.** Files that are gone get `missing_since`, and their scenes stay. A file with the same
+  fingerprint elsewhere is the same one, moved.
+- **A quick scan only opens folders that changed**, by their time on disk. A full one, nightly, also sees files rewritten in place.
+- **`jobs` holds what is still to do.** Finished work is removed. Work that was cut off starts again, three times at most.
+- **`scans` holds what each one found**, and why one changed nothing.
+
 ## The move from Stash
 1. It reads a copy of Stash's database and never writes to Stash.
 2. It fills an empty Alcova. Ids stay the same, which keeps the move simple and checkable.

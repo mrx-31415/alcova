@@ -12,7 +12,7 @@ export const blank = (sort = 'date'): View => ({ q: '', sort, sets: [none()], cu
 export const RANGES: Record<RangeKey, [string, string]> = { min: ['Length', ' min'], year: ['Year', ''], stars: ['My rating', ' stars'], wage: ['Performer’s age', ''], wcm: ['Performer’s height', ' cm'], wcup: ['Performer’s cup', ''], whips: ['Performer’s hips', '″'] }
 /** Steps as the server counts them. Sizes that hold the same share one. */
 export const CUPS = ['AA', 'A', 'B', 'C', 'D', 'DD / E', 'DDD / F', 'G', 'H', 'I', 'J', 'K', 'L', 'M']
-export const LACKS: Chip[] = [['studio', 'Studio'], ['performers', 'Performers'], ['tags', 'Tags'], ['date', 'Date']].map(([id, name]) => ({ kind: 'missing', id, name, not: false }))
+export const LACKS: Chip[] = [['studio', 'Studio'], ['performers', 'Performers'], ['tags', 'Tags'], ['date', 'Date'], ['file', 'File']].map(([id, name]) => ({ kind: 'missing', id, name, not: false }))
 
 // A scene has one studio and a person one hair colour, so several of those always mean any of them.
 export const alwaysAny = (kind: Kind) => kind === 'studio' || kind === 'missing' || kind.startsWith('w.')

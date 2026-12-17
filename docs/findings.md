@@ -193,3 +193,27 @@ Asked the library about itself: 23,311 file names as questions, its own scenes a
 - Newly added files are named better: the first rule found 615 of the last 949, all right.
 - **Not shown by this:** a service knows many more scenes than one library, so more may look alike, and its lengths may
   differ from the file's, so fewer will be certain. Check it on real lookups before trusting the numbers.
+
+## 12. Speed of version 1
+[The script](../scripts/speed.py), on a copy of the real database: 24,371 scenes, 5,361 folders on a NAS (NFS), 8 threads. Requests
+are timed by a program on the same computer, 200 of each with random tags, words and places in the list.
+
+| | Median | 95% | Worst |
+|---|---|---|---|
+| A page of 60 scenes, anywhere in the list | 2.8 ms | 5.6 | 8.2 |
+| With one tag and the tags below it | 3.0 ms | 4.1 | 5.2 |
+| With four conditions | 3.7 ms | 4.5 | 5.5 |
+| With a performer | 1.9 ms | 3.4 | 4.3 |
+| Searching for a word | 2.3 ms | 3.6 | 4.7 |
+| Searching for the start of a word | 3.5 ms | 5.3 | 14.9 |
+| Counts beside the filters | 3.3 ms | 5.5 | 7.9 |
+| Everything about one scene | 3.4 ms | 6.0 | 6.8 |
+| Start, until it answers (5 times) | 179 ms | | 199 |
+| Quick scan, nothing new (5 times) | 134 ms | | 145 |
+| Full scan of 25,157 files, nothing new (5 times) | 584 ms | | 607 |
+| Cover, preview and timeline of one scene (20, median 28 minutes and 370 MB) | 2.1 s | | 6.8 s |
+
+- **Scans need a pause between them to be measured.** Right after another, a full scan took 0.2 to 0.3 s, because the computer
+  remembers files on a NAS for up to a minute. With 90 s in between it took 0.58 s.
+- Not measured: a NAS that has to read its folders from disk first, and reading a new file before its pictures are made.
+- Of 9 videos in H.264, HEVC and WMV3 all got exactly the fingerprint (phash) Stash had given them, so lookups by it keep working.

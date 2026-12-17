@@ -20,6 +20,8 @@ export const api = {
   get: <T>(path: string) => ask<T>('GET', path),
   post: <T>(path: string, body: unknown, keepalive?: boolean) => ask<T>('POST', path, body, keepalive),
   put: (path: string, body?: unknown) => ask<null>('PUT', path, body),
+  /** Like patch, for what answers with the new state. */
+  change: <T>(path: string, body: unknown) => ask<T>('PATCH', path, body),
   patch: (path: string, body: unknown) => ask<null>('PATCH', path, body),
   delete: (path: string) => ask<null>('DELETE', path),
 }

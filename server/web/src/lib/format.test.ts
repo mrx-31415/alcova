@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ago, day, lines, num, time, together } from './format'
+import { ago, bytes, day, found, lines, num, time, together } from './format'
 import { isWay, nearest, type Box } from './arrows'
 it('says times and dates', () => {
   expect([time(65), time(3725), time(0), time(null), time(59.6)]).toEqual(['1:05', '1:02:05', '0:00', '', '1:00'])
@@ -14,4 +14,9 @@ it('moves to the nearest thing in a direction', () => {
   const at = (x: number, y: number): Box => ({ left: x, top: y, right: x + 10, bottom: y + 10 }), grid = [at(0, 0), at(20, 0), at(40, 0), at(0, 20), at(20, 20)]
   expect([nearest(grid[0], 'ArrowRight', grid), nearest(grid[0], 'ArrowDown', grid), nearest(grid[4], 'ArrowUp', grid), nearest(grid[4], 'ArrowLeft', grid), nearest(grid[0], 'ArrowLeft', grid)]).toEqual([1, 3, 1, 3, -1])
   expect([isWay('ArrowUp'), isWay('a')]).toEqual([true, false])
+})
+it('says sizes and what a scan found', () => {
+  expect([0, 999, 1500, 25e6, 5.24e12, 1e18].map(bytes)).toEqual(['0 bytes', '999 bytes', '1.5 kB', '25 MB', '5.2 TB', '1000 PB'])
+  expect(found({ added: 1200, moved: 1, missing: 2 })).toBe('1,200 new, 1 moved and 2 gone')
+  expect([found({}), found({ offline: 1 }), found({ changed: 1, offline: 2 })]).toEqual(['nothing new', 'a folder can’t be reached', '1 changed and 2 folders can’t be reached'])
 })

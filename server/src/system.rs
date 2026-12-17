@@ -33,3 +33,27 @@ pub async fn asked_to_stop() {
     let (mut pause, mut close, mut off) = (windows::ctrl_break().expect("listening for Ctrl+Break"), windows::ctrl_close().expect("listening for closing"), windows::ctrl_shutdown().expect("listening for shutting down"));
     tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = pause.recv() => {}, _ = close.recv() => {}, _ = off.recv() => {} }
 }
+
+/// When a file changed, in nanoseconds, so that even quick changes are noticed.
+pub fn changed_at(m: &std::fs::Metadata) -> i64 {
+    let Ok(t) = m.modified() else { return 0 };
+    match t.duration_since(std::time::UNIX_EPOCH) { Ok(d) => d.as_nanos() as i64, Err(e) => -(e.duration().as_nanos() as i64) }
+}
+/// The number a disk gives a file, which stays when it is moved. Windows only tells it for opened files.
+#[cfg(unix)]
+pub fn inode(m: &std::fs::Metadata) -> Option<i64> { Some(std::os::unix::fs::MetadataExt::ino(m) as i64) }
+#[cfg(windows)]
+pub fn inode(_: &std::fs::Metadata) -> Option<i64> { None }
+
+/// Lets everything else on this computer go first. For helper processes.
+#[cfg(unix)]
+pub fn step_back() {
+    unsafe extern "C" { fn nice(by: std::ffi::c_int) -> std::ffi::c_int; }
+    unsafe { nice(10); }
+}
+#[cfg(windows)]
+pub fn step_back() {
+    const BELOW_NORMAL: u32 = 0x4000;
+    unsafe extern "system" { fn GetCurrentProcess() -> *mut std::ffi::c_void; fn SetPriorityClass(process: *mut std::ffi::c_void, class: u32) -> i32; }
+    unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL); }
+}

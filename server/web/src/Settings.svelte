@@ -3,8 +3,10 @@
   import { ago } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import Icon from './Icon.svelte'
-  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['access', 'Signing in'], ['api', 'API']]]] as const
-  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => id !== 'access' || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
+  import Libraries from './Libraries.svelte'
+  import Work from './Work.svelte'
+  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['work', 'Background work'], ['access', 'Signing in'], ['api', 'API']]]] as const
+  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'work'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
   let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
   let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
   $effect(() => { note = wrong = ''; made = null; if (here === 'devices') read(); if (here === 'keys') read() })
@@ -32,6 +34,8 @@
       {#if made}<div class="newkey"><b>Copy this key now. It isn't shown again.</b><code>{made.key}</code></div>{/if}
       <div class="sets"><div class="set1 tall"><div class="lines">{#each keys as k (k.id)}<div><span><b>{k.name}</b><small>{{ read: 'Can look, not change', edit: 'Can change the library', admin: 'Can do everything you can' }[k.scope]} · {k.used_at ? 'used ' + ago(k.used_at) : 'never used'}</small></span><button class="do" onclick={() => save(async () => { await api.delete('/me/keys/' + k.id); await read() })}>Remove</button></div>{:else}<p>No keys yet.</p>{/each}</div>
         <form class="mkkey" onsubmit={e => { e.preventDefault(); save(async () => { made = await api.post('/me/keys', { name: keyName, scope }); keyName = ''; await read() }) }}><input aria-label="Name of the key" placeholder="What is it for?" bind:value={keyName} required maxlength="60" /><select aria-label="What it may do" bind:value={scope}><option value="read">Can look</option><option value="edit">Can change the library</option><option value="admin">Can do everything</option></select><button class="do">Make key</button></form></div></div>
+    {:else if here === 'libraries' && app.me?.administrator}<Libraries />
+    {:else if here === 'work' && app.me?.administrator}<Work />
     {:else if here === 'access' && app.me?.administrator}<h2>Signing in</h2><div class="sets">{@render flip('Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}</div>
     {:else if here === 'api'}<h2>API</h2><div class="sets"><div class="set1"><div><h3>API explorer</h3><p>Every request Alcova understands, with examples you can run on your own library.</p></div><a class="do" href="/api" target="_blank" style="display:grid;place-items:center">Open</a></div></div>{/if}
   </section></div>

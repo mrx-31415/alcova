@@ -19,3 +19,14 @@ export function ago(at: number, now = Date.now() / 1000): string {
 }
 export const lines = (h: number | null | undefined) => (h == null ? null : h >= 2000 ? '4K' : `${h}p`)
 export const together = (a: string[]) => (a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1))
+export function bytes(n: number): string {
+  const units = ['bytes', 'kB', 'MB', 'GB', 'TB', 'PB'], i = n < 1 ? 0 : Math.min(Math.floor(Math.log10(n) / 3), 5), x = n / 1000 ** i
+  return `${i && x < 10 ? x.toFixed(1) : Math.round(x)} ${units[i]}`
+}
+/** What a scan found, in words. */
+export function found(f: Partial<Record<'added' | 'changed' | 'moved' | 'missing' | 'returned' | 'waiting' | 'offline', number>>): string {
+  const say: [number | undefined, string][] = [[f.added, 'new'], [f.moved, 'moved'], [f.changed, 'changed'], [f.missing, 'gone'], [f.returned, 'back again'], [f.waiting, 'still being written']]
+  const out = say.filter(x => x[0]).map(([n, w]) => `${num(n!)} ${w}`)
+  if (f.offline) out.push(f.offline === 1 ? 'a folder can’t be reached' : `${f.offline} folders can’t be reached`)
+  return out.length ? together(out) : 'nothing new'
+}

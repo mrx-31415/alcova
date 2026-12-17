@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tells what changed, as it happens
+         * @description A stream of server-sent events. `{"library": 12}` is the library's revision: if it is newer than what you show, ask again.
+         *     `{"work": true}` says that `GET /jobs` has something new; only administrators get it. The first one tells the current revision.
+         */
+        get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fields": {
         parameters: {
             query?: never;
@@ -15,6 +36,127 @@ export interface paths {
         get: operations["fields"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/folders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a folder out of its library, with the scenes in it and their ratings and history. The files stay as they are */
+        delete: operations["remove_folder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What is being done in the background, what waits, and what didn't work */
+        get: operations["jobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget what didn't work */
+        delete: operations["forget_failed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try everything again that didn't work */
+        post: operations["retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The libraries, and the folders they are made of */
+        get: operations["libraries"];
+        put?: never;
+        /** Make a library */
+        post: operations["make_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a library that has no folders */
+        delete: operations["remove_library"];
+        options?: never;
+        head?: never;
+        /** Rename a library, or change whether everyone sees it */
+        patch: operations["change_library"];
+        trace?: never;
+    };
+    "/api/v1/libraries/{id}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a folder to a library. Alcova looks through it right away, and only ever reads it */
+        post: operations["add_folder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -247,6 +389,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the last scans found, latest first. Quick ones that found nothing are left out */
+        get: operations["scans"];
+        put?: never;
+        /** Look for new, changed and missing files now */
+        post: operations["start_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/facets": {
         parameters: {
             query?: never;
@@ -258,6 +418,40 @@ export interface paths {
         put?: never;
         /** Count tags, performers and studios within a filter */
         post: operations["count_scenes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/forget-missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove scenes whose files are all gone, with their ratings and history */
+        post: operations["forget_missing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/make-pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make covers, previews and timeline pictures for every scene that lacks some. New files go first */
+        post: operations["make_pictures"];
         delete?: never;
         options?: never;
         head?: never;
@@ -372,6 +566,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look around in the folders of the computer Alcova runs on, to choose one */
+        get: operations["look_in_folder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server/sign-in": {
         parameters: {
             query?: never;
@@ -424,6 +635,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The settings of the server */
+        get: operations["settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change settings of the server. Send only what changes */
+        patch: operations["change_settings"];
+        trace?: never;
+    };
     "/api/v1/setup": {
         parameters: {
             query?: never;
@@ -462,6 +691,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @example {
+         *       "path": "/mnt/videos"
+         *     }
+         */
+        AddFolder: {
+            /** @description Its whole address, on the computer Alcova runs on */
+            path: string;
+        };
         /**
          * @description What a device can play beyond H.264 and AAC, which everything can.
          * @example {
@@ -533,6 +771,15 @@ export interface components {
             name: string;
             picture?: string | null;
         };
+        /**
+         * @example {
+         *       "name": "Home videos"
+         *     }
+         */
+        ChangeLibrary: {
+            everyone?: boolean | null;
+            name?: string | null;
+        };
         ChangeMe: {
             /** @example Alex */
             name?: string | null;
@@ -542,6 +789,8 @@ export interface components {
             /** @description Only what changes; null removes a setting */
             settings?: Record<string, never> | null;
         };
+        /** @enum {string} */
+        Check: "often" | "hourly" | "nightly" | "never";
         Counted: {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
             counted: boolean;
@@ -558,6 +807,13 @@ export interface components {
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];
             total: number;
+        };
+        Failed: {
+            error: string;
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            name?: string | null;
         };
         Field: {
             field: string;
@@ -582,6 +838,54 @@ export interface components {
             /** Format: int64 */
             width?: number | null;
         };
+        Folder: {
+            /** @description False if it can't be opened, such as when its disk is off */
+            connected: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @example /mnt/videos */
+            path: string;
+            /** Format: int64 */
+            scenes: number;
+        };
+        /** @description What a scan found */
+        Found: {
+            /** @default 0 */
+            added: number;
+            /**
+             * @description Rewritten in place
+             * @default 0
+             */
+            changed: number;
+            /** @default 0 */
+            files: number;
+            /** @default 0 */
+            folders: number;
+            /**
+             * @description Gone since the last scan
+             * @default 0
+             */
+            missing: number;
+            /** @default 0 */
+            moved: number;
+            /**
+             * @description Library folders that can't be reached, such as on a disk that is off
+             * @default 0
+             */
+            offline: number;
+            /**
+             * @description Were gone and are there again
+             * @default 0
+             */
+            returned: number;
+            /** @default 0 */
+            unreadable: number;
+            /**
+             * @description Still being written; they are looked at again soon
+             * @default 0
+             */
+            waiting: number;
+        };
         Hit: {
             /** @description The other name that matched */
             also?: string | null;
@@ -604,6 +908,9 @@ export interface components {
         };
         /** @enum {string} */
         How: "direct" | "repack" | "audio" | "convert";
+        HowMany: {
+            scenes: number;
+        };
         /**
          * @example {
          *       "performers": [],
@@ -617,6 +924,24 @@ export interface components {
             performers?: number[];
             studios?: number[];
             tags?: number[];
+        };
+        Inside: {
+            /** @description Whole addresses */
+            folders: string[];
+            path: string;
+            /** @description The folder it is in */
+            up?: string | null;
+            /** @description Videos directly in it */
+            videos: number;
+        };
+        Jobs: {
+            /** @description At most 100 */
+            failed: components["schemas"]["Failed"][];
+            /** Format: int64 */
+            failed_total: number;
+            paused: boolean;
+            running: components["schemas"]["Running"][];
+            waiting: components["schemas"]["Waiting"][];
         };
         Key: {
             /** Format: int64 */
@@ -633,6 +958,27 @@ export interface components {
         };
         /** @enum {string} */
         Kind: "scene" | "performer" | "studio" | "tag";
+        Library: {
+            /** Format: int64 */
+            bytes: number;
+            /** @description False if only chosen people see it */
+            everyone: boolean;
+            folders: components["schemas"]["Folder"][];
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Scenes whose file is gone
+             */
+            missing: number;
+            name: string;
+            /** Format: int64 */
+            scenes: number;
+        };
+        MadeId: {
+            /** Format: int64 */
+            id: number;
+        };
         /**
          * @example {
          *       "days": 365,
@@ -649,6 +995,17 @@ export interface components {
             name: string;
             /** @description `read` changes nothing, `edit` changes the library, `admin` can do everything you can */
             scope: components["schemas"]["Scope"];
+        };
+        /**
+         * @example {
+         *       "everyone": true,
+         *       "name": "Home videos"
+         *     }
+         */
+        MakeLibrary: {
+            /** @description False to see it alone */
+            everyone?: boolean;
+            name: string;
         };
         Me: {
             administrator: boolean;
@@ -681,6 +1038,8 @@ export interface components {
              */
             resume_at: number;
         };
+        /** @enum {string} */
+        Mode: "quick" | "full" | "path";
         Moment: {
             /** Format: double */
             end_seconds?: number | null;
@@ -714,6 +1073,16 @@ export interface components {
             revision: number;
             total: number;
         };
+        PastScan: {
+            /** @description Why nothing was changed, if it didn't work */
+            error?: string | null;
+            found: components["schemas"]["Found"];
+            mode: components["schemas"]["Mode"];
+            /** Format: int64 */
+            started_at: number;
+            /** Format: int64 */
+            took_ms: number;
+        };
         Playback: {
             /** Format: double */
             duration?: number | null;
@@ -723,6 +1092,8 @@ export interface components {
             /** @description Where the video is. It works without signing in, for a day, also in other players. If `how` isn't `direct`, add `?start=` with the second to start from */
             url: string;
         };
+        /** @enum {string} */
+        Power: "low" | "half" | "all";
         ProblemBody: {
             error: components["schemas"]["ProblemInfo"];
         };
@@ -764,6 +1135,19 @@ export interface components {
          */
         RequireSignIn: {
             required: boolean;
+        };
+        Running: {
+            /**
+             * Format: double
+             * @description From 0 to 1, if known
+             */
+            done?: number | null;
+            /** @description `scan`, `read` or `pictures` */
+            kind: string;
+            /** @description The file it is about */
+            name?: string | null;
+            /** Format: int64 */
+            since: number;
         };
         /**
          * @example {
@@ -873,10 +1257,55 @@ export interface components {
             /** @description Leave it out to use this server without signing in. Anyone who can reach it can then use it */
             password?: string | null;
         };
+        Settings: {
+            /**
+             * @description How often to look for new files
+             * @default often
+             */
+            check: components["schemas"]["Check"];
+            /**
+             * @description Make pictures only between 1 and 7 at night
+             * @default false
+             */
+            night_only: boolean;
+            /**
+             * @description Start nothing new
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * @description How much of the computer making pictures may use. Other programs go first either way
+             * @default all
+             */
+            power: components["schemas"]["Power"];
+            /**
+             * @description Make previews, which play under the mouse
+             * @default true
+             */
+            previews: boolean;
+            /**
+             * @description Names of files and folders to leave out, separated by commas. `*` stands for anything
+             * @default
+             * @example *.part, sample*
+             */
+            skip: string;
+            /**
+             * @description Make the pictures for the timeline
+             * @default true
+             */
+            sprites: boolean;
+        };
         SignIn: {
             /** @example Alex */
             name: string;
             password: string;
+        };
+        /** @example {} */
+        StartScan: {
+            /** @description Also when a large part of the library is gone, which otherwise changes nothing */
+            force?: boolean;
+            /** @description Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for */
+            path?: string | null;
         };
         Status: {
             /** @description Nobody has set up this server yet: that comes first */
@@ -885,6 +1314,11 @@ export interface components {
             sign_in: boolean;
             signed_in: boolean;
             version: string;
+        };
+        Waiting: {
+            /** Format: int64 */
+            count: number;
+            kind: string;
         };
         /**
          * @example {
@@ -918,6 +1352,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One event per change, at most about three a second */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     fields: {
         parameters: {
             query?: never;
@@ -933,6 +1396,273 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Field"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed from the library */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    jobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Jobs"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    forget_failed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It waits for its turn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    libraries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    make_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeLibrary"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeId"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeLibrary"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddFolder"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeId"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -1509,6 +2239,65 @@ export interface operations {
             };
         };
     };
+    scans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PastScan"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartScan"];
+            };
+        };
+        responses: {
+            /** @description It starts as soon as a running one is done */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     count_scenes: {
         parameters: {
             query?: never;
@@ -1538,6 +2327,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Facets"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    forget_missing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HowMany"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    make_pictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HowMany"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -1742,6 +2587,40 @@ export interface operations {
             };
         };
     };
+    look_in_folder: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Leave it out for the beginning
+                 * @example /
+                 */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inside"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     require_sign_in: {
         parameters: {
             query?: never;
@@ -1850,6 +2729,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "check": "often"
+                 *     }
+                 */
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

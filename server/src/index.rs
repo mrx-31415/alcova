@@ -38,7 +38,7 @@ pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>> }
 pub const NUMBERS: [&str; 8] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized"];
 pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume"];
 const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,
-    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL
+    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
 /// Slots in ascending order, then those without a value.
@@ -58,7 +58,7 @@ struct Data {
     studio: Vec<i64>,       // 0 = none
     library: Vec<i64>,      // 0 = no file, so no library
     title: Vec<Box<str>>,   // lower case, or the path if there is no title
-    has: Vec<[bool; 3]>,    // title, details, cover
+    has: Vec<[bool; 4]>,    // title, details, cover, file
     path: Vec<Box<str>>,    // lower case
     dates: Vec<Option<Box<str>>>,
     people_of: Vec<Box<[i64]>>,
@@ -73,7 +73,7 @@ struct Data {
     mine: RwLock<HashMap<i64, Arc<Mine>>>,
 }
 #[derive(Default)]
-pub struct Index(RwLock<Data>);
+pub struct Index { data: RwLock<Data>, /** One change at a time, so an older reading never replaces a newer one. */ changing: Mutex<()> }
 
 /// "2024-05-01" as 20240501, so dates compare as numbers. What isn't known counts as 0, so 2019 comes before 2019-04.
 pub fn day(s: &str) -> f64 {
@@ -120,10 +120,47 @@ impl Data {
         self.dates.push(date.map(Into::into));
         self.studio.push(r.get::<_, Option<i64>>(9)?.unwrap_or(0));
         self.library.push(r.get::<_, Option<i64>>(12)?.unwrap_or(0));
-        self.has.push([title.is_some(), r.get(13)?, r.get(14)?]);
+        self.has.push([title.is_some(), r.get(13)?, r.get(14)?, r.get(15)?]);
         self.title.push(title.map_or_else(|| path.clone(), |t| t.to_lowercase().into()));
         self.path.push(path);
         Ok(())
+    }
+    /// Reads some scenes again, also new ones. False if that can't be done in place, such as when one is gone.
+    fn read_again(&mut self, c: &Connection, ids: &[i64]) -> Result<bool> {
+        let mut ids = ids.to_vec();
+        ids.sort(); ids.dedup();
+        for id in ids {
+            let mut q = c.prepare_cached(&format!("{COLUMNS} WHERE s.id=?1"))?;
+            let mut rows = q.query([id])?;
+            let Some(r) = rows.next()? else { if self.slot(id).is_some() { return Ok(false) } else { continue } };
+            let s = match self.slot(id) {
+                Some(s) => {
+                    // Added at the end like a new one, then put in its old place.
+                    self.put(r)?;
+                    let i = s as usize;
+                    self.ids.pop();
+                    for n in &mut self.numbers { n.swap_remove(i); }
+                    self.studio.swap_remove(i); self.library.swap_remove(i); self.title.swap_remove(i); self.has.swap_remove(i); self.path.swap_remove(i); self.dates.swap_remove(i);
+                    for set in self.tags.values_mut().chain(self.people.values_mut()).chain(self.services.values_mut()) { set.remove(s); }
+                    s
+                }
+                None if self.ids.last().is_none_or(|l| *l < id) => { self.put(r)?; self.people_of.push([].into()); self.ids.len() as u32 - 1 }
+                None => return Ok(false),
+            };
+            let list = |sql: &str| -> Result<Vec<i64>> { Ok(c.prepare_cached(sql)?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?) };
+            for t in list("SELECT tag_id FROM scene_tags WHERE scene_id=?1")? { self.tags.entry(t).or_default().insert(s); }
+            let people = list("SELECT performer_id FROM scene_performers WHERE scene_id=?1")?;
+            for p in &people { self.people.entry(*p).or_default().insert(s); }
+            self.people_of[s as usize] = people.into();
+            let mut q = c.prepare_cached("SELECT service FROM external_ids WHERE kind='scene' AND item=?1")?;
+            let mut rows = q.query([id])?;
+            while let Some(r) = rows.next()? { self.services.entry(r.get(0)?).or_default().insert(s); }
+        }
+        // Those that became empty were there only through these scenes.
+        self.tags.retain(|_, s| !s.is_empty()); self.people.retain(|_, s| !s.is_empty()); self.services.retain(|_, s| !s.is_empty());
+        self.orders.get_mut().unwrap().clear();
+        self.mine.get_mut().unwrap().clear();
+        Ok(true)
     }
     fn load_names(&mut self, c: &Connection) -> Result<()> {
         for (kind, one, sql) in [("tags", "tag", "SELECT id,name,picture,NULL FROM tags"), ("performers", "performer", "SELECT id,name,picture,NULL FROM performers"), ("studio", "studio", "SELECT id,name,picture,parent_id FROM studios")] {
@@ -271,7 +308,7 @@ impl Ask<'_> {
                 "performers" => Bits::filter(n, |i| d.people_of[i].is_empty()),
                 "tags" => self.from_sets(d.tags.values()).not(),
                 "services" => self.from_sets(d.services.values()).not(),
-                "title" => flag(0), "details" => flag(1), "cover" => flag(2),
+                "title" => flag(0), "details" => flag(1), "cover" => flag(2), "file" => flag(3),
                 _ => { let v = self.numbers(field)?; Bits::filter(n, |i| v[i].is_nan()) }
             });
         }
@@ -360,8 +397,16 @@ pub struct Count { pub id: i64, pub name: String, pub count: u64 }
 pub struct Hit { pub id: i64, pub name: String, pub also: Option<String>, pub picture: Option<String>, pub scenes: u64 }
 
 impl Index {
-    pub fn load(&self, db: &Db) -> Result<()> { let d = db.read(Data::load)?; *self.0.write().unwrap() = d; Ok(()) }
-    fn data(&self) -> RwLockReadGuard<'_, Data> { self.0.read().unwrap() }
+    pub fn load(&self, db: &Db) -> Result<()> { let _one = self.changing.lock().unwrap(); self.load_all(db) }
+    fn load_all(&self, db: &Db) -> Result<()> { let d = db.read(Data::load)?; *self.data.write().unwrap() = d; Ok(()) }
+    fn data(&self) -> RwLockReadGuard<'_, Data> { self.data.read().unwrap() }
+    /// Call it after a change to these scenes was saved.
+    pub fn changed(&self, db: &Db, scenes: &[i64]) -> Result<()> {
+        let _one = self.changing.lock().unwrap();
+        // Nobody can filter while scenes are changed in place, so with many it's better to read everything beside it.
+        let done = scenes.len() <= 200 && db.read(|c| self.data.write().unwrap().read_again(c, scenes))?;
+        if done { Ok(()) } else { self.load_all(db) }
+    }
 
     /// Ids of the matching scenes, in order.
     pub fn query(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, sort: &str, desc: bool) -> Result<Vec<i64>> {

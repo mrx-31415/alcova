@@ -1,0 +1,329 @@
+//! Requests about the server itself: libraries and their folders, scanning, work in the background, and settings.
+use crate::api::{S, blocking, found, named};
+use crate::auth::Who;
+use crate::problem::{Json, Path, Problem, Query, R};
+use crate::scan::{self, Found, Mode};
+use crate::work::{self, Event, Settings};
+use crate::{App, index::Viewer};
+use anyhow::Result;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response, sse};
+use futures_util::StreamExt;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::{Arc, atomic::Ordering::Relaxed};
+use std::time::Duration;
+use tokio::sync::broadcast::error::RecvError;
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+pub fn routes() -> OpenApiRouter<Arc<App>> {
+    OpenApiRouter::new().routes(routes!(libraries, make_library)).routes(routes!(change_library, remove_library)).routes(routes!(add_folder)).routes(routes!(remove_folder)).routes(routes!(look_in_folder))
+        .routes(routes!(scans, start_scan)).routes(routes!(jobs)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
+        .routes(routes!(settings, change_settings))
+}
+/// Apart from the others, because it must not be held back to be compressed.
+pub fn events_route() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(events)) }
+
+// Libraries ------------------------------------------------------------------------------------
+
+#[derive(Serialize, ToSchema)]
+struct Library { id: i64, name: String, /** False if only chosen people see it */ everyone: bool, scenes: i64, /** Scenes whose file is gone */ missing: i64, bytes: i64, folders: Vec<Folder> }
+#[derive(Serialize, ToSchema)]
+struct Folder { id: i64, #[schema(example = "/mnt/videos")] path: String, scenes: i64, /** False if it can't be opened, such as when its disk is off */ connected: bool }
+/// The libraries, and the folders they are made of
+#[utoipa::path(get, path = "/libraries", tag = "Server", responses((status = 200, body = Vec<Library>)))]
+async fn libraries(State(a): S, who: Who) -> R<Json<Vec<Library>>> {
+    who.must_administer()?;
+    blocking(move || {
+        let mut all: Vec<Library> = a.db.read(|c| {
+            let mut all: Vec<Library> = c.prepare("SELECT id,name,everyone FROM libraries ORDER BY name COLLATE NOCASE")?.query_map([], |r| Ok(Library { id: r.get(0)?, name: r.get(1)?, everyone: r.get(2)?, scenes: 0, missing: 0, bytes: 0, folders: vec![] }))?.collect::<rusqlite::Result<_>>()?;
+            all.retain(|l| who.sees_library(l.id));
+            for l in &mut all {
+                let mut q = c.prepare_cached("SELECT r.id,r.path,count(x.scene_id),count(x.scene_id) FILTER (WHERE f.missing_since IS NOT NULL),coalesce(sum(f.size) FILTER (WHERE f.missing_since IS NULL),0)
+                    FROM roots r LEFT JOIN folders d ON d.root_id=r.id LEFT JOIN files f ON f.folder_id=d.id LEFT JOIN (SELECT id scene_id,file_id FROM scenes) x ON x.file_id=f.id WHERE r.library_id=?1 GROUP BY r.id ORDER BY r.path")?;
+                let mut rows = q.query([l.id])?;
+                while let Some(r) = rows.next()? { l.folders.push(Folder { id: r.get(0)?, path: r.get(1)?, scenes: r.get(2)?, connected: false }); l.scenes += r.get::<_, i64>(2)?; l.missing += r.get::<_, i64>(3)?; l.bytes += r.get::<_, i64>(4)?; }
+            }
+            Ok(all)
+        })?;
+        for f in all.iter_mut().flat_map(|l| &mut l.folders) { f.connected = std::fs::read_dir(&f.path).is_ok_and(|mut d| f.scenes == 0 || d.next().is_some()); }
+        Ok(Json(all))
+    }).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"name": "Home videos", "everyone": true}))]
+struct MakeLibrary { name: String, /** False to see it alone */ #[serde(default = "yes")] everyone: bool }
+fn yes() -> bool { true }
+#[derive(Serialize, ToSchema)]
+struct MadeId { id: i64 }
+fn free(c: &Connection, name: &str, id: i64) -> Result<()> {
+    if c.query_row("SELECT EXISTS(SELECT 1 FROM libraries WHERE name=?1 COLLATE NOCASE AND id<>?2)", params![name, id], |r| r.get(0))? { return Err(Problem::field("name", "There is a library with this name").into()); }
+    Ok(())
+}
+/// Make a library
+#[utoipa::path(post, path = "/libraries", tag = "Server", request_body = MakeLibrary, responses((status = 201, body = MadeId)))]
+async fn make_library(State(a): S, who: Who, Json(b): Json<MakeLibrary>) -> R<(StatusCode, Json<MadeId>)> {
+    who.must_administer()?;
+    let name = named(&b.name)?;
+    blocking(move || a.db.write(|c| {
+        free(c, &name, 0)?;
+        c.execute("INSERT INTO libraries(name,everyone) VALUES(?1,?2)", params![name, b.everyone])?;
+        let id = c.last_insert_rowid();
+        if !b.everyone { c.execute("INSERT INTO library_people VALUES(?1,?2)", [id, who.id])?; }
+        Ok((StatusCode::CREATED, Json(MadeId { id })))
+    })).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"name": "Home videos"}))]
+struct ChangeLibrary { name: Option<String>, everyone: Option<bool> }
+/// Rename a library, or change whether everyone sees it
+#[utoipa::path(patch, path = "/libraries/{id}", tag = "Server", params(("id" = i64, Path)), request_body = ChangeLibrary, responses((status = 204, description = "Changed")))]
+async fn change_library(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<ChangeLibrary>) -> R<StatusCode> {
+    who.must_administer()?;
+    let name = b.name.as_deref().map(named).transpose()?;
+    blocking(move || a.db.write(|c| {
+        let there: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM libraries WHERE id=?1)", [id], |r| r.get(0))?;
+        found((there && who.sees_library(id)).then_some(()))?;
+        if let Some(n) = &name { free(c, n, id)?; c.execute("UPDATE libraries SET name=?2 WHERE id=?1", params![id, n])?; }
+        if let Some(e) = b.everyone {
+            c.execute("UPDATE libraries SET everyone=?2 WHERE id=?1", params![id, e])?;
+            // Whoever hides it from the others still sees it.
+            if !e { c.execute("INSERT OR IGNORE INTO library_people VALUES(?1,?2)", [id, who.id])?; }
+        }
+        Ok(StatusCode::NO_CONTENT)
+    })).await
+}
+/// Remove a library that has no folders
+#[utoipa::path(delete, path = "/libraries/{id}", tag = "Server", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
+async fn remove_library(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || a.db.write(|c| {
+        found(who.sees_library(id).then_some(()))?;
+        if c.query_row("SELECT EXISTS(SELECT 1 FROM roots WHERE library_id=?1)", [id], |r| r.get(0))? { return Err(Problem::field("id", "Remove its folders first").into()); }
+        found((c.execute("DELETE FROM libraries WHERE id=?1", [id])? > 0).then_some(StatusCode::NO_CONTENT))
+    })).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"path": "/mnt/videos"}))]
+struct AddFolder { /** Its whole address, on the computer Alcova runs on */ path: String }
+/// Add a folder to a library. Alcova looks through it right away, and only ever reads it
+#[utoipa::path(post, path = "/libraries/{id}/folders", tag = "Server", params(("id" = i64, Path)), request_body = AddFolder, responses((status = 201, body = MadeId)))]
+async fn add_folder(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<AddFolder>) -> R<(StatusCode, Json<MadeId>)> {
+    who.must_administer()?;
+    blocking(move || {
+        let p = scan::usable(&b.path).map_err(|e| Problem::field("path", e.to_string()))?;
+        let text = p.to_str().ok_or_else(|| Problem::field("path", "The address has to be valid text"))?.to_string();
+        let own = std::fs::canonicalize(&a.data)?;
+        if std::fs::canonicalize(&p)?.starts_with(&own) { return Err(Problem::field("path", "Alcova keeps its own files there").into()); }
+        let folder = a.db.write(|c| {
+            found((who.sees_library(id) && c.query_row("SELECT EXISTS(SELECT 1 FROM libraries WHERE id=?1)", [id], |r| r.get(0))?).then_some(()))?;
+            let others: Vec<String> = c.prepare("SELECT path FROM roots")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            if others.iter().any(|o| p.starts_with(o) || std::path::Path::new(o).starts_with(&p)) { return Err(Problem::field("path", "This folder, or one in or around it, is in a library already").into()); }
+            c.execute("INSERT INTO roots(library_id,path) VALUES(?1,?2)", params![id, text])?;
+            let folder = c.last_insert_rowid();
+            work::add(c, &work::scan(&work::Scan { mode: Mode::Path, path: Some(p.clone()), force: false }, 0)?)?;
+            Ok(folder)
+        })?;
+        a.work.changed();
+        Ok((StatusCode::CREATED, Json(MadeId { id: folder })))
+    }).await
+}
+/// Take a folder out of its library, with the scenes in it and their ratings and history. The files stay as they are
+#[utoipa::path(delete, path = "/folders/{id}", tag = "Server", params(("id" = i64, Path)), responses((status = 204, description = "Removed from the library")))]
+async fn remove_folder(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || {
+        let touched = a.db.write(|c| {
+            let library: Option<i64> = c.query_row("SELECT library_id FROM roots WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            found(library.filter(|l| who.sees_library(*l)))?;
+            let touched: Vec<i64> = c.prepare("SELECT DISTINCT x.scene_id FROM scene_files x JOIN files f ON f.id=x.file_id JOIN folders d ON d.id=f.folder_id WHERE d.root_id=?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            c.execute("DELETE FROM roots WHERE id=?1", [id])?;
+            for s in &touched {
+                // One that also has a file elsewhere goes on with that.
+                if c.prepare_cached("DELETE FROM scenes WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM scene_files WHERE scene_id=?1)")?.execute([s])? == 0 { scan::choose_file(c, *s)?; crate::scenes::words_changed(c, *s)?; }
+            }
+            Ok(touched)
+        })?;
+        a.library_changed(&touched)?;
+        Ok(StatusCode::NO_CONTENT)
+    }).await
+}
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct InFolder { /** Leave it out for the beginning */ #[param(example = "/")] path: Option<String> }
+#[derive(Serialize, ToSchema)]
+struct Inside { path: String, /** The folder it is in */ up: Option<String>, /** Whole addresses */ folders: Vec<String>, /** Videos directly in it */ videos: usize }
+/// Look around in the folders of the computer Alcova runs on, to choose one
+#[utoipa::path(get, path = "/server/folders", tag = "Server", params(InFolder), responses((status = 200, body = Inside)))]
+async fn look_in_folder(who: Who, Query(q): Query<InFolder>) -> R<Json<Inside>> {
+    who.must_administer()?;
+    blocking(move || {
+        let start = || if cfg!(windows) { ('A'..='Z').map(|d| format!("{d}:\\")).find(|d| std::path::Path::new(d).is_dir()).unwrap_or_default() } else { "/".into() };
+        let p = scan::usable(&q.path.filter(|p| !p.is_empty()).unwrap_or_else(start)).map_err(|e| Problem::field("path", e.to_string()))?;
+        let (mut folders, mut videos) = (vec![], 0);
+        for e in std::fs::read_dir(&p).map_err(|_| Problem::field("path", "Alcova may not open this folder"))?.flatten().take(20_000) {
+            let Ok(name) = e.file_name().into_string() else { continue };
+            if name.starts_with(['.', '$']) { continue; }
+            if e.path().is_dir() { folders.push(e.path().to_string_lossy().into_owned()); }
+            else if name.rsplit_once('.').is_some_and(|x| crate::media::VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) { videos += 1; }
+        }
+        folders.sort_by_key(|f| f.to_lowercase());
+        // Windows has no folder that holds all disks.
+        if cfg!(windows) && p.parent().is_none() { folders.extend(('A'..='Z').map(|d| format!("{d}:\\")).filter(|d| std::path::Path::new(d) != p && std::path::Path::new(d).is_dir())); }
+        Ok(Json(Inside { up: p.parent().map(|u| u.to_string_lossy().into_owned()), path: p.to_string_lossy().into_owned(), folders, videos }))
+    }).await
+}
+
+// Scans ----------------------------------------------------------------------------------------
+
+#[derive(Serialize, ToSchema)]
+struct PastScan { mode: Mode, started_at: i64, took_ms: i64, found: Found, /** Why nothing was changed, if it didn't work */ error: Option<String> }
+/// What the last scans found, latest first. Quick ones that found nothing are left out
+#[utoipa::path(get, path = "/scans", tag = "Server", responses((status = 200, body = Vec<PastScan>)))]
+async fn scans(State(a): S, who: Who) -> R<Json<Vec<PastScan>>> {
+    who.must_administer()?;
+    blocking(move || a.db.read(|c| {
+        let all: Vec<PastScan> = c.prepare("SELECT mode,started_at,took_ms,found,error FROM scans ORDER BY id DESC LIMIT 500")?.query_map([], |r| Ok(PastScan { mode: match r.get::<_, String>(0)?.as_str() { "full" => Mode::Full, "path" => Mode::Path, _ => Mode::Quick }, started_at: r.get(1)?, took_ms: r.get(2)?, found: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(), error: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?;
+        // The latest always counts, so one can see that it ran.
+        let says = |s: &PastScan| s.error.is_some() || s.found.added + s.found.changed + s.found.moved + s.found.missing + s.found.returned > 0;
+        Ok(Json(all.into_iter().enumerate().filter(|(i, s)| *i == 0 || says(s)).map(|x| x.1).take(20).collect()))
+    })).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({}))]
+struct StartScan {
+    /// Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for
+    path: Option<String>,
+    /// Also when a large part of the library is gone, which otherwise changes nothing
+    #[serde(default)] force: bool,
+}
+/// Look for new, changed and missing files now
+#[utoipa::path(post, path = "/scans", tag = "Server", request_body = StartScan, responses((status = 202, description = "It starts as soon as a running one is done")))]
+async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<StatusCode> {
+    who.must_edit()?;
+    blocking(move || {
+        let path = match &b.path {
+            Some(p) => {
+                let p = std::path::Path::new(p.trim());
+                let p: std::path::PathBuf = if p.is_file() { p.parent().unwrap_or(p) } else { p }.components().collect();
+                // The same answer whether it's in no library or in one they can't see.
+                let roots: Vec<(String, i64)> = a.db.read(|c| Ok(c.prepare("SELECT path,library_id FROM roots")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
+                let up = p.components().any(|c| matches!(c, std::path::Component::ParentDir));
+                if up || !roots.iter().any(|(r, l)| p.starts_with(r) && who.sees_library(*l)) { return Err(Problem::field("path", "This isn't in a library").into()); }
+                Some(p)
+            }
+            None => None,
+        };
+        a.db.write(|c| work::add(c, &work::scan(&work::Scan { mode: if path.is_some() { Mode::Path } else { Mode::Full }, path, force: b.force }, 0)?))?;
+        a.work.changed();
+        Ok(StatusCode::ACCEPTED)
+    }).await
+}
+
+// Work -----------------------------------------------------------------------------------------
+
+#[derive(Serialize, ToSchema)]
+struct Jobs { running: Vec<Running>, waiting: Vec<Waiting>, /** At most 100 */ failed: Vec<Failed>, failed_total: i64, paused: bool }
+#[derive(Serialize, ToSchema)]
+struct Running { /** `scan`, `read` or `pictures` */ kind: String, /** The file it is about */ name: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64> }
+#[derive(Serialize, ToSchema)]
+struct Waiting { kind: String, count: i64 }
+#[derive(Serialize, ToSchema)]
+struct Failed { id: i64, kind: String, name: Option<String>, error: String }
+/// The file a job is about, if the person may know of it.
+fn about(c: &Connection, who: &Viewer, kind: &str, item: i64) -> Result<Option<String>> {
+    let file = match kind { "read" => "?1", "pictures" => "(SELECT file_id FROM scenes WHERE id=?1)", _ => return Ok(None) };
+    let x: Option<(String, i64)> = c.prepare_cached(&format!("SELECT f.name,r.library_id FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.id={file}"))?.query_row([item], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    Ok(x.map(|(n, l)| if who.libraries.as_ref().is_none_or(|v| v.contains(&l)) { n } else { "A file in another library".into() }))
+}
+/// What is being done in the background, what waits, and what didn't work
+#[utoipa::path(get, path = "/jobs", tag = "Server", responses((status = 200, body = Jobs)))]
+async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
+    who.must_administer()?;
+    blocking(move || {
+        let mut now: Vec<(i64, work::Now)> = a.work.now.lock().unwrap().iter().map(|(i, n)| (*i, n.clone())).collect();
+        now.sort_by_key(|n| n.0);
+        a.db.read(|c| {
+            let running = now.into_iter().map(|(_, n)| Ok(Running { kind: n.kind.into(), name: about(c, &who.viewer, n.kind, n.item)?, since: n.since, done: n.done })).collect::<Result<_>>()?;
+            let waiting = c.prepare_cached("SELECT kind,count(*) FROM jobs WHERE state='waiting' GROUP BY kind ORDER BY kind DESC")?.query_map([], |r| Ok(Waiting { kind: r.get(0)?, count: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+            let failed: Vec<(i64, String, i64, Option<String>)> = c.prepare_cached("SELECT id,kind,item,error FROM jobs WHERE state='failed' ORDER BY id DESC LIMIT 100")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+            let failed = failed.into_iter().map(|(id, kind, item, error)| Ok(Failed { id, name: about(c, &who.viewer, &kind, item)?, kind, error: error.unwrap_or_default() })).collect::<Result<_>>()?;
+            Ok(Json(Jobs { running, waiting, failed, failed_total: c.query_row("SELECT count(*) FROM jobs WHERE state='failed'", [], |r| r.get(0))?, paused: a.work.settings.lock().unwrap().paused }))
+        })
+    }).await
+}
+/// Try everything again that didn't work
+#[utoipa::path(post, path = "/jobs/retry", tag = "Server", responses((status = 204, description = "It waits for its turn")))]
+async fn retry(State(a): S, who: Who) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || { a.db.write(|c| Ok(c.execute("UPDATE OR IGNORE jobs SET state='waiting',attempts=0,run_after=0,error=NULL WHERE state='failed'", [])?))?; a.work.changed(); Ok(StatusCode::NO_CONTENT) }).await
+}
+/// Forget what didn't work
+#[utoipa::path(delete, path = "/jobs/failed", tag = "Server", responses((status = 204, description = "Forgotten")))]
+async fn forget_failed(State(a): S, who: Who) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || { a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE state='failed'", [])?))?; a.work.changed(); Ok(StatusCode::NO_CONTENT) }).await
+}
+#[derive(Serialize, ToSchema)]
+struct HowMany { scenes: usize }
+/// Make covers, previews and timeline pictures for every scene that lacks some. New files go first
+#[utoipa::path(post, path = "/scenes/make-pictures", tag = "Server", responses((status = 202, body = HowMany)))]
+async fn make_pictures(State(a): S, who: Who) -> R<(StatusCode, Json<HowMany>)> {
+    who.must_administer()?;
+    blocking(move || Ok((StatusCode::ACCEPTED, Json(HowMany { scenes: work::make_missing(&a)? })))).await
+}
+/// Remove scenes whose files are all gone, with their ratings and history
+#[utoipa::path(post, path = "/scenes/forget-missing", tag = "Server", responses((status = 200, body = HowMany)))]
+async fn forget_missing(State(a): S, who: Who) -> R<Json<HowMany>> {
+    who.must_administer()?;
+    blocking(move || {
+        let all: Vec<i64> = a.db.read(|c| Ok(c.prepare("SELECT s.id FROM scenes s WHERE EXISTS(SELECT 1 FROM scene_files WHERE scene_id=s.id) AND NOT EXISTS(SELECT 1 FROM scene_files x JOIN files f ON f.id=x.file_id WHERE x.scene_id=s.id AND f.missing_since IS NULL)")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+        let mine: Vec<i64> = all.into_iter().filter(|s| a.index.can_see(&who.viewer, *s)).collect();
+        Ok(Json(HowMany { scenes: work::forget(&a, &mine)? }))
+    }).await
+}
+
+// Settings and events --------------------------------------------------------------------------
+
+/// The settings of the server
+#[utoipa::path(get, path = "/settings", tag = "Server", responses((status = 200, body = Settings)))]
+async fn settings(State(a): S, who: Who) -> R<Json<Settings>> { who.must_administer()?; Ok(Json(a.work.settings.lock().unwrap().clone())) }
+/// Change settings of the server. Send only what changes
+#[utoipa::path(patch, path = "/settings", tag = "Server", request_body(content = Object, example = json!({"check": "often"})), responses((status = 200, body = Settings)))]
+async fn change_settings(State(a): S, who: Who, Json(b): Json<Value>) -> R<Json<Settings>> {
+    who.must_administer()?;
+    blocking(move || Ok(Json(work::change_settings(&a, b.as_object().expect("Json only lets objects through"))?))).await
+}
+
+/// Tells what changed, as it happens
+///
+/// A stream of server-sent events. `{"library": 12}` is the library's revision: if it is newer than what you show, ask again.
+/// `{"work": true}` says that `GET /jobs` has something new; only administrators get it. The first one tells the current revision.
+#[utoipa::path(get, path = "/events", tag = "Server", responses((status = 200, description = "One event per change, at most about three a second", content_type = "text/event-stream")))]
+async fn events(State(a): S, who: Who) -> Response {
+    let rx = a.work.events.subscribe();
+    let first = futures_util::stream::once({ let r = a.revision.load(Relaxed); async move { json!({"library": r}) } });
+    let rest = futures_util::stream::unfold((rx, a, who), |(mut rx, a, who)| async move {
+        loop {
+            let (mut library, mut work) = (false, false);
+            let mut note = |e: std::result::Result<Event, RecvError>| match e { Ok(Event::Library(_)) => library = true, Ok(Event::Work) => work = true, Err(RecvError::Lagged(_)) => (library, work) = (true, true), Err(RecvError::Closed) => {} };
+            note(rx.recv().await);
+            // Many small changes become one.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            while let Ok(e) = rx.try_recv() { note(Ok(e)); }
+            let mut say = serde_json::Map::new();
+            if library { say.insert("library".into(), a.revision.load(Relaxed).into()); }
+            if work && who.must_administer().is_ok() { say.insert("work".into(), true.into()); }
+            if !say.is_empty() { return Some((Value::from(say), (rx, a, who))); }
+        }
+    });
+    let all = first.chain(rest).map(|v| sse::Event::default().json_data(v));
+    sse::Sse::new(all).keep_alive(sse::KeepAlive::new().interval(Duration::from_secs(25))).into_response()
+}

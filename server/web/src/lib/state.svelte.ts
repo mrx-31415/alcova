@@ -27,10 +27,14 @@ class Shown {
   panel = $state(false); finding = $state(false)
   status = $state<Schemas['Status'] | null>(null); me = $state<Schemas['Me'] | null>(null)
   trouble = $state('')
+  /** Go up when the library, or the work in the background, has something new to show. */
+  revision = $state(0); work = $state(0)
+  #events: EventSource | null = null
   constructor() {
     try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) this.view = { ...blank(), ...v } } catch { /* an old or broken one is no loss */ }
     this.read(); addEventListener('hashchange', () => this.read())
-    on.stranger = () => { this.me = null; if (this.status) this.status.signed_in = false }
+    document.addEventListener('visibilitychange', () => this.listen())
+    on.stranger = () => { this.me = null; this.listen(); if (this.status) this.status.signed_in = false }
   }
   read() { this.path = location.hash.replace(/^#\/?/, '').split('/'); this.panel = false }
   get page() { return ['scene', 'settings', 'setup'].includes(this.path[0]) ? this.path[0] : 'scenes' }
@@ -39,11 +43,25 @@ class Shown {
   /** Shows the scenes with just this. */
   only(c: Omit<Chip, 'not'>) { this.view = blank(); this.view.sets[0].chips = [{ ...c, not: false }]; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0) }
   words(q: string) { this.view = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
+  /** Hears about changes while this page is looked at. A hidden one would use up one of the few connections a browser allows. */
+  listen() {
+    if (!this.me || document.hidden) { this.#events?.close(); this.#events = null; return }
+    if (this.#events && this.#events.readyState !== EventSource.CLOSED) return
+    const e = (this.#events = new EventSource('/api/v1/events'))
+    let wait = 0, newest = 0
+    e.onmessage = m => {
+      const d = JSON.parse(m.data) as { library?: number; work?: boolean }
+      if (d.work) this.work++
+      // While many files are read there is something new all the time; every other second is often enough.
+      if (d.library != null) { newest = d.library; wait ||= window.setTimeout(() => { wait = 0; if (this.revision !== newest) this.revision = newest }, this.revision ? 1500 : 0) }
+    }
+  }
   async enter() {
     try {
       this.trouble = ''
       this.status = await api.get<Schemas['Status']>('/status')
       this.me = this.status.signed_in && !this.status.needs_setup ? await api.get<Schemas['Me']>('/me') : null
+      this.listen()
     } catch (e) { this.trouble = (e as Error).message }
   }
 }

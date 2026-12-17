@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, test } from './base'
+import { expect, test, total } from './base'
 test('a new server is set up with the link it printed, then asks for the password', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Almost there' })).toBeVisible()
@@ -17,4 +17,38 @@ test('a new server is set up with the link it printed, then asks for the passwor
   await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await context.storageState({ path: 'test-results/signed-in.json' })
+})
+
+// Alone, before the others: they count on 150 scenes.
+test('a new folder is read by itself, and shows up without reloading', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), list = await context.newPage(), page = await context.newPage()
+  await list.goto('/'); await expect(total(list)).toHaveText('150')
+  await list.evaluate(() => ((window as any).same = true))
+  await page.goto('/#/settings/libraries')
+  const videos = (await page.locator('.library .path').first().textContent())!, more = videos.replace(/videos$/, 'more')
+  await expect(page.locator('.first-look')).toContainText('If Stash was told to skip some')
+  await page.getByRole('button', { name: 'Add folder' }).click()
+  await page.getByLabel('Folder on the server').fill(more); await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.locator('.folders')).toContainText('deeper')
+  await page.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(page.locator('.library')).toContainText('151 scenes', { timeout: 30_000 })
+  await page.goto('/#/settings/work'); await expect(page.getByText('Nothing to do')).toBeVisible({ timeout: 60_000 })
+  await list.bringToFront(); await expect(total(list)).toHaveText('151', { timeout: 15_000 })
+  expect(await list.evaluate(() => (window as any).same)).toBe(true)
+  await list.locator('#q').fill('fresh start')
+  const card = list.locator('.card').first()
+  await expect(total(list)).toHaveText('1'); await expect(card.locator('img')).toHaveJSProperty('complete', true)
+  await card.hover(); await expect(card.locator('video')).toHaveCount(1)
+  // Pausing, and the other settings, are kept.
+  await page.bringToFront()
+  const pause = page.getByRole('switch', { name: 'Pause' })
+  await pause.click(); await expect(pause).toHaveAttribute('aria-checked', 'true'); await page.reload(); await expect(pause).toHaveAttribute('aria-checked', 'true')
+  await pause.click(); await expect(pause).toHaveAttribute('aria-checked', 'false')
+  // The one scene without its file, then taking the folder away again.
+  await page.goto('/#/settings/libraries')
+  await page.getByLabel('Skip files and folders named').fill('*.part'); await page.getByRole('button', { name: 'Save' }).click(); await expect(page.getByRole('status')).toContainText('Saved')
+  await page.getByRole('button', { name: 'Remove ' + more }).click(); await expect(page.locator('.before-removing')).toContainText('The files stay')
+  await page.getByRole('button', { name: 'Remove 1 scene' }).click()
+  await expect(page.locator('.library')).toContainText('150 scenes')
+  await context.close()
 })

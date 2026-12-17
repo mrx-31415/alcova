@@ -154,6 +154,16 @@ and saved filters.
 Suggested order: move from Stash, design and theme, performers, metadata review and scrapers, setup and
 release.
 
+## Looking for new files
+- **A scan never deletes.** Files that are gone are marked, and a person decides. An empty or missing folder is taken for a disk
+  that is off. When over a fifth of the files (and more than 50) are gone, nothing changes until someone confirms it.
+- **Every five minutes is the default**, as a scan where nothing changed costs a fraction of a second. After a move from Stash it starts
+  as "never": Stash's list of names to skip isn't in its database, and those files would all show up as new.
+- **The same file twice is one scene within a library, and two across libraries.** Otherwise one library would tell about another.
+- **Previews are made ahead**, when a file is new. About 9 seconds of film and 1 MB each.
+- **Playing comes first.** While someone watches, one file at a time is read, with a quarter of the processor.
+- **Videos are read in a separate process**, so a damaged file can't take the server down.
+
 ## Name
 **Alcova** (al-KO-va), Italian for alcove, for now. Vitrine was hard to say and Velvet too crowded. On a
 quick look in December 2026 the name was free on crates.io, npm and PyPI, with `alcova` taken on GitHub

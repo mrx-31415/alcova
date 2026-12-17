@@ -1,6 +1,6 @@
 //! The running server: what it keeps in memory, and starting it.
-use crate::{api, auth, db, index::Index, play, problem::Problem, scenes};
-use anyhow::{Context, Result, ensure};
+use crate::{api, auth, db, index::Index, play, problem::Problem, scenes, work};
+use anyhow::{Context, Result};
 use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue, header};
@@ -48,12 +48,18 @@ pub struct App {
     pub converting: Arc<Semaphore>,
     pub drawing: Arc<Semaphore>,
     pub made: std::sync::OnceLock<std::collections::HashSet<String>>,
+    pub work: work::Work,
 }
 impl App {
     pub fn open(data: &Path, config: Config, set_up_again: bool) -> Result<Arc<Self>> {
         let path = data.join("alcova.db");
-        ensure!(path.exists(), "there is no library in {} yet. Move one from Stash first: alcova move-from-stash", data.display());
+        if !path.exists() {
+            // Everything in here is private, so nobody else on this computer gets to read it.
+            std::fs::create_dir_all(data).with_context(|| format!("making {}", data.display()))?;
+            crate::system::only_for_me(data)?;
+        }
         let db = db::Db::open(&path)?;
+        let work = work::Work::new(&db)?;
         let sign_in: Option<bool> = db.setting("sign_in")?;
         let setup = (sign_in.is_none() || set_up_again).then(auth::secret);
         let index = Index::default();
@@ -61,7 +67,14 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         Ok(Arc::new(Self { data: data.into(), config, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default() }))
+            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work }))
+    }
+    /// Call it after a change to these scenes was saved.
+    pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
+        self.index.changed(&self.db, scenes)?;
+        let r = self.revision.fetch_add(1, Relaxed) + 1;
+        let _ = self.work.events.send(work::Event::Library(r));
+        Ok(())
     }
     pub fn mine_revision(&self, person: i64) -> u64 { self.mine.lock().unwrap().get(&person).copied().unwrap_or(0) }
     pub fn changed_mine(&self, person: i64, scene: i64) -> Result<()> {
@@ -113,6 +126,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         app.helpers.refill();
         let a = app.clone();
         std::thread::spawn(move || scenes::list_made(&a));
+        work::start(&app);
         let at = l.local_addr()?;
         println!("Alcova is ready after {:.1} s on port {}", t.elapsed().as_secs_f32(), at.port());
         if let Some(code) = app.setup.lock().unwrap().as_ref() { println!("Set it up by opening http://{}/#/setup/{code}", if at.ip().is_unspecified() { format!("localhost:{}", at.port()) } else { at.to_string() }); }

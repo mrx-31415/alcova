@@ -69,7 +69,7 @@ pub struct Field { pub field: &'static str, pub label: &'static str, /** `number
 pub fn fields() -> Vec<Field> {
     [("title", "Title", "text", true), ("date", "Release date", "date", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
      ("size", "File size in bytes", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
-     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("id", "Scene", "scenes", false),
+     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
             "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "text list" => vec!["any", "is_null"],
@@ -168,6 +168,17 @@ pub fn list_made(a: &App) {
     let all = ["screenshots", "vtt"].iter().filter_map(|f| std::fs::read_dir(g.join(f)).ok()).flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.ends_with(".mp4") || n.ends_with("_sprite.jpg")).collect();
     let _ = a.made.set(all);
 }
+/// Keeps the words a scene is found by up to date.
+pub const WORDS: &str = "INSERT INTO scenes_fts(rowid,title,performers,studio,path,details) SELECT s.id,coalesce(s.title,''),
+        coalesce((SELECT group_concat(p.name,' ') FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id),''),
+        coalesce((SELECT name FROM studios WHERE id=s.studio_id),''),
+        coalesce((SELECT iif(d.path='','',d.path||'/')||f.name FROM files f JOIN folders d ON d.id=f.folder_id WHERE f.id=s.file_id),''),coalesce(s.details,'') FROM scenes s";
+pub fn words_changed(c: &Connection, scene: i64) -> Result<()> {
+    c.prepare_cached("DELETE FROM scenes_fts WHERE rowid=?1")?.execute([scene])?;
+    c.prepare_cached(&format!("{WORDS} WHERE s.id=?1"))?.execute([scene])?;
+    Ok(())
+}
+
 /// Previews and timeline pictures Stash made earlier, read from where it keeps them.
 fn from_stash(a: &App, hash: &str, folder: &str, end: &str) -> Option<PathBuf> {
     if !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
@@ -177,8 +188,9 @@ fn from_stash(a: &App, hash: &str, folder: &str, end: &str) -> Option<PathBuf> {
     let known = a.made.get().is_some_and(|m| m.contains(&name));
     (known || path.is_file()).then_some(path)
 }
-pub fn preview_file(a: &App, hash: &str) -> Option<PathBuf> { from_stash(a, hash, "screenshots", ".mp4") }
-pub fn sprite_file(a: &App, hash: &str) -> Option<PathBuf> { from_stash(a, hash, "vtt", "_sprite.jpg") }
+fn our_own(a: &App, what: &str, hash: &str, end: &str) -> Option<PathBuf> { if hash.len() < 2 || !hash.is_ascii() { return None; } Some(crate::work::made_file(a, what, hash, end)).filter(|p| p.is_file()) }
+pub fn preview_file(a: &App, hash: &str) -> Option<PathBuf> { our_own(a, "previews", hash, "mp4").or_else(|| from_stash(a, hash, "screenshots", ".mp4")) }
+pub fn sprite_file(a: &App, hash: &str) -> Option<PathBuf> { our_own(a, "sprites", hash, "jpg").or_else(|| from_stash(a, hash, "vtt", "_sprite.jpg")) }
 
 /// Pictures have no owner of their own: someone sees one if they see something that uses it.
 pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {

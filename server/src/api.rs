@@ -18,9 +18,9 @@ use tower_http::services::ServeFile;
 use utoipa::{IntoParams, OpenApi, ToSchema, openapi};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-type S = State<Arc<App>>;
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> R<T> { Ok(tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)??) }
-fn found<T>(v: Option<T>) -> Result<T> { v.ok_or_else(|| Problem::not_found().into()) }
+pub type S = State<Arc<App>>;
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> R<T> { Ok(tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)??) }
+pub fn found<T>(v: Option<T>) -> Result<T> { v.ok_or_else(|| Problem::not_found().into()) }
 
 #[derive(OpenApi)]
 #[openapi(
@@ -46,9 +46,9 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in))
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes())
         .layer(tower_http::compression::CompressionLayer::new());
-    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites));
+    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();
     finish(&mut api);
     (router, api)
@@ -137,7 +137,7 @@ fn with_cookie(c: Option<String>) -> Response {
     if let Some(c) = c.and_then(|c| HeaderValue::from_str(&c).ok()) { r.headers_mut().insert(header::SET_COOKIE, c); }
     r
 }
-fn named(n: &str) -> R<String> { let n = n.trim(); if n.is_empty() || n.chars().count() > 60 { Err(Problem::field("name", "A name has 1 to 60 characters")) } else { Ok(n.into()) } }
+pub fn named(n: &str) -> R<String> { let n = n.trim(); if n.is_empty() || n.chars().count() > 60 { Err(Problem::field("name", "A name has 1 to 60 characters")) } else { Ok(n.into()) } }
 fn strong(p: &str) -> R<()> { if p.chars().count() < 8 || p.len() > 1000 { Err(Problem::field("password", "A password has at least 8 characters")) } else { Ok(()) } }
 
 #[derive(Deserialize, ToSchema)]

@@ -84,9 +84,24 @@ test('SFW mode covers pictures and words', async ({ page }) => {
   expect(await blur('.card .pic img')).toContain('blur')
 })
 
+test('a folder on the server can be found and chosen', async ({ page }) => {
+  await open(page); await page.goto('/#/settings/libraries')
+  await expect(page.locator('.library')).toContainText('150 scenes')
+  const path = (await page.locator('.library .path').first().textContent())!, above = path.slice(0, path.lastIndexOf('/'))
+  await page.getByRole('button', { name: 'Add folder' }).click()
+  await page.getByLabel('Folder on the server').fill(above); await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await page.locator('.folders').getByRole('button', { name: 'videos', exact: true }).click()
+  await expect(page.getByLabel('Folder on the server')).toHaveValue(path)
+  await noSideScroll(page)
+  await page.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(page.getByRole('alert')).toContainText('in a library already')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('.folders')).toHaveCount(0)
+})
+
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2')).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'work', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()

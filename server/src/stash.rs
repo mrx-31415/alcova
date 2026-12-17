@@ -101,7 +101,7 @@ pub fn look(o: &Options) -> Result<Look> {
 /// Moves everything into `data`, which must not have a database yet.
 pub fn run(o: &Options, data: &Path, say: &(dyn Fn(String) + Sync)) -> Result<Report> {
     let dest = data.join("alcova.db");
-    ensure!(!dest.exists(), "{} already exists. The move fills an empty Alcova", dest.display());
+    ensure!(!dest.exists(), "{} already exists, and the move needs an Alcova without a library. Give it another folder with --data, or remove that file if there is nothing in it yet", dest.display());
     look(o)?;
     std::fs::create_dir_all(data.join("archive"))?;
     // Work from a complete copy, so a running Stash can't change things halfway.
@@ -261,10 +261,8 @@ fn statements() -> String {
         }
     }
     for x in ["performers", "tags"] { s += &format!("INSERT INTO main.sources SELECT DISTINCT 'scene',scene_id,'{x}','stash',unixepoch() FROM main.scene_{x};"); }
-    s + "INSERT INTO main.scenes_fts(rowid,title,performers,studio,path,details) SELECT s.id,coalesce(s.title,''),
-        coalesce((SELECT group_concat(p.name,' ') FROM main.scene_performers x JOIN main.performers p ON p.id=x.performer_id WHERE x.scene_id=s.id),''),
-        coalesce((SELECT name FROM main.studios WHERE id=s.studio_id),''),
-        coalesce((SELECT iif(d.path='','',d.path||'/')||f.name FROM main.files f JOIN main.folders d ON d.id=f.folder_id WHERE f.id=s.file_id),''),coalesce(s.details,'') FROM main.scenes s;"
+    // The folders of a moved library are only looked through once someone has seen what to skip.
+    s + "INSERT INTO main.server_settings VALUES('check','\"never\"');" + crate::scenes::WORDS + ";"
 }
 
 fn saved_filters(c: &Connection) -> Result<Vec<String>> {

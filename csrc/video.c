@@ -1,9 +1,13 @@
 // A small reader over libav: open a file once, then jump around in it and take scaled pictures.
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/avstring.h>
 #include <libavutil/display.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
+#include <math.h>
 #include <string.h>
 
 typedef struct Video {
@@ -15,6 +19,8 @@ typedef struct Video {
     SwsContext *sws[2];
     int draining;
     int64_t want; // frames before this timestamp are not needed
+    AVFrame *upright;
+    int quarters; // how often to turn the picture clockwise by 90 degrees
 } Video;
 
 void video_close(Video *v) {
@@ -22,6 +28,7 @@ void video_close(Video *v) {
     sws_free_context(&v->sws[0]);
     sws_free_context(&v->sws[1]);
     av_frame_free(&v->frame);
+    av_frame_free(&v->upright);
     av_packet_free(&v->pkt);
     avcodec_free_context(&v->dec);
     avformat_close_input(&v->fmt);
@@ -56,6 +63,39 @@ int video_open(const char *path, Video **out, int *width, int *height, int *rota
 fail:
     video_close(v);
     return r;
+}
+
+// Some cameras store the picture lying down and note how to turn it. From here on it is given upright, as ffmpeg does.
+int video_turn(Video *v, int *width, int *height) {
+    const AVPacketSideData *m = av_packet_side_data_get(v->st->codecpar->coded_side_data, v->st->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+    double by = m ? -av_display_rotation_get((const int32_t *)m->data) : 0;
+    if (isnan(by)) by = 0;
+    v->quarters = (int)lround(by / 90) & 3;
+    if (v->quarters && !(v->upright = av_frame_alloc())) return AVERROR(ENOMEM);
+    *width = v->quarters & 1 ? v->dec->height : v->dec->width;
+    *height = v->quarters & 1 ? v->dec->width : v->dec->height;
+    return 0;
+}
+
+static int turn(Video *v) {
+    AVFrame *f = v->frame, *u = v->upright;
+    const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(f->format);
+    int odd = v->quarters & 1, r;
+    if (!d || d->flags & (AV_PIX_FMT_FLAG_HWACCEL | AV_PIX_FMT_FLAG_BITSTREAM | AV_PIX_FMT_FLAG_PAL) || (odd && d->log2_chroma_w != d->log2_chroma_h)) return AVERROR(ENOSYS);
+    av_frame_unref(u);
+    u->format = f->format; u->width = odd ? f->height : f->width; u->height = odd ? f->width : f->height;
+    if ((r = av_frame_get_buffer(u, 0)) < 0 || (r = av_frame_copy_props(u, f)) < 0) return r;
+    for (int p = 0; p < av_pix_fmt_count_planes(f->format); p++) {
+        int step = 1, chroma = p == 1 || p == 2;
+        for (int c = 0; c < d->nb_components; c++) if (d->comp[c].plane == p) step = d->comp[c].step;
+        int w = chroma ? AV_CEIL_RSHIFT(u->width, d->log2_chroma_w) : u->width, h = chroma ? AV_CEIL_RSHIFT(u->height, d->log2_chroma_h) : u->height;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int sx = v->quarters == 1 ? y : v->quarters == 2 ? w - 1 - x : h - 1 - y, sy = v->quarters == 1 ? w - 1 - x : v->quarters == 2 ? h - 1 - y : x;
+                memcpy(u->data[p] + y * (ptrdiff_t)u->linesize[p] + x * step, f->data[p] + sy * (ptrdiff_t)f->linesize[p] + sx * step, step);
+            }
+    }
+    return 0;
 }
 
 // Decodes the next picture at or after v->want into v->frame.
@@ -106,6 +146,24 @@ int video_at(Video *v, int64_t us, int keyframes_only) {
     return video_next(v, keyframes_only);
 }
 
+// Reads on to `us` without jumping, for files that can't. Past the end the last picture stays.
+int video_on(Video *v, int64_t us) {
+    if (v->fmt->start_time != AV_NOPTS_VALUE) us += v->fmt->start_time;
+    v->want = av_rescale_q(us, AV_TIME_BASE_Q, v->st->time_base);
+    if (v->frame->data[0] && v->frame->best_effort_timestamp >= v->want) return 0;
+    for (;;) {
+        // The decoder empties the frame before it knows whether there is another one.
+        AVFrame *last = av_frame_clone(v->frame);
+        int64_t want = v->want;
+        v->want = INT64_MIN;
+        int r = video_next(v, 0);
+        v->want = want;
+        if (r == AVERROR_EOF && last && last->data[0]) { av_frame_free(&v->frame); v->frame = last; return 0; }
+        av_frame_free(&last);
+        if (r < 0 || v->frame->best_effort_timestamp == AV_NOPTS_VALUE || v->frame->best_effort_timestamp >= v->want) return r;
+    }
+}
+
 // Seconds from the start of the file.
 double video_time(Video *v) {
     double t = v->frame->best_effort_timestamp * av_q2d(v->st->time_base);
@@ -120,6 +178,11 @@ int video_colorspace(Video *v) { return v->frame->colorspace; }
 int video_scale(Video *v, int yuv, int width, int height, uint8_t *out) {
     AVFrame *f = v->frame;
     if (f->width != v->dec->width || f->height != v->dec->height) return AVERROR_INPUT_CHANGED;
+    if (v->quarters) {
+        int t = turn(v);
+        if (t < 0) return t;
+        f = v->upright;
+    }
     enum AVPixelFormat to = yuv ? AV_PIX_FMT_YUV420P : AV_PIX_FMT_BGR24;
     SwsContext *s = v->sws[yuv];
     if (s && (s->src_w != f->width || s->src_h != f->height || s->src_format != f->format)) return AVERROR_INPUT_CHANGED;
@@ -149,3 +212,101 @@ int video_scale(Video *v, int yuv, int width, int height, uint8_t *out) {
 }
 
 void video_error(int code, char *buf, size_t n) { av_strerror(code, buf, n); }
+
+typedef struct About { double duration, fps; int64_t bit_rate; int width, height; char container[64], video[32], audio[32]; } About;
+
+// What is in a file, without decoding any of it.
+int video_about(const char *path, About *a) {
+    AVFormatContext *fmt = NULL;
+    av_log_set_level(AV_LOG_FATAL);
+    memset(a, 0, sizeof *a);
+    int r = avformat_open_input(&fmt, path, NULL, NULL);
+    if (r < 0) return r;
+    if ((r = avformat_find_stream_info(fmt, NULL)) < 0) goto done;
+    int vi = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0), ai = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, vi, NULL, 0);
+    // A song with a picture of its album isn't a video.
+    if (vi < 0 || fmt->streams[vi]->disposition & AV_DISPOSITION_ATTACHED_PIC) { r = AVERROR_STREAM_NOT_FOUND; goto done; }
+    AVStream *st = fmt->streams[vi];
+    const AVPacketSideData *m = av_packet_side_data_get(st->codecpar->coded_side_data, st->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+    double by = m ? av_display_rotation_get((const int32_t *)m->data) : 0;
+    int odd = !isnan(by) && (int)lround(by / 90) & 1;
+    a->width = odd ? st->codecpar->height : st->codecpar->width;
+    a->height = odd ? st->codecpar->width : st->codecpar->height;
+    a->duration = fmt->duration == AV_NOPTS_VALUE ? 0 : fmt->duration / (double)AV_TIME_BASE;
+    a->fps = st->avg_frame_rate.den ? av_q2d(st->avg_frame_rate) : 0;
+    a->bit_rate = fmt->bit_rate;
+    av_strlcpy(a->container, fmt->iformat->name, sizeof a->container);
+    av_strlcpy(a->video, avcodec_get_name(st->codecpar->codec_id), sizeof a->video);
+    if (ai >= 0) av_strlcpy(a->audio, avcodec_get_name(fmt->streams[ai]->codecpar->codec_id), sizeof a->audio);
+    r = 0;
+done:
+    avformat_close_input(&fmt);
+    return r;
+}
+
+// Writes a small silent MP4 from planar 4:2:0 pictures.
+typedef struct Clip { AVFormatContext *fmt; AVCodecContext *enc; AVStream *st; AVFrame *f; AVPacket *p; int64_t n; } Clip;
+
+void clip_close(Clip *c) {
+    if (!c) return;
+    if (c->fmt) avio_closep(&c->fmt->pb);
+    avformat_free_context(c->fmt);
+    avcodec_free_context(&c->enc);
+    av_frame_free(&c->f);
+    av_packet_free(&c->p);
+    av_free(c);
+}
+int clip_open(const char *path, int width, int height, double fps, int colorspace, Clip **out) {
+    Clip *c = av_mallocz(sizeof *c);
+    const AVCodec *x264 = avcodec_find_encoder_by_name("libx264");
+    AVDictionary *o = NULL;
+    int r = AVERROR(ENOMEM);
+    if (!c) return r;
+    if (!x264) { r = AVERROR_ENCODER_NOT_FOUND; goto fail; }
+    if (avformat_alloc_output_context2(&c->fmt, NULL, "mp4", path) < 0 || !(c->st = avformat_new_stream(c->fmt, NULL)) || !(c->enc = avcodec_alloc_context3(x264)) || !(c->f = av_frame_alloc()) || !(c->p = av_packet_alloc())) goto fail;
+    AVRational rate = av_d2q(fps, 100000);
+    c->enc->width = c->f->width = width; c->enc->height = c->f->height = height;
+    c->enc->pix_fmt = c->f->format = AV_PIX_FMT_YUV420P;
+    c->enc->framerate = rate; c->enc->time_base = av_inv_q(rate);
+    c->enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    if (colorspace == AVCOL_SPC_BT709) { c->enc->colorspace = AVCOL_SPC_BT709; c->enc->color_primaries = AVCOL_PRI_BT709; c->enc->color_trc = AVCOL_TRC_BT709; }
+    av_dict_set(&o, "preset", "fast", 0);
+    av_dict_set(&o, "crf", "21", 0);
+    r = avcodec_open2(c->enc, x264, &o);
+    av_dict_free(&o);
+    if (r < 0 || (r = avcodec_parameters_from_context(c->st->codecpar, c->enc)) < 0 || (r = av_frame_get_buffer(c->f, 0)) < 0) goto fail;
+    c->st->time_base = c->enc->time_base;
+    c->st->avg_frame_rate = rate;
+    if ((r = avio_open(&c->fmt->pb, path, AVIO_FLAG_WRITE)) < 0) goto fail;
+    av_dict_set(&o, "movflags", "+faststart", 0);
+    r = avformat_write_header(c->fmt, &o);
+    av_dict_free(&o);
+    if (r < 0) goto fail;
+    *out = c;
+    return 0;
+fail:
+    clip_close(c);
+    return r;
+}
+static int clip_send(Clip *c, AVFrame *f) {
+    int r = avcodec_send_frame(c->enc, f);
+    while (r >= 0 && (r = avcodec_receive_packet(c->enc, c->p)) >= 0) {
+        c->p->duration = 1;
+        av_packet_rescale_ts(c->p, c->enc->time_base, c->st->time_base);
+        c->p->stream_index = 0;
+        r = av_interleaved_write_frame(c->fmt, c->p);
+    }
+    return r == AVERROR(EAGAIN) || r == AVERROR_EOF ? 0 : r;
+}
+int clip_put(Clip *c, const uint8_t *yuv) {
+    uint8_t *from[4];
+    int lines[4], r;
+    if ((r = av_frame_make_writable(c->f)) < 0 || (r = av_image_fill_arrays(from, lines, yuv, AV_PIX_FMT_YUV420P, c->f->width, c->f->height, 1)) < 0) return r;
+    av_image_copy(c->f->data, c->f->linesize, (const uint8_t **)from, lines, AV_PIX_FMT_YUV420P, c->f->width, c->f->height);
+    c->f->pts = c->n++;
+    return clip_send(c, c->f);
+}
+int clip_finish(Clip *c) {
+    int r = clip_send(c, NULL);
+    return r < 0 ? r : av_write_trailer(c->fmt);
+}

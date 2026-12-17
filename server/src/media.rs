@@ -1,0 +1,364 @@
+//! Looking at a video file: what is in it, and the pictures made from it. It happens in a helper process, so a file that
+//! crashes or hangs the decoder can't take the server with it. The helper gets one question and answers line by line.
+use crate::{phash, system};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use image::RgbImage;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::ffi::{CStr, c_char, c_int};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+pub const VIDEO: [&str; 18] = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "asf", "mpg", "mpeg", "m2ts", "mts", "ts", "flv", "ogv", "3gp", "rm", "rmvb"];
+pub const SPRITES: usize = 81;
+const CLIPS: usize = 12;
+const CLIP_SECONDS: f64 = 0.75;
+const PREVIEW_WIDTH: u32 = 640;
+const COVER_WIDTH: u32 = 1440;
+
+// The libraries -------------------------------------------------------------------------------
+
+#[repr(C)]
+struct RawVideo { _p: [u8; 0] }
+#[repr(C)]
+struct RawClip { _p: [u8; 0] }
+#[repr(C)]
+struct RawAbout { duration: f64, fps: f64, bit_rate: i64, width: c_int, height: c_int, container: [c_char; 64], video: [c_char; 32], audio: [c_char; 32] }
+unsafe extern "C" {
+    fn video_open(path: *const c_char, out: *mut *mut RawVideo, w: *mut c_int, h: *mut c_int, rotated: *mut c_int) -> c_int;
+    fn video_turn(v: *mut RawVideo, w: *mut c_int, h: *mut c_int) -> c_int;
+    fn video_close(v: *mut RawVideo);
+    fn video_at(v: *mut RawVideo, us: i64, keyframes_only: c_int) -> c_int;
+    fn video_on(v: *mut RawVideo, us: i64) -> c_int;
+    fn video_next(v: *mut RawVideo, keyframes_only: c_int) -> c_int;
+    fn video_time(v: *mut RawVideo) -> f64;
+    fn video_fps(v: *mut RawVideo) -> f64;
+    fn video_colorspace(v: *mut RawVideo) -> c_int;
+    fn video_scale(v: *mut RawVideo, yuv: c_int, w: c_int, h: c_int, out: *mut u8) -> c_int;
+    fn video_error(code: c_int, buf: *mut c_char, n: usize);
+    fn video_about(path: *const c_char, out: *mut RawAbout) -> c_int;
+    fn clip_open(path: *const c_char, w: c_int, h: c_int, fps: f64, colorspace: c_int, out: *mut *mut RawClip) -> c_int;
+    fn clip_put(c: *mut RawClip, yuv: *const u8) -> c_int;
+    fn clip_finish(c: *mut RawClip) -> c_int;
+    fn clip_close(c: *mut RawClip);
+}
+fn check(code: c_int) -> Result<()> {
+    if code >= 0 { return Ok(()); }
+    let mut buf = [0 as c_char; 128];
+    unsafe { video_error(code, buf.as_mut_ptr(), buf.len()); }
+    match text(&buf).unwrap_or_default().as_str() {
+        "Invalid data found when processing input" | "End of file" => bail!("it is damaged, or not a video"),
+        "Stream not found" => bail!("there is no video in it"),
+        m => bail!("{m}"),
+    }
+}
+fn text(b: &[c_char]) -> Option<String> { Some(unsafe { CStr::from_ptr(b.as_ptr()) }.to_string_lossy().into_owned()).filter(|s| !s.is_empty()) }
+
+struct Video { raw: *mut RawVideo, width: u32, height: u32, jumps: bool }
+impl Video {
+    /// `jumps` is false for files whose index is missing or wrong: those are read from the start.
+    fn open(path: &Path, jumps: bool) -> Result<Self> {
+        let p = system::c_path(path)?;
+        let (mut raw, mut w, mut h, mut turned) = (std::ptr::null_mut(), 0, 0, 0);
+        check(unsafe { video_open(p.as_ptr(), &mut raw, &mut w, &mut h, &mut turned) })?;
+        let mut v = Self { raw, width: 0, height: 0, jumps };
+        check(unsafe { video_turn(raw, &mut w, &mut h) })?;
+        ensure!(w > 0 && h > 0, "the video has no size");
+        (v.width, v.height) = (w as u32, h as u32);
+        Ok(v)
+    }
+    fn at(&mut self, t: f64, keyframe: bool) -> Result<()> {
+        let us = (t * 1e6) as i64;
+        check(unsafe { if self.jumps { video_at(self.raw, us, keyframe as c_int) } else { video_on(self.raw, us) } }).with_context(|| format!("picture at {t:.1} s"))
+    }
+    fn rgb(&mut self, w: u32, h: u32) -> Result<RgbImage> {
+        let mut b = vec![0; (w * h * 3) as usize];
+        check(unsafe { video_scale(self.raw, 0, w as c_int, h as c_int, b.as_mut_ptr()) })?;
+        for p in b.chunks_exact_mut(3) { p.swap(0, 2); }
+        Ok(RgbImage::from_raw(w, h, b).unwrap())
+    }
+    /// The other side of a picture scaled to `to`, kept even like ffmpeg's `scale=to:-2`.
+    fn other(to: u32, side: u32, other: u32) -> u32 { (((to as u64 * other as u64 + side as u64) / (side as u64 * 2)) * 2).max(2) as u32 }
+}
+impl Drop for Video { fn drop(&mut self) { unsafe { video_close(self.raw) } } }
+
+struct Part { frames: Vec<u8>, height: u32, fps: f64, colorspace: c_int }
+/// Continues from the picture just decoded and collects the next seconds at a constant frame rate.
+fn part(v: &mut Video, seconds: f64) -> Result<Part> {
+    let fps = match unsafe { video_fps(v.raw) } { f if f.is_finite() && f >= 1.0 => if f > 31.0 { if f / 2.0 <= 31.0 { f / 2.0 } else { 30.0 } } else { f }, _ => 30.0 };
+    let height = Video::other(PREVIEW_WIDTH, v.width, v.height);
+    let (size, count) = ((PREVIEW_WIDTH * height * 3 / 2) as usize, (seconds * fps).round().max(1.0) as usize);
+    let colorspace = unsafe { video_colorspace(v.raw) };
+    let mut frames = vec![0; size * count];
+    let start = unsafe { video_time(v.raw) };
+    let mut shown = 0;
+    while shown < count {
+        let due = (((unsafe { video_time(v.raw) } - start) * fps + 0.5).floor().max(0.0) as usize + 1).min(count);
+        if due > shown {
+            check(unsafe { video_scale(v.raw, 1, PREVIEW_WIDTH as c_int, height as c_int, frames[(due - 1) * size..].as_mut_ptr()) })?;
+            // Where the source skipped a beat, hold the new picture.
+            for i in shown..due - 1 { frames.copy_within((due - 1) * size..due * size, i * size); }
+            shown = due;
+        }
+        if shown < count && unsafe { video_next(v.raw, 0) } < 0 {
+            for i in shown..count { frames.copy_within((shown - 1) * size..shown * size, i * size); }
+            shown = count;
+        }
+    }
+    Ok(Part { frames, height, fps, colorspace })
+}
+struct Writer(*mut RawClip);
+impl Drop for Writer { fn drop(&mut self) { unsafe { clip_close(self.0) } } }
+/// Writes the parts in order, as they become available.
+fn write_preview(parts: mpsc::Receiver<(usize, Part)>, count: usize, dest: &Path) -> Result<()> {
+    let part_name = dest.with_extension("part");
+    let path = system::c_path(&part_name)?;
+    let (mut waiting, mut next, mut out) = (std::collections::HashMap::new(), 0, None);
+    for (i, p) in parts {
+        waiting.insert(i, p);
+        while let Some(p) = waiting.remove(&next) {
+            if out.is_none() {
+                let mut raw = std::ptr::null_mut();
+                check(unsafe { clip_open(path.as_ptr(), PREVIEW_WIDTH as c_int, p.height as c_int, p.fps, p.colorspace, &mut raw) }).context("starting the preview")?;
+                out = Some(Writer(raw));
+            }
+            let Some(Writer(raw)) = out else { unreachable!() };
+            for f in p.frames.chunks_exact((PREVIEW_WIDTH * p.height * 3 / 2) as usize) { check(unsafe { clip_put(raw, f.as_ptr()) })?; }
+            next += 1;
+        }
+    }
+    ensure!(next == count, "only {next} of {count} parts of the preview could be read");
+    if let Some(w) = out { check(unsafe { clip_finish(w.0) }).context("finishing the preview")?; }
+    Ok(std::fs::rename(part_name, dest)?)
+}
+
+// The helper ----------------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Debug)]
+pub enum Question { About { path: PathBuf }, Pictures(Wanted) }
+/// Where to put what. Anything left out isn't made.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Wanted { pub path: PathBuf, pub duration: f64, pub threads: usize, pub phash: bool, pub sprites: Option<PathBuf>, pub preview: Option<PathBuf>, pub cover: Option<PathBuf> }
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq)]
+pub struct About { pub duration: Option<f64>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64>, pub width: i64, pub height: i64, pub container: String, pub video: String, pub audio: Option<String>, pub oshash: Option<String> }
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub enum Made { Phash(String), Sprites, Preview, Cover { width: u32, height: u32 } }
+
+pub fn helper() -> Result<()> {
+    system::step_back();
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    // The server keeps this open as long as it lives, so if it's gone nobody waits for an answer.
+    std::thread::spawn(|| { let _ = std::io::stdin().read_to_end(&mut vec![]); std::process::exit(1) });
+    let say = |v: String| -> Result<()> { let mut o = std::io::stdout().lock(); writeln!(o, "{v}")?; Ok(o.flush()?) };
+    match serde_json::from_str(&line)? {
+        Question::About { path } => say(serde_json::to_string(&about(&path)?)?),
+        Question::Pictures(w) => pictures(&w, &|m| say(serde_json::to_string(&m)?)),
+    }
+}
+
+/// Asks a helper, and gives each answer as it comes. An error is what the helper said last.
+pub fn ask<T: DeserializeOwned>(q: &Question, limit: Duration, mut each: impl FnMut(T) -> Result<()>) -> Result<()> {
+    let mut child = command()?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("starting a helper")?;
+    let (mut to, out, mut err) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || for l in BufReader::new(out).lines().map_while(Result::ok) { if tx.send(l).is_err() { return; } });
+    let errors = std::thread::spawn(move || { let mut b = vec![]; let _ = err.read_to_end(&mut b); String::from_utf8_lossy(&b).trim().to_string() });
+    let sent = writeln!(to, "{}", serde_json::to_string(q)?);
+    let began = Instant::now();
+    let result = loop {
+        match rx.recv_timeout(limit.saturating_sub(began.elapsed())) {
+            Ok(line) if cfg!(test) && !line.starts_with(['{', '"']) => {}
+            Ok(line) => if let Err(e) = serde_json::from_str(&line).map_err(Into::into).and_then(&mut each) { break Err(e) },
+            Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
+            Err(_) => break Err(anyhow!("it took longer than {} seconds", limit.as_secs())),
+        }
+    };
+    if result.is_err() { let _ = child.kill(); }
+    let status = child.wait()?;
+    result?;
+    let said = errors.join().unwrap_or_default();
+    ensure!(status.success(), "{}", said.strip_prefix("Error: ").filter(|s| !s.is_empty()).unwrap_or("the file crashed the decoder").lines().next().unwrap_or_default());
+    Ok(sent?)
+}
+#[cfg(not(test))]
+fn command() -> Result<Command> { let mut c = Command::new(std::env::current_exe()?); c.arg("look"); Ok(c) }
+/// Tests run inside a program of their own, where one of the tests plays the helper.
+#[cfg(test)]
+fn command() -> Result<Command> { let mut c = Command::new(std::env::current_exe()?); c.args(["tests::the_helper", "--exact", "--ignored", "--nocapture", "-q"]); Ok(c) }
+
+fn about(path: &Path) -> Result<About> {
+    let p = system::c_path(path)?;
+    let mut a: RawAbout = unsafe { std::mem::zeroed() };
+    check(unsafe { video_about(p.as_ptr(), &mut a) })?;
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let container = match text(&a.container).unwrap_or_default().split(',').next().unwrap_or("") { "mov" => "mp4".into(), "matroska" if ext == "webm" => ext, c => c.into() };
+    Ok(About {
+        duration: (a.duration > 0.0).then(|| (a.duration * 100.0).round() / 100.0), frame_rate: (a.fps > 0.0).then_some(a.fps), bit_rate: (a.bit_rate > 0).then_some(a.bit_rate),
+        width: a.width as i64, height: a.height as i64, container, video: text(&a.video).unwrap_or_default(), audio: text(&a.audio), oshash: oshash(path).ok(),
+    })
+}
+
+/// OpenSubtitles' hash, which shared databases know files by: the size plus the first and last 64 KiB.
+pub fn oshash(path: &Path) -> Result<String> {
+    use std::io::{Seek, SeekFrom};
+    const N: usize = 65536;
+    let mut f = std::fs::File::open(path)?;
+    let size = f.metadata()?.len();
+    ensure!(size >= N as u64, "too small to hash");
+    let mut buf = vec![0u8; N * 2];
+    f.read_exact(&mut buf[..N])?;
+    f.seek(SeekFrom::End(-(N as i64)))?;
+    f.read_exact(&mut buf[N..])?;
+    Ok(format!("{:016x}", buf.chunks_exact(8).fold(size, |a, b| a.wrapping_add(u64::from_le_bytes(b.try_into().unwrap())))))
+}
+
+/// One pass over the file for everything: one reader per thread, which share the jumping around.
+fn pictures(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
+    ensure!(w.duration > 0.0, "its length isn't known");
+    let first = match pass(w, true, say) { Ok(()) => return Ok(()), Err(e) => e };
+    // Some files can't be jumped around in. Reading them from the start is slow, and gives everything but the preview.
+    let slow = Wanted { threads: 1, preview: None, ..w.clone() };
+    pass(&slow, false, say).map_err(|_| first)
+}
+fn pass(w: &Wanted, jumps: bool, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
+    #[derive(Clone, Copy)]
+    enum Task { Exact(usize), Key(usize) }
+    let times = phash::times(w.duration);
+    let sprite_at = |i: usize| i as f64 * w.duration / SPRITES as f64;
+    // A video too short for twelve parts is shown as it is.
+    let (clips, seconds) = if w.duration < CLIPS as f64 * CLIP_SECONDS { (1, w.duration) } else { (CLIPS, CLIP_SECONDS) };
+    let mut tasks: Vec<Task> = vec![];
+    // The exact pictures come first: finding out what a scene is depends on them, and every other one starts a part of the preview.
+    if w.phash || w.preview.is_some() || w.cover.is_some() { tasks.extend((0..phash::FRAMES).map(Task::Exact)); }
+    if w.sprites.is_some() { tasks.extend((0..SPRITES).map(Task::Key)); }
+    let at = |t: &Task| match *t { Task::Exact(i) => times[i], Task::Key(i) => sprite_at(i) };
+    if !jumps { tasks.sort_by(|a, b| at(a).total_cmp(&at(b))); }
+    let next = AtomicUsize::new(0);
+    let failed: Mutex<Option<anyhow::Error>> = Mutex::new(None);
+    let sheets: [Mutex<Vec<Option<RgbImage>>>; 2] = [Mutex::new(vec![None; phash::FRAMES]), Mutex::new(vec![None; SPRITES])];
+    let put = |which: usize, i: usize, p: RgbImage| { let mut s = sheets[which].lock().unwrap(); s[i] = Some(p); s.iter().all(Option::is_some).then(|| s.iter().flatten().cloned().collect::<Vec<_>>()) };
+    let (tx, rx) = mpsc::channel();
+    std::thread::scope(|s| -> Result<()> {
+        let writer = w.preview.as_ref().map(|dest| s.spawn(move || { write_preview(rx, clips, dest)?; say(Made::Preview) }));
+        for _ in 0..w.threads.max(1) {
+            let (tx, next, failed, tasks, times, put) = (tx.clone(), &next, &failed, &tasks, &times, &put);
+            s.spawn(move || {
+                let work = || -> Result<()> {
+                    let mut v = Video::open(&w.path, jumps)?;
+                    while let Some(task) = tasks.get(next.fetch_add(1, Relaxed)).filter(|_| failed.lock().unwrap().is_none()) {
+                        match *task {
+                            Task::Exact(i) => {
+                                v.at(times[i], false)?;
+                                let small = v.rgb(160, Video::other(160, v.width, v.height))?;
+                                if let Some(all) = put(0, i, small) {
+                                    if w.phash { say(Made::Phash(format!("{:016x}", phash::hash(&phash::sheet(&all, 5)))))?; }
+                                    if let Some(dest) = &w.cover { cover(w, jumps, times[best(&all)], dest, say)?; }
+                                }
+                                if w.preview.is_some() && clips > 1 && i % 2 == 0 && i / 2 < clips { let _ = tx.send((i / 2, part(&mut v, seconds)?)); }
+                                if w.preview.is_some() && clips == 1 && i == 0 { v.at(0.0, false)?; let _ = tx.send((0, part(&mut v, seconds)?)); }
+                            }
+                            Task::Key(i) => {
+                                v.at(sprite_at(i), true)?;
+                                let (pw, ph) = if v.height > v.width { (Video::other(160, v.height, v.width), 160) } else { (160, Video::other(160, v.width, v.height)) };
+                                let small = v.rgb(pw, ph)?;
+                                if let Some(all) = put(1, i, small) { save_jpeg(&phash::sheet(&all, 9), w.sprites.as_ref().unwrap(), 80)?; say(Made::Sprites)?; }
+                            }
+                        }
+                    }
+                    Ok(())
+                };
+                if let Err(e) = work() { failed.lock().unwrap().get_or_insert(e); }
+            });
+        }
+        drop(tx);
+        let written = writer.map_or(Ok(()), |t| t.join().map_err(|_| anyhow!("writing the preview failed"))?);
+        match failed.lock().unwrap().take() { Some(e) => Err(e), None => written }
+    })
+}
+/// Which of the pictures says most: not black, not a fade, not blurred, and not from the very start or end.
+fn best(all: &[RgbImage]) -> usize {
+    let score = |p: &RgbImage| {
+        let (w, l) = (p.width() as usize, p.pixels().map(|p| 0.299 * p[0] as f64 + 0.587 * p[1] as f64 + 0.114 * p[2] as f64).collect::<Vec<_>>());
+        let mean = l.iter().sum::<f64>() / l.len() as f64;
+        let spread = (l.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / l.len() as f64).sqrt();
+        let detail = l.chunks_exact(w).flat_map(|r| r.windows(2)).map(|x| (x[0] - x[1]).abs()).sum::<f64>() / l.len() as f64;
+        // Very dark and very bright pictures lose.
+        spread.min(60.0) * (detail + 1.0).ln() * (1.0 - ((mean - 115.0) / 140.0).powi(2)).max(0.05)
+    };
+    (2..all.len() * 2 / 3).max_by(|a, b| score(&all[*a]).total_cmp(&score(&all[*b]))).unwrap_or(0)
+}
+fn cover(w: &Wanted, jumps: bool, t: f64, dest: &Path, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
+    let mut v = Video::open(&w.path, jumps)?;
+    v.at(t, false)?;
+    let width = v.width.min(COVER_WIDTH) & !1;
+    let p = v.rgb(width.max(2), Video::other(width.max(2), v.width, v.height))?;
+    save_jpeg(&p, dest, 90)?;
+    say(Made::Cover { width: p.width(), height: p.height() })
+}
+fn save_jpeg(img: &RgbImage, dest: &Path, quality: u8) -> Result<()> {
+    let mut buf = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(img)?;
+    let part = dest.with_extension("part");
+    std::fs::write(&part, buf)?;
+    Ok(std::fs::rename(part, dest)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::ffmpeg;
+
+    /// The phash must come out the same as from ffmpeg's own pictures, or shared databases won't know the file.
+    /// Also when the picture lies on its side.
+    #[test]
+    fn the_same_pictures_as_ffmpeg_also_when_turned() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("v.mp4");
+        ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=1280x718:r=25:d=40,noise=alls=12:allf=t:all_seed=1", "-c:v", "libx264", "-preset", "veryfast", "-g", "120", "-bf", "3", "-pix_fmt", "yuv420p", f.to_str().unwrap()]);
+        for turn in [0, 90, 180, 270] {
+            let g = t.path().join(format!("{turn}.mp4"));
+            ffmpeg(&["-display_rotation", &turn.to_string(), "-i", f.to_str().unwrap(), "-c", "copy", g.to_str().unwrap()]);
+            let mut v = Video::open(&g, true).unwrap();
+            assert_eq!((v.width, v.height), if turn % 180 == 0 { (1280, 718) } else { (718, 1280) });
+            let h = Video::other(160, v.width, v.height);
+            for at in phash::times(40.0).into_iter().step_by(if turn == 0 { 1 } else { 6 }) {
+                let out = Command::new("ffmpeg").args(["-v", "error", "-ss", &at.to_string(), "-i"]).arg(&g).args(["-frames:v", "1", "-vf", "scale=160:-2", "-c:v", "bmp", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+                let want = image::load_from_memory_with_format(&out, image::ImageFormat::Bmp).unwrap().to_rgb8();
+                v.at(at, false).unwrap();
+                assert!(v.rgb(160, h).unwrap() == want, "turned {turn}, at {at}");
+            }
+            let a = about(&g).unwrap();
+            assert_eq!((a.width as u32, a.height as u32, a.duration, a.video.as_str(), a.audio, a.container.as_str()), (v.width, v.height, Some(40.0), "h264", None, "mp4"));
+        }
+    }
+
+    /// Reading from the start finds the same pictures as jumping, and past the end there is still one.
+    #[test]
+    fn files_that_cannot_jump() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("v.mkv");
+        ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=10:d=12", "-c:v", "libx264", "-bf", "2", f.to_str().unwrap()]);
+        let (mut a, mut b) = (Video::open(&f, true).unwrap(), Video::open(&f, false).unwrap());
+        for at in phash::times(12.0) { a.at(at, false).unwrap(); b.at(at, false).unwrap(); assert!(a.rgb(160, 90).unwrap() == b.rgb(160, 90).unwrap(), "at {at}"); }
+        b.at(99.0, false).unwrap();
+        assert_eq!(b.rgb(160, 90).unwrap().dimensions(), (160, 90));
+        // A length that is far too long makes jumping fail, so it falls back, without a preview.
+        let w = Wanted { path: f, duration: 500.0, threads: 2, phash: true, sprites: Some(t.path().join("s.jpg")), preview: Some(t.path().join("p.mp4")), cover: Some(t.path().join("c.jpg")) };
+        let made = Mutex::new(vec![]);
+        pictures(&w, &|m| { made.lock().unwrap().push(m); Ok(()) }).unwrap();
+        assert!(t.path().join("s.jpg").exists() && t.path().join("c.jpg").exists() && !t.path().join("p.mp4").exists(), "{made:?}");
+    }
+
+    #[test]
+    fn a_cover_is_neither_black_nor_empty() {
+        let plain = |c: u8| RgbImage::from_pixel(160, 90, image::Rgb([c; 3]));
+        let mut all = vec![plain(0); 25];
+        (all[3], all[5]) = (plain(255), plain(120));
+        all[7] = RgbImage::from_fn(160, 90, |x, y| image::Rgb([(x * 3 % 200) as u8, (y * 2) as u8, 90]));
+        assert_eq!(best(&all), 7);
+    }
+}

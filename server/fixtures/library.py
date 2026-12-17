@@ -5,7 +5,7 @@ program,out=os.path.abspath(sys.argv[1]),os.path.abspath(sys.argv[2]); here=os.p
 if os.path.exists(out):
     assert os.path.exists(out+'/made-up'),f'{out} exists and is not a made-up library'
     shutil.rmtree(out)
-for d in('videos/new','blobs','generated/screenshots','generated/vtt'): os.makedirs(f'{out}/{d}')
+for d in('videos/new','more/deeper','blobs','generated/screenshots','generated/vtt'): os.makedirs(f'{out}/{d}')
 open(out+'/made-up','w').close()
 def ff(*a): subprocess.run(['ffmpeg','-v','error','-y',*a],check=True,stdin=subprocess.DEVNULL)
 SOUND=['-f','lavfi','-i','sine=frequency=330:duration=24']
@@ -13,6 +13,7 @@ def video(name,*codec,size='640x360'): ff('-f','lavfi','-i',f'testsrc2=size={siz
 H=['-c:v','libx264','-preset','veryfast','-g','48','-pix_fmt','yuv420p']
 # One that plays as it is, one in another container with sound few browsers know, and one nothing plays.
 video('plain.mp4',*H,'-c:a','aac','-movflags','+faststart'); video('sound.mkv',*H,'-c:a','ac3'); video('old.wmv','-c:v','wmv2','-b:v','900k','-c:a','wmav2')
+os.link(out+'/plain.mp4',out+'/more/deeper/Fresh start.mp4') # in no library yet
 KINDS=[('plain.mp4','h264','aac','mp4'),('sound.mkv','h264','ac3','matroska'),('old.wmv','wmv2','wmav2','asf')]
 ff('-i',out+'/plain.mp4','-an','-t','4','-vf','scale=320:-2',out+'/preview.mp4'); ff('-i',out+'/plain.mp4','-vf','fps=81/24,scale=160:90,tile=9x9','-frames:v','1',out+'/sprite.jpg')
 def picture(n,w,h):

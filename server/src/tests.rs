@@ -8,6 +8,16 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tower::ServiceExt;
 
+/// Plays the helper process when a test needs one: see media.rs.
+#[test]
+#[ignore = "started by other tests"]
+fn the_helper() {
+    println!();
+    if let Err(e) = crate::media::helper() { eprintln!("Error: {e:#}"); std::process::exit(1); }
+    std::process::exit(0);
+}
+pub fn ffmpeg(args: &[&str]) { assert!(std::process::Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).stdin(std::process::Stdio::null()).status().unwrap().success(), "{args:?}"); }
+
 const PIC: [&str; 2] = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"];
 
 /// Two libraries, the second only for person 1. Everything that is only in there is called "hidden".
@@ -123,6 +133,23 @@ fn the_index_agrees_with_sql_for_two_people() {
     for round in 0..1500 {
         let person = 1 + round % 2;
         let who = Viewer { person, libraries: (person == 2).then(|| vec![1]) };
+        if round % 25 == 5 {
+            // Scenes that change and new ones, read again in place.
+            let s = r.random_range(1..300);
+            let new: i64 = a.db.write(|c| {
+                c.execute("UPDATE scenes SET title=?2,date=?3,studio_id=?4 WHERE id=?1", params![s, format!("Ab{round}"), "2012-03-04", r.random_range(1..11)])?;
+                c.execute("DELETE FROM scene_tags WHERE scene_id=?1", [s])?;
+                c.execute("INSERT INTO scene_tags VALUES(?1,?2)", [s, r.random_range(1..11)])?;
+                c.execute("INSERT OR IGNORE INTO scene_performers VALUES(?1,?2)", [s, r.random_range(1..11)])?;
+                c.execute("INSERT INTO files(folder_id,name,size,mtime_ns,added_at,duration) VALUES(?1,?2,9,0,0,30)", params![r.random_range(1..3), format!("new{round}.mp4")])?;
+                c.execute("INSERT INTO scenes(created_at,updated_at,file_id) VALUES(0,0,?1)", [c.last_insert_rowid()])?;
+                let new = c.last_insert_rowid();
+                c.execute("INSERT INTO scene_tags VALUES(?1,3)", [new])?;
+                Ok(new)
+            }).unwrap();
+            a.library_changed(&[new, s]).unwrap();
+        }
+        if round % 500 == 499 { let s = 301 + round as i64 / 100; assert_eq!(a.db.write(|c| Ok(c.execute("DELETE FROM scenes WHERE id=?1", [s])?)).unwrap(), 1); a.library_changed(&[s]).unwrap(); }
         if round % 10 == 0 {
             let s = r.random_range(1..300);
             a.db.write(|c| { c.execute("INSERT INTO ratings VALUES(?1,'scene',?2,?3) ON CONFLICT DO UPDATE SET rating=excluded.rating", [person, s, r.random_range(1..100)])?; c.execute("INSERT INTO history(person_id,scene_id,what,at) VALUES(?1,?2,'play',50)", [person, s])?; Ok(()) }).unwrap();
@@ -224,7 +251,7 @@ fn text_services_ages_and_what_is_missing() {
     let t = tempfile::tempdir().unwrap();
     library(t.path(), 120);
     let c = Connection::open(t.path().join("alcova.db")).unwrap();
-    c.execute_batch("UPDATE scenes SET details='A Long day' WHERE id%7=0; UPDATE scenes SET title='Ab1' WHERE id%13=0; UPDATE scenes SET cover=NULL WHERE id%11=0;
+    c.execute_batch("UPDATE scenes SET details='A Long day' WHERE id%7=0; UPDATE scenes SET title='Ab1' WHERE id%13=0; UPDATE scenes SET cover=NULL WHERE id%11=0; UPDATE files SET missing_since=5 WHERE id%17=0;
         INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,iif(id%2,'https://one.example','https://two.example'),'x'||id FROM scenes WHERE id%3=0;").unwrap();
     drop(c);
     let a = App::open(t.path(), serve::Config::default(), false).unwrap();
@@ -233,7 +260,7 @@ fn text_services_ages_and_what_is_missing() {
     let aged = |w: &str| format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id AND {year} {w})");
     let table = [
         (json!({"field": "title", "op": "eq", "value": "AB1"}), "lower(s.title)='ab1'".into()), (json!({"field": "path", "op": "contains", "value": "1X.MP4"}), "f.name LIKE '%1x.mp4'".into()),
-        (json!({"field": "details", "op": "contains", "value": "long"}), "s.details LIKE '%long%'".into()), (json!({"field": "details", "op": "is_null"}), "s.details IS NULL".into()), (json!({"field": "cover", "op": "is_null"}), "s.cover IS NULL".into()), (json!({"field": "title", "op": "is_null"}), "s.title IS NULL".into()),
+        (json!({"field": "details", "op": "contains", "value": "long"}), "s.details LIKE '%long%'".into()), (json!({"field": "details", "op": "is_null"}), "s.details IS NULL".into()), (json!({"field": "cover", "op": "is_null"}), "s.cover IS NULL".into()), (json!({"field": "title", "op": "is_null"}), "s.title IS NULL".into()), (json!({"field": "file", "op": "is_null"}), "f.missing_since IS NOT NULL".into()),
         (json!({"field": "services", "op": "any", "value": ["https://one.example"]}), "s.id%6=3".into()), (json!({"field": "services", "op": "is_null"}), "s.id%3>0".into()), (json!({"field": "id", "op": "any", "value": [3, 4, 999]}), "s.id IN (3,4)".into()),
         (json!({"field": "age_at_scene", "op": "lt", "value": 24}), aged("<24")), (json!({"field": "age_at_scene", "op": "between", "value": [22, 25]}), aged("BETWEEN 22 AND 25")), (json!({"performer": {"age": ["", "24"], "cup": [null, null]}}), aged("<=24")),
     ];
@@ -258,14 +285,14 @@ fn text_services_ages_and_what_is_missing() {
 
 // Requests --------------------------------------------------------------------------------------
 
-struct Client<'a> { app: &'a Arc<App>, cookie: Option<String>, key: Option<String> }
-struct Answer { status: StatusCode, cookie: Option<String>, body: Vec<u8> }
+pub struct Client<'a> { pub app: &'a Arc<App>, pub cookie: Option<String>, pub key: Option<String> }
+pub struct Answer { pub status: StatusCode, pub cookie: Option<String>, pub body: Vec<u8> }
 impl Answer {
-    fn json(&self) -> Value { serde_json::from_slice(&self.body).unwrap_or(Value::Null) }
-    fn code(&self) -> String { self.json()["error"]["code"].as_str().unwrap_or("").into() }
+    pub fn json(&self) -> Value { serde_json::from_slice(&self.body).unwrap_or(Value::Null) }
+    pub fn code(&self) -> String { self.json()["error"]["code"].as_str().unwrap_or("").into() }
 }
 impl Client<'_> {
-    fn new(app: &Arc<App>) -> Client<'_> { Client { app, cookie: None, key: None } }
+    pub fn new(app: &Arc<App>) -> Client<'_> { Client { app, cookie: None, key: None } }
     async fn raw(&self, method: &str, path: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Answer {
         let mut r = Request::builder().method(method).uri(path);
         if !headers.iter().any(|h| h.0 == "host") { r = r.header("host", "localhost:8600"); }
@@ -275,9 +302,11 @@ impl Client<'_> {
         let b = body.map_or(Body::empty(), |b| Body::from(b.to_string()));
         let x = serve::router(self.app.clone()).oneshot(r.header("content-type", "application/json").body(b).unwrap()).await.unwrap();
         let cookie = x.headers().get("set-cookie").map(|c| c.to_str().unwrap().split(';').next().unwrap().to_string());
+        // This one never ends, so its first event has to do.
+        if path.ends_with("/events") && x.status().is_success() { return Answer { status: x.status(), cookie, body: futures_util::StreamExt::next(&mut x.into_body().into_data_stream()).await.unwrap().unwrap().to_vec() }; }
         Answer { status: x.status(), cookie, body: to_bytes(x.into_body(), 1 << 24).await.unwrap_or_default().to_vec() }
     }
-    async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> Answer { self.raw(method, &format!("/api/v1{path}"), body, &[]).await }
+    pub async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> Answer { self.raw(method, &format!("/api/v1{path}"), body, &[]).await }
     async fn signed_in<'a>(app: &'a Arc<App>, name: &str) -> Client<'a> {
         let mut c = Client::new(app);
         let r = c.ask("POST", "/sessions", Some(json!({"name": name, "password": "password 1"}))).await;
@@ -298,6 +327,9 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
+    ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
+    ("get", "/server/folders", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
+    ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
 ];
 fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
     let fill = |s: &str| s.replace('S', &scene.to_string()).replace('P', PIC[(scene % 5 == 0) as usize]).replace('X', if scene % 5 == 0 { "11" } else { "1" });

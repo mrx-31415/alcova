@@ -39,6 +39,18 @@ try:
         streams = {x['codec_name']: int(x['nb_read_frames']) for x in json.loads(seen.stdout)['streams']}
         # 24 seconds of 24 pictures, and of sound in pieces of 1024.
         assert not seen.stderr.strip() and abs(streams['h264'] - 576) <= 2 and streams['aac'] > 950, (scene, streams, seen.stderr[-500:])
+    # A folder with a new video: found, read, and given pictures, all without an ffmpeg beside it.
+    library = json.loads(ask('/api/v1/libraries'))[0]['id']
+    ask(f'/api/v1/libraries/{library}/folders', {'path': os.path.join(lib, 'more')})
+    for i in range(240):
+        new = json.loads(ask('/api/v1/scenes/query', {'q': 'fresh start'}))['items']
+        if new and new[0]['cover'] and new[0]['has_preview']: break
+        time.sleep(.5)
+    else: sys.exit(f"the new video didn't get its pictures: {new} {ask('/api/v1/jobs')}")
+    one = os.path.join(folder, 'preview.mp4')
+    with open(one, 'wb') as f: f.write(ask(f"/api/v1/scenes/{new[0]['id']}/preview"))
+    long = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', one], capture_output=True, text=True, check=True).stdout)
+    assert abs(long - 9) < .5 and ask(f"/api/v1/scenes/{new[0]['id']}/sprites")[:2] == b'\xff\xd8', long
     t = time.time()
     server.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGTERM)
     code = server.wait(10)
