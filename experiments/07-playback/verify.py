@@ -19,7 +19,7 @@ for k,l in S.items():
     for f in l:
         s=round(f['dur']*.5)
         for cv in ((True,False) if f['v'] in('h264','hevc') else (False,)):
-            p=subprocess.Popen(['target/release/alcova','play'],stdin=subprocess.PIPE,stdout=subprocess.PIPE); p.stdin.write((json.dumps(dict(path=f['path'],start=s,copy_video=cv,copy_audio=f['a']=='aac'))+'\n').encode()); p.stdin.close()
+            p=subprocess.Popen(['target/release/alcova-prototype','play'],stdin=subprocess.PIPE,stdout=subprocess.PIPE); p.stdin.write((json.dumps(dict(path=f['path'],start=s,copy_video=cv,copy_audio=f['a']=='aac'))+'\n').encode()); p.stdin.close()
             b=p.stdout.read(12_000_000 if 'K' in k else 3_000_000); p.kill(); p.wait(); open('data/play/o.mp4','wb').write(whole(b))
             e=subprocess.run(['ffmpeg','-v','error','-i','data/play/o.mp4','-f','null','-'],capture_output=True,text=True).stderr.splitlines()
             def q(a): return [float(x.split(',')[0]) for x in subprocess.run(['ffprobe','-v','error','-select_streams',a,'-show_entries','packet=pts_time','-of','csv=p=0','data/play/o.mp4'],capture_output=True,text=True).stdout.split() if x.split(',')[0] not in('','N/A')] or [float('nan')]

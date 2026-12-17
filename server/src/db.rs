@@ -1,0 +1,90 @@
+//! The database file: opening it, and bringing it up to date. Changes to the tables are numbered steps that run at
+//! start-up, after a copy of the old file was made.
+use anyhow::{Context, Result, ensure};
+use rusqlite::{Connection, OpenFlags};
+use std::path::{Path, PathBuf};
+
+const STEPS: &[&str] = &[include_str!("../migrations/001.sql")];
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+/// Runs the steps this database hasn't had, each completely or not at all.
+pub fn upgrade(c: &mut Connection, path: Option<&Path>) -> Result<()> {
+    let have: usize = c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?.try_into()?;
+    ensure!(have <= STEPS.len(), "this database was made by a newer Alcova (step {have}, this one knows {})", STEPS.len());
+    if have == STEPS.len() {
+        return Ok(());
+    }
+    if let (Some(path), true) = (path, have > 0) {
+        copy(c, &path.with_extension(format!("before-step-{}.db", have + 1)))?;
+    }
+    for (i, step) in STEPS.iter().enumerate().skip(have) {
+        let tx = c.transaction()?;
+        tx.execute_batch(step).with_context(|| format!("database step {}", i + 1))?;
+        tx.pragma_update(None, "user_version", i as i64 + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// A complete copy of an open database, also while others use it. It only gets its name once it's finished.
+pub fn copy(c: &Connection, to: &Path) -> Result<()> {
+    let part = PathBuf::from(format!("{}.part", to.display()));
+    let _ = std::fs::remove_file(&part);
+    let mut out = Connection::open(&part)?;
+    rusqlite::backup::Backup::new(c, &mut out)?.run_to_completion(2000, std::time::Duration::ZERO, None)?;
+    // A copy of a database in WAL mode would otherwise need two more files beside it.
+    out.execute_batch("PRAGMA journal_mode=DELETE")?;
+    out.close().map_err(|(_, e)| e)?;
+    std::fs::rename(&part, to)?;
+    Ok(())
+}
+
+/// Opens somebody else's database without any way to change it.
+pub fn read_only(path: &Path) -> Result<Connection> {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).with_context(|| format!("opening {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_run_once_and_newer_files_are_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("a.db");
+        let mut c = Connection::open(&p).unwrap();
+        upgrade(&mut c, Some(&p)).unwrap();
+        c.execute("INSERT INTO tags(id,name,created_at,updated_at) VALUES(1,'x',0,0)", []).unwrap();
+        upgrade(&mut c, Some(&p)).unwrap();
+        assert_eq!(c.query_row("SELECT count(*) FROM tags", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        copy(&c, &t.path().join("b.db")).unwrap();
+        assert_eq!(read_only(&t.path().join("b.db")).unwrap().query_row("SELECT name FROM tags", [], |r| r.get::<_, String>(0)).unwrap(), "x");
+        c.pragma_update(None, "user_version", 99).unwrap();
+        assert!(upgrade(&mut c, Some(&p)).is_err());
+    }
+
+    /// Rows by kind have no foreign key, so every table with a `kind` has to be cleared by the triggers.
+    #[test]
+    fn removing_something_leaves_nothing_behind() {
+        let mut c = Connection::open_in_memory().unwrap();
+        upgrade(&mut c, None).unwrap();
+        c.execute_batch("PRAGMA foreign_keys=ON; INSERT INTO people(id,name,role,created_at) VALUES(1,'a','admin',0)").unwrap();
+        let tables: Vec<String> = c.prepare("SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) i WHERE m.type='table' AND i.name='item' AND m.name<>'changes'").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        assert!(tables.len() >= 8, "{tables:?}");
+        for (kind, table) in [("scene", "scenes"), ("performer", "performers"), ("studio", "studios"), ("tag", "tags")] {
+            let name = if kind == "scene" { "title" } else { "name" };
+            c.execute_batch(&format!(
+                "INSERT INTO {table}(id,{name},created_at,updated_at) VALUES(7,'n',0,0);
+                 INSERT INTO aliases VALUES('{kind}',7,'x'); INSERT INTO links VALUES('{kind}',7,0,'u'); INSERT INTO external_ids VALUES('{kind}',7,'s','i',0);
+                 INSERT INTO custom_fields VALUES('{kind}',7,'f',1); INSERT INTO sources VALUES('{kind}',7,'f','s',0); INSERT INTO ratings VALUES(1,'{kind}',7,50);
+                 INSERT INTO favorites VALUES(1,'{kind}',7); INSERT INTO matches(kind,item,service,external_id,score,data,at) VALUES('{kind}',7,'s','i',1,'{{}}',0);
+                 DELETE FROM {table} WHERE id=7;")).unwrap();
+            for t in &tables {
+                assert_eq!(c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{t} keeps rows of a {kind}");
+            }
+        }
+    }
+}

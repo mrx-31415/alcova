@@ -1,0 +1,78 @@
+mod db;
+mod filters;
+mod measure;
+mod stash;
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "alcova", version, about = "A fast home for your video library")]
+struct Args {
+    /// Where Alcova keeps its own files
+    #[arg(long, global = true, default_value = "data/v1")]
+    data: PathBuf,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Moves everything from Stash, which is only read. Without --start it only looks
+    MoveFromStash {
+        /// Stash's database, stash-go.sqlite
+        database: PathBuf,
+        /// Stash's blobs folder
+        #[arg(long)]
+        pictures: Option<PathBuf>,
+        /// A folder that has another name here: /data=/mnt/videos
+        #[arg(long, value_parser = pair)]
+        map: Vec<(String, String)>,
+        /// Leave tags behind whose description has this text
+        #[arg(long)]
+        leave_tags: Vec<String>,
+        /// Who gets the ratings, favourites and history
+        #[arg(long, default_value = "Owner")]
+        owner: String,
+        #[arg(long)]
+        start: bool,
+    },
+}
+
+fn pair(s: &str) -> Result<(String, String), String> {
+    let (a, b) = s.split_once('=').ok_or("use /name/in/stash=/name/here")?;
+    Ok((a.trim_end_matches('/').into(), b.trim_end_matches('/').into()))
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    match args.command {
+        Command::MoveFromStash { database, pictures, map, leave_tags, owner, start } => {
+            let o = stash::Options { database, pictures, map, leave: leave_tags, owner };
+            let l = stash::look(&o)?;
+            println!("In Stash:");
+            for (what, n) in &l.counts { println!("  {n:>8} {what}"); }
+            for f in &l.folders { println!("Folder {}: {} of {} files tried are in {}", f.in_stash, f.found, f.tried, f.here); }
+            for (who, n) in &l.plugin_tags {
+                let stays = o.leave.iter().any(|t| who.to_lowercase().contains(&t.to_lowercase()));
+                println!("{n} tags were made by {who}: {}", if stays { "left behind".into() } else { format!("moved, unless you add --leave-tags \"{who}\"") });
+            }
+            for w in &l.warnings { println!("Note: {w}"); }
+            if !start {
+                println!("Nothing was changed. Add --start to move.");
+                return Ok(());
+            }
+            // Everything in here is private, so nobody else on this computer gets to read it.
+            std::fs::create_dir_all(&args.data).with_context(|| format!("making {}", args.data.display()))?;
+            std::fs::set_permissions(&args.data, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+            let t = std::time::Instant::now();
+            let r = stash::run(&o, &args.data, &|s| println!("{s}"))?;
+            println!("Moved in {:.1} s. {} comparisons with Stash, no differences.", t.elapsed().as_secs_f32(), r.checks);
+            for (what, n) in &r.moved { println!("  {n:>8} {}", what.replace('_', " ")); }
+            for (what, v) in r.left_behind.iter().filter(|x| !x.1.is_empty()) { println!("Left behind, {what}: {}", v.len()); }
+            if !r.archived.is_empty() { println!("No place for these yet, so they stay in {}: {}", r.archive, r.archived.iter().map(|(t, n)| format!("{t} ({n})")).collect::<Vec<_>>().join(", ")); }
+        }
+    }
+    Ok(())
+}

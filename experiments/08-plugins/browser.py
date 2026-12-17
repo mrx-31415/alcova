@@ -3,7 +3,7 @@ import json,subprocess,time,urllib.request,os
 from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import sync_playwright
 P=8595; D='data/plug'; U=f'http://127.0.0.1:{P}'
-srv=subprocess.Popen(['target/release/alcova','--data',D,'serve','--listen',f'127.0.0.1:{P}'],stdout=subprocess.PIPE,stderr=open(D+'/srv.log','w'),text=True); srv.stdout.readline(); T=open(D+'/token').read().strip()
+srv=subprocess.Popen(['target/release/alcova-prototype','--data',D,'serve','--listen',f'127.0.0.1:{P}'],stdout=subprocess.PIPE,stderr=open(D+'/srv.log','w'),text=True); srv.stdout.readline(); T=open(D+'/token').read().strip()
 def rq(p,b=None,raw=False):
     r=urllib.request.Request(U+(p if raw else '/api/v1'+p),None if b is None else json.dumps(b).encode(),{'authorization':'Bearer '+T,'content-type':'application/json'})
     with urllib.request.urlopen(r,timeout=90) as x: d=x.read(); return d if raw else (json.loads(d) if d else None)

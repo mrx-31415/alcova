@@ -1,7 +1,7 @@
 """The same for our own streamer."""
 import json,subprocess,time,statistics as st,sys
 sys.argv=['x']; exec(open('experiments/07-playback/stash_settings.py').read().split("f0=lambda")[0].split("X='-c:v")[0])
-B='target/release/alcova'
+B='target/release/alcova-prototype'
 def ready():
     p=subprocess.Popen([B,'play'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE); time.sleep(.12); return p
 def ours(f,s,cv,ca=False,x=None,th=4,h=0):

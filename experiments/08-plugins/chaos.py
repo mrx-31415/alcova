@@ -1,7 +1,7 @@
 """Eleven kinds of misbehaviour, with the grid's response time measured throughout."""
 import json,subprocess,time,urllib.request,threading,statistics as st,os,sys
 P=8595; D='data/plug'
-srv=subprocess.Popen(['target/release/alcova','--data',D,'serve','--listen',f'127.0.0.1:{P}'],stdout=subprocess.PIPE,stderr=open(D+'/srv.log','w'),text=True); srv.stdout.readline(); T=open(D+'/token').read().strip()
+srv=subprocess.Popen(['target/release/alcova-prototype','--data',D,'serve','--listen',f'127.0.0.1:{P}'],stdout=subprocess.PIPE,stderr=open(D+'/srv.log','w'),text=True); srv.stdout.readline(); T=open(D+'/token').read().strip()
 def rq(p,b=None,t=60):
     r=urllib.request.Request(f'http://127.0.0.1:{P}/api/v1{p}',None if b is None else json.dumps(b).encode(),{'authorization':'Bearer '+T,'content-type':'application/json'})
     try:

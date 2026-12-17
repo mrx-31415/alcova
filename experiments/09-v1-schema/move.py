@@ -3,7 +3,7 @@ import sqlite3,sys,time,re,os
 SRC=sys.argv[1] if len(sys.argv)>1 else 'data/stash-source.sqlite'; OUT='data/v1-test.db'
 for x in ('','-wal','-shm'):
     if os.path.exists(OUT+x): os.remove(OUT+x)
-t0=time.time(); c=sqlite3.connect(OUT,uri=True); c.execute('pragma journal_mode=off'); c.execute('pragma synchronous=off'); c.executescript(open('docs/v1/schema.sql').read())
+t0=time.time(); c=sqlite3.connect(OUT,uri=True); c.execute('pragma journal_mode=off'); c.execute('pragma synchronous=off'); c.executescript(open('server/migrations/001.sql').read())
 c.execute('attach ? as s',(f'file:{SRC}?mode=ro',)); one=lambda q,*a:c.execute(q,a).fetchone()[0]
 def partial(d,p): return None if not d else d[:{0:10,1:7,2:4}.get(p or 0,10)]
 def size(m):

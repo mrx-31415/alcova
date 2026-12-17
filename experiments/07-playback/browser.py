@@ -2,7 +2,7 @@
 import base64,json,os,subprocess,sys,time,urllib.request,sqlite3,statistics as st
 R=os.path.abspath('data/play/ff'); os.makedirs(R,exist_ok=True); PORT=8597
 S=json.load(open('data/play/samples.json')); c=sqlite3.connect('file:data/library.db?mode=ro',uri=True)
-srv=subprocess.Popen(['target/release/alcova','serve','--listen',f'127.0.0.1:{PORT}'],stdout=subprocess.PIPE,stderr=open(R+'/srv.log','w'),text=True)
+srv=subprocess.Popen(['target/release/alcova-prototype','serve','--listen',f'127.0.0.1:{PORT}'],stdout=subprocess.PIPE,stderr=open(R+'/srv.log','w'),text=True)
 gd=subprocess.Popen(['geckodriver','--port','4556','--profile-root',R],stdout=open(R+'/gd.log','w'),stderr=subprocess.STDOUT)
 for _ in range(120):
     try: urllib.request.urlopen('http://127.0.0.1:4556/status',timeout=2); urllib.request.urlopen(f'http://127.0.0.1:{PORT}/',timeout=2); break

@@ -1,6 +1,6 @@
 # Version 1: the database
 
-The tables are in [`schema.sql`](schema.sql). A complete Stash library (24,371 scenes) was moved into them
+The tables are in [`server/migrations/`](../../server/migrations). A complete Stash library (24,371 scenes) was moved into them
 as a check: every count matched, no reference was broken, and it took about 2 seconds
 ([`move.py`](../../experiments/09-v1-schema/move.py)).
 
@@ -46,14 +46,21 @@ as a check: every count matched, no reference was broken, and it took about 2 se
 2. It fills an empty Alcova. Ids stay the same, which keeps the move simple and checkable.
 3. Ratings, favourites, history, progress and filters go to the person doing the move. Values that came
    from Stash get the source `stash`: lookups don't replace them, since nobody can tell which were typed.
-4. Covers and photos are copied, and previews are reused where they exist.
-5. Tags that a plugin only used to label measurements are left behind. The move lists them first and asks.
-6. It ends with a report that compares counts, like the check above.
+4. Covers and photos are copied and checked against their hash. Reusing Stash's previews isn't built yet.
+5. Tags that a plugin only used to label measurements are left behind. The move lists them first;
+   `--leave-tags` says which ones stay.
+6. It compares every copied value with Stash, both ways, before the new database gets its name. If anything
+   differs there is no new database, only a list of what differs.
 7. **A complete copy of Stash's database stays in `archive/`.** Groups, images and galleries have no tables
    yet. When they do, they can be brought over from there, even if Stash is long gone. Pictures used by
    groups are copied already.
 
-Saved filters have to be translated. Ones that can't be are listed in the report and kept as they were.
+Saved filters are translated (`server/src/filters.rs`). One that can't be translated completely isn't translated at
+all: it is listed in the report and stays in the archive.
+
+The code is `server/src/stash.rs`. One list of fields is used both to copy and to compare, so a mistake in the list
+itself would go unnoticed; `server/checks/move.py` has its own rules for that reason. Run it after changing the list.
+Links without an address are skipped, and other names that only differ in capitals become one.
 
 ## Open
 - Images and galleries are left out on purpose until someone designs their pages.

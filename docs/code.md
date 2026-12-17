@@ -13,8 +13,8 @@ dense and lacks much a product needs. Start version 1 from the design and take p
 | `src/play.rs`, `csrc/stream.c`, `web/src/stream.ts` | Least-work playback | Keep; add hardware, phones from Apple |
 | `src/stashbox.rs` | StashDB lookup and careful applying | Keep the rules; support several, add review |
 | `src/plugins.rs`, `sdk/`, `examples/plugins/` | Plugin host and four plugins | Keep the shape; add sandbox, schedules, versions |
-| `src/import.rs` | Copies a Stash database | Rewrite to copy everything |
-| `src/db.rs` | Schema | Redesign, with migrations |
+| `src/import.rs` | Copies a Stash database | Done: `server/src/stash.rs` |
+| `src/db.rs` | Schema | Done: `server/src/db.rs`, `server/migrations/` |
 | `src/api.rs` | HTTP API, one shared token | Redesign: described API, real sign-in |
 | `web/` | Grid, filters, bulk edits, panels | Rebuild on a proper design; keep the grid's approach |
 | `extension/` | Scrapers by clicking | Keep `core.js`; connect it to the server |

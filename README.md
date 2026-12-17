@@ -1,7 +1,11 @@
 # Alcova
 
-Prototype of a modern Stash replacement: Rust server, HTTP API, SQLite, Svelte UI.
+A modern Stash replacement: Rust server, HTTP API, SQLite, Svelte UI.
 It never writes to the media library or to Stash's folders.
+
+Version 1 is being built in `server/` and makes the program `alcova`. Everything else here is the finished prototype
+(`alcova-prototype`) and the design (`experiments/10-look`), which keep working until version 1 has replaced them.
+The tag `prototype-and-design` is the state before version 1 began.
 
 - [What the tests showed](docs/findings.md)
 - [Decisions, and what version 1 contains](docs/decisions.md)
@@ -9,13 +13,26 @@ It never writes to the media library or to Stash's folders.
 - [A tour of the code, and what to keep](docs/code.md)
 - [The test scripts](experiments/README.md)
 
-## Run
+## Version 1
+
+So far it can move a complete library from Stash. Without `--start` it only looks and changes nothing:
+
+```sh
+cargo build --release --workspace
+target/release/alcova --data data/v1 move-from-stash stash-go.sqlite --pictures /path/to/blobs --map /data=/mnt/videos
+```
+
+Add `--leave-tags "Some Plugin"` to leave a plugin's tags behind, and `--start` to move.
+`python3 server/checks/move.py stash-go.sqlite data/v1 "Some Plugin"` then compares the result with Stash again, with
+separately written rules. `cargo test --workspace` runs the tests.
+
+## Run the prototype
 
 ```sh
 scripts/ffmpeg-dev.sh   # fetches ffmpeg 8 headers; skip if the libav*-dev packages are installed
 (cd web && npm ci && npm run build) && cargo build --release
-target/release/alcova import copy-of-stash-go.sqlite   # once; needs data/config.toml
-target/release/alcova serve                            # prints a link with the access token
+target/release/alcova-prototype import copy-of-stash-go.sqlite   # once; needs data/config.toml
+target/release/alcova-prototype serve                            # prints a link with the access token
 ```
 
 `data/` holds `config.toml` (see `Config` in `src/main.rs`), the database, the token and the thumbnails.
@@ -41,7 +58,7 @@ target/release/alcova serve                            # prints a link with the 
   looked up by file hash at once, and again by phash if that found nothing. Only a single certain match is applied, only empty
   fields are filled, and `scene_sources` records where each value came from. Unclear matches are kept as `unsure`.
   `performer_genders = ["FEMALE"]` limits which performers are added.
-- `alcova --data DIR ingest FILE...` processes files as if they had just arrived and prints timings. Use a throwaway DIR.
+- `alcova-prototype --data DIR ingest FILE...` processes files as if they had just arrived and prints timings. Use a throwaway DIR.
 
 ## Not here yet
 

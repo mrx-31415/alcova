@@ -7,7 +7,7 @@ shutil.copy(S+'/clean.db',I+'/library.db')
 for d in ('thumbs','sprites','previews','covers'): shutil.rmtree(f'{I}/{d}',ignore_errors=True)
 for f in F:
     fd=os.open(os.environ['MEDIA']+f['rel'],os.O_RDONLY); os.posix_fadvise(fd,0,0,os.POSIX_FADV_DONTNEED); os.close(fd)
-c0=os.times(); r=subprocess.run(['target/release/alcova','--data',I,'ingest',*[f['rel'] for f in F]],stdout=subprocess.PIPE,stderr=open(S+'/ingest.err','w')); c1=os.times()
+c0=os.times(); r=subprocess.run(['target/release/alcova-prototype','--data',I,'ingest',*[f['rel'] for f in F]],stdout=subprocess.PIPE,stderr=open(S+'/ingest.err','w')); c1=os.times()
 if r.returncode: print(open(S+'/ingest.err').read()[-1500:]); sys.exit(1)
 o=json.loads(r.stdout.splitlines()[-1]); json.dump(o,open(f'{S}/{name}.json','w'))
 print(f"total {o['total']:.1f} s for {len(F)} file(s), cpu {c1.children_user+c1.children_system-c0.children_user-c0.children_system:.0f} s")

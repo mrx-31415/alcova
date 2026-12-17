@@ -1,4 +1,4 @@
--- Alcova version 1, proposed. Checked by experiments/09-v1-schema/move.py with a real library.
+-- Alcova version 1. Never change this file after a release: add the next number instead.
 -- Times are unix seconds. Dates are text of the precision that is known: 2019, 2019-04 or 2019-04-30.
 -- "kind" is scene, performer, studio or tag; "item" is the id of one of those.
 
@@ -215,7 +215,6 @@ CREATE TABLE plugins (
   allowed TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(allowed)) -- what the administrator agreed to
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE slots (name TEXT PRIMARY KEY, plugin_id TEXT NOT NULL REFERENCES plugins ON DELETE CASCADE) STRICT, WITHOUT ROWID;
--- The job queue keeps the prototype's table (src/schema.sql).
 
 CREATE VIRTUAL TABLE scenes_fts USING fts5(title, performers, studio, path, details, tokenize='unicode61 remove_diacritics 2', prefix='2 3');
 
@@ -245,4 +244,3 @@ CREATE TRIGGER tags_gone AFTER DELETE ON tags BEGIN
   DELETE FROM sources WHERE kind='tag' AND item=old.id; DELETE FROM matches WHERE kind='tag' AND item=old.id;
   DELETE FROM ratings WHERE kind='tag' AND item=old.id; DELETE FROM favorites WHERE kind='tag' AND item=old.id;
 END;
-PRAGMA user_version = 1;
