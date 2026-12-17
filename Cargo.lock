@@ -29,7 +29,6 @@ dependencies = [
  "clap",
  "futures-util",
  "image",
- "libc",
  "md-5",
  "rand",
  "rayon",

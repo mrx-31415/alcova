@@ -3,9 +3,8 @@
 name: check
 on:
   pull_request: { types: [opened, synchronize, reopened, ready_for_review, unlabeled] }
-  push: { branches: [main] }
-  workflow_dispatch:
-concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
+  workflow_dispatch: { inputs: { only: { description: "One of: check, linux, windows, mac. Empty for all", type: string, default: "" } } }
+concurrency: { group: "check-${{ github.ref }}-${{ inputs.only }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   title:
@@ -17,6 +16,7 @@ jobs:
         run: |
           [[ "$TITLE" =~ ^(feat|fix|perf|refactor|docs|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?:\ .+ ]] || { echo "Start the title with feat:, fix:, docs: and so on. See AGENTS.md"; exit 1; }
   check:
+    if: inputs.only == '' || inputs.only == 'check' || github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container: { image: "ubuntu:26.04", options: --ipc=host }
@@ -38,6 +38,7 @@ jobs:
         if: failure()
         with: { name: what-the-browsers-saw, path: "server/web/playwright-report\nserver/web/test-results", retention-days: 7, if-no-files-found: ignore }
   linux:
+    if: inputs.only == '' || inputs.only == 'linux' || github.event_name != 'workflow_dispatch'
     # Both kinds of processor for a release, which is checked by hand or by release.yml; one for every other change.
     strategy: { fail-fast: false, matrix: { on: "${{ fromJSON(github.event_name == 'workflow_dispatch' && '[\"ubuntu-latest\",\"ubuntu-24.04-arm\"]' || '[\"ubuntu-latest\"]') }}" } }
     runs-on: ${{ matrix.on }}
@@ -45,6 +46,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/linux
+  windows-program:
+    # Made on Linux, as that is quicker and costs less.
+    if: github.event_name == 'workflow_dispatch' && (inputs.only == '' || inputs.only == 'windows')
+    uses: ./.github/workflows/windows.yml
+  mac:
+    if: github.event_name == 'workflow_dispatch' && (inputs.only == '' || inputs.only == 'mac')
+    uses: ./.github/workflows/mac.yml
   merge:
     needs: [title, check, linux]
     if: >-
@@ -59,3 +67,6 @@ jobs:
       - run: gh pr merge "${{ github.event.number }}" --squash --delete-branch --match-head-commit "${{ github.event.pull_request.head.sha }}"
       # What a workflow merges starts no other workflow by itself.
       - run: gh workflow run release.yml --ref main
+      # Other pull requests can only use what was kept for main, so after a change to the slow parts main builds them once.
+      - run: |
+          if gh pr diff "${{ github.event.number }}" --name-only | grep -qE '^(Dockerfile|scripts/ffmpeg.sh|rust-toolchain.toml|Cargo.lock)$'; then gh workflow run check.yml --ref main -f only=linux; fi

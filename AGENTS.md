@@ -8,7 +8,7 @@ when something here stops being true.**
 | | |
 |---|---|
 | `server/` | Version 1, the program `alcova`. **New work goes here** |
-| `server/src/` | `api.rs` requests · `auth.rs` who may do what · `index.rs` filters in memory · `scenes.rs` lists and details · `play.rs` playing (with `csrc/stream.c`) · `pictures.rs` · `db.rs` · `stash.rs` the move from Stash · `serve.rs` start-up and the built-in web app |
+| `server/src/` | `api.rs` requests · `auth.rs` who may do what · `index.rs` filters in memory · `scenes.rs` lists and details · `play.rs` playing (with `csrc/stream.c`) · `pictures.rs` · `db.rs` · `stash.rs` the move from Stash · `system.rs` what differs between Linux, Mac and Windows · `serve.rs` start-up and the built-in web app |
 | `server/migrations/` | The database. Released steps never change: add a new one |
 | `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
 | `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn |
@@ -56,6 +56,10 @@ Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-d
 2. Its title becomes the commit, and decides the version: `feat: …` (new), `fix: …` (repaired), or `docs: refactor: test:
    perf: build: ci: chore:`. `!` after the word marks a change that breaks something.
 3. When every check passes it is **merged automatically**. Make it a draft, or add the label `hold`, to prevent that.
-4. release-please keeps a pull request open with the next version and its changes. Merging that one makes the release
-   with the programs for Linux (Intel/AMD and arm64) and the image `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
+4. release-please keeps a pull request open with the next version and its changes. Before merging it, try every system:
+   `gh workflow run check.yml --ref release-please--branches--main--components--alcova`. Merging makes the release
+   with the programs for Linux (Intel/AMD and arm64), Windows and Mac (Apple chips) and the image `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
    built by `scripts/ffmpeg.sh`. `docker build -t alcova:try . && scripts/image-check.sh alcova:try` does the same here.
+   `scripts/try.py PROGRAM` tries a program on any system. Windows, Mac and arm64 are only built and tried for a release: to do it
+   for a branch, `gh workflow run check.yml --ref BRANCH`, with `-f only=mac` for one of them.
+   While the repository is private, minutes are limited, and Windows counts twice and Mac ten times.

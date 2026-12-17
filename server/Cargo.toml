@@ -12,7 +12,6 @@ base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 futures-util = "0.3.34"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
-libc = "0.2.191"
 md-5 = "0.10"
 rand = "0.10"
 rayon = "1.12.0"

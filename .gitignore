@@ -6,3 +6,4 @@ node_modules
 /.ffmpeg-dev
 __pycache__
 /extension/companion.xpi
+.ffmpeg/

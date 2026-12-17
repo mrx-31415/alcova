@@ -101,12 +101,6 @@ async fn web(req: Request) -> Response {
     ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
 }
 
-/// Ctrl+C in a terminal, or what systemd and containers send.
-async fn asked_to_stop() {
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("listening for the stop signal");
-    tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
-}
-
 pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
     tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
     let file = data.join("config.toml");
@@ -126,7 +120,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
         let serving = axum::serve(l, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = stopping.await; }).into_future();
         tokio::pin!(serving);
-        tokio::select! { r = &mut serving => return Ok(r?), _ = asked_to_stop() => {} }
+        tokio::select! { r = &mut serving => return Ok(r?), _ = crate::system::asked_to_stop() => {} }
         let _ = stop.send(());
         // Whoever is watching would otherwise keep it running until the video ends.
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), serving).await;

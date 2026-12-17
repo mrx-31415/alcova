@@ -1,0 +1,23 @@
+# The program for Windows, made on Linux: docker build -f Dockerfile.windows -t alcova:windows .
+# It is then in the image as /alcova.exe.
+FROM node:22-slim AS web
+WORKDIR /src/server/web
+COPY server/web/package.json server/web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY server/web ./
+RUN npm run build
+
+FROM ubuntu:26.04
+RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends \
+    build-essential ca-certificates curl gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 git meson nasm ninja-build pkg-config xz-utils
+COPY scripts/ffmpeg.sh /ffmpeg.sh
+RUN TARGET=windows /ffmpeg.sh /ffmpeg
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -qy --profile minimal --default-toolchain none
+ENV PATH=/root/.cargo/bin:$PATH ALCOVA_FFMPEG=/ffmpeg CARGO_BUILD_TARGET=x86_64-pc-windows-gnu
+WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install && rustup target add $CARGO_BUILD_TARGET
+COPY . .
+COPY --from=web /src/server/web/dist server/web/dist
+RUN cargo build --release --locked -p alcova && x86_64-w64-mingw32-strip -o /alcova.exe target/$CARGO_BUILD_TARGET/release/alcova.exe \
+    && x86_64-w64-mingw32-objdump -p /alcova.exe | grep "DLL Name"

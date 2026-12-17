@@ -48,4 +48,4 @@ add('scene_urls',scene_id=1,position=0,url='https://example.com/one'); add('scen
 add('saved_filters',id=1,name='At the beach',mode='SCENES',find_filter='{"sort":"date","direction":"DESC"}',object_filter='{"tags":{"modifier":"INCLUDES","value":{"items":[{"id":"2"}],"excluded":[],"depth":-1}}}')
 c.commit(); c.close(); os.remove(f'{out}/videos/new/005 first.mp4') # one whose file is gone
 subprocess.run([program,'--data',out+'/data','move-from-stash',out+'/stash.sqlite','--pictures',out+'/blobs','--map',f'/stash={out}/videos','--start'],check=True,stdout=subprocess.DEVNULL)
-open(out+'/data/config.toml','w').write(f'stash_generated = "{out}/generated"\n'); print(out+'/data')
+open(out+'/data/config.toml','w').write(f"stash_generated = '{out}/generated'\n"); print(out+'/data')

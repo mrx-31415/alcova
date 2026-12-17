@@ -155,7 +155,8 @@ fn fill(o: &Options, data: &Path, archive: &Path, dest: &Path, say: &(dyn Fn(Str
     }
     c.execute_batch("DETACH s; ANALYZE main; PRAGMA main.journal_mode=WAL;")?;
     c.close().map_err(|(_, e)| e)?;
-    std::fs::File::open(&part)?.sync_all()?;
+    // Windows only does this for a file opened for writing.
+    std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
     std::fs::write(archive.with_extension("report.json"), serde_json::to_string_pretty(&report)?)?;
     std::fs::rename(&part, dest)?;
     Ok(report)
@@ -163,7 +164,7 @@ fn fill(o: &Options, data: &Path, archive: &Path, dest: &Path, say: &(dyn Fn(Str
 
 /// Beside our database, the copy of Stash's, in a way that can't write to it.
 fn attach(c: &Connection, archive: &Path) -> Result<()> {
-    let path = archive.to_str().context("the data folder's name isn't readable text")?.replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+    let path = crate::system::in_address(archive.to_str().context("the data folder's name isn't readable text")?);
     c.execute("ATTACH ?1 AS s", [format!("file:{path}?mode=ro")])?;
     Ok(())
 }

@@ -8,7 +8,12 @@
 #include <libswscale/swscale.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 typedef struct Out {
     AVFormatContext *in, *fmt;
@@ -195,6 +200,9 @@ static int known(AVFormatContext *f) {
 int stream_run(const char *path, double start, int copy_video, int copy_audio, int height, int threads, const char *x264, int fd) {
     Out z = {0}, *o = &z;
     int r;
+#ifdef _WIN32
+    _setmode(fd, _O_BINARY); // or it turns every 0A in the video into 0D 0A
+#endif
     av_log_set_level(getenv("PLAY_DEBUG") ? AV_LOG_VERBOSE : AV_LOG_FATAL);
     o->audio_next = -1;
     o->last[0] = o->last[1] = -1;

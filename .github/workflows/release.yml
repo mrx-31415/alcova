@@ -13,10 +13,11 @@ jobs:
     steps:
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
-      # A pull request made by a workflow isn't checked by itself.
+      # A pull request made by a workflow isn't checked by itself. It only changes the version, so one check is enough here;
+      # before merging it, run them all: see AGENTS.md.
       - if: steps.release.outputs.pr
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BRANCH: "${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}" }
-        run: gh workflow run check.yml --ref "$BRANCH"
+        run: gh workflow run check.yml --ref "$BRANCH" -f only=check
   # Everything below is sent only after it has been tried.
   linux:
     needs: release
@@ -34,6 +35,32 @@ jobs:
           gh release upload "${{ needs.release.outputs.tag }}" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker tag alcova:built "$IMAGE" && docker push -q "$IMAGE"
+  windows-program:
+    needs: release
+    if: needs.release.outputs.made == 'true'
+    uses: ./.github/workflows/windows.yml
+    with: { ref: "${{ needs.release.outputs.tag }}" }
+  mac:
+    needs: release
+    if: needs.release.outputs.made == 'true'
+    uses: ./.github/workflows/mac.yml
+    with: { ref: "${{ needs.release.outputs.tag }}" }
+  others:
+    needs: [release, windows-program, mac]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.release.outputs.tag }}", NAME: "alcova-${{ needs.release.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ needs.release.outputs.tag }}" }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: made }
+      - run: |
+          w="$NAME-windows-amd64" m="$NAME-mac-arm64"; mkdir "$w" "$m"
+          mv made/windows/alcova.exe "$w/"; mv made/mac/alcova "$m/"; chmod +x "$m/alcova"
+          for d in "$w" "$m"; do cp LICENSE THIRD-PARTY.md "$d/"; done
+          zip -qr "$w.zip" "$w"; tar -czf "$m.tar.gz" "$m"
+          for f in "$w.zip" "$m.tar.gz"; do sha256sum "$f" > "$f.sha256"; gh release upload "$TAG" "$f" "$f.sha256" --clobber; done
   # One name for both images; Docker takes the one that fits.
   image:
     needs: [release, linux]

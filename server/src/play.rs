@@ -39,8 +39,7 @@ pub fn helper() -> Result<()> {
     let mut line = String::new();
     if std::io::stdin().read_line(&mut line)? == 0 { return Ok(()); }
     let j: Job = serde_json::from_str(&line)?;
-    use std::os::unix::ffi::OsStrExt;
-    let (path, x264) = (CString::new(j.path.as_os_str().as_bytes())?, CString::new(j.x264)?);
+    let (path, x264) = (crate::system::c_path(&j.path)?, CString::new(j.x264)?);
     let r = unsafe { stream_run(path.as_ptr(), j.start, j.copy_video as c_int, j.copy_audio as c_int, j.height, j.threads, x264.as_ptr(), 1) };
     // Done in the middle of a write is normal: the person stopped watching or jumped elsewhere.
     if r < 0 && r != -32 { anyhow::bail!("couldn't play the file (libav error {r})"); }

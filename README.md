@@ -36,9 +36,11 @@ target/release/alcova --data data/v1 serve
 
 `data/v1/config.toml` can hold `listen = "0.0.0.0:8600"` to reach it from other devices, `hosts = ["alcova.example.org"]` for
 names it is reached by, and `stash_generated = "/path/to/generated"` to show the previews Stash made. They are only read.
+On Windows, write folders in single quotes: `'D:\Videos'`.
 
-Each [release](https://github.com/mrx-31415/alcova/releases) has the program for Linux, for Intel/AMD and arm64, as one file that needs
-nothing else installed. There is also an image:
+Each [release](https://github.com/mrx-31415/alcova/releases) has the program for Linux (Intel/AMD and arm64, Ubuntu 22.04 or
+newer and the like), Windows and Mac (Apple chips) as one file that needs nothing else installed. Windows and Mac will warn that the
+developer is unknown, as the programs aren't signed. On a Mac, `xattr -d com.apple.quarantine alcova` settles that. There is also an image:
 
 ```sh
 docker run -d --name alcova -p 8600:8600 --user 1000:1000 -v /srv/alcova:/data -v /mnt/videos:/mnt/videos:ro ghcr.io/mrx-31415/alcova

@@ -11,6 +11,7 @@ mod problem;
 mod scenes;
 mod serve;
 mod stash;
+mod system;
 
 #[cfg(test)]
 mod tests;
@@ -69,7 +70,7 @@ enum Command {
 
 fn pair(s: &str) -> Result<(String, String), String> {
     let (a, b) = s.split_once('=').ok_or("use /name/in/stash=/name/here")?;
-    Ok((a.trim_end_matches('/').into(), b.trim_end_matches('/').into()))
+    Ok((a.trim_end_matches('/').into(), b.trim_end_matches(std::path::is_separator).into()))
 }
 
 fn main() -> Result<()> {
@@ -95,7 +96,7 @@ fn main() -> Result<()> {
             }
             // Everything in here is private, so nobody else on this computer gets to read it.
             std::fs::create_dir_all(&args.data).with_context(|| format!("making {}", args.data.display()))?;
-            std::fs::set_permissions(&args.data, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+            system::only_for_me(&args.data)?;
             let t = std::time::Instant::now();
             let r = stash::run(&o, &args.data, &|s| println!("{s}"))?;
             println!("Moved in {:.1} s. {} comparisons with Stash, no differences.", t.elapsed().as_secs_f32(), r.checks);
