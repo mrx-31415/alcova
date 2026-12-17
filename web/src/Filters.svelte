@@ -57,7 +57,7 @@
 {/if}
 
 <style>
-  .bar { display:flex; gap:8px; flex-wrap:wrap; flex:1 } .search { position:relative; flex:1 1 280px } .search input { width:100% }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; flex:1 } @media (max-width:600px) { .bar { flex-basis:100% } .bar select { flex:1 1 30% } } .search { position:relative; flex:1 1 280px } .search input { width:100% }
   ul { position:absolute; z-index:5; top:100%; left:0; right:0; min-width:300px; margin:4px 0 0; padding:4px; list-style:none; background:var(--raised); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0008; max-height:70vh; overflow:auto }
   li { display:flex; border-radius:6px } li:hover,li.at { background:var(--line) } .hit { flex:1; text-align:left; display:flex; gap:10px; min-width:0 } .k { width:75px } .n { margin-left:auto }
   .chips { display:flex; flex-wrap:wrap; gap:6px; flex-basis:100% } .chip { display:inline-flex; background:var(--raised); border:1px solid var(--accent); border-radius:6px } .chip.not { border-color:var(--bad) } .chip button { min-height:28px; padding:2px 8px }
