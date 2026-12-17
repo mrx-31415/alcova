@@ -171,7 +171,7 @@ impl Plugins {
         let store: Store = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let sdk = data.canonicalize()?.join("plugin-sdk");
         std::fs::create_dir_all(&sdk)?;
-        std::fs::write(sdk.join("stash_next.py"), include_str!("../sdk/stash_next.py"))?;
+        std::fs::write(sdk.join("alcova.py"), include_str!("../sdk/alcova.py"))?;
         let mut all = vec![];
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let id = e.file_name().to_string_lossy().into_owned();

@@ -78,10 +78,10 @@ async fn auth(State(app): S, req: Request, next: Next) -> Response {
     let h = req.headers();
     let text = |n| h.get_all(n).iter().filter_map(|v: &HeaderValue| v.to_str().ok());
     let ok = text(header::AUTHORIZATION).filter_map(|v| v.strip_prefix("Bearer ")).any(same)
-        || text(header::COOKIE).flat_map(|v| v.split("; ")).filter_map(|c| c.strip_prefix("stashnext=")).any(same);
+        || text(header::COOKIE).flat_map(|v| v.split("; ")).filter_map(|c| c.strip_prefix("alcova=")).any(same);
     if ok { return next.run(req).await; }
     if req.uri().path() == "/" && req.uri().query().and_then(|q| q.strip_prefix("token=")).is_some_and(same) {
-        let cookie = format!("stashnext={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000", app.token);
+        let cookie = format!("alcova={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000", app.token);
         return ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response();
     }
     (StatusCode::UNAUTHORIZED, "Open the link with ?token=… that the server printed when it started.\n").into_response()

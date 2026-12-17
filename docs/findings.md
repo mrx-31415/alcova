@@ -1,0 +1,180 @@
+# What the tests showed
+
+The prototype existed to find technical limits before designing version 1. This is what was tested,
+what came out, and what it decided. The scripts are in [`experiments/`](../experiments/README.md),
+the choices that followed in [`decisions.md`](decisions.md), and the code in [`code.md`](code.md).
+
+**Setting.** Measured in December 2026 on a virtual machine with 8 cores of an i7-1260P, no graphics
+card, and the media on a NAS over NFS. The library has about 24,400 scenes, 633,000 tag links and
+5,400 folders. Browser tests ran on the same machine, so a network adds a little. Times vary: the
+same playback test once took twice as long when the machine was busy. Comparisons with Stash use
+v0.32.1 unless noted.
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Can scans be nearly free? | Yes: 0.15 s quick, 0.5–0.6 s full |
+| 2 | Can a new file be ready in seconds? | Yes: about 3 s, with identical phashes |
+| 3 | Does it stay fast at ten times the size? | Yes: filters 4–41 ms with 243,710 scenes |
+| 4 | Can 10,000 scenes be edited at once? | Yes: 0.2 s for a tag, 0.9 s for a performer |
+| 5 | Can the community scrapers run, safely? | Yes, in a separate locked-down helper |
+| 6 | Can people make scrapers by clicking? | Yes, on the few sites tried |
+| 7 | Can awkward files play without a graphics card? | Yes, except full-size 4K conversion |
+| 8 | Can plugins change the interface without slowing it? | Yes, even when they misbehave |
+
+## 1. Core: scanning, queue, browsing
+
+| | Result |
+|---|---|
+| Quick scan, nothing changed (folder times only) | 0.15 s |
+| Full scan, nothing changed (every file) | 0.5–0.6 s |
+| Stash on the same library | 35.9 s |
+| Filters, including tag hierarchies and exclusions | 1–50 ms (before the in-memory index) |
+| Scrolling | about 60 fps; titles in about 0.15 s after a jump |
+| Hover preview | playing after about 0.25 s |
+
+- The scan is fast because 32 threads ask the NAS at once and the database is loaded in one go. The
+  same walk with one request at a time took 18.5 s, so waiting on the network could explain about half
+  of Stash's time. Stash also does at least three lookups per unchanged file. That part is read from
+  its code, not profiled.
+- Not measured: a NAS that has to read folder data from disk first.
+- Blind spot: a file rewritten with the same size and time isn't noticed.
+- Jobs survive `kill -9`, and one greedy plugin can't block scans or other plugins.
+
+## 2. Processing a new file
+
+Twelve library files in six formats were removed from a copy of the database and added again.
+
+| | Stash's commands | First version | Final |
+|---|---|---|---|
+| A 720p scene | 19.5 s | 10.8 s | **2.7 s** |
+| All 12 files | 291 s | 122 s | **38 s** |
+| Processor time for the 12 | 1,651 s | 623 s | **278 s** |
+
+Other single files: 3.0 s (720p HEVC), 3.7 s (1080p), 6.5 s (4K).
+
+- **What made it fast:** using libav inside the program instead of starting `ffmpeg` about 120 times
+  per scene; asking the decoder for the picture at once instead of reading to the next keyframe; not
+  decoding frames nothing depends on; sharing seeks between phash and preview.
+- **Phashes were bit-identical** to Stash's on all 12. This needs ffmpeg's exact scaler settings.
+- **StashDB:** 11 of 12 matched, all to the same scene as in Stash; the twelfth had two equally good
+  matches and was left for review. Asking by file hash first identified 7 within about a second.
+- **Previews** score the same as Stash's settings (SSIM 0.983 for both).
+- Rotated and very short files take the slower path. Damaged ones fail without harming the server.
+- "Stash's commands" is an emulation of what it runs, not Stash itself.
+
+## 3. Ten times the library
+
+| 243,710 scenes | Result |
+|---|---|
+| Any filter or sort tried, first time | 4–41 ms |
+| Filter and sort by title right after an edit | 45–58 ms |
+| Edit one scene / 5,000 scenes | 8 ms / 0.1–0.4 s |
+| Four people filtering during non-stop edits | median 6 ms, worst 143–192 ms |
+| Memory / start-up | about 510 MB / about 1 s longer |
+
+- **The first design failed:** SQL queries plus a cache emptied by every edit were too slow for live
+  counts and for filtering after edits. Filters, sorts and counts now come from an in-memory index
+  (`src/index.rs`); SQLite remains the truth and edits re-read only the scenes they touched.
+- A test compares the index with SQLite through 1,500 random filters with edits in between.
+- In Chromium: first load 248 ms on desktop and 348 ms on a simulated phone, filters 108 and 138 ms.
+- **Cost:** anything that writes straight to the database isn't noticed. Changes must use the API.
+
+## 4. Bulk edits on 10,000 scenes
+
+| | Stash | Prototype |
+|---|---|---|
+| List 10,000 scenes | 5.4–5.7 s | about 0.3 s |
+| Add a tag, as Stash's UI asks | not done after about 6 min (5 GB cap) | **0.2 s** |
+| Add a tag, asking only for ids back | 6.1 s | **0.2 s** |
+| Remove a performer, asking only for ids back | 3.3 s | **0.95 s** |
+
+- Stash's UI asks for the full details of every scene it just edited, and Stash updates one by one.
+- Performers cost more than tags because their names are in the text index, which SQLite rebuilds per
+  scene. If it ever matters, match names in memory and keep them out of the text index; renames would
+  then be free too. Accepted as it is.
+
+## 5. Community scrapers
+
+104 scrapers ran in both Stash and an isolated helper (`compat/scraperd`) built around Stash's engine.
+
+| | Same data | Nothing from either | Different |
+|---|---|---|---|
+| Scene and performer pages (100) | 89 | 11 | 0 |
+| Name searches (19) | 11 | 8 | 0 |
+| Pages needing a real browser (3) | 2 | 1 | 0 |
+
+- **Are they often broken?** Of 70 scene results, 54 were complete, 6 partial, 3 nearly useless, 4 hit
+  dead pages or site problems and 3 were unclear. These were mostly popular sites.
+- 534 of the 701 are plain recipes without a script. The official index has 682 packages, with checksums.
+- **Safety:** a hostile scraper could first read another scraper's settings and plant files there.
+  Landlock closed that. After it, none of the attempts to reach files, the home network or the host worked.
+- Some sites refuse any server. That isn't solvable reliably, and led to the browser extension.
+- **Licence:** the helper contains Stash's engine and is therefore AGPL-3.0. Keep it separate.
+- Not tested: scraping from a scene's existing details, sites with a login. About a dozen scrapers call
+  Stash's own API and would need an imitation of it.
+
+## 6. Making scrapers by clicking
+
+A browser extension (`extension/`) where you point at the title, date and performers once.
+
+| On saved pages of three sites, learned from one page | Correct |
+|---|---|
+| Title | 154 of 154 |
+| Date | 154 of 154 |
+| Performers, where the example page listed them (two sites) | 112 of 112 |
+
+- On the third site some pages list no performers, and one listed someone else **without a warning**.
+- **Recorded clicks** (made-up site only): search, choose, open, read worked for 11 of 11 performers,
+  and for 11 of 11 after a redesign, with the changed field flagged.
+- It holds up because every field keeps several ways to be found, which vote: label, place, link kind.
+- It stops when a site asks for a human check, and asks for access one site at a time.
+- Works in Firefox on desktop, and on an Android phone with Firefox Nightly ("quite user friendly").
+  The Chrome test hasn't been rerun since the Firefox changes.
+- Not tested: recorded clicks on real sites; description, tags and image fields.
+
+## 7. Playback
+
+| What 24,435 files need, on a device that plays HEVC | Share |
+|---|---|
+| Nothing | 98.6% |
+| A new container, or only the sound converted | 0.8% |
+| Full conversion (WMV, VP6, MPEG-4) | 0.5% |
+
+Without HEVC, about 23% need full conversion.
+
+| Until the first video is ready | Stash's settings | Ours |
+|---|---|---|
+| Container or sound only | 0.5–3.3 s | **about 0.02 s** |
+| WMV 720p | 1.0–1.4 s | **0.2–0.3 s** |
+| HEVC 1080p, converted | 1.8–3.1 s | **0.2–0.8 s** |
+
+- **How:** libav in helper processes that are already waiting, a small first piece, and no conversion
+  of what the device can play. Reading stops when the viewer is 30 s ahead, which stops the work too.
+- In Firefox, 26 files played, jumped, ended and jumped back; most jumps took 0.1–1 s, the worst 3.7 s.
+  Of 1,002 starts over all 334 rare files, one failed, 8 s before the end of an MPG.
+- **Limits:** four 720p WMV streams at twice normal speed or better; about three 1080p HEVC; 4K only
+  when shrunk to 1080p (two at once, lower quality), since full size reached 0.2× speed.
+- One low-priority background job leaves a heavy 1080p file at 2.3×. Eight normal ones push it to 0.5×.
+- **Firefox bug:** reads fail after jumps in large files, also from a plain web server. The player
+  switches to repackaging in the same spot.
+- Lessons: sound must begin exactly where the picture does or browsers wait forever; some files have
+  timestamps that run backwards or are missing; changes to a browser's buffer must be queued.
+- Used on a real phone over Wi-Fi ("very smooth"). Not tested: iPhone, Chrome, hardware conversion.
+
+## 8. Plugins in the interface
+
+| | Result |
+|---|---|
+| Grid pages with no plugins, good ones, and eleven kinds of misbehaviour | about 4 ms; worst 17 ms |
+| Badges for 60 scenes | about 10 ms after the page |
+| Scrolling with a crashing or flooding plugin | 60 fps, desktop and simulated phone |
+
+- The misbehaviour: slow, hanging, crashing, crashing at start, nonsense, flooding, an endless line,
+  wrong badges, eating memory, a busy loop, changing other scenes. No other plugin or page was affected.
+- **What makes it work:** nothing waits for a plugin. Badges arrive through the event stream, answers
+  have time limits, and a replaced part falls back to the built-in one.
+- Plugins describe badges, forms and settings as data, and the same description worked on phone and
+  desktop. A TV client is the remaining proof.
+- A hanging cover plugin costs the first covers 15 s; after that it is skipped for a minute.
+- **No sandbox yet.** Mistakes are contained, bad intentions aren't. Test 5 shows a way.
+- Not tested: scheduled plugin jobs, plugins adding pages or filters, a real TV app.

@@ -1,4 +1,4 @@
-import stash_next as sn
+import alcova as sn
 
 QUESTIONS = [
     {"key": "picture", "label": "Picture quality", "type": "number", "default": 3, "min": 1, "max": 5},

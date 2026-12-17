@@ -2,7 +2,7 @@ import json,sys,glob,shutil,re,subprocess,time,urllib.request; sys.path.insert(0
 from playwright.sync_api import sync_playwright
 import importlib.util
 sp=importlib.util.spec_from_file_location('fake','extension/test/fakesite.py'); fake=importlib.util.module_from_spec(sp); sp.loader.exec_module(fake)
-E=glob.glob('/home/example/.cache/ms-playwright/chromium-1234/chrome-linux*/chrome')[0]
+E=glob.glob(__import__('os').path.expanduser('~/.cache/ms-playwright/chromium-1234/chrome-linux*/chrome'))[0]
 shutil.rmtree('data/picker/ext',ignore_errors=True); shutil.copytree('extension','data/picker/ext',ignore=shutil.ignore_patterns('test')); shutil.rmtree('data/picker/profile',ignore_errors=True)
 m=json.load(open('extension/manifest.json')); m['host_permissions']=['http://*/*','https://*/*']; json.dump(m,open('data/picker/ext/manifest.json','w')) # a test can't press the toolbar button that grants access
 srv=subprocess.Popen([sys.executable,'extension/test/fakesite.py']); time.sleep(1)

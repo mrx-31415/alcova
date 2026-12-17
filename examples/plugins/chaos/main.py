@@ -1,5 +1,5 @@
 import os, sys, time
-import stash_next as sn
+import alcova as sn
 
 real = os.fdopen(os.dup(sn._out.fileno()), "w")
 

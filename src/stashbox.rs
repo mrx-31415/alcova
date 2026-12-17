@@ -26,7 +26,7 @@ impl StashBox {
         let text = |k: &str| b.get(k).and_then(|v| v.as_str()).map(String::from).ok_or_else(|| anyhow!("the stash-box in Stash's config has no {k}"));
         let endpoint = text("endpoint")?;
         ensure!(endpoint.starts_with("https://"), "refusing to send the API key to a stash-box without https");
-        let http = reqwest::blocking::Client::builder().user_agent("stash-next/0.1").timeout(Duration::from_secs(60)).https_only(true).build()?;
+        let http = reqwest::blocking::Client::builder().user_agent("alcova/0.1").timeout(Duration::from_secs(60)).https_only(true).build()?;
         Ok(Self { endpoint, key: text("apikey")?, http, turn: Mutex::new(()) })
     }
 

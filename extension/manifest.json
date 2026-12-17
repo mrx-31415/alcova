@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "stash-next companion",
+  "name": "Alcova companion",
   "version": "0.2",
   "description": "Make a scraper by clicking on a page, and run it on others.",
   "permissions": [

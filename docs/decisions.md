@@ -1,0 +1,77 @@
+# Decisions
+
+What the tests and discussions settled, and why. Change them when there's a reason, but know the reason.
+
+## Foundation
+- **Rust server, SQLite only, one HTTP API, Svelte UI.** Design mattered more than language: most gains
+  came from asking in parallel, answering from memory and sending less. Postgres was rejected because
+  it doubles queries, search and migrations for a single-household app.
+- **Filters are answered from memory, SQLite is the truth.** So every change goes through the API.
+- **libav inside our own helper processes**, not the `ffmpeg` program. The price: building needs
+  ffmpeg's headers, and a major ffmpeg upgrade means rebuilding.
+- **Phashes stay fixed and bit-identical**, since shared databases depend on them.
+- **The media library is only ever read.**
+
+## Work in the background
+- A durable queue with lanes per resource, priorities, leases and checkpoints. Everyone may always run
+  one job per lane, so nobody blocks anybody. Playback cuts background work to one job per lane.
+- Previews are made ahead. On demand only moves them to the front.
+- The source of every value is recorded. Automation fills empty fields and never overwrites a person.
+- Only certain matches are applied; unclear ones wait for review. Unknown tags are counted, not created.
+
+## Plugins
+- Long-lived processes, not a program started per request, talking plain JSON lines.
+- **Replaceable parts are slots with one provider, chosen by the user.** Installing never takes over a
+  slot, and the built-in way is always the fallback.
+- **Interface described as data** (badges, actions, forms, settings), drawn by each client. Meanings
+  such as "good" or "bad", not colours, so themes keep working.
+- The server makes a plugin's changes, limited to the scene it was asked about.
+- No public index before there is a sandbox.
+
+## Metadata
+- **Our own scrapers are data made by clicking**, never code from someone else.
+- The old community scrapers stay an optional, removable plugin, partly because of their licence.
+- The extension works from the user's own browser, slowly, and stops at any human check. No tools for
+  getting around blocks.
+
+## People and keys (proposed, not tested)
+- **Several people from the start in the data and the API, few screens in version 1.** Adding an owner to
+  ratings and history later would touch the schema, every query and every client.
+- Shared: files, titles, tags, performers, markers, covers. Personal: plays, resume points, ratings,
+  favourites, saved filters, settings.
+- The server knows who is asking from the sign-in. Requests never name a user, except in administration.
+- Two roles: administrator and member, where a member may or may not edit the library.
+- The in-memory index keeps personal columns per person, and cached results are per person.
+- **People** sign in with a password (stored with Argon2id) and get a session that can be ended. A TV shows
+  a code that is confirmed on a phone.
+- **API keys** are for scripts: named, many per person, limited to read, edit or administer, with an optional
+  end date and a last-used time. Shown once, stored only as a hash, with a recognisable start (`alc_`).
+  A key never allows more than its owner may do. It goes in a header, never in an address.
+- Other players get a signed link to one file that expires.
+- **Plugins** get their own key when they start, limited to what their manifest asks for and the user allowed.
+- **Keys for other services**, such as StashDB, must be readable by the server. They live in a separate
+  file only it can read, outside the database and its backups. The interface can replace but not show them,
+  and plugins never see them.
+
+## Version 1
+In: complete move from Stash, automatic library, metadata from stash-boxes, clicked scrapers and Stash,
+performers (including age now and at the scene, and measurements), scenes page with search and filters,
+hand editing, watch progress, backups, setup without a config file, a proper modern theme.
+
+Proposed for later: public plugin index, pages for groups and images, TV app, hardware conversion,
+hiding parts of the library from some people.
+
+The move must copy everything, even what has no page yet. The prototype doesn't copy: performer
+details, photos, links and aliases; scene links and custom fields; single play dates; groups, images
+and saved filters.
+
+Suggested order: move from Stash, design and theme, performers, metadata review and scrapers, setup and
+release.
+
+## Name
+**Alcova** (al-KO-va), Italian for alcove, for now. Vitrine was hard to say and Velvet too crowded. On a
+quick look in December 2026 the name was free on crates.io, npm and PyPI, with `alcova` taken on GitHub
+but `alcova-media` free. An AI company uses `Alcova-AI`. Not a trademark check.
+
+The extension still has its old internal id, because a new one would count as a different add-on. Change
+it before signing the first version.

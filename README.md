@@ -1,15 +1,20 @@
-# stash-next
+# Alcova
 
-Prototype of a Stash replacement: Rust server, HTTP API, SQLite, Svelte UI. Step 1, the core.
+Prototype of a modern Stash replacement: Rust server, HTTP API, SQLite, Svelte UI.
 It never writes to the media library or to Stash's folders.
+
+- [What the tests showed](docs/findings.md)
+- [Decisions, and what version 1 contains](docs/decisions.md)
+- [A tour of the code, and what to keep](docs/code.md)
+- [The test scripts](experiments/README.md)
 
 ## Run
 
 ```sh
 scripts/ffmpeg-dev.sh   # fetches ffmpeg 8 headers; skip if the libav*-dev packages are installed
 (cd web && npm ci && npm run build) && cargo build --release
-target/release/stash-next import copy-of-stash-go.sqlite   # once; needs data/config.toml
-target/release/stash-next serve                            # prints a link with the access token
+target/release/alcova import copy-of-stash-go.sqlite   # once; needs data/config.toml
+target/release/alcova serve                            # prints a link with the access token
 ```
 
 `data/` holds `config.toml` (see `Config` in `src/main.rs`), the database, the token and the thumbnails.
@@ -35,12 +40,12 @@ target/release/stash-next serve                            # prints a link with 
   looked up by file hash at once, and again by phash if that found nothing. Only a single certain match is applied, only empty
   fields are filled, and `scene_sources` records where each value came from. Unclear matches are kept as `unsure`.
   `performer_genders = ["FEMALE"]` limits which performers are added.
-- `stash-next --data DIR ingest FILE...` processes files as if they had just arrived and prints timings. Use a throwaway DIR.
+- `alcova --data DIR ingest FILE...` processes files as if they had just arrived and prints timings. Use a throwaway DIR.
 
 ## Not here yet
 
-Editing, reviewing unsure matches, plugin events/hooks/UI slots and per-plugin tokens (step 2), showing sprites in the player,
-transcoding, scrapers, submitting fingerprints, users, images and galleries, OpenAPI.
+Editing text fields, reviewing unsure matches, performer pages, per-plugin tokens and schedules, showing sprites in the player,
+submitting fingerprints, users, images and galleries, a described API.
 
 ## Stash scrapers
 
@@ -67,7 +72,7 @@ when they leave. Conversion uses the processor only for now.
 ## Plugins (first test)
 
 A plugin is a folder in `data/plugins/` with a `plugin.toml` and a program that keeps running and
-talks JSON lines (`src/plugins.rs`; Python gets the `stash_next` helper for free). It can show badges,
+talks JSON lines (`src/plugins.rs`; Python gets the `alcova` helper for free). It can show badges,
 add actions to scenes, have settings, and take over making covers. It describes what it wants to show
 and the app draws it. `examples/plugins/` has four, one of which misbehaves on purpose.
 

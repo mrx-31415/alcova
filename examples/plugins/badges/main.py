@@ -1,4 +1,4 @@
-import stash_next as sn
+import alcova as sn
 
 
 def badges(scenes):
