@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "stash-next companion",
+  "version": "0.1",
+  "description": "Make a scraper by clicking on a page, and run it on others.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Read this page" }
+}

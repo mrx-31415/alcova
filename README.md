@@ -48,3 +48,10 @@ transcoding, scrapers, submitting fingerprints, users, images and galleries, Ope
 It is not connected to the server yet. Build it with `CGO_ENABLED=0 go build -o scraperd .`, then build the image from the `Dockerfile`.
 Scripts run under Landlock and see only their own folder and the libraries they declare. The container has no network except
 through `egress.py`, which refuses private addresses. The engine is AGPL-3.0, so the helper is too.
+
+## Browser extension
+
+`extension/` makes scrapers by clicking. Press the toolbar button, choose a field and click it on the page; each click is kept as several
+ways to find the same thing, so one can break without the scraper failing. "Record clicks" also remembers how you got there (search, open a
+result, show more), and a recipe can then run in a background tab. Recipes are data, never code. It stops when a site asks for a human check.
+Not connected to the server yet. `extension/test/e2e.py` runs it in Chromium against a made-up site.
