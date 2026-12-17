@@ -1,6 +1,6 @@
 # Working on Alcova
 
-Alcova is a fast, self-hosted home for a video library, meant to replace Stash: a Rust server with SQLite, a described HTTP
+Alcova is a fast, self-hosted home for a video library, inspired by Stash: a Rust server with SQLite, a described HTTP
 API, and a Svelte web app. This file is for whoever changes the code, human or agent. **Change it in the same pull request
 when something here stops being true.**
 
@@ -13,7 +13,7 @@ when something here stops being true.**
 | `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
 | `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn |
 | `docs/` | `decisions.md` what was decided and why, `v1/` database and API, `findings.md` measurements |
-| `src/`, `web/`, `sdk/`, `examples/`, `extension/` | The finished prototype. A source of parts; not maintained, not tested on pull requests |
+| `src/`, `web/`, `sdk/`, `examples/`, `extension/` | The finished [prototype](docs/prototype.md). A source of parts; not maintained, not tested on pull requests |
 | `experiments/10-look/` | The agreed design, as a working mockup. New screens follow it |
 
 ## Commands

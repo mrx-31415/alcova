@@ -1,118 +1,95 @@
 # Alcova
 
-A modern Stash replacement: Rust server, HTTP API, SQLite, Svelte UI.
-It never writes to the media library or to Stash's folders.
+**A fast, good-looking home for your video library, on your own computer.** Browse it from your phone, tablet, TV or desk,
+find what you're in the mood for, and press play.
 
-Version 1 is being built in `server/` and makes the program `alcova`. Everything else here is the finished prototype
-(`alcova-prototype`) and the design (`experiments/10-look`), which keep working until version 1 has replaced them.
-The tag `prototype-and-design` is the state before version 1 began.
+![The scenes page, with filters at the side](docs/images/scenes.webp)
 
-- [Working on it: commands, rules and tests](AGENTS.md)
-- [What the tests showed](docs/findings.md)
-- [Decisions, and what version 1 contains](docs/decisions.md)
-- Version 1: [the database](docs/v1/database.md) and [the API](docs/v1/api.md)
-- [A tour of the code, and what to keep](docs/code.md)
-- [The test scripts](experiments/README.md)
+Alcova is inspired by [Stash](https://github.com/stashapp/stash), which showed how good a personal library can be when a community
+cares for it. Alcova is a separate project with its own code and its own taste: a small, quick program that feels at home on a phone.
+If you already use Stash, you can bring everything along, and keep using both.
 
-## Version 1
+> **Early days.** Today Alcova shows, searches and plays a library that was moved from Stash. It can't find new files or edit
+> details yet. That is what's being built now.
 
-So far: the move from Stash, signing in, the scenes page with filters and search, playing, ratings and favourites, SFW mode,
-API keys, and an explorer for the API at `/api`. Next come performers, moments and tags, then editing and metadata, then scanning.
+## What it does
 
-Moving a library only looks and changes nothing without `--start`:
+- **Finds things quickly.** Filters and search answer in milliseconds, also with tens of thousands of scenes. Include or
+  leave out tags, studios and performers, join choices with "or", and ask for one performer who fits everything.
+- **Plays what you have.** Files play as they are whenever your device can handle them. Otherwise only the part it can't
+  handle is converted, while you watch.
+- **Fits every screen.** One app for phone, tablet, desktop and TV remotes, dark or light.
+- **Is yours.** Ratings, favourites and history are personal, and sign-in is optional if you live alone. One switch makes
+  the screen safe for work.
+- **Keeps its hands off.** Your video files are only ever read, and nothing is sent anywhere unless you ask for it.
+- **Is open to your own scripts.** Everything the app does goes through a described API, which you can try out at `/api`.
+
+<img src="docs/images/phone.webp" alt="On a phone: the scenes page, and choosing filters" width="520">
+
+**Coming next:** finding new files by itself, details from stash-boxes, editing, and pages for performers, moments and tags.
+
+## Get started
+
+1. **Download** the program from the [releases](https://github.com/mrx-31415/alcova/releases). It is one file, and nothing else has
+   to be installed. There is one for Linux (Intel/AMD and arm64, Ubuntu 22.04 or newer and the like). Windows and Mac (Apple chips)
+   follow in version 0.2.0.
+
+2. **Bring your library from Stash.** You need Stash's database and its `blobs` folder. Both are only read.
+
+   ```sh
+   ./alcova --data ~/alcova move-from-stash stash-go.sqlite --pictures /path/to/blobs
+   ```
+
+   This only looks, and tells you what it found. Add `--start` to move. If Stash knows your folders by other names, for
+   example because it runs in Docker, add `--map /data=/mnt/videos`.
+
+3. **Start it**, and open the link it prints to choose your name and password.
+
+   ```sh
+   ./alcova --data ~/alcova serve --listen 0.0.0.0:8600
+   ```
+
+   Leave out `--listen` to reach it only from the same computer.
+
+<details>
+<summary><b>With Docker</b></summary>
+
+Move your library first, with the program or the same image. The videos need the same path in the container as they had then.
 
 ```sh
-(cd server/web && npm ci && npm run build) && cargo build --release -p alcova
-target/release/alcova --data data/v1 move-from-stash stash-go.sqlite --pictures /path/to/blobs --map /data=/mnt/videos
-```
-
-Add `--leave-tags "Some Plugin"` to leave a plugin's tags behind, and `--start` to move.
-`python3 server/checks/move.py stash-go.sqlite data/v1 "Some Plugin"` then compares the result with Stash again, with
-separately written rules. Then start it, and open the link it prints to choose a name and password:
-
-```sh
-target/release/alcova --data data/v1 serve
-```
-
-`data/v1/config.toml` can hold `listen = "0.0.0.0:8600"` to reach it from other devices, `hosts = ["alcova.example.org"]` for
-names it is reached by, and `stash_generated = "/path/to/generated"` to show the previews Stash made. They are only read.
-On Windows, write folders in single quotes: `'D:\Videos'`.
-
-Each [release](https://github.com/mrx-31415/alcova/releases) has the program for Linux (Intel/AMD and arm64, Ubuntu 22.04 or
-newer and the like), Windows and Mac (Apple chips) as one file that needs nothing else installed. Windows and Mac will warn that the
-developer is unknown, as the programs aren't signed. On a Mac, `xattr -d com.apple.quarantine alcova` settles that. There is also an image:
-
-```sh
-docker run -d --name alcova -p 8600:8600 --user 1000:1000 -v /srv/alcova:/data -v /mnt/videos:/mnt/videos:ro ghcr.io/mrx-31415/alcova
+docker run -d --name alcova -p 8600:8600 --user 1000:1000 \
+  -v ~/alcova:/data -v /mnt/videos:/mnt/videos:ro ghcr.io/mrx-31415/alcova
 docker logs alcova    # prints the link to set it up
 ```
+</details>
 
-The videos need the same path in the container as when the library was moved.
+<details>
+<summary><b>Settings</b></summary>
 
-## Run the prototype
+They go in `config.toml` in Alcova's own folder, and none are required:
 
-```sh
-scripts/ffmpeg-dev.sh   # fetches ffmpeg 8 headers; skip if the libav*-dev packages are installed
-(cd web && npm ci && npm run build) && cargo build --release
-target/release/alcova-prototype import copy-of-stash-go.sqlite   # once; needs data/config.toml
-target/release/alcova-prototype serve                            # prints a link with the access token
+```toml
+listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
+hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
+stash_generated = '/path/to/generated'   # shows the previews Stash made
 ```
 
-`data/` holds `config.toml` (see `Config` in `src/main.rs`), the database, the token and the thumbnails.
-`serve --listen 0.0.0.0:8590` makes it reachable from other machines. The token travels over plain HTTP.
+On Windows, write folders in single quotes: `'D:\Videos'`.
+</details>
 
-## Design
+<details>
+<summary><b>Windows and Mac say the developer is unknown</b></summary>
 
-- **Scan** (`src/scan.rs`): `quick` stats folders and lists only changed ones; `full` stats every file; `path` does one
-  folder (`POST /api/v1/scans {"path": "..."}`). Files still being written wait. If over 20% of the library disappears, nothing
-  is changed unless forced. Moves are confirmed by content hash.
-- **Jobs** (`src/jobs.rs`): durable rows in lanes (`scan disk cpu gpu net`). Every owner may always run one job per lane
-  (except `gpu`), so nobody can block anybody else. Playback cuts background work to one job per lane.
-- **Workers**: anything that speaks HTTP can claim jobs with a lease, heartbeat and checkpoint: see `examples/worker.py`.
-- **Queries** (`src/query.rs`): `POST /api/v1/scenes/query` takes a JSON filter tree, for example
-  `{"filter": {"all": [{"field": "tags", "op": "any", "value": [1], "children": true}, {"not": {"field": "rating", "op": "lt", "value": 60}}]}, "sort": "date", "desc": true}`.
-  The id list is cached, so any page of a result is cheap.
+The programs aren't signed, as that takes paid certificates. On Windows, choose "More info" and then "Run anyway". On a Mac, run
+`xattr -d com.apple.quarantine alcova` once.
+</details>
 
-- **New files** (`src/media.rs`): `probe` makes the scene visible, then come `thumb` and
-  `assets`. `assets` makes the phash, sprites and preview in one pass (`src/pass.rs`, `csrc/video.c`): one reader per core,
-  shared seeks, no decoding of pictures nothing depends on. It runs in a child process, so a bad file can't crash the server.
-  Files it can't handle (rotated, very short, damaged) fall back to separate `phash`, `sprite` and `preview` jobs. Phashes are bit-identical to Stash's (`src/phash.rs`), which shared databases depend on.
-- **StashDB** (`src/stashbox.rs`): off unless `stash_config` points at Stash's `config.yml`, which holds the API key. A scene is
-  looked up by file hash at once, and again by phash if that found nothing. Only a single certain match is applied, only empty
-  fields are filled, and `scene_sources` records where each value came from. Unclear matches are kept as `unsure`.
-  `performer_genders = ["FEMALE"]` limits which performers are added.
-- `alcova-prototype --data DIR ingest FILE...` processes files as if they had just arrived and prints timings. Use a throwaway DIR.
+## Take part
 
-## Not here yet
-
-Editing text fields, reviewing unsure matches, performer pages, per-plugin tokens and schedules, showing sprites in the player,
-submitting fingerprints, users, images and galleries, a described API.
-
-## Browser extension
-
-`extension/` makes scrapers by clicking. Press the toolbar button, choose a field and click it on the page; each click is kept as several
-ways to find the same thing, so one can break without the scraper failing. "Record clicks" also remembers how you got there (search, open a
-result, show more), and a recipe can then run in a background tab. Recipes are data, never code. It stops when a site asks for a human check.
-Not connected to the server yet. `extension/test/e2e.py` runs it in Chromium against a made-up site.
-
-## Playback
-
-Files play as they are when the device can handle them. Otherwise only what it can't handle is
-converted: often just the sound, or nothing but the container (`src/play.rs` decides, `csrc/stream.c`
-does it, `web/src/stream.ts` plays it). The work runs in helper processes that wait in advance, uses
-libav directly instead of the ffmpeg program, pauses when the viewer is 30 seconds ahead, and ends
-when they leave. Conversion uses the processor only for now.
-
-## Plugins (first test)
-
-A plugin is a folder in `data/plugins/` with a `plugin.toml` and a program that keeps running and
-talks JSON lines (`src/plugins.rs`; Python gets the `alcova` helper for free). It can show badges,
-add actions to scenes, have settings, and take over making covers. It describes what it wants to show
-and the app draws it. `examples/plugins/` has four, one of which misbehaves on purpose.
-
-Plugins run apart from the server with a memory limit and are started again when they fail. That
-contains mistakes, not bad intentions: there is no sandbox yet.
+[AGENTS.md](AGENTS.md) explains the code, the commands and the rules, for people and for coding agents. To know why something is
+the way it is, read the [decisions](docs/decisions.md), [what we measured](docs/findings.md), and the notes on
+[the database](docs/v1/database.md) and [the API](docs/v1/api.md). The [prototype](docs/prototype.md) is still here too.
 
 ## Licence
 
-[AGPL-3.0-or-later](LICENSE). [What else is inside](THIRD-PARTY.md).
+[AGPL-3.0-or-later](LICENSE). Alcova stands on the work of others, above all ffmpeg, SQLite and Svelte: [the whole list](THIRD-PARTY.md).
