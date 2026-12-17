@@ -12,9 +12,14 @@
   root.innerHTML = `<style>
     :host{color-scheme:dark} .p{width:340px;max-height:80vh;overflow:auto;font:14px/1.4 system-ui;color:#e8eaee;background:#1c1f25;border:1px solid #333844;border-radius:10px;box-shadow:0 8px 30px #000a;padding:12px}
     h2{font-size:15px;margin:0 0 8px} .r{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:center;margin:4px 0} button,input{font:inherit;color:inherit;background:#262a32;border:1px solid #333844;border-radius:6px;padding:5px 8px;min-width:0}
-    button{cursor:pointer} button:focus-visible,input:focus-visible{outline:2px solid #e9a23b} .r button{text-align:left} .on{border-color:#e9a23b;color:#e9a23b} .shaky{border-color:#ef7f72} .f{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap} .m{color:#9aa1ae;font-size:13px;margin:6px 0;min-height:18px}</style>
-    <div class="p" role="dialog" aria-label="Read this page"><h2></h2><div class="rows"></div><div class="m" role="status"></div><div class="f"><button class="rec"></button><button class="save">Save</button><button class="close">Close</button></div></div>
+    button{cursor:pointer} button:focus-visible,input:focus-visible{outline:2px solid #e9a23b} .r button{text-align:left} .on{border-color:#e9a23b;color:#e9a23b} .shaky{border-color:#ef7f72} .f{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap} .m{color:#9aa1ae;font-size:13px;margin:6px 0;min-height:18px} .m button{margin:4px 4px 0 0}
+    @media (max-width:600px){ .p{box-sizing:border-box;width:100vw;max-height:55vh;border-radius:14px 14px 0 0;border-width:1px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))} button,input{font-size:16px;min-height:44px} .m{font-size:15px} .r{grid-template-columns:116px 1fr} .r input{box-sizing:border-box;width:100%}
+      .p:not(.busy) .f{position:sticky;bottom:calc(-14px - env(safe-area-inset-bottom));background:#1c1f25;padding:10px 0;margin:0}
+      .p.busy .rows,.p.busy .f,.p.busy h2{display:none} .p:not(.busy) .stop{display:none} } @media (min-width:601px){ .stop{display:none} }</style>
+    <div class="p" role="dialog" aria-label="Read this page"><h2></h2><div class="rows"></div><div class="m" role="status"></div><button class="stop">Done</button><div class="f"><button class="rec"></button><button class="save">Save</button><button class="close">Close</button></div></div>
     <div class="marks"></div>`
+  const small = matchMedia('(max-width:600px)'), fit = () => { const s = box.style; s.right = s.bottom = small.matches ? '0' : '16px' }
+  fit(); small.addEventListener('change', fit)
   document.documentElement.append(box)
   const $ = c => root.querySelector(c), say = t => $('.m').textContent = t
   const show = v => Array.isArray(v) ? v.join(', ') : v ?? ''
@@ -25,6 +30,7 @@
     $('.marks').replaceChildren(...els.map(e => { const b = e.getBoundingClientRect(), d = document.createElement('div'); d.style.cssText = `position:fixed;pointer-events:none;left:${b.left - 3}px;top:${b.top - 3}px;width:${b.width}px;height:${b.height}px;border:3px solid ${color};border-radius:4px`; return d }))
   }
   function draw() {
+    $('.p').classList.toggle('busy', !!active)
     $('.rows').replaceChildren(...Object.entries(FIELDS).map(([f, label]) => {
       const r = document.createElement('div'); r.className = 'r'
       const b = document.createElement('button'); b.textContent = label; b.dataset.field = f; b.classList.toggle('on', active === f); b.onclick = () => { active = active === f ? null : f; mark(picked[f]?.els ?? []); say(active ? `Click the ${label.toLowerCase()} on the page.` : ''); draw() }
@@ -73,7 +79,8 @@
   function flush() { if (typing) { const e = typing; typing = null; const s = { do: 'fill', ways: SN.target(document, e).filter(w => w.css), typed: SN.clean(e.value), text: 'search box' }; steps = [...steps.filter(x => x.do !== 'fill'), s]; tell({ do: 'steps', steps }); draw() } }
   function key(e) { if (e.key === 'Escape' && active) { active = null; mark([]); draw() } if (e.key === 'Enter' && steps && !inside(e) && typing) { const t = typing; flush(); push({ do: 'enter', ways: SN.target(document, t).filter(w => w.css), text: 'Enter' }) } }
   const before = e => { if (!inside(e)) flush() }
-  const on = [['mouseover', over], ['pointerdown', before], ['click', click], ['input', input], ['keydown', key]]
+  const moved = () => { if (active && picked[active]) mark(picked[active].els, '#7cc48d'); else mark([]) }
+  const on = [['scroll', moved], ['mouseover', over], ['pointerdown', before], ['click', click], ['input', input], ['keydown', key]]
   for (const [n, f] of on) addEventListener(n, f, true)
   globalThis.__snxStop = () => { for (const [n, f] of on) removeEventListener(n, f, true); box.remove() }
 
@@ -83,6 +90,7 @@
     await tell({ do: 'save', recipe: { host, start: sessionStorage.snxStart ?? old?.start ?? location.origin + '/', steps: s, fields, sample: { url: location.href, values: now.values } } })
     steps = null; say(`Saved ${Object.keys(fields).length} fields${s.length ? ` and ${s.length} steps` : ''}.`); draw()
   }
+  $('.stop').onclick = () => { active = null; mark([]); draw() }
   $('.close').onclick = () => globalThis.__snxStop()
   if (old && now.shaky.length) say('Outlined in red: check these, the page may have changed.')
   draw()

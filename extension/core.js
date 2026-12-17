@@ -202,3 +202,4 @@ globalThis.SN ??= (() => {
   }
   return { clean, textOf, item, alike, learn, refine, read, run, date, ambiguous, target, find, kind, LISTS }
 })()
+undefined // Firefox refuses a script whose last value it cannot copy

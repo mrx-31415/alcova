@@ -6,7 +6,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const recipes = async () => (await chrome.storage.local.get('recipes')).recipes ?? {}
 
 globalThis.start = async tab => { await chrome.storage.session.set({ ['rec' + tab]: undefined }); await inject(tab) }
-chrome.action.onClicked.addListener(t => start(t.id))
+chrome.action.onClicked.addListener(async t => {
+  // Ask for this one site, once. It must come first: browsers only allow asking during the press.
+  // Without it, reading works, but recording stops at the next page.
+  try { await chrome.permissions.request({ origins: [new URL(t.url).origin.replace(/:\d+$/, '') + '/*'] }) } catch {}
+  await start(t.id)
+})
 
 // While clicks are being recorded, the panel comes back after each page change.
 chrome.tabs.onUpdated.addListener(async (tab, change) => {
