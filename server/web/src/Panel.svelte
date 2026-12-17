@@ -1,0 +1,63 @@
+<script lang="ts">
+  import { api, type Schemas } from './lib/api'
+  import { blank, CUPS, isAny, LACKS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
+  import { num } from './lib/format'
+  import { app } from './lib/state.svelte'
+  import Chips from './Chips.svelte'
+  import Chooser from './Chooser.svelte'
+  import Icon from './Icon.svelte'
+  let { total }: { total: number | null } = $props()
+  type Counts = Schemas['Facets']
+  let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([])
+  const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length)), many = $derived(view.sets.length > 1)
+  let turn = 0
+  // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
+  $effect(() => {
+    const ask = (skip?: 'tags' | 'performers' | 'studio') => JSON.stringify({ filter: node(set, skip), q: view.q, limit: 5000 })
+    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }, me = ++turn
+    const made = new Map<string, Promise<Counts>>()
+    const get = (q: string) => made.get(q) ?? made.set(q, api.post<Counts>('/scenes/facets', JSON.parse(q))).get(q)!
+    Promise.all([get(want.tags), get(want.performers), get(want.studio)]).then(([t, p, s]) => { if (me === turn) { tags = t.tags; performers = p.performers; studios = s.studios } }).catch(() => {})
+  })
+  const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
+</script>
+{#snippet two(k: RangeKey, min: number, max: number, step = 1)}
+  <div class="two">{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
+{/snippet}
+{#snippet ranged(k: RangeKey, min: number, max: number, step?: number)}<section><h4>{RANGES[k][0]}{RANGES[k][1] && `, ${RANGES[k][1].trim()}`}</h4>{@render two(k, min, max, step)}</section>{/snippet}
+<div class="top">
+  <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
+    {#if some}<button onclick={() => { const v = blank(view.sort); v.q = view.q; app.view = v; app.changed() }}>Clear</button>{/if}
+    <button class="x" aria-label="Close" onclick={() => (app.panel = false)}><Icon name="close" /></button></div>
+  {#if some || many}
+    <div class="picked">
+      {#each view.sets as s, i (i)}
+        <div class="set" class:on={many && i === view.cur}>
+          {#if many}<button class="which" aria-pressed={i === view.cur} onclick={() => { view.cur = i; app.changed() }}>{i ? 'or' : 'Either'}{#if i !== view.cur}<small>Edit</small>{/if}</button>{/if}
+          <div class="chips">{#if parts(s).length}<Chips set={s} />{:else}<small>Choose filters below</small>{/if}</div>
+        </div>
+      {/each}
+      {#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}
+    </div>
+  {/if}
+</div>
+<Chooser kind="tags" name="Tags" items={tags} />
+<Chooser kind="performers" name="Performers" items={performers} />
+<Chooser kind="studio" name="Studios" items={studios} />
+<section>
+  <details class="whobox" open={set.chips.some(c => c.kind.startsWith('w.')) || (['wage', 'wcm', 'wcup', 'whips'] as const).some(k => set.r[k]) || undefined}>
+    <summary>With a performer who is…</summary>
+    <p class="hint2">One and the same person fits all of this, with the age they had then.</p>
+    {@render ranged('wage', 18, 99)}{@render ranged('wcm', 120, 220)}
+    <section><h4>Cup</h4><div class="two">{#each ['From', 'To'] as l, i (l)}<select aria-label="{RANGES.wcup[0]} {l.toLowerCase()}" value={set.r.wcup?.[i] ?? ''} onchange={e => put('wcup', i as 0 | 1, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
+    {@render ranged('whips', 20, 70)}
+    <Chooser kind="w.type" name="Breast type" items={['Natural', 'Fake'].map(x => ({ id: x, name: x }))} />
+    <Chooser kind="w.butt" name="Butt" items={['Small', 'Medium', 'Large', 'Very large'].map(x => ({ id: x, name: x }))} />
+    <Chooser kind="w.shape" name="Shape" items={['Hourglass', 'Pear', 'Top-heavy', 'Straight'].map(x => ({ id: x, name: x }))} />
+  </details>
+</section>
+{@render ranged('min', 0, 999)}{@render ranged('year', 1950, 2100)}{@render ranged('stars', 0, 5, 0.5)}
+<section><h4>Quality</h4><div class="seg">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>
+<section><label class="tick"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
+  <label class="tick"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label></section>
+<Chooser kind="missing" name="Details missing" items={LACKS} />

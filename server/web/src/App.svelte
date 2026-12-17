@@ -1,0 +1,70 @@
+<script lang="ts">
+  import { chosen, parts } from './lib/filter'
+  import { app, device } from './lib/state.svelte'
+  import Door from './Door.svelte'
+  import Find from './Find.svelte'
+  import Icon from './Icon.svelte'
+  import Logo from './Logo.svelte'
+  import Panel from './Panel.svelte'
+  import Scene from './Scene.svelte'
+  import Scenes from './Scenes.svelte'
+  import Settings from './Settings.svelte'
+  const root = document.documentElement
+  let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
+  const n = $derived(chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
+  app.enter()
+  history.scrollRestoration = 'manual'
+  $effect(() => { root.dataset.page = app.page; root.classList.toggle('open', app.panel && app.page === 'scenes') })
+  $effect(() => { q = app.view.q })
+  const type = () => { clearTimeout(wait); wait = window.setTimeout(() => { if (app.page === 'scenes') { app.view.q = q.trim(); app.changed() } else app.words(q.trim()) }, 160) }
+  const sfw = () => device.set('sfw', !device.sfw)
+  // The list stays behind the other pages, and comes back where it was.
+  let y = 0
+  const list = (_: HTMLElement) => { const f = () => { if (app.page === 'scenes') y = scrollY }; addEventListener('scroll', f, { passive: true }); return { destroy: () => removeEventListener('scroll', f) } }
+  let last = app.page
+  $effect.pre(() => { if (app.page !== last && last === 'scenes') y = scrollY })
+  $effect(() => { const p = app.page; if (p !== last) { last = p; scrollTo(0, p === 'scenes' ? y : 0) } })
+  function keys(e: KeyboardEvent) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS') { e.preventDefault(); sfw(); return }
+    if (!inside || app.finding) return
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); app.finding = true }
+    else if (e.key === 'Escape') app.panel = false
+    else if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) { e.preventDefault(); document.getElementById('q')?.focus() }
+  }
+  // The player has its own button for this.
+  $effect(() => { addEventListener('sfw', sfw); return () => removeEventListener('sfw', sfw) })
+  const shut = () => document.getElementById('menu')?.hidePopover()
+</script>
+<svelte:window onkeydowncapture={keys} />
+{#if !inside}{#if app.status || app.trouble}<Door />{/if}
+{:else}
+  <header id="bar">
+    <a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>
+    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><button popovertarget="menu" class="menub"><span>More</span></button></nav>
+    <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
+    <label class="search"><Icon name="search" /><input id="q" type="search" placeholder="Search scenes" aria-label="Search scenes" autocomplete="off" bind:value={q} oninput={type} /></label>
+    <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
+    {#if app.page === 'scenes'}<button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={() => (app.panel = !app.panel)}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>{/if}
+  </header>
+  <div id="frame">
+    <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes'}><Panel {total} /></aside>
+    <main id="main">
+      <div use:list hidden={app.page !== 'scenes'}><Scenes bind:total /></div>
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'settings'}<Settings />{/if}
+    </main>
+  </div>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div id="veil" onclick={() => (app.panel = false)}></div>
+  <nav id="dock">
+    <a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" />Scenes</a>
+    <button onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
+    {#if app.page === 'scenes'}<button id="dfilter" onclick={() => (app.panel = !app.panel)}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>{/if}
+    <button popovertarget="menu"><Icon name="menu" />Menu</button>
+  </nav>
+  {#if app.finding}<Find />{/if}
+  <div id="menu" popover>
+    <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
+    <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
+    <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+  </div>
+{/if}

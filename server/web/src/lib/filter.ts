@@ -1,0 +1,92 @@
+/** What is chosen in the filter panel, and the question to the server it becomes. */
+export type Kind = 'tags' | 'performers' | 'studio' | 'missing' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
+export type Chip = { kind: Kind; id: number | string; name: string; not: boolean }
+export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips'
+export type Choice = { chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean }
+/** A result has to fit one of the sets completely. */
+export type View = { q: string; sort: string; sets: Choice[]; cur: number; seed: number }
+export type Part = { text: string; not: boolean; flip?: () => void; drop: () => void }
+
+export const none = (): Choice => ({ chips: [], any: {}, r: {}, height: 0, unplayed: false, fav: false })
+export const blank = (sort = 'date'): View => ({ q: '', sort, sets: [none()], cur: 0, seed: 7 })
+export const RANGES: Record<RangeKey, [string, string]> = { min: ['Length', ' min'], year: ['Year', ''], stars: ['My rating', ' stars'], wage: ['Performer’s age', ''], wcm: ['Performer’s height', ' cm'], wcup: ['Performer’s cup', ''], whips: ['Performer’s hips', '″'] }
+/** Steps as the server counts them. Sizes that hold the same share one. */
+export const CUPS = ['AA', 'A', 'B', 'C', 'D', 'DD / E', 'DDD / F', 'G', 'H', 'I', 'J', 'K', 'L', 'M']
+export const LACKS: Chip[] = [['studio', 'Studio'], ['performers', 'Performers'], ['tags', 'Tags'], ['date', 'Date']].map(([id, name]) => ({ kind: 'missing', id, name, not: false }))
+
+// A scene has one studio and a person one hair colour, so several of those always mean any of them.
+export const alwaysAny = (kind: Kind) => kind === 'studio' || kind === 'missing' || kind.startsWith('w.')
+export const isAny = (s: Choice, kind: Kind) => alwaysAny(kind) || !!s.any[kind]
+export const within = (s: Choice, kind: Kind) => s.chips.filter(c => c.kind === kind && !c.not)
+const without = (s: Choice, kind: Kind) => s.chips.filter(c => c.kind === kind && c.not)
+
+/** Everything chosen in a set, as text with a way to take it away. */
+export function parts(s: Choice): Part[] {
+  const out: Part[] = s.chips.map(c => ({
+    text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : '') + c.name, not: c.not,
+    flip: () => { c.not = !c.not }, drop: () => { s.chips = s.chips.filter(x => x !== c) },
+  }))
+  for (const k of Object.keys(RANGES) as RangeKey[]) {
+    const [name, unit] = RANGES[k], [a, b] = (s.r[k] ?? ['', '']).map(v => (v !== '' && k === 'wcup' ? CUPS[+v] : v))
+    if (a || b) out.push({ text: a && b ? `${name} ${a} to ${b}${unit}` : a ? `${name} ${a}${unit} or more` : `${name} up to ${b}${unit}`, not: false, drop: () => { delete s.r[k] } })
+  }
+  if (s.height) out.push({ text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, drop: () => { s.height = 0 } })
+  if (s.unplayed) out.push({ text: 'Not watched yet', not: false, drop: () => { s.unplayed = false } })
+  if (s.fav) out.push({ text: 'Favourites', not: false, drop: () => { s.fav = false } })
+  return out
+}
+
+type Node = Record<string, unknown>
+/** One set as a condition. `skip` leaves out what is chosen of one kind, for counting what else could be. */
+export function node(s: Choice, skip?: Kind): Node {
+  const all: Node[] = [], is = (field: string, op: string, value: unknown) => all.push({ field, op, value })
+  const ids = (field: Kind, value: unknown[]) => ({ field, op: 'any', value, children: field !== 'performers' })
+  for (const kind of ['tags', 'performers', 'studio'] as const) {
+    const a = within(s, kind).map(c => c.id)
+    if (a.length && kind !== skip) isAny(s, kind) ? all.push(ids(kind, a)) : a.forEach(i => all.push(ids(kind, [i])))
+    without(s, kind).forEach(c => all.push({ not: ids(kind, [c.id]) }))
+  }
+  const r = (k: RangeKey) => s.r[k] ?? ['', '']
+  const [m1, m2] = r('min'), [y1, y2] = r('year'), [s1, s2] = r('stars')
+  if (m1) is('duration', 'gte', +m1 * 60)
+  if (m2) is('duration', 'lt', +m2 * 60 + 60)
+  if (y1) is('date', 'gte', y1)
+  if (y2) is('date', 'lt', String(+y2 + 1))
+  if (s1) is('my.rating', 'gte', +s1 * 20)
+  if (s2) is('my.rating', 'lt', +s2 * 20 + 20)
+  if (s.height) is('height', 'gte', s.height)
+  if (s.unplayed) is('my.plays', 'eq', 0)
+  if (s.fav) is('my.favorite', 'eq', true)
+  const lack = (c: Chip) => ({ field: c.id, op: 'is_null' })
+  if (within(s, 'missing').length) all.push({ any: within(s, 'missing').map(lack) })
+  without(s, 'missing').forEach(c => all.push({ not: lack(c) }))
+  // One and the same performer has to fit all of this.
+  const w: Record<string, unknown> = {}
+  for (const not of [false, true]) {
+    const some: Record<string, unknown[]> = {}
+    for (const c of s.chips) if (c.kind.startsWith('w.') && c.not === not) (some[c.kind.slice(2)] ??= []).push(c.id)
+    if (Object.keys(some).length) w[not ? 'out' : 'in'] = some
+  }
+  for (const [k, name] of [['wage', 'age'], ['wcm', 'cm'], ['wcup', 'cup'], ['whips', 'hips']] as const) if (r(k).some(v => v !== '')) w[name] = r(k).map(v => (v === '' ? null : +v))
+  if (Object.keys(w).length) all.push({ performer: w })
+  return { all }
+}
+export const chosen = (v: View) => v.sets.filter(s => parts(s).length)
+export function question(v: View) {
+  const sets = chosen(v).map(s => node(s))
+  return { filter: sets.length ? (sets.length === 1 ? sets[0] : { any: sets }) : null, q: v.q, sort: v.sort, desc: v.sort !== 'title', seed: v.seed }
+}
+/** Includes or excludes something. Asking for what it already is takes it away. */
+export function choose(s: Choice, c: Omit<Chip, 'not'>, not: boolean) {
+  const old = s.chips.find(x => x.kind === c.kind && x.id === c.id)
+  if (!old) s.chips.push({ kind: c.kind, id: c.id, name: c.name, not })
+  else if (old.not === not) s.chips = s.chips.filter(x => x !== old)
+  else old.not = not
+}
+/** Drops sets that became empty, except the one being edited. */
+export function tidy(v: View) {
+  if (v.sets.length < 2) return
+  const keep = v.sets[v.cur]
+  v.sets = v.sets.filter(s => s === keep || parts(s).length)
+  v.cur = v.sets.indexOf(keep)
+}

@@ -1,0 +1,94 @@
+<script lang="ts">
+  import { api, type Schemas } from './lib/api'
+  import { player, type Player } from './lib/player'
+  import { play } from './lib/stream'
+  import { day, lines, num, time, together } from './lib/format'
+  import { app, device } from './lib/state.svelte'
+  import Photo from './Photo.svelte'
+  import SceneCard from './SceneCard.svelte'
+  let { id }: { id: number } = $props()
+  type S = Schemas['Scene']
+  let s = $state<S | null>(null), problem = $state(''), rest = $state<Schemas['Card'][]>([]), now = $state(-1), long = $state(false), view = $state.raw<Player | null>(null)
+  let sheet = $state<{ w: number; h: number } | null>(null), row = $state<HTMLElement>()
+  const back = () => (history.length > 1 ? history.back() : (location.hash = '#/scenes'))
+  const stars = $derived(s?.my.rating ? Math.round(s.my.rating / 20) : 0)
+
+  $effect(() => { load(id) })
+  async function load(i: number) {
+    s = null; rest = []; problem = ''; sheet = null
+    try {
+      const x = await api.get<S>('/scenes/' + i)
+      if (i !== id) return
+      if (x.sprites) sheet = await new Promise(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth / 9, h: im.naturalHeight / 9 }); im.onerror = () => ok(null); im.src = x.sprites!; setTimeout(() => ok(null), 1500) })
+      if (i !== id) return
+      s = x
+      const who = x.cast.some(p => p.gender !== 'MALE') ? x.cast.filter(p => p.gender !== 'MALE') : x.cast
+      if (who.length) { const r = await api.post<Schemas['Page']>('/scenes/query', { filter: { field: 'performers', op: 'any', value: who.map(p => p.id) }, sort: 'date', desc: true, limit: 25 }); if (i === id) rest = r.items.filter(c => c.id !== i).slice(0, 24) }
+    } catch (e) { if (i === id) problem = (e as Error).message }
+  }
+
+  /** Puts the player in the page, and tells the server what is watched. */
+  function stage(box: HTMLElement, x: S) {
+    const f = x.file, p = player({ title: x.title, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back })
+    const v = p.video
+    box.append(p.box); view = p
+    let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()
+    const tell = (last = false) => {
+      if (!watched && !last || started && !watched) return
+      // A short look from the start doesn't lose where one was.
+      if (started && x.my.resume_at > 0 && watched < 10) return
+      const b = { scene: x.id, position: v.currentTime, watched: Math.round(watched * 10) / 10, started }
+      watched = 0; started = false
+      saved = api.post('/me/plays', b, last).then(() => {}, () => {})
+    }
+    const clock = setInterval(() => { const n = performance.now(); if (!v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
+    at = performance.now()
+    v.addEventListener('pause', () => tell())
+    const leaving = () => { if (document.visibilityState === 'hidden') tell(true) }
+    document.addEventListener('visibilitychange', leaving)
+    p.onmoment(i => (now = i))
+    if (x.missing) p.fail('The file is missing from disk.')
+    else { stop = play(v, x.id, p.fail, h => (v.dataset.how = h)); if (device.sfw) hush(v); p.start() }
+    return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); stop(); p.box.remove(); view = null; void saved } }
+  }
+  function hush(v: HTMLVideoElement) { if (!v.muted) { v.muted = true; v.dataset.hushed = '1' } }
+  $effect(() => { const v = view?.video, on = device.sfw; if (!v) return; if (on) hush(v); else if (v.dataset.hushed) { v.muted = false; delete v.dataset.hushed } })
+  $effect(() => { const m = row?.children[now] as HTMLElement | undefined; if (m && row) row.scrollTo({ left: m.offsetLeft - row.offsetLeft - row.clientWidth / 2 + m.clientWidth / 2, behavior: 'smooth' }) })
+  const frame = (t: number) => { const i = Math.min(80, Math.floor((81 * t) / (s?.duration || 1))); return `background:url(${s?.sprites}) ${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%/900% 900%` }
+
+  async function rate(n: number) { if (!s) return; const r = n === stars ? null : n * 20, old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
+  async function like() { if (!s) return; const on = (s.my.favorite = !s.my.favorite); try { await (on ? api.put(`/me/favorites/scene/${s.id}`) : api.delete(`/me/favorites/scene/${s.id}`)) } catch { s.my.favorite = !on } }
+  // Groups of one or two would each take a line, so they share the last one.
+  const groups = $derived.by(() => {
+    const g = new Map<string, S['tags']>(), all = (s?.tags ?? []).filter(t => !t.name.startsWith('['))
+    for (const t of all) g.set(t.group ?? 'Other', [...(g.get(t.group ?? 'Other') ?? []), t])
+    const big = [...g].filter(([n, t]) => n !== 'Other' && t.length > 2).sort((a, b) => b[1].length - a[1].length), small = [...g].filter(([n, t]) => n === 'Other' || t.length < 3).flatMap(x => x[1])
+    return (small.length ? [...big, [big.length ? 'Also' : 'All', small] as [string, S['tags']]] : big).map(([n, t]) => [n, t.toSorted((a, b) => a.scenes - b.scenes)] as const)
+  })
+  const links = $derived([...new Map((s?.links ?? []).filter(u => /^https?:/.test(u)).flatMap(u => { try { return [[new URL(u).hostname.replace(/^www\./, ''), u] as const] } catch { return [] } }))])
+</script>
+<svelte:window onkeydown={e => { if (e.key === 'Escape' && !document.fullscreenElement && !app.finding) back() }} />
+{#if problem}<p class="end">Couldn't load this page: {problem}</p>
+{:else if s}
+  {#key s.id}
+  <div class="scene">
+    <div class="stage" use:stage={s}></div>
+    <div class="facts2">
+      <p class="from">{#if s.studio}<button onclick={() => app.only({ kind: 'studio', ...s!.studio! })}>{s.studio.name}</button>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
+      <h1>{s.title}</h1>
+      <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
+      <div class="rate" role="group" aria-label="My rating">{#each [1, 2, 3, 4, 5] as n (n)}<button class:on={n <= stars} aria-label="{n} of 5" aria-pressed={n === stars} onclick={() => rate(n)}>★</button>{/each}<button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>
+      {#if s.my.resume_at > 0}<button class="do resume" onclick={() => { view?.seek(s!.my.resume_at); s!.my.resume_at = 0 }}>Go on from {time(s.my.resume_at)}</button>{/if}
+      {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/scenes" onclick={e => { e.preventDefault(); app.only({ kind: 'performers', id: p.id, name: p.name }) }}><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
+    </div>
+    <div class="under">
+      {#if s.moments_list.length}<section class="marks"><h2>Moments <span class="n">{s.moments_list.length}</span></h2><div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<button class="mk" class:now={i === now} onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic">{#if s.sprites}<span class="cut9" style={frame(m.seconds)}></span>{/if}<span class="len">{time(m.seconds)}</span></span><span class="what">{m.title}</span></button>{/each}</div></section>{/if}
+      {#if s.details}<section><h2>About</h2><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}
+      {#if groups.length}<section class="tagged"><h2>Tags <span class="n">{groups.reduce((n, g) => n + g[1].length, 0)}</span></h2>{#each groups as [name, tags] (name)}<div class="tg"><h3>{name}</h3><div>{#each tags as t (t.id)}<button class="ft" onclick={() => app.only({ kind: 'tags', id: t.id, name: t.name })}>{t.name}</button>{/each}</div></div>{/each}</section>{/if}
+      <section class="file"><h2>File</h2><p>{#if s.file}{[s.file.width && `${s.file.width} × ${s.file.height}`, s.file.video_codec, s.file.audio_codec, s.file.frame_rate && `${Math.round(s.file.frame_rate * 100) / 100} frames/s`, `${num(Math.round(s.file.size / 1e7) / 100)} GB`].filter(Boolean).join(' · ')}{:else}This scene has no file.{/if}</p>
+        {#if links.length}<p class="links">{#each links.slice(0, 6) as [h, u] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{h}</a>{/each}</p>{/if}</section>
+      {#if rest.length}<section class="same"><h2>More with {together(s.cast.slice(0, 3).map(p => p.name))}</h2><div class="row wide">{#each rest as c (c.id)}<SceneCard scene={c} />{/each}</div></section>{/if}
+    </div>
+  </div>
+  {/key}
+{/if}

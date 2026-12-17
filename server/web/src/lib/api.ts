@@ -1,0 +1,26 @@
+import type { components } from '../api-types'
+export type Schemas = components['schemas']
+/** What the server said when something didn't work. `code` is for programs, the message for people. */
+export class Problem extends Error {
+  constructor(public status: number, public code: string, message: string, public field: string | null) { super(message) }
+}
+/** Called when the server no longer knows who this is. */
+export const on = { stranger: () => {} }
+async function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+  let r: Response
+  try { r = await fetch('/api/v1' + path, { method, keepalive, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }) }
+  catch { throw new Problem(0, 'offline', "The server can't be reached", null) }
+  const text = await r.text(), data = text ? (() => { try { return JSON.parse(text) } catch { return null } })() : null
+  if (r.ok) return data as T
+  const e = data?.error
+  if (e?.code === 'sign_in') on.stranger()
+  throw new Problem(r.status, e?.code ?? 'unknown', e?.message ?? `${r.status} ${r.statusText}`, e?.field ?? null)
+}
+export const api = {
+  get: <T>(path: string) => ask<T>('GET', path),
+  post: <T>(path: string, body: unknown, keepalive?: boolean) => ask<T>('POST', path, body, keepalive),
+  put: (path: string, body?: unknown) => ask<null>('PUT', path, body),
+  patch: (path: string, body: unknown) => ask<null>('PATCH', path, body),
+  delete: (path: string) => ask<null>('DELETE', path),
+}
+export const picture = (hash: string, w: number) => `/api/v1/pictures/${hash}?w=${w}`

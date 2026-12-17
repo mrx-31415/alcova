@@ -77,7 +77,7 @@ pub fn router(app: Arc<App>) -> Router {
     let (api, description) = api::routes();
     let text: Arc<str> = serde_json::to_string(&description).unwrap().into();
     api.route("/api/v1/openapi.json", axum::routing::get(move || async move { ([(header::CONTENT_TYPE, "application/json")], text.to_string()) }))
-        .fallback(web)
+        .fallback_service(Router::new().fallback(web).layer(tower_http::compression::CompressionLayer::new()))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth::gate))
         .layer(axum::middleware::map_response(|mut r: Response| async move {
             for (k, v) in [(header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "no-referrer"), (header::X_FRAME_OPTIONS, "DENY"), (HeaderName::from_static("cross-origin-resource-policy"), "same-origin")] { r.headers_mut().insert(k, HeaderValue::from_static(v)); }
@@ -101,6 +101,12 @@ async fn web(req: Request) -> Response {
     ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
 }
 
+/// Ctrl+C in a terminal, or what systemd and containers send.
+async fn asked_to_stop() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("listening for the stop signal");
+    tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
+}
+
 pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
     tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
     let file = data.join("config.toml");
@@ -117,7 +123,13 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         println!("Alcova is ready after {:.1} s on port {}", t.elapsed().as_secs_f32(), at.port());
         if let Some(code) = app.setup.lock().unwrap().as_ref() { println!("Set it up by opening http://{}/#/setup/{code}", if at.ip().is_unspecified() { format!("localhost:{}", at.port()) } else { at.to_string() }); }
         if !app.sign_in.load(Relaxed) && !at.ip().is_loopback() { println!("Signing in is off: everyone who can reach this address can use it."); }
-        axum::serve(l, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+        let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+        let serving = axum::serve(l, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = stopping.await; }).into_future();
+        tokio::pin!(serving);
+        tokio::select! { r = &mut serving => return Ok(r?), _ = asked_to_stop() => {} }
+        let _ = stop.send(());
+        // Whoever is watching would otherwise keep it running until the video ends.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), serving).await;
         Ok(())
     })
 }

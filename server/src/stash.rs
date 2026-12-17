@@ -382,42 +382,33 @@ mod tests {
 
     /// A small Stash: only the columns we read, with something odd in most of them.
     const SMALL: &str = "
-        CREATE TABLE schema_migrations(version); INSERT INTO schema_migrations VALUES(86);
-        CREATE TABLE blobs(checksum, blob);
-        CREATE TABLE folders(id,basename,path,parent_folder_id,zip_file_id,mod_time,created_at,updated_at);
+         INSERT INTO schema_migrations VALUES(86);
         INSERT INTO folders(id,path,parent_folder_id) VALUES(1,'/data',NULL),(2,'/data/a',1),(3,'/data2',NULL);
-        CREATE TABLE files(id,basename,zip_file_id,parent_folder_id,size,mod_time,created_at,updated_at);
         INSERT INTO files VALUES(1,'one.mp4',NULL,2,3,'2024-01-02T03:04:05+01:00','2024-01-02T03:04:05Z','x'),(2,'two.mp4',NULL,1,4,'2024-01-02T03:04:05Z','2024-01-02T03:04:05Z','x'),(3,'three.mp4',NULL,3,5,'2024-01-02T03:04:05Z','2024-01-02T03:04:05Z','x'),(4,'p.jpg',NULL,1,6,'2024-01-02T03:04:05Z','2024-01-02T03:04:05Z','x');
-        CREATE TABLE video_files(file_id,duration,video_codec,format,audio_codec,width,height,frame_rate,bit_rate,interactive,interactive_speed);
         INSERT INTO video_files VALUES(1,60.5,'h264','mp4','aac',1920,1080,25.0,1,0,NULL),(2,61.0,'h264','mp4','aac',1920,1080,25.0,1,0,NULL),(3,62.0,'h264','mp4','',1920,1080,25.0,1,0,NULL);
-        CREATE TABLE files_fingerprints(file_id,type,fingerprint); INSERT INTO files_fingerprints VALUES(1,'oshash','abc'),(1,'phash',-2),(4,'md5','x');
-        CREATE TABLE studios(id,name,parent_id,created_at,updated_at,details,rating,ignore_auto_tag,image_blob,favorite,organized);
+         INSERT INTO files_fingerprints VALUES(1,'oshash','abc'),(1,'phash',-2),(4,'md5','x');
         INSERT INTO studios VALUES(1,'Child',2,'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z','',NULL,0,NULL,1,0),(2,'Parent',NULL,'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z','d',80,0,NULL,0,0);
-        CREATE TABLE tags(id,name,created_at,updated_at,ignore_auto_tag,description,image_blob,favorite,sort_name);
         INSERT INTO tags VALUES(1,'Keep','2024-01-01T00:00:00Z','2024-01-01T00:00:00Z',0,'',NULL,1,''),(2,'Made','2024-01-01T00:00:00Z','2024-01-01T00:00:00Z',0,'[Managed By: Some Plugin]',NULL,1,'');
-        CREATE TABLE tags_relations(parent_id,child_id); INSERT INTO tags_relations VALUES(1,2);
-        CREATE TABLE performers(id,name,disambiguation,gender,birthdate,birthdate_precision,ethnicity,country,eye_color,height,measurements,fake_tits,tattoos,piercings,favorite,created_at,updated_at,details,death_date,death_date_precision,hair_color,weight,rating,ignore_auto_tag,penis_length,circumcised,career_start,career_start_precision,career_end,career_end_precision,image_blob);
+         INSERT INTO tags_relations VALUES(1,2);
         INSERT INTO performers(id,name,birthdate,birthdate_precision,measurements,height,favorite,created_at,updated_at,rating,career_start,career_start_precision) VALUES(1,'P','1990-01-01',2,'34c-25-36',170,1,'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z',90,'2010-05-01',1),(2,'Q',NULL,NULL,'tall',0,0,'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z',NULL,NULL,NULL);
-        CREATE TABLE scenes(id,title,details,date,rating,studio_id,organized,created_at,updated_at,code,director,resume_time,play_duration,cover_blob,date_precision,production_date,production_date_precision);
         INSERT INTO scenes VALUES(1,'','d','2020-02-03',60,1,1,'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z','','',5.0,10.0,NULL,NULL,NULL,NULL),(2,'No file',NULL,NULL,NULL,NULL,0,'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z',NULL,NULL,0,0,NULL,NULL,NULL,NULL);
-        CREATE TABLE scenes_files(scene_id,file_id,\"primary\"); INSERT INTO scenes_files VALUES(1,1,0),(1,2,1);
-        CREATE TABLE scenes_tags(scene_id,tag_id); INSERT INTO scenes_tags VALUES(1,1),(1,2);
-        CREATE TABLE performers_scenes(performer_id,scene_id); INSERT INTO performers_scenes VALUES(1,1);
-        CREATE TABLE performers_tags(performer_id,tag_id); INSERT INTO performers_tags VALUES(1,2);
-        CREATE TABLE scene_markers(id,title,seconds,primary_tag_id,scene_id,created_at,updated_at,end_seconds); INSERT INTO scene_markers VALUES(1,'',3.5,2,1,'2024-01-01T00:00:00Z','x',NULL);
-        CREATE TABLE scene_markers_tags(scene_marker_id,tag_id); INSERT INTO scene_markers_tags VALUES(1,1),(1,1);
-        CREATE TABLE scenes_view_dates(scene_id,view_date); INSERT INTO scenes_view_dates VALUES(1,'2024-05-01T10:00:00Z'),(1,'2024-05-01T10:00:00Z');
-        CREATE TABLE scenes_o_dates(scene_id,o_date); INSERT INTO scenes_o_dates VALUES(1,'2024-05-01T10:00:00Z');
-        CREATE TABLE saved_filters(id,name,mode,find_filter,object_filter,ui_options);
+         INSERT INTO scenes_files VALUES(1,1,0),(1,2,1);
+         INSERT INTO scenes_tags VALUES(1,1),(1,2);
+         INSERT INTO performers_scenes VALUES(1,1);
+         INSERT INTO performers_tags VALUES(1,2);
+         INSERT INTO scene_markers VALUES(1,'',3.5,2,1,'2024-01-01T00:00:00Z','x',NULL);
+         INSERT INTO scene_markers_tags VALUES(1,1),(1,1);
+         INSERT INTO scenes_view_dates VALUES(1,'2024-05-01T10:00:00Z'),(1,'2024-05-01T10:00:00Z');
+         INSERT INTO scenes_o_dates VALUES(1,'2024-05-01T10:00:00Z');
         INSERT INTO saved_filters VALUES(1,'F','SCENES','{\"sort\":\"date\"}','{}',NULL),(2,'F','SCENES','{\"sort\":\"date\"}','',NULL),(3,'G','GROUPS','{}','{}',NULL);
-        CREATE TABLE groups(id,name); INSERT INTO groups VALUES(1,'G');";
+         INSERT INTO groups VALUES(1,'G');";
 
     fn small(dir: &Path) -> Options {
         let c = Connection::open(dir.join("stash.sqlite")).unwrap();
+        c.execute_batch(include_str!("../fixtures/stash.sql")).unwrap();
         c.execute_batch(SMALL).unwrap();
         for k in KINDS {
-            c.execute_batch(&format!("CREATE TABLE {k}_aliases({k}_id,alias); CREATE TABLE {k}_urls({k}_id,position,url); CREATE TABLE {k}_stash_ids({k}_id,endpoint,stash_id,updated_at); CREATE TABLE {k}_custom_fields({k}_id,field,value);
-                INSERT INTO {k}_aliases VALUES(1,'Other'),(1,'other'),(1,''); INSERT INTO {k}_urls VALUES(1,0,'b'),(1,0,'a'); INSERT INTO {k}_stash_ids VALUES(1,'e','i','2024-01-01T00:00:00Z'); INSERT INTO {k}_custom_fields VALUES(1,'f',1.5);")).unwrap();
+            c.execute_batch(&format!("INSERT INTO {k}_aliases VALUES(1,'Other'),(1,'other'),(1,''); INSERT INTO {k}_urls VALUES(1,0,'b'),(1,0,'a'); INSERT INTO {k}_stash_ids VALUES(1,'e','i','2024-01-01T00:00:00Z'); INSERT INTO {k}_custom_fields VALUES(1,'f',1.5);")).unwrap();
         }
         std::fs::create_dir_all(dir.join("videos/a")).unwrap();
         std::fs::write(dir.join("videos/a/one.mp4"), "123").unwrap();

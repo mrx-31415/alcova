@@ -1,0 +1,17 @@
+import { expect, it } from 'vitest'
+import { ago, day, lines, num, time, together } from './format'
+import { isWay, nearest, type Box } from './arrows'
+it('says times and dates', () => {
+  expect([time(65), time(3725), time(0), time(null), time(59.6)]).toEqual(['1:05', '1:02:05', '0:00', '', '1:00'])
+  expect([day('2019-04-30'), day('2019-04'), day('2019'), day(null)]).toEqual(['30 Apr 2019', 'Apr 2019', '2019', ''])
+  expect([5, 60, 7200, 90000].map(s => ago(100000 - s, 100000))).toEqual(['just now', '1 minute ago', '2 hours ago', '1 day ago'])
+})
+it('says numbers and lists', () => {
+  expect([num(24371), lines(1080), lines(2160), lines(null)]).toEqual(['24,371', '1080p', '4K', null])
+  expect([together(['a']), together(['a', 'b']), together(['a', 'b', 'c'])]).toEqual(['a', 'a and b', 'a, b and c'])
+})
+it('moves to the nearest thing in a direction', () => {
+  const at = (x: number, y: number): Box => ({ left: x, top: y, right: x + 10, bottom: y + 10 }), grid = [at(0, 0), at(20, 0), at(40, 0), at(0, 20), at(20, 20)]
+  expect([nearest(grid[0], 'ArrowRight', grid), nearest(grid[0], 'ArrowDown', grid), nearest(grid[4], 'ArrowUp', grid), nearest(grid[4], 'ArrowLeft', grid), nearest(grid[0], 'ArrowLeft', grid)]).toEqual([1, 3, 1, 3, -1])
+  expect([isWay('ArrowUp'), isWay('a')]).toEqual([true, false])
+})

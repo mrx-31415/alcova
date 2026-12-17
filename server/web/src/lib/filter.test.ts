@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { blank, choose, chosen, none, node, parts, question, tidy, type Choice } from './filter'
+const make = (f: (s: Choice) => void) => { const s = none(); f(s); return s }
+const tag = (id: number, not = false) => ({ kind: 'tags' as const, id, name: 't' + id, not })
+describe('a set as a question', () => {
+  it('wants all tags, or any of them', () => {
+    const s = make(s => (s.chips = [tag(1), tag(2), tag(3, true)])), is = (v: number[]) => ({ field: 'tags', op: 'any', value: v, children: true })
+    expect(node(s)).toEqual({ all: [is([1]), is([2]), { not: is([3]) }] })
+    s.any.tags = true
+    expect(node(s)).toEqual({ all: [is([1, 2]), { not: is([3]) }] })
+    expect(node(s, 'tags')).toEqual({ all: [{ not: is([3]) }] })
+  })
+  it('counts several studios as any of them, and never asks for what is below a performer', () => {
+    const s = make(s => (s.chips = [{ kind: 'studio', id: 1, name: 'a', not: false }, { kind: 'studio', id: 2, name: 'b', not: false }, { kind: 'performers', id: 3, name: 'c', not: false }]))
+    expect(node(s).all).toEqual([{ field: 'performers', op: 'any', value: [3], children: false }, { field: 'studio', op: 'any', value: [1, 2], children: true }])
+  })
+  it('includes the last minute, year and half star of a range', () => {
+    const s = make(s => (s.r = { min: ['10', '20'], year: ['2019', '2020'], stars: ['3.5', '4'] }))
+    expect(node(s).all).toEqual([['duration', 'gte', 600], ['duration', 'lt', 1260], ['date', 'gte', '2019'], ['date', 'lt', '2021'], ['my.rating', 'gte', 70], ['my.rating', 'lt', 100]].map(([field, op, value]) => ({ field, op, value })))
+  })
+  it('asks for one performer who fits everything', () => {
+    const s = make(s => { s.r = { wage: ['', '29'], wcup: ['0', ''] }; s.chips = [{ kind: 'w.type', id: 'Natural', name: 'Natural', not: false }, { kind: 'w.butt', id: 'Small', name: 'Small', not: true }] })
+    expect(node(s).all).toEqual([{ performer: { in: { type: ['Natural'] }, out: { butt: ['Small'] }, age: [null, 29], cup: [0, null] } }])
+  })
+  it('finds what is missing, and the rest', () => {
+    const s = make(s => { s.height = 1080; s.unplayed = true; s.fav = true; s.chips = [{ kind: 'missing', id: 'studio', name: 'Studio', not: false }, { kind: 'missing', id: 'date', name: 'Date', not: true }] })
+    expect(node(s).all).toEqual([{ field: 'height', op: 'gte', value: 1080 }, { field: 'my.plays', op: 'eq', value: 0 }, { field: 'my.favorite', op: 'eq', value: true }, { any: [{ field: 'studio', op: 'is_null' }] }, { not: { field: 'date', op: 'is_null' } }])
+  })
+})
+describe('what is shown as chosen', () => {
+  it('says it in words, and each can be taken away or turned around', () => {
+    const s = make(s => { s.chips = [tag(1), { kind: 'missing', id: 'date', name: 'Date', not: false }, { kind: 'w.type', id: 'Fake', name: 'Fake', not: true }]; s.r = { min: ['5', ''], year: ['', '2020'], wcup: ['4', '5'], whips: ['', ''] }; s.height = 2000; s.unplayed = true; s.fav = true })
+    expect(parts(s).map(p => p.text)).toEqual(['t1', 'Missing: Date', 'Performer: Fake', 'Length 5 min or more', 'Year up to 2020', 'Performer’s cup D to DD / E', '4K', 'Not watched yet', 'Favourites'])
+    parts(s)[0].flip!()
+    expect(s.chips[0].not).toBe(true)
+    while (parts(s).length) parts(s)[0].drop()
+    expect(s).toEqual({ ...none(), r: { whips: ['', ''] } })
+    s.height = 720
+    expect(parts(s)[0].text).toBe('720p or better')
+  })
+  it('chooses, turns around and takes away', () => {
+    const s = none(), c = { kind: 'tags' as const, id: 1, name: 'a' }
+    choose(s, c, false); expect(s.chips[0].not).toBe(false)
+    choose(s, c, true); expect(s.chips).toEqual([{ ...c, not: true }])
+    choose(s, c, true); expect(s.chips).toEqual([])
+  })
+})
+describe('sets joined by or', () => {
+  it('asks nothing, one thing, or either', () => {
+    const v = blank()
+    expect(question(v)).toEqual({ filter: null, q: '', sort: 'date', desc: true, seed: 7 })
+    v.sets[0].unplayed = true; v.sort = 'title'
+    expect(question(v)).toMatchObject({ filter: { all: [{ field: 'my.plays' }] }, desc: false })
+    v.sets.push(none(), make(s => (s.fav = true)))
+    expect(chosen(v)).toHaveLength(2)
+    expect((question(v).filter as { any: unknown[] }).any).toHaveLength(2)
+  })
+  it('drops empty ones, but not the one being edited', () => {
+    const v = blank(); v.sets[0].fav = true; v.sets.push(none(), none()); v.cur = 2
+    tidy(v); expect([v.sets.length, v.cur]).toEqual([2, 1])
+    tidy(v); expect(v.sets.length).toBe(2)
+    const one = blank(); tidy(one); expect(one.sets.length).toBe(1)
+  })
+})

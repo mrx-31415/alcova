@@ -1,0 +1,17 @@
+# Keeps a pull request open with the next version and its list of changes. Merging that one makes the release.
+name: release
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: { group: release }
+permissions: { contents: write, pull-requests: write, issues: write, actions: write }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        id: release
+      # A pull request made by a workflow isn't checked by itself.
+      - if: steps.release.outputs.pr
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BRANCH: "${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}" }
+        run: gh workflow run check.yml --ref "$BRANCH"

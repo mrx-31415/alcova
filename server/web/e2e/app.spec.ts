@@ -1,0 +1,94 @@
+import { closeFilters, expect, filters, noSideScroll, open, phone, test, total } from './base'
+// What has to work on every client. The numbers follow from how fixtures/library.py makes its 150 scenes.
+
+test('the list shows everything, and more while scrolling', async ({ page }) => {
+  await open(page)
+  await expect(total(page)).toHaveText('150')
+  await expect(page.locator('.card').first().locator('img')).toHaveJSProperty('complete', true)
+  expect(await page.locator('.card .pic img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(200)
+  await expect(async () => { await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); expect(await page.locator('.card').count()).toBe(150) }).toPass()
+  expect(new Set(await page.locator('.card').evaluateAll(c => c.map(x => (x as HTMLElement).dataset.id))).size).toBe(150)
+  await noSideScroll(page)
+})
+
+test('a studio can be included, then left out, and stays after a reload', async ({ page }) => {
+  await open(page); await filters(page)
+  await page.locator('#side').getByRole('button', { name: /^Paper Kite/ }).click()
+  await expect(page.locator('#side h2 .n')).toHaveText('38')
+  await page.locator('#side').getByRole('button', { name: 'Exclude Paper Kite' }).click()
+  await expect(page.locator('#side h2 .n')).toHaveText('112')
+  await closeFilters(page)
+  await page.reload()
+  await expect(total(page)).toHaveText('112')
+  if (!phone(page)) { await page.locator('.head').getByRole('button', { name: 'Remove Paper Kite' }).click(); await expect(total(page)).toHaveText('150') }
+})
+
+test('a studio counts what is below it', async ({ page }) => {
+  await open(page); await filters(page)
+  await page.locator('#side').getByRole('button', { name: /^Blue Harbour/ }).click()
+  await expect(page.locator('#side h2 .n')).toHaveText('74') // 37 of its own, 37 of the studio below it: scene 9 has none
+})
+
+test('searching everything finds other names too, and Back closes it', async ({ page }) => {
+  await open(page)
+  const find = () => (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
+  await find(); await page.locator('#fq').fill('seaside')
+  await expect(page.locator('#found')).toContainText('also Seaside')
+  await page.goBack()
+  await expect(page.locator('#find')).toHaveCount(0)
+  await find(); await page.locator('#fq').fill('birch')
+  await page.locator('#found .fp').getByText('Ada Birch').click()
+  await expect(total(page)).toHaveText('30')
+  await expect(page.locator('#find')).toHaveCount(0)
+})
+
+test('a scene plays, or says why not; Back returns to the same place', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(200)
+  const y = await page.evaluate(() => scrollY)
+  const id = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.card')].find(c => c.getBoundingClientRect().top > 120 && ![1, 2, 3, 5].includes(+c.dataset.id!))!.dataset.id)
+  await page.locator(`.card[data-id="${id}"] .cover`).click()
+  await expect(page.locator('.facts2 h1')).toBeVisible()
+  await noSideScroll(page)
+  const plays = await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))
+  // The browsers that test tools bring along can't all play H.264. Then it has to say so, and not just stay black.
+  if (plays) await expect.poll(() => page.locator('.player video').evaluate((v: HTMLVideoElement) => { v.muted = true; v.play().catch(() => {}); return v.currentTime }), { timeout: 15_000 }).toBeGreaterThan(0.5)
+  else await expect(page.locator('.player .oops')).toContainText("Couldn't play this", { timeout: 15_000 })
+  await page.goBack()
+  await expect(page.locator('.facts2')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(y - 5)
+})
+
+test('ratings and favourites are kept', async ({ page }, info) => {
+  const id = 40 + info.parallelIndex
+  await open(page, '/'); await page.goto(`/#/scene/${id}`)
+  const three = page.getByRole('button', { name: '3 of 5' }), heart = page.getByRole('button', { name: 'Favourite' })
+  for (const [b, path] of [[three, 'ratings'], [heart, 'favorites']] as const) if ((await b.getAttribute('aria-pressed')) === 'false') await Promise.all([page.waitForResponse(r => r.url().includes('/me/' + path)), b.click()])
+  await page.reload()
+  await expect(three).toHaveAttribute('aria-pressed', 'true'); await expect(heart).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a file that is gone is said so', async ({ page }) => {
+  await open(page); await page.goto('/#/scene/5')
+  await expect(page.locator('.player .oops')).toContainText(/isn't there|missing/, { timeout: 15_000 })
+})
+
+test('SFW mode covers pictures and words', async ({ page }) => {
+  await open(page)
+  const blur = (s: string) => page.locator(s).first().evaluate(e => getComputedStyle(e).filter)
+  expect(await blur('.card .pic img')).toBe('none')
+  if (phone(page)) { await page.locator('#dock').getByRole('button', { name: 'Menu' }).click(); await page.locator('#menu .sfwb').click() } else await page.locator('#bar .sfwb').click()
+  await expect.poll(() => blur('.card .pic img')).toContain('blur')
+  expect(await blur('.card .text')).toContain('blur')
+  await page.reload(); await expect(page.locator('.card').first()).toBeVisible()
+  expect(await blur('.card .pic img')).toContain('blur')
+})
+
+test('every settings page fits, and colours change', async ({ page }) => {
+  await open(page)
+  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2')).toBeVisible(); await noSideScroll(page) }
+  await page.goto('/#/settings/look')
+  const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  await page.getByRole('button', { name: 'Light' }).first().click()
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(dark)
+})

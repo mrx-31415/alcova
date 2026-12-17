@@ -1,0 +1,34 @@
+/** Moving with the arrow keys of a remote control: to the nearest thing in that direction. */
+export type Box = { left: number; top: number; right: number; bottom: number }
+const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const
+export type Way = keyof typeof WAYS
+export const isWay = (k: string): k is Way => k in WAYS
+/** Which of the others is nearest, or -1. Something straight ahead beats something closer but to the side. */
+export function nearest(from: Box, way: Way, others: Box[]): number {
+  const [dx, dy] = WAYS[way], mid = (a: number, b: number) => (a + b) / 2
+  let best = -1, least = Infinity
+  others.forEach((o, i) => {
+    const ahead = dx ? dx * (mid(o.left, o.right) - mid(from.left, from.right)) : dy * (mid(o.top, o.bottom) - mid(from.top, from.bottom))
+    const gap = dx ? (dx > 0 ? o.left - from.right : from.left - o.right) : dy > 0 ? o.top - from.bottom : from.top - o.bottom
+    if (ahead <= 1 || gap < -8) return
+    const aside = dx ? Math.max(0, o.top - from.bottom, from.top - o.bottom) : Math.max(0, o.left - from.right, from.left - o.right)
+    const off = Math.abs(dx ? mid(o.top, o.bottom) - mid(from.top, from.bottom) : o.left - from.left)
+    const far = Math.max(0, gap) + aside * 4 + off * 0.2
+    if (far < least) { least = far; best = i }
+  })
+  return best
+}
+export const television = () => /\bTV\b|AFT[A-Z]|BRAVIA|SMART-?TV|GoogleTV|Web0S|Tizen/i.test(navigator.userAgent)
+export function followArrows() {
+  addEventListener('keydown', e => {
+    const a = document.activeElement as HTMLElement | null
+    if (!isWay(e.key) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || a?.matches('[role=slider],input[type=range],select')) return
+    if (a?.matches('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
+    // In the player the keys keep their meaning until one leaves it downwards.
+    if (document.querySelector('dialog[open]') || (document.querySelector('.player') && (!a || a === document.body) && e.key !== 'ArrowDown')) return
+    const all = [...document.querySelectorAll<HTMLElement>('a[href],button,input,select,summary')].filter(x => x !== a && x.checkVisibility({ visibilityProperty: true }) && !x.matches(':disabled') && !x.closest('[hidden]'))
+    const here = a && a !== document.body ? a.getBoundingClientRect() : null, i = here ? nearest(here, e.key, all.map(x => x.getBoundingClientRect())) : all.findIndex(x => x.matches('.card .cover,main a,main button'))
+    if (i < 0) return
+    e.preventDefault(); all[i].focus({ preventScroll: true }); all[i].scrollIntoView({ block: 'center', inline: 'nearest' })
+  })
+}

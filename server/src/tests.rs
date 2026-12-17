@@ -169,6 +169,93 @@ fn ages_and_orders() {
     }).unwrap();
 }
 
+/// Every condition Stash can save that we have a place for, with what it has to become. Null means it can't be moved.
+#[test]
+fn stash_conditions_become_the_same_question() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 60);
+    let who = Viewer { person: 1, libraries: None };
+    let is = |f: &str, op: &str, v: Value| json!({"field": f, "op": op, "value": v});
+    let none = |f: &str| json!({"field": f, "op": "is_null"});
+    let not = |v: Value| json!({"not": v});
+    let any = |f: &str, v: Value, children: bool| json!({"field": f, "op": "any", "value": v, "children": children});
+    let list = |m: &str, items: Value, depth: i64| json!({"modifier": m, "value": {"items": items, "excluded": [], "depth": depth}});
+    let m = |m: &str, v: Value| json!({"modifier": m, "value": v});
+    let (one, two, at) = (json!([{"id": "1"}]), json!([{"id": "1"}, {"id": 2}]), "https://example.com/graphql");
+    let table = [
+        ("SCENES", "performers", list("INCLUDES", two.clone(), 0), any("performers", json!([1, 2]), false)), ("SCENES", "performers", m("INCLUDES", json!(["1"])), any("performers", json!([1]), false)),
+        ("SCENES", "studios", list("INCLUDES", one.clone(), -1), any("studio", json!([1]), true)), ("SCENES", "studios", m("IS_NULL", Value::Null), none("studio")), ("SCENES", "tags", m("NOT_NULL", Value::Null), not(none("tags"))),
+        ("SCENES", "tags", list("EXCLUDES", one.clone(), 0), not(any("tags", json!([1]), false))), ("SCENES", "tags", list("EQUALS", one.clone(), 0), Value::Null), ("SCENES", "tags", m("INCLUDES", json!([{"label": "no id"}])), Value::Null),
+        ("MARKERS", "tags", list("INCLUDES", one.clone(), 0), Value::Null), ("SCENE_MARKERS", "scene_tags", list("INCLUDES", one.clone(), 0), any("scene.tags", json!([1]), false)), ("SCENE_MARKERS", "performers", list("INCLUDES", one.clone(), 0), any("scene.performers", json!([1]), false)),
+        ("TAGS", "parents", list("INCLUDES", one.clone(), 0), any("parents", json!([1]), false)), ("TAGS", "children", list("INCLUDES", one.clone(), 0), any("children", json!([1]), false)), ("STUDIOS", "parents", list("INCLUDES", one.clone(), 0), any("parents", json!([1]), false)),
+        ("SCENES", "organized", m("EQUALS", json!(true)), is("organized", "eq", json!(true))), ("SCENES", "organized", m("EQUALS", json!("maybe")), Value::Null), ("PERFORMERS", "filter_favorites", m("EQUALS", json!("true")), is("my.favorite", "eq", json!(true))), ("TAGS", "favorite", m("EQUALS", json!(false)), is("my.favorite", "eq", json!(false))),
+        ("SCENES", "stash_id_endpoint", m("IS_NULL", json!({"endpoint": at, "stashID": ""})), not(is("services", "any", json!([at])))), ("SCENES", "stash_id_endpoint", m("NOT_NULL", json!({"endpoint": at})), is("services", "any", json!([at]))),
+        ("SCENES", "stash_id_endpoint", m("EQUALS", json!({"endpoint": at})), Value::Null), ("SCENES", "stash_id_endpoint", m("NOT_NULL", json!({"endpoint": at, "stashID": "abc"})), Value::Null),
+        ("SCENES", "is_missing", m("EQUALS", json!("date")), none("date")), ("SCENES", "is_missing", json!("cover"), none("cover")), ("PERFORMERS", "is_missing", m("EQUALS", json!("image")), none("picture")), ("PERFORMERS", "is_missing", m("EQUALS", json!("height")), none("height_cm")), ("SCENES", "is_missing", m("EQUALS", json!("url")), Value::Null),
+        ("SCENES", "rating100", m("BETWEEN", json!({"value": 20, "value2": 60})), is("my.rating", "between", json!([20, 60]))), ("SCENES", "rating100", m("NOT_BETWEEN", json!({"value": 20, "value2": 60})), not(is("my.rating", "between", json!([20, 60])))), ("SCENES", "rating100", m("BETWEEN", json!({"value": 20})), Value::Null),
+        ("SCENES", "rating100", m("IS_NULL", json!({"value": 0})), none("my.rating")), ("SCENES", "play_count", m("NOT_EQUALS", json!({"value": 0})), not(is("my.plays", "eq", json!(0)))), ("SCENES", "o_counter", m("LESS_THAN", json!({"value": 3})), is("my.o", "lt", json!(3))),
+        ("SCENES", "last_played_at", m("NOT_NULL", Value::Null), not(none("my.last_played"))), ("SCENES", "performer_age", m("LESS_THAN", json!({"value": 30})), is("age_at_scene", "lt", json!(30))), ("SCENES", "duration", m("GREATER_THAN", json!({"value": 600})), is("duration", "gt", json!(600))),
+        ("SCENES", "date", m("GREATER_THAN", json!({"value": "2012-01-01"})), is("date", "gt", json!("2012-01-01"))), ("SCENES", "title", m("EQUALS", json!("ab1")), is("title", "eq", json!("ab1"))), ("SCENES", "path", m("INCLUDES", json!("1x")), is("path", "contains", json!("1x"))),
+        ("SCENES", "details", m("EXCLUDES", json!("x")), not(is("details", "contains", json!("x")))), ("SCENES", "title", m("MATCHES_REGEX", json!("a.*")), Value::Null), ("SCENES", "title", m("EQUALS", json!([1])), Value::Null), ("SCENES", "phash_distance", m("EQUALS", json!(1)), Value::Null),
+        ("PERFORMERS", "age", m("GREATER_THAN", json!({"value": 30})), is("age", "gt", json!(30))), ("PERFORMERS", "height_cm", m("GREATER_THAN", json!({"value": 170})), is("height_cm", "gt", json!(170))), ("PERFORMERS", "gender", m("EQUALS", json!("FEMALE")), is("gender", "eq", json!("FEMALE"))), ("TAGS", "scene_count", m("EQUALS", json!({"value": 0})), is("scenes", "eq", json!(0))),
+    ];
+    let translate = |mode: &str, find: Value, o: Value| crate::filters::translate(mode, &find, &o, &Default::default()).map(|r| r.1);
+    a.db.read(|c| {
+        for (mode, name, condition, want) in &table {
+            let got = translate(mode, json!({}), json!({*name: condition}));
+            if want.is_null() { assert!(got.is_err(), "{mode} {name} {condition} can't be kept exactly, but gave {got:?}"); continue; }
+            let got = got.unwrap_or_else(|e| panic!("{mode} {name} {condition}: {e}"));
+            assert_eq!(got["filter"]["all"], json!([want]), "{mode} {name} {condition}");
+            if *mode == "SCENES" { a.index.query(c, &who, Some(&got["filter"]), "", got["sort"].as_str().unwrap(), true).unwrap_or_else(|e| panic!("the index refuses {want}: {e}")); }
+        }
+        for (theirs, ours) in [("", "date"), ("rating", "my.rating"), ("play_count", "my.plays"), ("last_played_at", "my.last_played"), ("o_counter", "my.o"), ("random", "random"), ("title", "title"), ("duration", "duration"), ("created_at", "created_at")] {
+            let q = translate("SCENES", json!({"sort": theirs}), json!({})).unwrap();
+            assert_eq!(q["sort"], ours);
+            if ours != "random" { a.index.query(c, &who, None, "", ours, false)?; }
+        }
+        for (mode, sort) in [("TAGS", "name"), ("SCENE_MARKERS", "created_at")] { assert_eq!(translate(mode, json!({}), json!({})).unwrap()["sort"], sort); }
+        assert_eq!(translate("TAGS", json!({"sort": "scenes_count"}), json!({})).unwrap()["sort"], "scenes");
+        Ok(())
+    }).unwrap();
+}
+
+#[test]
+fn text_services_ages_and_what_is_missing() {
+    let t = tempfile::tempdir().unwrap();
+    library(t.path(), 120);
+    let c = Connection::open(t.path().join("alcova.db")).unwrap();
+    c.execute_batch("UPDATE scenes SET details='A Long day' WHERE id%7=0; UPDATE scenes SET title='Ab1' WHERE id%13=0; UPDATE scenes SET cover=NULL WHERE id%11=0;
+        INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,iif(id%2,'https://one.example','https://two.example'),'x'||id FROM scenes WHERE id%3=0;").unwrap();
+    drop(c);
+    let a = App::open(t.path(), serve::Config::default(), false).unwrap();
+    let who = Viewer { person: 1, libraries: None };
+    let year = "CAST(substr(s.date,1,4) AS INT)-CAST(substr(p.birthdate,1,4) AS INT)-(substr(iif(length(s.date)=4,s.date||'-01-01',s.date),6)<substr(p.birthdate,6))";
+    let aged = |w: &str| format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id AND {year} {w})");
+    let table = [
+        (json!({"field": "title", "op": "eq", "value": "AB1"}), "lower(s.title)='ab1'".into()), (json!({"field": "path", "op": "contains", "value": "1X.MP4"}), "f.name LIKE '%1x.mp4'".into()),
+        (json!({"field": "details", "op": "contains", "value": "long"}), "s.details LIKE '%long%'".into()), (json!({"field": "details", "op": "is_null"}), "s.details IS NULL".into()), (json!({"field": "cover", "op": "is_null"}), "s.cover IS NULL".into()), (json!({"field": "title", "op": "is_null"}), "s.title IS NULL".into()),
+        (json!({"field": "services", "op": "any", "value": ["https://one.example"]}), "s.id%6=3".into()), (json!({"field": "services", "op": "is_null"}), "s.id%3>0".into()), (json!({"field": "id", "op": "any", "value": [3, 4, 999]}), "s.id IN (3,4)".into()),
+        (json!({"field": "age_at_scene", "op": "lt", "value": 24}), aged("<24")), (json!({"field": "age_at_scene", "op": "between", "value": [22, 25]}), aged("BETWEEN 22 AND 25")), (json!({"performer": {"age": ["", "24"], "cup": [null, null]}}), aged("<=24")),
+    ];
+    a.db.read(|c| {
+        for (f, w) in &table {
+            let mut got = a.index.query(c, &who, Some(f), "", "date", false).unwrap_or_else(|e| panic!("{f}: {e}"));
+            got.sort();
+            let want: Vec<i64> = c.prepare(&format!("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id WHERE {w} ORDER BY s.id"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            assert!(!want.is_empty() && want.len() < 120, "{w} has to choose some for this to mean anything");
+            assert_eq!(got, want, "{f}");
+        }
+        // Something misspelt is refused, as ignoring it would show the wrong scenes.
+        for f in [json!({"field": "nope", "value": 1}), json!({"value": 1}), json!({"field": "tags", "op": "any", "value": []}), json!({"field": "tags", "op": "any", "value": "1"}), json!({"field": "tags", "op": "any", "value": ["1"]}), json!({"field": "tags", "op": "eq", "value": [1]}), json!({"field": "tags", "op": "any", "value": [1], "child": true}),
+            json!({"field": "title", "op": "gt", "value": "a"}), json!({"field": "title", "op": "eq", "value": 1}), json!({"field": "details", "op": "eq", "value": "a"}), json!({"field": "services", "op": "any", "value": "x"}), json!({"field": "date", "op": "between", "value": ["2020"]}), json!({"field": "duration", "op": "eq", "value": "ten"}), json!({"field": "duration", "op": "like", "value": 1}),
+            json!({"performer": 1}), json!({"performer": {"shoe": [1, 2]}}), json!({"performer": {"age": [1]}}), json!({"performer": {"age": ["x", null]}}), json!({"performer": {"age": [[], null]}}), json!({"performer": {"in": {"shoe": ["a"]}}}), json!({"performer": {"in": 1}}), json!({"performer": {"in": {"type": "Fake"}}}), json!([1]), json!({"all": 1})] {
+            assert!(a.index.query(c, &who, Some(&f), "", "date", false).is_err(), "{f} was accepted");
+        }
+        assert!(a.index.query(c, &who, None, "", "nope", false).is_err());
+        Ok(())
+    }).unwrap();
+}
+
 // Requests --------------------------------------------------------------------------------------
 
 struct Client<'a> { app: &'a Arc<App>, cookie: Option<String>, key: Option<String> }
@@ -224,6 +311,14 @@ async fn every_endpoint_is_in_this_list() {
     let mut want: Vec<String> = CALLS.iter().map(|c| format!("{} {}", c.0, c.1)).collect();
     (have.sort(), want.sort());
     assert_eq!(have, want, "add new endpoints to CALLS, so the tests below cover them");
+    assert_eq!(d["info"]["title"], "Alcova");
+    // Every type that is mentioned has to be there, or the explorer and the tools that make clients fail.
+    fn refs<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+        match v { Value::Object(o) => { if let Some(r) = o.get("$ref").and_then(Value::as_str) { out.push(r); } o.values().for_each(|v| refs(v, out)); } Value::Array(a) => a.iter().for_each(|v| refs(v, out)), _ => {} }
+    }
+    let mut all = vec![];
+    refs(&d, &mut all);
+    for r in all { assert!(d.pointer(r.trim_start_matches('#')).is_some(), "{r} is mentioned but not described"); }
     // What clients rely on. After a change on purpose: cargo run -- openapi > docs/v1/openapi.json
     let kept = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/v1/openapi.json")).unwrap_or_default();
     assert!(kept.trim() == serve::description().trim(), "docs/v1/openapi.json is out of date: alcova openapi > docs/v1/openapi.json");
@@ -364,4 +459,54 @@ async fn setting_up_with_and_without_a_password() {
     assert!(r.cookie.is_some());
     assert_eq!(Client::new(&a).ask("GET", "/me", None).await.status, 401);
     assert_eq!(Client { cookie: r.cookie, ..Client::new(&a) }.ask("GET", "/me", None).await.status, 200);
+}
+
+#[tokio::test]
+async fn refusals_say_what_is_wrong_and_nothing_about_this_computer() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let one = Client::signed_in(&a, "One").await;
+    for (method, path, body, field) in [
+        ("PATCH", "/me", json!({"name": "two"}), "name"), ("PATCH", "/me", json!({"password": "long enough", "old_password": "wrong"}), "old_password"),
+        ("PUT", "/server/sign-in", json!({"required": false}), "required"), ("POST", "/me/filters", json!({"page": "scenes", "name": "f", "query": {"sort": 1}}), "query"),
+    ] {
+        let r = one.ask(method, path, Some(body)).await;
+        assert_eq!((r.status.as_u16(), r.json()["error"]["field"].as_str()), (400, Some(field)), "{method} {path}");
+    }
+    assert_eq!(one.ask("PATCH", "/me", Some(json!({"name": "New name"}))).await.status, 204);
+    assert_eq!(one.ask("GET", "/me", None).await.json()["name"], "New name");
+    assert_eq!(one.ask("GET", "/me/continue", None).await.status, 200, "without saying how many");
+    for (path, body) in [("/scenes/query", json!({"filter": {"field": "nope"}})), ("/scenes/query", json!({"nope": 1})), ("/scenes/query", json!([]))] { assert_eq!(one.ask("POST", path, Some(body.clone())).await.code(), "invalid", "{body}"); }
+    for path in ["/scenes/abc", "/search?limit=x"] { assert_eq!(one.ask("GET", path, None).await.code(), "invalid", "{path}"); }
+    // Trouble of our own is logged, not told.
+    a.db.write(|c| Ok(c.execute_batch("ALTER TABLE saved_filters RENAME TO elsewhere")?)).unwrap();
+    let r = one.ask("GET", "/me/filters", None).await;
+    assert_eq!((r.status.as_u16(), r.code().as_str()), (500, "server_error"));
+    assert!(!String::from_utf8_lossy(&r.body).contains("saved_filters"));
+}
+
+#[tokio::test]
+async fn sign_in_can_only_be_required_when_everyone_can() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    let one = Client::signed_in(&a, "One").await;
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM people WHERE id=2; UPDATE people SET password=NULL")?)).unwrap();
+    assert_eq!(one.ask("PUT", "/server/sign-in", Some(json!({"required": true}))).await.json()["error"]["field"], "required");
+    assert_eq!(one.ask("PUT", "/server/sign-in", Some(json!({"required": false}))).await.status, 204);
+    assert_eq!(Client::new(&a).ask("GET", "/me", None).await.json()["name"], "One", "nobody has to sign in now");
+}
+
+#[tokio::test]
+async fn pictures_that_cannot_be_made_smaller_are_sent_as_they_are() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    let one = Client::signed_in(&a, "One").await;
+    let f = crate::stash::picture(&t.path().join("pictures"), PIC[0]);
+    for content in [&b"<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg'/>"[..], b"\0\0\0\x1cftypavif....", b"something else"] {
+        std::fs::write(&f, content).unwrap();
+        let r = one.ask("GET", &format!("/pictures/{}?w=480", PIC[0]), None).await;
+        assert_eq!((r.status.as_u16(), &r.body[..]), (200, content));
+    }
+    std::fs::remove_file(&f).unwrap();
+    assert_eq!(one.ask("GET", &format!("/pictures/{}?w=480", PIC[0]), None).await.status, 404);
 }

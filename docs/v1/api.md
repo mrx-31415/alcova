@@ -4,6 +4,9 @@ Everything the web app does goes through `/api/v1`, so phones, TVs, scripts and 
 The server is the only place with rules. The description (OpenAPI) is generated from the code, and the web
 app's types are generated from that.
 
+**Built so far:** [openapi.json](openapi.json), which a test keeps equal to the server. Each server shows it at `/api`, where every
+request can be tried on your own library. What is below and not in there is still to come.
+
 ## Rules for every request
 - **Who:** a session cookie, or `Authorization: Bearer` with an API key or a plugin's key. When sign-in is
   off, a request without either is the one person there is. Keys are never accepted in an address.

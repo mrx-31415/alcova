@@ -50,7 +50,12 @@ pub struct Query<T>(pub T);
 fn refuse(status: StatusCode, m: String) -> Problem { Problem::new(status, "invalid", m) }
 impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Json<T> {
     type Rejection = Problem;
-    async fn from_request(r: Request, s: &S) -> R<Self> { axum::Json::from_request(r, s).await.map(|j| Self(j.0)).map_err(|e: JsonRejection| refuse(e.status(), e.body_text())) }
+    async fn from_request(r: Request, s: &S) -> R<Self> {
+        let axum::Json(v) = axum::Json::<serde_json::Value>::from_request(r, s).await.map_err(|e: JsonRejection| refuse(e.status(), e.body_text()))?;
+        // A list would be read by position, and an empty one as if nothing was asked.
+        if !v.is_object() { return Err(refuse(StatusCode::UNPROCESSABLE_ENTITY, "The body has to be an object: {…}".into())); }
+        serde_json::from_value(v).map(Self).map_err(|e| refuse(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
+    }
 }
 impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for Path<T> {
     type Rejection = Problem;

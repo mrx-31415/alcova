@@ -1,0 +1,53 @@
+# Every pull request has to pass scripts/check.sh. One of our own that passes is merged right away, unless it is a draft,
+# has the label "hold", or is a release.
+name: check
+on:
+  pull_request: { types: [opened, synchronize, reopened, ready_for_review, unlabeled] }
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # The title becomes the commit on main, which decides the next version and the list of changes.
+      - env: { TITLE: "${{ github.event.pull_request.title }}" }
+        run: |
+          [[ "$TITLE" =~ ^(feat|fix|perf|refactor|docs|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?:\ .+ ]] || { echo "Start the title with feat:, fix:, docs: and so on. See AGENTS.md"; exit 1; }
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: { image: "ubuntu:26.04", options: --ipc=host }
+    env: { HOME: /root }
+    steps:
+      - run: apt-get update -q && apt-get install -qy --no-install-recommends ca-certificates git >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /root/.cargo/registry
+            target/coverage/debug/deps
+            target/coverage/debug/build
+            target/coverage/debug/.fingerprint
+          key: rust-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: scripts/ci-setup.sh
+      - run: . /root/.cargo/env && scripts/check.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: what-the-browsers-saw, path: "server/web/playwright-report\nserver/web/test-results", retention-days: 7, if-no-files-found: ignore }
+  merge:
+    needs: [title, check]
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login == github.repository_owner
+      && !contains(github.event.pull_request.labels.*.name, 'hold')
+    runs-on: ubuntu-latest
+    permissions: { contents: write, pull-requests: write, actions: write }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - run: gh pr merge "${{ github.event.number }}" --squash --delete-branch --match-head-commit "${{ github.event.pull_request.head.sha }}"
+      # What a workflow merges starts no other workflow by itself.
+      - run: gh workflow run release.yml --ref main

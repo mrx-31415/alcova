@@ -1,0 +1,21 @@
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
+export const num = (n: number) => n.toLocaleString('en')
+/** 3725 as 1:02:05 */
+export function time(s: number | null | undefined): string {
+  if (s == null) return ''
+  s = Math.round(s)
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`
+}
+/** 2019-04-30 as 30 Apr 2019, and only as much as is known. */
+export function day(d: string | null | undefined): string {
+  if (!d) return ''
+  const [y, m, x] = d.slice(0, 10).split('-')
+  return [x && +x, m && MONTHS[+m - 1], y].filter(Boolean).join(' ')
+}
+export function ago(at: number, now = Date.now() / 1000): string {
+  const s = Math.max(0, now - at), say = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'} ago`
+  return s < 60 ? 'just now' : s < 3600 ? say(Math.floor(s / 60), 'minute') : s < 86400 ? say(Math.floor(s / 3600), 'hour') : say(Math.floor(s / 86400), 'day')
+}
+export const lines = (h: number | null | undefined) => (h == null ? null : h >= 2000 ? '4K' : `${h}p`)
+export const together = (a: string[]) => (a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1))

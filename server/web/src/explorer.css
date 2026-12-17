@@ -1,0 +1,5 @@
+@font-face { font-family: Archivo; src: url(/fonts/archivo.woff2); font-weight: 100 900; font-stretch: 62% 125% }
+body { margin: 0 }
+:root { --scalar-font: Archivo, system-ui, sans-serif; --scalar-radius: 8px; --scalar-radius-lg: 12px; --scalar-radius-xl: 16px }
+.dark-mode { --scalar-background-1: #0d181b; --scalar-background-2: #14242a; --scalar-background-3: #1e333a; --scalar-color-1: #eaf4f4; --scalar-color-2: #b5c9cc; --scalar-color-3: #94adb1; --scalar-color-accent: #cdb8ff; --scalar-border-color: #ffffff14; --scalar-button-1: #cdb8ff; --scalar-button-1-color: #1d1233; --scalar-button-1-hover: #dccfff }
+.light-mode { --scalar-background-1: #fff; --scalar-background-2: #f3f7f7; --scalar-background-3: #dde8e9; --scalar-color-1: #10262b; --scalar-color-2: #3b5358; --scalar-color-3: #51696e; --scalar-color-accent: #6240b5; --scalar-border-color: #10262b1c; --scalar-button-1: #6240b5; --scalar-button-1-color: #fff; --scalar-button-1-hover: #4f3295 }

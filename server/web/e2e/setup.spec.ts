@@ -1,0 +1,20 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from './base'
+test('a new server is set up with the link it printed, then asks for the password', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Almost there' })).toBeVisible()
+  await page.goto('/#/setup/wrong')
+  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Start' }).click()
+  await expect(page.getByRole('alert')).toContainText('no longer works')
+  await page.goto('/' + readFileSync('test-library/log', 'utf8').match(/#\/setup\/\S+/)![0])
+  await page.reload()
+  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Start' }).click()
+  await expect(page.locator('#main .card').first()).toBeVisible()
+  await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.getByLabel('Name').fill('robin'); await page.getByLabel('Password').fill('wrong'); await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toContainText('wrong')
+  await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.locator('#main .card').first()).toBeVisible()
+  await context.storageState({ path: 'test-results/signed-in.json' })
+})

@@ -34,6 +34,7 @@ fn found<T>(v: Option<T>) -> Result<T> { v.ok_or_else(|| Problem::not_found().in
         (name = "Search", description = "Finding performers, tags and studios by name"),
         (name = "Playing", description = "Video and pictures"),
         (name = "Server", description = "For administrators")),
+    components(schemas(Kind)),
 )]
 struct Description;
 
@@ -55,10 +56,12 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
 /// What is the same everywhere: how to sign in, and how errors look.
 fn finish(api: &mut openapi::OpenApi) {
     use openapi::security::*;
+    let own = Description::openapi();
+    (api.info, api.tags) = (own.info, own.tags);
     api.info.version = env!("CARGO_PKG_VERSION").into();
     let parts = api.components.get_or_insert_default();
     parts.add_security_scheme("key", SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).description(Some("An API key")).build()));
-    parts.add_security_scheme("session", SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(auth::COOKIE, "What signing in gives a browser"))));
+    parts.add_security_scheme("session", SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(auth::COOKIE, "Signing in gives your browser this by itself: leave it empty here"))));
     api.security = Some(vec![SecurityRequirement::new::<_, [String; 0], String>("session", []), SecurityRequirement::new::<_, [String; 0], String>("key", [])]);
     let mut text = serde_json::to_value(&*api).unwrap();
     for item in text["paths"].as_object_mut().unwrap().values_mut() {

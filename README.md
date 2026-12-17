@@ -7,6 +7,7 @@ Version 1 is being built in `server/` and makes the program `alcova`. Everything
 (`alcova-prototype`) and the design (`experiments/10-look`), which keep working until version 1 has replaced them.
 The tag `prototype-and-design` is the state before version 1 began.
 
+- [Working on it: commands, rules and tests](AGENTS.md)
 - [What the tests showed](docs/findings.md)
 - [Decisions, and what version 1 contains](docs/decisions.md)
 - Version 1: [the database](docs/v1/database.md) and [the API](docs/v1/api.md)
@@ -15,16 +16,26 @@ The tag `prototype-and-design` is the state before version 1 began.
 
 ## Version 1
 
-So far it can move a complete library from Stash. Without `--start` it only looks and changes nothing:
+So far: the move from Stash, signing in, the scenes page with filters and search, playing, ratings and favourites, SFW mode,
+API keys, and an explorer for the API at `/api`. Next come performers, moments and tags, then editing and metadata, then scanning.
+
+Moving a library only looks and changes nothing without `--start`:
 
 ```sh
-cargo build --release --workspace
+(cd server/web && npm ci && npm run build) && cargo build --release -p alcova
 target/release/alcova --data data/v1 move-from-stash stash-go.sqlite --pictures /path/to/blobs --map /data=/mnt/videos
 ```
 
 Add `--leave-tags "Some Plugin"` to leave a plugin's tags behind, and `--start` to move.
 `python3 server/checks/move.py stash-go.sqlite data/v1 "Some Plugin"` then compares the result with Stash again, with
-separately written rules. `cargo test --workspace` runs the tests.
+separately written rules. Then start it, and open the link it prints to choose a name and password:
+
+```sh
+target/release/alcova --data data/v1 serve
+```
+
+`data/v1/config.toml` can hold `listen = "0.0.0.0:8600"` to reach it from other devices, `hosts = ["alcova.example.org"]` for
+names it is reached by, and `stash_generated = "/path/to/generated"` to show the previews Stash made. They are only read.
 
 ## Run the prototype
 

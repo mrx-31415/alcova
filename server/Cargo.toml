@@ -1,6 +1,6 @@
 [package]
 name = "alcova"
-version = "1.0.0-dev"
+version = "0.0.0"
 edition = "2024"
 
 [dependencies]

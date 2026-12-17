@@ -1,0 +1,38 @@
+<script lang="ts">
+  import { api, type Schemas } from './lib/api'
+  import { ago } from './lib/format'
+  import { app, device } from './lib/state.svelte'
+  import Icon from './Icon.svelte'
+  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['access', 'Signing in'], ['api', 'API']]]] as const
+  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => id !== 'access' || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
+  let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
+  let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
+  $effect(() => { note = wrong = ''; made = null; if (here === 'devices') read(); if (here === 'keys') read() })
+  async function read() { try { if (here === 'devices') sessions = await api.get('/sessions'); else keys = await api.get('/me/keys') } catch (e) { wrong = (e as Error).message } }
+  async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; try { await f(); note = done } catch (e) { wrong = (e as Error).message } }
+  const leave = () => save(async () => { await api.delete('/sessions/current'); location.hash = '#/scenes'; await app.enter() })
+</script>
+{#snippet flip(label: string, help: string, on: boolean, set: (v: boolean) => void)}<div class="set1"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => set(!on)}><i></i></button></div>{/snippet}
+{#snippet pick(label: string, opts: string[][], now: string, set: (v: string) => void)}<div class="set1" class:tall={opts.length > 2}><div><h3>{label}</h3></div><div class="seg" role="group" aria-label={label}>{#each opts as [v, t] (v)}<button aria-pressed={v === now} onclick={() => set(v)}>{t}</button>{/each}</div></div>{/snippet}
+<div class="settings" class:in={!!app.path[1]}>
+  <div class="head">{#if app.path[1]}<a class="sback" href="#/settings" aria-label="All settings"><Icon name="back" /></a>{/if}<h1>Settings</h1></div>
+  <nav class="snav" aria-label="Settings">{#each shown as [p, l] (p)}<div><h4>{p}</h4>{#each l as [id, t] (id)}<a href="#/settings/{id}" aria-current={id === here ? 'page' : undefined}>{t}</a>{/each}</div>{/each}</nav>
+  <div class="sbody"><section>
+    {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
+    {#if here === 'look'}<h2>Look</h2><div class="sets">{@render pick('Colours', [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']], device.mode, v => device.set('mode', v))}{@render flip('Play previews under the mouse', '', device.previews, v => device.set('previews', v))}</div>
+    {:else if here === 'sfw'}<h2>SFW mode</h2><div class="sets">{@render flip('SFW mode', 'Covers pictures and turns the sound off. Alt and S does the same anywhere.', device.sfw, v => device.set('sfw', v))}{@render pick('Pictures', [['blur', 'Blurred'], ['hide', 'Hidden']], device.sfwPics, v => device.set('sfwPics', v))}{@render flip('Cover titles and names too', '', device.sfwWords, v => device.set('sfwWords', v))}{@render flip('Show what the mouse is on', '', device.sfwPeek, v => device.set('sfwPeek', v))}{@render flip('Start in SFW mode', 'Each new tab opens covered.', device.sfwStart, v => device.set('sfwStart', v))}</div>
+    {:else if here === 'account'}<h2>Account</h2>
+      <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { name }); if (app.me) app.me.name = name }, 'Name saved') }}><div class="set1 tall"><div><h3>Name</h3></div><label class="fld"><input aria-label="Name" bind:value={name} required maxlength="60" /></label><button class="do add">Save name</button></div></form><br />
+      <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { password: fresh, old_password: old || null }); old = fresh = ''; if (app.me) app.me.has_password = true }, 'Password saved. Your other devices have to sign in again') }}><div class="set1 tall"><div><h3>{app.me?.has_password ? 'Change password' : 'Choose a password'}</h3></div>
+        {#if app.me?.has_password}<label class="fld"><input type="password" placeholder="Old password" aria-label="Old password" autocomplete="current-password" bind:value={old} required /></label>{/if}
+        <label class="fld"><input type="password" placeholder="New password" aria-label="New password" autocomplete="new-password" bind:value={fresh} required minlength="8" /></label><button class="do add">Save password</button></div></form>
+      {#if app.status?.sign_in}<br /><button class="do danger" onclick={leave}>Sign out</button>{/if}
+    {:else if here === 'devices'}<h2>My devices</h2><div class="sets"><div class="set1 tall"><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div></div>
+    {:else if here === 'keys'}<h2>API keys</h2><p class="mock">For scripts and other apps. <a href="/api" target="_blank"><b>Open the API explorer</b></a></p>
+      {#if made}<div class="newkey"><b>Copy this key now. It isn't shown again.</b><code>{made.key}</code></div>{/if}
+      <div class="sets"><div class="set1 tall"><div class="lines">{#each keys as k (k.id)}<div><span><b>{k.name}</b><small>{{ read: 'Can look, not change', edit: 'Can change the library', admin: 'Can do everything you can' }[k.scope]} · {k.used_at ? 'used ' + ago(k.used_at) : 'never used'}</small></span><button class="do" onclick={() => save(async () => { await api.delete('/me/keys/' + k.id); await read() })}>Remove</button></div>{:else}<p>No keys yet.</p>{/each}</div>
+        <form class="mkkey" onsubmit={e => { e.preventDefault(); save(async () => { made = await api.post('/me/keys', { name: keyName, scope }); keyName = ''; await read() }) }}><input aria-label="Name of the key" placeholder="What is it for?" bind:value={keyName} required maxlength="60" /><select aria-label="What it may do" bind:value={scope}><option value="read">Can look</option><option value="edit">Can change the library</option><option value="admin">Can do everything</option></select><button class="do">Make key</button></form></div></div>
+    {:else if here === 'access' && app.me?.administrator}<h2>Signing in</h2><div class="sets">{@render flip('Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}</div>
+    {:else if here === 'api'}<h2>API</h2><div class="sets"><div class="set1"><div><h3>API explorer</h3><p>Every request Alcova understands, with examples you can run on your own library.</p></div><a class="do" href="/api" target="_blank" style="display:grid;place-items:center">Open</a></div></div>{/if}
+  </section></div>
+</div>

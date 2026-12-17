@@ -1,17 +1,12 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "utoipa-axum",
-    "description": "Utoipa's axum bindings for seamless integration for the two",
-    "contact": {
-      "name": "Juha Kukkonen",
-      "email": "juha7kukkonen@gmail.com"
-    },
+    "title": "Alcova",
+    "description": "Everything Alcova's own pages do goes through this API, so scripts and other apps can do the same.\n\n**Trying it here** uses your own sign-in, on your own library. Requests that change something really change it.\n\n**From a script**, make a key under *Me* (`POST /me/keys`) and send it as `Authorization: Bearer alc_…`. A key with the scope `read` can't change anything.",
     "license": {
-      "name": "MIT OR Apache-2.0",
-      "identifier": "MIT OR Apache-2.0"
+      "name": ""
     },
-    "version": "1.0.0-dev"
+    "version": "0.0.0"
   },
   "paths": {
     "/api/v1/fields": {
@@ -1851,6 +1846,15 @@
           }
         }
       },
+      "Kind": {
+        "type": "string",
+        "enum": [
+          "scene",
+          "performer",
+          "studio",
+          "tag"
+        ]
+      },
       "MakeKey": {
         "type": "object",
         "required": [
@@ -2580,7 +2584,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "alcova_session",
-        "description": "What signing in gives a browser"
+        "description": "Signing in gives your browser this by itself: leave it empty here"
       }
     }
   },

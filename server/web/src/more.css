@@ -1,0 +1,12 @@
+/* What the mockup didn't have. */
+.door{min-height:100dvh;display:grid;place-content:center;justify-items:center;padding:24px;gap:22px}.door .logo{font-size:30px}.door form{width:min(400px,calc(100vw - 32px));background:var(--bg2);border-radius:22px;padding:26px;display:grid;gap:16px}
+.door h1{font-stretch:var(--tight);font-weight:800;font-size:30px;line-height:1.1}.door p{color:var(--dim)}.door label{display:grid;gap:6px;font-weight:570}.door input[type=text],.door input[type=password]{width:100%;height:48px;border:0;border-radius:12px;background:var(--up);padding:0 14px;font-size:16px}
+.door .go{height:48px;border-radius:14px;background:var(--accent);color:var(--on);font-weight:700;text-align:center}.door .go:disabled{opacity:.5}.wrong{color:var(--ink)!important;background:color-mix(in srgb,#ff6b6b 22%,var(--up));border-radius:12px;padding:10px 14px}.door .tick{display:flex;align-items:center;gap:10px;font-weight:500}
+.heart{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:12px;color:var(--dim);font-size:24px;line-height:1}.heart[aria-pressed=true]{color:var(--accent)}.rate{align-items:center}
+.pic .done{position:absolute;left:0;right:0;bottom:0;height:4px;background:#0008}.pic .done i{display:block;height:100%;background:var(--accent)}.gonefile{position:absolute;left:10px;top:10px;background:#000b;color:#fff;border-radius:8px;padding:2px 8px;font-size:13px}
+.resume{justify-self:start}.newkey{display:grid;gap:8px;background:var(--up);border-radius:12px;padding:14px;margin:10px 0}.newkey code{overflow-wrap:anywhere;font-size:15px}.mkkey{display:flex;gap:8px;flex-wrap:wrap}.mkkey input,.mkkey select{height:42px;border:0;border-radius:12px;background:var(--up);padding:0 12px;flex:1 1 140px}
+.cut9{position:absolute;inset:0}[data-sfw] .cut9{filter:blur(16px)}[data-sfw][data-pics=hide] .cut9{visibility:hidden}.who button:hover{color:var(--accent)}
+.tv{font-size:20px}.tv :focus{outline:4px solid var(--accent);outline-offset:3px}.tv .card:has(.cover:focus){outline:4px solid var(--accent);outline-offset:3px}.tv #dock{display:none}
+/* Safari counts the text of the unseen menu over the icon as part of the page's width. */
+@media(max-width:760px){.head .sel{overflow:hidden}}
+.mkkey select{appearance:none;background:var(--up);color:var(--ink);border:0;border-radius:12px;padding:0 14px}
