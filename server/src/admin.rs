@@ -252,7 +252,8 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
         now.sort_by_key(|n| n.0);
         a.db.read(|c| {
             let running = now.into_iter().map(|(_, n)| Ok(Running { kind: n.kind.into(), name: about(c, &who.viewer, n.kind, n.item)?, since: n.since, done: n.done })).collect::<Result<_>>()?;
-            let waiting = c.prepare_cached("SELECT kind,count(*) FROM jobs WHERE state='waiting' GROUP BY kind ORDER BY kind DESC")?.query_map([], |r| Ok(Waiting { kind: r.get(0)?, count: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+            // A scan planned for later, when files have been written, isn't something to wait for now.
+            let waiting = c.prepare_cached("SELECT kind,count(*) FROM jobs WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY kind ORDER BY kind DESC")?.query_map([], |r| Ok(Waiting { kind: r.get(0)?, count: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
             let failed: Vec<(i64, String, i64, Option<String>)> = c.prepare_cached("SELECT id,kind,item,error FROM jobs WHERE state='failed' ORDER BY id DESC LIMIT 100")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
             let failed = failed.into_iter().map(|(id, kind, item, error)| Ok(Failed { id, name: about(c, &who.viewer, &kind, item)?, kind, error: error.unwrap_or_default() })).collect::<Result<_>>()?;
             Ok(Json(Jobs { running, waiting, failed, failed_total: c.query_row("SELECT count(*) FROM jobs WHERE state='failed'", [], |r| r.get(0))?, paused: a.work.settings.lock().unwrap().paused }))

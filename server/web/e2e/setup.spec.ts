@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { unlinkSync } from 'node:fs'
 import { expect, test, total } from './base'
 test('a new server is set up with the link it printed, then asks for the password', async ({ page, context }) => {
   await page.goto('/')
@@ -44,9 +45,17 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   const pause = page.getByRole('switch', { name: 'Pause' })
   await pause.click(); await expect(pause).toHaveAttribute('aria-checked', 'true'); await page.reload(); await expect(pause).toHaveAttribute('aria-checked', 'true')
   await pause.click(); await expect(pause).toHaveAttribute('aria-checked', 'false')
-  // The one scene without its file, then taking the folder away again.
   await page.goto('/#/settings/libraries')
   await page.getByLabel('Skip files and folders named').fill('*.part'); await page.getByRole('button', { name: 'Save' }).click(); await expect(page.getByRole('status')).toContainText('Saved')
+  // Its file goes. The made-up library has another one like that, which other tests need, so nothing is removed here.
+  unlinkSync(more + '/deeper/Fresh start.mp4')
+  await page.getByRole('button', { name: 'Look now' }).click()
+  await page.getByRole('button', { name: 'Show them' }).click(); await expect(total(page)).toHaveText('2')
+  await page.goto('/#/settings/libraries')
+  await page.getByRole('button', { name: 'Remove them' }).click(); await expect(page.getByRole('button', { name: 'Remove 2', exact: true })).toBeVisible()
+  await page.goto('/#/scenes'); await expect(total(page)).toHaveText('151')
+  // Taking the folder away again.
+  await page.goto('/#/settings/libraries')
   await page.getByRole('button', { name: 'Remove ' + more }).click(); await expect(page.locator('.before-removing')).toContainText('The files stay')
   await page.getByRole('button', { name: 'Remove 1 scene' }).click()
   await expect(page.locator('.library')).toContainText('150 scenes')

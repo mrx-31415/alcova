@@ -22,6 +22,8 @@ const KEPT = 'alcova.scenes'
 class Shown {
   /** The scenes page: kept for this tab, so a reload shows the same. */
   view = $state<View>(blank())
+  /** What was shown before a quick look from elsewhere, such as at scenes without a file. It comes back when that look is over. */
+  #before: View | null = null
   /** The address after #/, in parts. */
   path = $state<string[]>([])
   panel = $state(false); finding = $state(false)
@@ -31,18 +33,27 @@ class Shown {
   revision = $state(0); work = $state(0)
   #events: EventSource | null = null
   constructor() {
-    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) this.view = { ...blank(), ...v } } catch { /* an old or broken one is no loss */ }
+    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.view = { ...blank(), ...view }; this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
     this.read(); addEventListener('hashchange', () => this.read())
     document.addEventListener('visibilitychange', () => this.listen())
     on.stranger = () => { this.me = null; this.listen(); if (this.status) this.status.signed_in = false }
   }
-  read() { this.path = location.hash.replace(/^#\/?/, '').split('/'); this.panel = false }
+  read() { this.path = location.hash.replace(/^#\/?/, '').split('/'); this.panel = false
+    // Opening one of its scenes and coming back is still the same look.
+    if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.view = this.#before; this.#before = null; this.changed() }
+  }
   get page() { return ['scene', 'settings', 'setup'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   get set() { return this.view.sets[this.view.cur] }
-  changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify(this.view) }
+  changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.view, before: this.#before }) }
+  /** A quick look at the scenes with just this, or at the newest. */
+  look(c?: Omit<Chip, 'not'>) {
+    const before = this.#before ?? $state.snapshot(this.view)
+    this.view = blank('created_at'); if (c) this.view.sets[0].chips = [{ ...c, not: false }]
+    this.#before = before; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0)
+  }
   /** Shows the scenes with just this. */
-  only(c: Omit<Chip, 'not'>) { this.view = blank(); this.view.sets[0].chips = [{ ...c, not: false }]; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0) }
-  words(q: string) { this.view = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
+  only(c: Omit<Chip, 'not'>) { this.#before = null; this.view = blank(); this.view.sets[0].chips = [{ ...c, not: false }]; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0) }
+  words(q: string) { this.#before = null; this.view = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
   /** Hears about changes while this page is looked at. A hidden one would use up one of the few connections a browser allows. */
   listen() {
     if (!this.me || document.hidden) { this.#events?.close(); this.#events = null; return }

@@ -321,6 +321,7 @@ async fn settings_decide_when_and_what() {
     set(json!({"paused": false, "check": "hourly"})).await; work::finish(&t.a); work::is_time(&t.a);
     assert_eq!((t.n("SELECT count(*) FROM files"), t.n("SELECT group_concat(options) LIKE '%quick%' AND min(run_after)>0 FROM jobs WHERE kind='scan'")), (1, 1), "b is skipped, and the one being written is looked at again soon");
     assert_eq!(me.ask("GET", "/scans", None).await.json()[0]["found"]["waiting"], 1);
+    assert!(!me.ask("GET", "/jobs", None).await.json()["waiting"].to_string().contains("scan"), "nobody has to wait for that");
     // It's all still so after a restart, also for work that was cut off.
     t.a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; INSERT INTO jobs(kind,item,state,attempts,created_at) VALUES('read',1,'running',1,0),('read',2,'running',3,0); UPDATE scans SET started_at=started_at-4000")?)).unwrap();
     let a = App::open(&t.a.data, Config::default(), false).unwrap();

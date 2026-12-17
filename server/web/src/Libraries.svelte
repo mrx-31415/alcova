@@ -6,13 +6,13 @@
   import Folders from './Folders.svelte'
   /** Where the videos are, and looking for new ones. */
   type Library = Schemas['Library']
-  let all = $state<Library[] | null>(null), scans = $state<Schemas['PastScan'][]>([]), set = $state<Schemas['Settings'] | null>(null), running = $state(false)
+  let all = $state<Library[] | null>(null), scans = $state<Schemas['PastScan'][]>([]), set = $state<Schemas['Settings'] | null>(null), running = $state(false), failed = $state(0)
   let adding = $state<number | null>(null), sure = $state(''), skip = $state(''), wrong = $state(''), note = $state('')
   const missing = $derived((all ?? []).reduce((n, l) => n + l.missing, 0)), last = $derived(scans[0])
   async function read() {
     try {
       const [l, s, j] = await Promise.all([api.get<Library[]>('/libraries'), api.get<Schemas['PastScan'][]>('/scans'), api.get<Schemas['Jobs']>('/jobs')])
-      all = l; scans = s; running = j.running.some(r => r.kind === 'scan') || j.waiting.some(w => w.kind === 'scan' && !j.paused)
+      all = l; scans = s; failed = j.failed_total; running = j.running.some(r => r.kind === 'scan') || j.waiting.some(w => w.kind === 'scan' && !j.paused)
     } catch (e) { wrong = (e as Error).message }
   }
   async function settings(change?: Partial<Schemas['Settings']>) { set = change ? await api.change<Schemas['Settings']>('/settings', change) : await api.get<Schemas['Settings']>('/settings'); skip = set.skip }
@@ -49,10 +49,10 @@
       {#if set.check === 'never'}<p class="first-look">Alcova isn't looking for new files yet. If Stash was told to skip some, name those first. Then choose how often to look.</p>{/if}
       <div class="set1 tall"><div><h3>Look for new files</h3><p>Looking is quick, also with a large library.</p></div><div class="seg wrap" role="group" aria-label="Look for new files">{#each CHECK as [v, t] (v)}<button aria-pressed={set.check === v} onclick={() => save(() => settings({ check: v }))}>{t}</button>{/each}</div></div>
       <form class="set1 tall" onsubmit={e => { e.preventDefault(); save(() => settings({ skip }), 'Saved. It counts from the next time Alcova looks.') }}><div><h3>Skip files and folders named</h3><p>Separate them with commas. * stands for anything.</p></div><label class="fld"><input aria-label="Skip files and folders named" placeholder="*.part, sample*" bind:value={skip} autocapitalize="off" spellcheck="false" /></label><button class="do add" disabled={skip === set.skip}>Save</button></form>
-      <div class="set1"><div><h3>Look now</h3><p>{running ? 'Looking…' : last ? `Last time ${ago(last.started_at)}: ${last.error ?? found(last.found)}` : 'Not looked yet'}</p></div>
-        {#if last?.error?.includes('are gone') && !running}<button class="do danger" onclick={() => save(() => api.post('/scans', { force: true }))}>They are really gone</button>{/if}<button class="do" disabled={running} onclick={() => save(() => api.post('/scans', {}))}>Look now</button></div>
+      <div class="set1"><div><h3>Look now</h3><p>{running ? 'Looking…' : last ? `Last time ${ago(last.started_at)}: ${last.error ?? found(last.found)}` : 'Not looked yet'}</p>{#if failed}<p>{num(failed)} {failed === 1 ? 'file' : 'files'} didn't work. <a href="#/settings/work">See why</a></p>{/if}</div>
+        {#if last?.error?.includes('are gone') && !running}<button class="do danger" onclick={() => save(() => api.post('/scans', { force: true }))}>They are really gone</button>{/if}<button class="do" onclick={() => app.look()}>Show newest</button><button class="do" disabled={running} onclick={() => save(() => api.post('/scans', {}))}>Look now</button></div>
       {#if missing}<div class="set1 tall"><div><h3>{num(missing)} {missing === 1 ? 'scene has' : 'scenes have'} lost {missing === 1 ? 'its' : 'their'} file</h3><p>They keep their details, in case the files come back.{sure === 'missing' ? ' Removing them also removes their ratings and history.' : ''}</p></div>
-        <div class="buttons">{#if sure === 'missing'}<button class="do danger" onclick={() => save(() => api.post('/scenes/forget-missing', {}), 'Removed')}>Remove {num(missing)}</button><button class="do" onclick={() => (sure = '')}>Keep</button>{:else}<button class="do" onclick={() => app.only({ kind: 'missing', id: 'file', name: 'File' })}>Show them</button><button class="do" onclick={() => (sure = 'missing')}>Remove them</button>{/if}</div></div>{/if}
+        <div class="buttons">{#if sure === 'missing'}<button class="do danger" onclick={() => save(() => api.post('/scenes/forget-missing', {}), 'Removed')}>Remove {num(missing)}</button><button class="do" onclick={() => (sure = '')}>Keep</button>{:else}<button class="do" onclick={() => app.look({ kind: 'missing', id: 'file', name: 'File' })}>Show them</button><button class="do" onclick={() => (sure = 'missing')}>Remove them</button>{/if}</div></div>{/if}
     </div>
   {/if}
 {/if}

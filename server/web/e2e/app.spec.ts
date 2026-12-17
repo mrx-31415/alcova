@@ -73,6 +73,25 @@ test('a file that is gone is said so', async ({ page }) => {
   await expect(page.locator('.player .oops')).toContainText(/isn't there|missing/, { timeout: 15_000 })
 })
 
+test('a quick look at the newest scenes ends when leaving it', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => { const v = JSON.parse(sessionStorage['alcova.scenes'] ?? 'null') ?? { sets: [{ chips: [], r: {}, any: {} }], cur: 0, seed: 7 }; sessionStorage['alcova.scenes'] = JSON.stringify({ ...v, q: 'golden', sort: 'title' }) })
+  await page.reload()
+  const sort = page.locator('.sel select').first()
+  await expect(sort).toHaveValue('title'); await expect(total(page)).toHaveText(/^\d{1,2}$/)
+  const mine = await total(page).textContent()
+  await page.goto('/#/settings/libraries')
+  await page.getByRole('button', { name: 'Show newest' }).click()
+  await expect(total(page)).toHaveText('150'); await expect(sort).toHaveValue('created_at')
+  // Still the same look after a reload, and after opening a scene.
+  await page.reload(); await expect(sort).toHaveValue('created_at')
+  await page.goto('/#/scene/1'); await page.goto('/#/scenes'); await expect(sort).toHaveValue('created_at')
+  await page.goto('/#/settings/libraries'); await expect(page.getByRole('button', { name: 'Show newest' })).toBeVisible()
+  await noSideScroll(page)
+  await page.goto('/#/scenes')
+  await expect(sort).toHaveValue('title'); await expect(total(page)).toHaveText(mine!)
+})
+
 test('SFW mode covers pictures and words', async ({ page }) => {
   await open(page)
   const blur = (s: string) => page.locator(s).first().evaluate(e => getComputedStyle(e).filter)
