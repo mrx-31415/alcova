@@ -1,0 +1,38 @@
+// Controls for the prototype's player: moments on the timeline, pictures while searching, keys and taps.
+export function player({id,title,duration,ratio,markers,sprite,icon,el,time,back}){
+  const video=el('video',{playsinline:true,preload:'auto','aria-label':title}),btn=(n,label,f,cls)=>el('button',{class:cls||null,'aria-label':label,title:label,onclick:e=>{e.stopPropagation();f();wake()}},icon(n))
+  const toggle=()=>video.paused?video.play().catch(()=>{}):video.pause(),len=()=>duration||(isFinite(video.duration)?video.duration:0)||0
+  const seek=t=>{video.currentTime=Math.max(0,Math.min(t,Math.max(0,len()-.2)));video.play().catch(()=>{});paint()},skip=d=>{video.currentTime=Math.max(0,Math.min(video.currentTime+d,Math.max(0,len()-.2)));paint()}
+  const full=()=>{if(document.fullscreenElement)document.exitFullscreen();else if(box.requestFullscreen)box.requestFullscreen().then(()=>{if(ratio>1)screen.orientation?.lock?.('landscape').catch(()=>{})}).catch(()=>{});else video.webkitEnterFullscreen?.()}
+  const pp=btn('pause','Play or pause (space)',toggle),big=btn('play','Play',toggle,'big'),mute=btn('sound','Sound (m)',()=>{video.muted=!video.muted}),vol=el('input',{type:'range',min:0,max:1,step:.05,'aria-label':'Volume',oninput:e=>{video.volume=+e.target.value;video.muted=!+e.target.value}})
+  const now=el('span',{class:'t'},'0:00'),done=el('i',{class:'done'}),have=el('i',{class:'have'}),knob=el('i',{class:'knob'}),tip=el('div',{class:'tip',hidden:true}),shot=el('span',{class:'shot'}),word=el('span',{})
+  const ticks=markers.map(m=>{const t=el('i',{class:'tick2'});t.style.left=100*m.seconds/(duration||1)+'%';return t}),line=el('div',{class:'line',role:'slider',tabindex:0,'aria-label':'Position','aria-valuemin':0,'aria-valuemax':Math.round(duration||0)},el('b',{},have,done,...ticks),knob)
+  tip.append(shot,word);const wait=el('span',{class:'wait',hidden:true}),msg=el('p',{class:'oops',hidden:true}),jump=el('span',{class:'jump',hidden:true})
+  const bar=el('div',{class:'ctl'},el('div',{class:'track'},tip,line),el('div',{class:'btns'},pp,btn('less','Back 10 seconds',()=>skip(-10)),btn('more','Forward 10 seconds',()=>skip(10)),el('span',{class:'time'},now,' / '+time(duration)),el('span',{class:'gap'}),mute,vol,btn('full','Full screen (f)',full)))
+  const box=el('div',{class:'player show'},video,el('div',{class:'shade'}),btn('back','Back',back,'pback'),wait,jump,big,msg,bar);box.style.setProperty('--ratio',Math.max(.56,Math.min(ratio,2.4)))
+  if(sprite){const k=176/sprite.w;shot.style.cssText=`width:176px;height:${sprite.h*k}px;background-image:url(/d/sprite/${id});background-size:${900}% ${900}%`}else shot.hidden=true
+  const name=t=>{let r='';for(const m of markers)if(m.seconds<=t+.5)r=m.title;return r}
+  let drag=null,idle=0,moment=-2,tell=()=>{},gone=false
+  const paint=()=>{const d=len(),t=drag??video.currentTime;if(!d)return;done.style.width=knob.style.left=100*t/d+'%';now.textContent=time(t);line.setAttribute('aria-valuenow',Math.round(t));line.setAttribute('aria-valuetext',time(t));let e=0;for(let i=0;i<video.buffered.length;i++)if(video.buffered.start(i)<=video.currentTime+.5)e=Math.max(e,video.buffered.end(i));have.style.width=100*Math.min(1,e/d)+'%'
+    let i=-1;markers.forEach((m,k)=>{if(m.seconds<=t+.5)i=k});if(i!==moment){moment=i;tell(i)}}
+  const wake=()=>{box.classList.add('show');clearTimeout(idle);idle=setTimeout(()=>{if(!video.paused&&drag==null&&!bar.matches(':focus-within:has(:focus-visible)'))box.classList.remove('show')},2600)}
+  const pos=e=>{const r=line.getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*len()}
+  const peek=(e,t)=>{const r=line.getBoundingClientRect(),w=Math.min(190,r.width),x=Math.max(w/2,Math.min(r.width-w/2,e.clientX-r.left));tip.hidden=false;tip.style.left=x+'px';word.textContent=[time(t),name(t)].filter(Boolean).join('  ');if(sprite){const i=Math.min(80,Math.floor(81*t/len()));shot.style.backgroundPosition=`${12.5*(i%9)}% ${12.5*Math.floor(i/9)}%`}}
+  line.onpointerdown=e=>{e.preventDefault();line.setPointerCapture(e.pointerId);line.focus({preventScroll:true});drag=pos(e);peek(e,drag);paint();wake()}
+  line.onpointermove=e=>{const t=pos(e);if(drag!=null){drag=t;paint();peek(e,t);wake()}else if(e.pointerType==='mouse')peek(e,t)}
+  line.onpointerup=()=>{if(drag==null)return;const t=drag;drag=null;tip.hidden=true;video.currentTime=Math.min(t,Math.max(0,len()-.2));paint()};line.onpointercancel=()=>{drag=null;tip.hidden=true;paint()};line.onpointerleave=()=>{if(drag==null)tip.hidden=true}
+  // A click plays or pauses. On a touch screen a tap shows the controls, and two taps at a side skip.
+  let kind='mouse',tapped=0,side=0,sum=0,hide=0;box.onpointerdown=e=>{kind=e.pointerType};const surface=e=>e.target===video||e.target.classList.contains('shade')
+  box.onclick=e=>{if(!surface(e))return;if(kind!=='touch'){toggle();return wake()}
+    const r=box.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,s=x<.35?-1:x>.65?1:0,n=performance.now()
+    if(s&&s===side&&n-tapped<380){sum=hide&&Math.sign(sum)===s?sum+10*s:10*s;skip(10*s);jump.textContent=(s>0?'+':'−')+Math.abs(sum)+' s';jump.className='jump '+(s>0?'r':'l');jump.hidden=false;clearTimeout(hide);hide=setTimeout(()=>{jump.hidden=true;hide=0;sum=0},700)}
+    else if(box.classList.contains('show')&&!video.paused)setTimeout(()=>{if(performance.now()-tapped>=300)box.classList.remove('show')},320);else wake();tapped=n;side=s}
+  box.ondblclick=e=>{if(surface(e)&&kind!=='touch')full()};box.onpointermove=e=>{if(e.pointerType==='mouse')wake()};box.onpointerleave=()=>{if(!video.paused&&drag==null&&kind==='mouse')box.classList.remove('show')}
+  const state=()=>{pp.replaceChildren(icon(video.paused?'play':'pause'));box.classList.toggle('paused',video.paused);big.hidden=!video.paused||!msg.hidden;if(video.paused)box.classList.add('show');else wake()},sound=()=>{mute.replaceChildren(icon(video.muted||!video.volume?'mute':'sound'));vol.value=video.muted?0:video.volume}
+  video.onplay=video.onpause=state;video.onvolumechange=sound;video.ontimeupdate=video.onprogress=paint;video.onended=state;let slow=0;video.onwaiting=video.onseeking=()=>{clearTimeout(slow);slow=setTimeout(()=>wait.hidden=false,350)};video.onplaying=video.onseeked=video.oncanplay=()=>{clearTimeout(slow);wait.hidden=true}
+  const step=d=>{const t=video.currentTime,m=d>0?markers.find(m=>m.seconds>t+1):markers.filter(m=>m.seconds<t-3).at(-1);if(m)seek(m.seconds)}
+  const keys=e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;const onButton=e.target.closest('button,a'),k={' ':toggle,k:toggle,ArrowLeft:()=>skip(-10),ArrowRight:()=>skip(10),j:()=>skip(-10),l:()=>skip(10),f:full,m:()=>video.muted=!video.muted,n:()=>step(1),p:()=>step(-1)}[e.key];if(!k||e.key===' '&&onButton)return;e.preventDefault();k();wake()}
+  addEventListener('keydown',keys);sound();paint()
+  return{box,video,seek,onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
+    start:()=>{const p=()=>video.play().catch(e=>{if(e.name==='NotAllowedError')state()});video.addEventListener('loadedmetadata',p,{once:true});wait.hidden=false;state();big.hidden=true},close:()=>{gone=true;clearTimeout(idle);removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
+}

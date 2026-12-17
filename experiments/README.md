@@ -111,7 +111,7 @@ The tests of the extension itself are in [`extension/test/`](../extension/test).
 
 ## Look
 
-[`10-look/`](10-look) holds the chosen design of the scenes and performer pages, with the real library behind it:
+[`10-look/`](10-look) holds the chosen design of the scenes, scene and performer pages, with the real library behind it:
 `python3 -B experiments/10-look/server.py 8591`, with Alcova itself running on port 8590. It can only read, needs
 the same access code, and takes performers and covers from a copy of Stash's data. The three directions it came
 from are in the git history (commit d99c5f3). The font is open (OFL, see `fonts/LICENSES.txt`) and served locally.

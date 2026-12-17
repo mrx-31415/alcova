@@ -7,11 +7,18 @@
 <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
 <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.5 4.5 8.5-9.5"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5.5v13M16 5.5v13" stroke-width="3.4"/></symbol>
+<symbol id="i-less" viewBox="0 0 24 24"><path d="M5 4.5v4.5h4.5M5.3 9a7.5 7.5 0 1 1-.6 5"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><path d="M19 4.5v4.5h-4.5M18.7 9a7.5 7.5 0 1 0 .6 5"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
 </defs></svg>
 <header id="bar">
-  <a class="logo" href="#/scenes" aria-label="Alcova, scenes"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arch" d="M4 22V11a8 8 0 0 1 16 0v11z"/><path class="inner" d="M8.5 22V11.500a3.5 3.5 0 0 1 7 0V22z"/></svg><b>Alcova</b></a>
+  <a class="logo" href="#/scenes" aria-label="Alcova, scenes"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="arch" d="M4 22V11a8 8 0 0 1 16 0v11z"/><path class="inner" d="M8.5 22V11.5a3.5 3.5 0 0 1 7 0V22z"/></svg><b>Alcova</b></a>
   <nav class="pages"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg><span>Scenes</span></a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg><span>Performers</span></a></nav>
   <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)"><svg><use href="#i-search"/></svg><span>Search everything</span></button>
   <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off"></label>
@@ -21,4 +28,4 @@
 <nav id="dock"><a href="#/scenes" data-page="scenes"><svg><use href="#i-scenes"/></svg>Scenes</a><a href="#/performers" data-page="performers"><svg><use href="#i-people"/></svg>Performers</a><button id="dsearch"><svg><use href="#i-search"/></svg>Search</button><button id="dfilter"><svg><use href="#i-filter"/></svg>Filter</button></nav>
 <dialog id="find" aria-label="Search everything"><div class="ask"><svg><use href="#i-search"/></svg><input id="fq" type="search" placeholder="Scenes, performers, tags, studios" aria-label="Search everything" autocomplete="off" enterkeyhint="search"><button id="fx" aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="found"></div></dialog>
 <button id="mode"></button>
-<script src="/look.js"></script></body></html>
+<script type="module" src="/look.js"></script></body></html>
