@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { api, time, type Card, type Page } from './api'
-  let { query, revision, open, total = $bindable(0), took = $bindable(0) }: { query: object; revision: number; open: (id: number) => void; total?: number; took?: number } = $props()
+  import { api, time, type Card, type Page, type Selection } from './api'
+  let { query, revision, open, selection, toggle, total = $bindable(0), took = $bindable(0) }: { query: object; revision: number; open: (id: number) => void; selection: Selection; toggle?: (id: number) => void; total?: number; took?: number } = $props()
 
   const PAGE = 60, GAP = 12, TEXT = 64
   let box: HTMLDivElement
@@ -73,12 +73,14 @@
   <div style:height="{Math.ceil(total / cols) * row + GAP}px" style:position="relative">
     {#each slots as i (i)}
       {@const s = pages.get(Math.floor(i / PAGE))?.[i % PAGE]}
+      {@const on = !!toggle && !!s && selection.all !== selection.ids.has(s.id)}
       <div class="slot" style:width="{cell}px" style:height="{row - GAP}px" style:transform="translate({GAP + (i % cols) * (cell + GAP)}px,{GAP + Math.floor(i / cols) * row}px)">
         {#if s}
-          <button class="card" onclick={() => open(s.id)} onmouseenter={() => enter(s.id)} onmouseleave={leave} onfocus={() => enter(s.id)} onblur={leave}>
+          <button class="card" class:chosen={on} aria-pressed={toggle ? on : undefined} onclick={() => toggle ? toggle(s.id) : open(s.id)} onmouseenter={() => enter(s.id)} onmouseleave={leave} onfocus={() => enter(s.id)} onblur={leave}>
             <span class="pic" style:height="{row - GAP - TEXT}px">
               {#key s.thumb}<img src={s.thumb} alt="" decoding="async">{/key}
               {#if hover === s.id && s.has_preview}<!-- svelte-ignore a11y_media_has_caption --><video src="/api/v1/scenes/{s.id}/preview" autoplay muted loop playsinline></video>{/if}
+              {#if toggle}<span class="check" class:on>{on ? '✓' : ''}</span>{/if}
               {#if s.missing}<span class="tag left">File missing</span>{/if}
               <span class="tag num">{s.height && s.height >= 2000 ? '4K · ' : ''}{time(s.duration)}</span>
             </span>
@@ -98,5 +100,6 @@
   .pic { display:block; position:relative; background:var(--panel); border-radius:6px; overflow:hidden }
   img,video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
   .tag { position:absolute; right:6px; bottom:6px; background:#000a; padding:1px 6px; border-radius:4px; font-size:12px } .tag.left { right:auto; left:6px; color:var(--bad) }
+  .check { position:absolute; left:6px; top:6px; width:24px; height:24px; display:grid; place-items:center; border-radius:6px; border:2px solid #fffc; background:#0008 } .check.on { background:var(--accent); border-color:var(--accent); color:#14161a; font-weight:700 } .chosen .pic { box-shadow:inset 0 0 0 3px var(--accent) } .chosen img,.chosen video { opacity:.6 }
   .title,.sub { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .title { margin-top:7px; font-weight:550 } .sub { font-size:13px }
 </style>

@@ -2,6 +2,8 @@ export type Named = { id: number; name: string }
 export type Kind = 'tags' | 'performers' | 'studio'
 export type Card = { id: number; title: string | null; date: string | null; rating: number | null; duration: number | null; height: number | null
   play_count: number; marker_count: number; thumb: string; has_preview: boolean; studio: Named | null; performers: Named[]; missing: boolean }
+/** The chosen scenes, or with `all`, everything the query matches apart from them. */
+export type Selection = { all: boolean; ids: Set<number> }
 export type Page = { total: number; offset: number; cached: boolean; took_ms: number; items: Card[] }
 export type Scene = { id: number; title: string | null; date: string | null; rating: number | null; path: string | null; duration: number | null; details: string | null
   studio: Named | null; tags: Named[]; performers: Named[]; markers: { id: number; title: string; seconds: number; end_seconds: number | null }[]

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { api, fromHash, toHash, toQuery, type Jobs, type Kind, type View } from './api'
+  import { untrack } from 'svelte'
+  import { api, fromHash, toHash, toQuery, type Jobs, type Kind, type Selection, type View } from './api'
   import Browse from './Browse.svelte'
+  import EditBar from './EditBar.svelte'
   import Filters from './Filters.svelte'
   import Grid from './Grid.svelte'
   import JobsPanel from './JobsPanel.svelte'
@@ -9,6 +11,13 @@
   let view = $state.raw<View>(fromHash()), scene = $state(0), panel = $state(false), browse = $state(false), jobs = $state.raw<Jobs>()
   let total = $state(0), took = $state(0), revision = $state(0), offline = $state(false)
   const query = $derived(toQuery(view))
+  const none: Selection = { all: false, ids: new Set() }
+  let selecting = $state(false), selection = $state.raw(none)
+  const selected = $derived(selection.all ? total - selection.ids.size : selection.ids.size)
+  function toggle(id: number) { const ids = new Set(selection.ids); if (!ids.delete(id)) ids.add(id); selection = { ...selection, ids } }
+  // "All" means all of what was on screen, so it ends when the filter changes. Picked scenes stay.
+  const filter = $derived(JSON.stringify([query.filter, query.q]))
+  $effect(() => { filter; untrack(() => { if (selection.all) selection = none }) })
   const active = $derived((jobs?.running.length ?? 0) + (jobs?.queued.reduce((n, q) => n + (q.paused ? 0 : q.count), 0) ?? 0))
 
   function change(v: Partial<View>) {
@@ -47,10 +56,12 @@
   <nav>
     <Filters {view} {change} />
     <button class:on={browse} aria-pressed={browse} onclick={() => browse = !browse}>Browse</button>
+    <button class:on={selecting} aria-pressed={selecting} onclick={() => { selecting = !selecting; selection = none }}>Select</button>
     <button class:on={panel} aria-expanded={panel} onclick={() => panel = !panel}>Jobs{#if active}<span class="num">&nbsp;{active.toLocaleString()}</span>{/if}</button>
   </nav>
   <div class="status dim num">{total.toLocaleString()} scenes{#if took}&nbsp;· {took.toFixed(0)} ms{/if}{#if offline}<span class="off"> · Lost contact with the server, retrying</span>{/if}</div>
-  <section><div class="grid"><Grid {query} {revision} open={id => scene = id} bind:total bind:took />{#if browse}<div class="over"><Browse {query} {revision} {pick} /></div>{/if}</div>{#if panel}<JobsPanel {jobs} close={() => panel = false} />{/if}</section>
+  <section><div class="grid"><Grid {query} {revision} open={id => scene = id} {selection} toggle={selecting ? toggle : undefined} bind:total bind:took />{#if browse}<div class="over"><Browse {query} {revision} {pick} /></div>{/if}</div>{#if panel}<JobsPanel {jobs} close={() => panel = false} />{/if}</section>
+  {#if selecting}<EditBar {selection} count={selected} {total} {query} all={() => selection = { all: true, ids: new Set() }} clear={() => selection = none} close={() => { selecting = false; selection = none }} edited={() => { if (selection.all) selection = none; revision++ }} />{/if}
 </main>
 {#if scene}{#key scene}<SceneView id={scene} close={() => scene = 0} {pick} />{/key}{/if}
 
