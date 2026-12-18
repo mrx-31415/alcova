@@ -95,6 +95,7 @@ Built. For whoever may edit; services for administrators only.
 | `POST /new-scenes/{id}/search` | Ask with other words, or a link to a scene there |
 | `POST /scenes/{id}/look-up` | From a scene's page: ask the services that don't know it yet, by its file, or by words or a link. A certain match fills in what is empty at once. With `"apply": false` nothing is filled in and services that know it are asked by its id, for the editor |
 | `GET /performers`, `GET /performers/{id}` | Performers with how many scenes you can see with each, sorted by scenes, name, rating, age or when added, found by any of their names, leaving out the genders in my setting `hide_genders` unless `gender` is given; and everything about one, with sizes worked out from their measurements |
+| `PATCH /performers/{id}`, `PUT /performers/{id}/picture` | Change a performer by hand (only what is sent), or give them a new photo sent as the picture itself. Each is a run that `/runs/{id}/undo` puts back |
 | `GET /runs`, `GET /runs/{id}` | Recent runs, and what one did scene by scene: changed (each field before and after, and where it came from), suggestions, nothing found, undone. Undo one scene with `/runs/{id}/undo` |
 | `GET /log` | The server's last 5,000 lines since it started (administrators): `after`, `level`, `q`, `limit` |
 | `POST /scenes/find-details` | Find details for many scenes in the background: `scenes`, or a `filter` and `q` as for `/scenes/query`. `want` chooses the fields and what happens to new performers. Only certain matches fill in, only what is empty; one run |

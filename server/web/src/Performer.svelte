@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PerformerEditor from './PerformerEditor.svelte'
   import Rating from './Rating.svelte'
   import { api, type Schemas } from './lib/api'
   import { day, num } from './lib/format'
@@ -8,6 +9,8 @@
   import SceneCard from './SceneCard.svelte'
   /** One performer: who they are, and their scenes. */
   let { id }: { id: number } = $props()
+  let editing = $state(false), saved = $state<number[]>([])
+  async function unsave() { for (const r of [...saved].reverse()) await api.post(`/runs/${r}/undo`, {}); saved = []; p = await api.get<Schemas['Performer']>('/performers/' + id) }
   let p = $state<Schemas['Performer'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), end = $state<HTMLElement>(), busy = false
   const land = new Intl.DisplayNames(['en'], { type: 'region' })
   const country = (c: string) => { try { return /^[A-Z]{2}$/.test(c) ? land.of(c) ?? c : c } catch { return c } }
@@ -42,8 +45,9 @@
   /** Natural or Fake, as the databases say it; they also say NA for men. */
   const kind = (t: string | null | undefined) => (t && t.toUpperCase() !== 'NA' ? t[0].toUpperCase() + t.slice(1).toLowerCase() : null)
   const year = (d: string | null | undefined) => d?.slice(0, 4)
-  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return null } }
-  const links = $derived(p ? [...new Map(p.links.filter(u => /^https?:/.test(u)).map(u => [host(u), u] as const)).entries()] : [])
+  const host = (u: string) => { try { return new URL(u).host } catch { return null } }
+  // One link a site, named by the site; the databases' pages first.
+  const links = $derived(p ? [...new Map([...p.services.filter(s => s.page).map(s => [s.name, s.page!] as const), ...p.links.filter(u => /^https?:/.test(u) && host(u)).map(u => [host(u)!.replace(/^www\./, ''), u] as const)]).entries()] : [])
   const sizes = $derived(p ? ([[p.bust ? `${p.bust}${p.cup ?? ''}` : null, 'Bust'], [p.waist, 'Waist'], [p.hips, 'Hips'], [kind(p.breast_type), 'Breasts']] as [string | number | null, string][]).filter(x => x[0]) : [])
   type Row = [string, string | number | null | undefined | false]
   const facts = (rows: Row[]) => rows.filter((r): r is [string, string] => !!r[1])
@@ -62,15 +66,16 @@
       {#if aka}<p class="aka">Also {aka}</p>{/if}
       <p class="quick">{#if p.age != null}<b>{p.death_date ? `${p.age} at death` : `${p.age} years`}</b>{/if}{#if p.country}<span>{country(p.country)}</span>{/if}{#if p.height_cm}<span>{p.height_cm} cm</span>{/if}<span>{num(p.scenes)} {p.scenes === 1 ? 'scene' : 'scenes'}</span></p>
       {#if sizes.length}<div class="sizes">{#each sizes as [v, k] (k)}<div><b>{v}</b><span>{k}</span></div>{/each}</div>{/if}
-      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div></div>
+      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved.length}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={unsave}>Undo</button></span>{/if}{/if}</div>
       {#if about.length || looks.length}<div class="groups">
         {#each [['About', about], ['Looks', looks]] as const as [t, rows] (t)}{#if rows.length}<section class="facts"><h4>{t}</h4><dl>{#each rows as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}</dl></section>{/if}{/each}
       </div>{/if}
       {#if p.details}<p class="bio">{p.details}</p>{/if}
-      {#if links.length || p.services.length}<p class="links">{#each p.services as s (s.service)}{#if s.page}<a href={s.page} target="_blank" rel="noreferrer noopener">{s.name}</a>{/if}{/each}{#each links.slice(0, 6) as [h, u] (u)}<a href={u} target="_blank" rel="noreferrer noopener">{h}</a>{/each}{#if links.length > 6}<span>+{links.length - 6}</span>{/if}</p>{/if}
+      {#if links.length}<p class="links">{#each links as [h, u] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if p.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host(u)!)}" alt="" loading="lazy" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p>{/if}
     </div>
   </div>
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span><button class="do" onclick={() => app.only({ kind: 'performers', id: p!.id, name: p!.name })}>Filter scenes</button></div>
   <div class="grid">{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
+{#if editing && p}<PerformerEditor {p} close={() => (editing = false)} done={(runs, now) => { editing = false; p = { ...now, my: p!.my }; saved = runs }} />{/if}

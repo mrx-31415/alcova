@@ -134,7 +134,7 @@ pub fn same(c: &Connection, kind: &str, service: &str, n: &Named) -> Result<Opti
 // Filling in -------------------------------------------------------------------------------------
 
 const COLUMNS: [&str; 9] = ["title", "date", "production_date", "code", "director", "details", "studio_id", "cover", "organized"];
-const PERSON: [&str; 15] = ["gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "measurements", "breast_type", "tattoos", "piercings", "picture"];
+const PERSON: [&str; 19] = ["name", "disambiguation", "weight_kg", "details", "gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "measurements", "breast_type", "tattoos", "piercings", "picture"];
 fn one(c: &Connection, sql: &str, item: i64) -> Result<Value> {
     Ok(c.prepare_cached(sql)?.query_row([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Null => Value::Null, rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?)
 }
@@ -145,6 +145,8 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         ("scene", "performers") => many("SELECT performer_id FROM scene_performers WHERE scene_id=?1 ORDER BY 1"),
         ("scene", "tags") => many("SELECT tag_id FROM scene_tags WHERE scene_id=?1 ORDER BY 1"),
         (_, "links") => many(&format!("SELECT url FROM links WHERE kind='{kind}' AND item=?1 ORDER BY position")),
+        (_, "aliases") => many(&format!("SELECT alias FROM aliases WHERE kind='{kind}' AND item=?1 ORDER BY 1")),
+        ("performer", "tags") => many("SELECT tag_id FROM performer_tags WHERE performer_id=?1 ORDER BY 1"),
         (_, "services") => many(&format!("SELECT service||' '||id FROM external_ids WHERE kind='{kind}' AND item=?1 ORDER BY 1")),
         ("scene", f) if COLUMNS.contains(&f) => one(c, &format!("SELECT {f} FROM scenes WHERE id=?1"), item),
         ("performer", f) if PERSON.contains(&f) => one(c, &format!("SELECT {f} FROM performers WHERE id=?1"), item),
@@ -158,6 +160,8 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
         ("scene", "performers") => each("DELETE FROM scene_performers WHERE scene_id=?1", "INSERT OR IGNORE INTO scene_performers SELECT ?1,id FROM performers WHERE id=?2 AND ?3>=0"),
         ("scene", "tags") => each("DELETE FROM scene_tags WHERE scene_id=?1", "INSERT OR IGNORE INTO scene_tags SELECT ?1,id FROM tags WHERE id=?2 AND ?3>=0"),
         (_, "links") => each(&format!("DELETE FROM links WHERE kind='{kind}' AND item=?1"), &format!("INSERT INTO links VALUES('{kind}',?1,?3,?2)")),
+        (_, "aliases") => each(&format!("DELETE FROM aliases WHERE kind='{kind}' AND item=?1"), &format!("INSERT OR IGNORE INTO aliases SELECT '{kind}',?1,?2 WHERE ?3>=0")),
+        ("performer", "tags") => each("DELETE FROM performer_tags WHERE performer_id=?1", "INSERT OR IGNORE INTO performer_tags SELECT ?1,id FROM tags WHERE id=?2 AND ?3>=0"),
         (_, "services") => each(&format!("DELETE FROM external_ids WHERE kind='{kind}' AND item=?1"), &format!("INSERT INTO external_ids(kind,item,service,id,updated_at) SELECT '{kind}',?1,substr(?2,1,instr(?2,' ')-1),substr(?2,instr(?2,' ')+1),unixepoch() WHERE ?3>=0")),
         ("scene", f) if COLUMNS.contains(&f) => { let sql = format!("UPDATE scenes SET {f}=?2,updated_at=?3 WHERE id=?1"); match v.as_i64() { Some(n) => c.execute(&sql, params![item, n, now()])?, None => c.execute(&sql, params![item, v.as_str(), now()])? }; Ok(()) }
         // When someone last changed a person is left to Run, which knows whether it made them.

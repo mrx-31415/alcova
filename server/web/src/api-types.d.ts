@@ -556,6 +556,24 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Changes a performer. Only what is sent changes; all of it can be undone at once */
+        patch: operations["edit"];
+        trace?: never;
+    };
+    "/api/v1/performers/{id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** A new photo, sent as the picture itself (JPEG, PNG, WebP or GIF, at most 30 MB). It can be undone like any change */
+        put: operations["photo"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -1833,6 +1851,8 @@ export interface components {
             hips?: number | null;
             /** Format: int64 */
             id: number;
+            /** @description Whether to show the icons of linked sites, from `/link-icon` */
+            link_icons: boolean;
             links: string[];
             /** @description As given */
             measurements?: string | null;
@@ -1853,6 +1873,55 @@ export interface components {
             waist?: number | null;
             /** Format: int64 */
             weight_kg?: number | null;
+        };
+        /**
+         * @example {
+         *       "aliases": [
+         *         "Ada B"
+         *       ],
+         *       "height_cm": 172,
+         *       "name": "Ada Birch"
+         *     }
+         */
+        PerformerEdit: {
+            /** @description All their other names: the list replaces the one there is */
+            aliases?: string[] | null;
+            /** @description `YYYY-MM-DD`, or only the year or month */
+            birthdate?: string | null;
+            /** @description `Natural` or `Fake` */
+            breast_type?: string | null;
+            career_end?: string | null;
+            career_start?: string | null;
+            /** @description Two letters, such as `SE` */
+            country?: string | null;
+            death_date?: string | null;
+            details?: string | null;
+            disambiguation?: string | null;
+            ethnicity?: string | null;
+            eye_color?: string | null;
+            /** @description One of `FEMALE`, `MALE`, `TRANSGENDER_FEMALE`, `TRANSGENDER_MALE`, `INTERSEX`, `NON_BINARY` */
+            gender?: string | null;
+            hair_color?: string | null;
+            /** Format: int64 */
+            height_cm?: number | null;
+            links?: string[] | null;
+            /** @description Such as `34C-25-36`; bust, cup, waist and hips are read from it */
+            measurements?: string | null;
+            name?: string | null;
+            piercings?: string | null;
+            /** @description Tags that are here, by id */
+            tags?: number[] | null;
+            tattoos?: string | null;
+            /** Format: int64 */
+            weight_kg?: number | null;
+        };
+        PerformerEdited: {
+            performer: components["schemas"]["Performer"];
+            /**
+             * Format: int64
+             * @description To undo it with `/runs/{id}/undo`. None when nothing changed
+             */
+            run?: number | null;
         };
         PersonCard: {
             /**
@@ -3548,6 +3617,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Performer"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformerEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformerEdited"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformerEdited"];
                 };
             };
             /** @description It didn't work. `code` says why */

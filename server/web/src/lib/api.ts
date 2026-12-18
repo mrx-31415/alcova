@@ -8,7 +8,9 @@ export class Problem extends Error {
 export const on = { stranger: () => {} }
 async function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let r: Response
-  try { r = await fetch('/api/v1' + path, { method, keepalive, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }) }
+  // A file goes as it is, such as a photo; anything else as JSON.
+  const raw = body instanceof Blob
+  try { r = await fetch('/api/v1' + path, { method, keepalive, headers: body === undefined ? {} : { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) }) }
   catch { throw new Problem(0, 'offline', "The server can't be reached", null) }
   const text = await r.text(), data = text ? (() => { try { return JSON.parse(text) } catch { return null } })() : null
   if (r.ok) return data as T
@@ -23,6 +25,8 @@ export const api = {
   /** Like patch, for what answers with the new state. */
   change: <T>(path: string, body: unknown) => ask<T>('PATCH', path, body),
   patch: (path: string, body: unknown) => ask<null>('PATCH', path, body),
+  /** Sends a file, such as a photo, and answers with the new state. */
+  upload: <T>(path: string, file: Blob) => ask<T>('PUT', path, file),
   delete: (path: string) => ask<null>('DELETE', path),
 }
 export const picture = (hash: string, w: number) => `/api/v1/pictures/${hash}?w=${w}`

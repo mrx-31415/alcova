@@ -150,7 +150,12 @@ async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -
     blocking(move || {
         match &b.scenes {
             Some(s) => seen(&a, &who, s)?,
-            None => { found(a.db.read(|c| all_of(&a, &who, c, id))?.filter(|o| !o.is_empty()))?; }
+            // A run that only changed performers is theirs to undo who can see those performers.
+            None => { found(a.db.read(|c| Ok(match all_of(&a, &who, c, id)? { Some(s) if s.is_empty() => {
+                let people: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='performer'")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+                let open: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM runs WHERE id=?1 AND undone_at IS NULL)", [id], |r| r.get(0))?;
+                (open && !people.is_empty() && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
+            } s => s.map(|_| ()) }))?)?; }
         }
         Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref())? }))
     }).await

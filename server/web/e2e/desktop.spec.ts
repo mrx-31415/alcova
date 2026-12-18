@@ -69,6 +69,8 @@ test('an API key works until it is removed', async ({ page, playwright, baseURL 
 })
 
 test('the API explorer lists every request and runs one', async ({ page, request }) => {
+  // It checks every request by name, so it grows with the API; Firefox draws the explorer slowly.
+  test.slow()
   await page.goto('/api')
   const list = page.locator('aside').first()
   await expect(page.getByRole('heading', { name: 'Alcova', exact: true }).first()).toBeVisible({ timeout: 20_000 })

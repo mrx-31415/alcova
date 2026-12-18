@@ -1581,6 +1581,111 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Changes a performer. Only what is sent changes; all of it can be undone at once",
+        "operationId": "edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerformerEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformerEdited"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/{id}/picture": {
+      "put": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "A new photo, sent as the picture itself (JPEG, PNG, WebP or GIF, at most 30 MB). It can be undone like any change",
+        "operationId": "photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/*": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformerEdited"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/pictures/{hash}": {
@@ -5227,7 +5332,8 @@
           "tags",
           "services",
           "scenes",
-          "my"
+          "my",
+          "link_icons"
         ],
         "properties": {
           "age": {
@@ -5353,6 +5459,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "link_icons": {
+            "type": "boolean",
+            "description": "Whether to show the icons of linked sites, from `/link-icon`"
+          },
           "links": {
             "type": "array",
             "items": {
@@ -5422,6 +5532,183 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "PerformerEdit": {
+        "type": "object",
+        "properties": {
+          "aliases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "All their other names: the list replaces the one there is"
+          },
+          "birthdate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`, or only the year or month"
+          },
+          "breast_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`Natural` or `Fake`"
+          },
+          "career_end": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "career_start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two letters, such as `SE`"
+          },
+          "death_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disambiguation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ethnicity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eye_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of `FEMALE`, `MALE`, `TRANSGENDER_FEMALE`, `TRANSGENDER_MALE`, `INTERSEX`, `NON_BINARY`"
+          },
+          "hair_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height_cm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "links": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "measurements": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Such as `34C-25-36`; bust, cup, waist and hips are read from it"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "piercings": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tags that are here, by id"
+          },
+          "tattoos": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weight_kg": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "aliases": [
+            "Ada B"
+          ],
+          "height_cm": 172,
+          "name": "Ada Birch"
+        }
+      },
+      "PerformerEdited": {
+        "type": "object",
+        "required": [
+          "performer"
+        ],
+        "properties": {
+          "performer": {
+            "$ref": "#/components/schemas/Performer"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "To undo it with `/runs/{id}/undo`. None when nothing changed"
           }
         }
       },

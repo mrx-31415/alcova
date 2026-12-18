@@ -581,6 +581,31 @@ async fn performers_are_listed_and_shown() {
     assert_eq!((&p["aliases"], &p["body"]["breasts"], &p["body"]["butt"], &p["body"]["shape"], &p["links"], &p["scenes"]), (&json!(["Ada B"]), &json!("Medium"), &json!("Large"), &json!("Hourglass"), &json!(["https://people.example/ada"]), &json!(2)), "{p}");
     assert!(p["age"].as_i64().unwrap() >= 36);
     assert_eq!(t.ok("GET", "/performers/2", json!(null)).await["age"], 40, "at their death");
+    // Changing someone by hand, and undoing it.
+    let e = t.ok("PATCH", "/performers/1", json!({"name": " Ada Fern ", "aliases": ["Ada B", "Fern", "fern", ""], "measurements": "36DD-26-38", "breast_type": "fake", "country": "no", "height_cm": 180, "gender": "female", "tags": [1, 1], "links": ["https://people.example/ada", "https://people.example/fern"], "birthdate": "1991"})).await;
+    let p = &e["performer"];
+    assert_eq!((&p["name"], &p["aliases"], &p["cup"], &p["body"]["breasts"], &p["breast_type"], &p["country"], &p["gender"], &p["tags"][0]["name"], &p["links"][1], &p["birthdate"]), (&json!("Ada Fern"), &json!(["Ada B", "Fern"]), &json!("DD"), &json!("Very large"), &json!("Fake"), &json!("NO"), &json!("FEMALE"), &json!("Beach"), &json!("https://people.example/fern"), &json!("1991")), "{p}");
+    assert_eq!(names(&t.ok("GET", "/performers?q=fern", json!(null)).await), vec!["Ada Fern".to_string()], "found by the new name at once");
+    assert!(t.n("SELECT count(*) FROM scenes_fts WHERE scenes_fts MATCH 'performers:fern'") > 0, "and the scenes with her too");
+    assert_eq!(t.ok("PATCH", "/performers/1", json!({"name": "Ada Fern"})).await["run"], Value::Null, "nothing changed");
+    for (b, field) in [(json!({"name": " "}), "name"), (json!({"gender": "robot"}), "gender"), (json!({"birthdate": "May 1990"}), "birthdate"), (json!({"height_cm": 900}), "height_cm"), (json!({"links": ["nope"]}), "links"), (json!({"breast_type": "big"}), "breast_type")] {
+        let (s, v) = t.ask("PATCH", "/performers/1", b).await;
+        assert_eq!((s, v["error"]["field"].as_str()), (StatusCode::BAD_REQUEST, Some(field)), "{v}");
+    }
+    assert_eq!(t.ask("PATCH", "/performers/1", json!({"tags": [999]})).await.0, StatusCode::NOT_FOUND);
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::new_rgb8(30, 40).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let send = |b: Vec<u8>| { let r = axum::http::Request::builder().method("PUT").uri("/api/v1/performers/1/picture").header("host", "localhost:8600").header("origin", "http://localhost:8600").header("content-type", "image/png").body(axum::body::Body::from(b)).unwrap(); tower::ServiceExt::oneshot(crate::serve::router(t.a.clone()), r) };
+    assert_eq!(send(b"not a picture".to_vec()).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let r = send(png.into_inner()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let pic: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert!(pic["performer"]["picture"].is_string());
+    t.ok("POST", &format!("/runs/{}/undo", pic["run"]), json!({})).await;
+    t.ok("POST", &format!("/runs/{}/undo", e["run"]), json!({})).await;
+    let p = t.ok("GET", "/performers/1", json!(null)).await;
+    assert_eq!((&p["name"], &p["aliases"], &p["cup"], &p["picture"], &p["tags"]), (&json!("Ada Birch"), &json!(["Ada B"]), &json!("C"), &Value::Null, &json!([])), "all put back: {p}");
+    assert_eq!(t.ask("PATCH", "/performers/99", json!({"name": "X"})).await.0, StatusCode::NOT_FOUND);
     assert_eq!(t.ask("GET", "/performers/99", json!(null)).await.0, StatusCode::NOT_FOUND);
     // Someone who only sees one library only hears of the people in it.
     let few = crate::index::Viewer { person: 2, libraries: Some(vec![2]) };
