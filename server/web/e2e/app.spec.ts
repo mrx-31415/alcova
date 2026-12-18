@@ -202,3 +202,9 @@ test('the log shows what the server did, and can be filtered', async ({ page }) 
   await page.getByRole('group', { name: 'Which lines' }).getByRole('button', { name: 'Errors' }).click()
   await expect(page.getByRole('switch', { name: 'Follow new lines' })).toBeVisible()
 })
+
+test('the changes made are listed, and each run has its own page', async ({ page }) => {
+  await page.goto('/#/changes'); await expect(page.locator('main h1:visible')).toHaveText('Changes'); await noSideScroll(page)
+  const first = page.locator('.chr').first()
+  if (await first.count()) { await first.click(); await expect(page.getByRole('group', { name: 'Show' })).toBeVisible(); await noSideScroll(page); await page.getByRole('link', { name: 'All changes' }).click(); await expect(page.locator('main h1:visible')).toHaveText('Changes') }
+})

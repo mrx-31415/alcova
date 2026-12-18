@@ -542,6 +542,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent runs that changed scenes or looked them up, newest first: each can be undone, all of it or scene by scene */
+        get: operations["runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one run did, scene by scene */
+        get: operations["run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}/undo": {
         parameters: {
             query?: never;
@@ -1145,6 +1179,19 @@ export interface components {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
             counted: boolean;
         };
+        Counts: {
+            /** Format: int64 */
+            changed: number;
+            /** Format: int64 */
+            nothing: number;
+            /** Format: int64 */
+            suggested: number;
+            /**
+             * Format: int64
+             * @description Changed, then undone
+             */
+            undone: number;
+        };
         /** @description A piece of background work that ended. */
         Done: {
             /**
@@ -1197,6 +1244,19 @@ export interface components {
             label: string;
             ops: string[];
             sortable: boolean;
+        };
+        /** @description One field of a scene, before and after, as names rather than ids. */
+        FieldChange: {
+            /** @description For lists */
+            added: string[];
+            after?: string | null;
+            /** @description For one value: what it was and is */
+            before?: string | null;
+            /** @description `title`, `date`, `studio`, `performers`, `tags`, `links`, `cover`… */
+            field: string;
+            /** @description The database it came from, while it is still the value */
+            from?: string | null;
+            removed: string[];
         };
         File: {
             audio_codec?: string | null;
@@ -1398,9 +1458,17 @@ export interface components {
         LastFind: {
             /** Format: int64 */
             at: number;
+            /**
+             * Format: int64
+             * @description Of those, filled in and not undone
+             */
+            filled: number;
             /** Format: int64 */
             run: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Asked about
+             */
             scenes: number;
         };
         LastRun: {
@@ -1489,6 +1557,12 @@ export interface components {
             /** @description The services asked, and what each said */
             services: components["schemas"]["Asked"][];
         };
+        Made: {
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            name: string;
+        };
         MadeId: {
             /** Format: int64 */
             id: number;
@@ -1520,6 +1594,10 @@ export interface components {
             /** @description False to see it alone */
             everyone?: boolean;
             name: string;
+        };
+        Matched: {
+            page?: string | null;
+            service: string;
         };
         Me: {
             administrator: boolean;
@@ -1724,6 +1802,15 @@ export interface components {
             id: number;
             name: string;
         };
+        Report: {
+            /** @description Performers, studios and tags it made, that are still there */
+            made: components["schemas"]["Made"][];
+            run: components["schemas"]["RunInfo"];
+            /** @description Of the state asked for, newest scene first */
+            scenes: components["schemas"]["RunScene"][];
+            /** @description How many of that state there are */
+            total: number;
+        };
         /**
          * @example {
          *       "required": true
@@ -1731,6 +1818,29 @@ export interface components {
          */
         RequireSignIn: {
             required: boolean;
+        };
+        RunInfo: {
+            /** Format: int64 */
+            at: number;
+            /** @description Who started it, if a person did */
+            by?: string | null;
+            counts: components["schemas"]["Counts"];
+            /** Format: int64 */
+            id: number;
+            /** @description For people */
+            name: string;
+            /** @description All of it was undone */
+            undone: boolean;
+            /** @description `Find details`, `Edit`, `New scenes`, `Scene`, `Link …` */
+            what: string;
+        };
+        RunScene: {
+            changes: components["schemas"]["FieldChange"][];
+            /** @description The databases it was tied to in this run */
+            matched: components["schemas"]["Matched"][];
+            scene: components["schemas"]["Card"];
+            /** @description `changed`, `suggested`, `nothing` or `undone` */
+            state: string;
         };
         Running: {
             /**
@@ -3270,6 +3380,73 @@ export interface operations {
                 };
                 content: {
                     "image/webp": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    runs: {
+        parameters: {
+            query?: {
+                /** @description At most this many, newest first. 50 if left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunInfo"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    run: {
+        parameters: {
+            query?: {
+                /** @description Only scenes in this state: `changed`, `suggested`, `nothing` or `undone` */
+                state?: string;
+                offset?: number;
+                /** @description 60 if left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
                 };
             };
             /** @description It didn't work. `code` says why */

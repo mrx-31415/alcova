@@ -56,7 +56,7 @@ async fn edit_scene(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Sc
         found(a.index.can_see(&who.viewer, id).then_some(()))?;
         // Nobody learns what is hidden by sending its id.
         let seen = |kind: &str, p: &[Pick]| a.db.read(|c| Ok(p.iter().all(|x| !matches!(x, Pick::Here(i) if a.index.name(c, &who.viewer, kind, *i).is_none()))));
-        found((seen("performers", b.performers.as_deref().unwrap_or_default())? && seen("tags", b.tags.as_deref().unwrap_or_default())? && seen("studios", b.studio.clone().flatten().as_slice())?).then_some(()))?;
+        found((seen("performers", b.performers.as_deref().unwrap_or_default())? && seen("tags", b.tags.as_deref().unwrap_or_default())? && seen("studio", b.studio.clone().flatten().as_slice())?).then_some(()))?;
         if let Some(m) = b.r#match { found(a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM matches WHERE id=?1 AND kind='scene' AND item=?2")?.exists(params![m, id])?))?.then_some(()))?; }
         let run = save(&a, who.id, id, b)?;
         Ok(Json(Edited { run, scene: found(scenes::one(&a, &who, id)?)? }))

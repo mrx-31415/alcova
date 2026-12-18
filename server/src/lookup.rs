@@ -171,7 +171,7 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
     }
 }
 fn empty(v: &Value) -> bool { v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty) }
-fn source(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Option<String>> { Ok(c.prepare_cached("SELECT source FROM sources WHERE kind=?1 AND item=?2 AND field=?3")?.query_row(params![kind, item, field], |r| r.get(0)).optional()?) }
+pub(crate) fn source(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Option<String>> { Ok(c.prepare_cached("SELECT source FROM sources WHERE kind=?1 AND item=?2 AND field=?3")?.query_row(params![kind, item, field], |r| r.get(0)).optional()?) }
 fn set_source(c: &Connection, kind: &str, item: i64, field: &str, from: Option<&str>) -> Result<()> {
     match from { Some(s) => c.execute("INSERT OR REPLACE INTO sources VALUES(?1,?2,?3,?4,?5)", params![kind, item, field, s, now()])?, None => c.execute("DELETE FROM sources WHERE kind=?1 AND item=?2 AND field=?3", params![kind, item, field])? };
     Ok(())
@@ -698,7 +698,7 @@ pub fn candidates(a: &App, c: &Connection, who: &Viewer, scene: i64) -> Result<V
             Ok(Somebody { id: p.id.clone(), name: p.name.clone(), state, here, has_picture: p.picture.is_some(), birthdate: p.birthdate.clone(), country: p.country.clone(), height_cm: p.height_cm, measurements: p.measurements.clone(), breast_type: p.breast_type.clone() })
         }).collect::<Result<_>>()?;
         let known = |kind: &str, list: &str, n: &crate::services::Named| -> Result<Theirs> { Ok(Theirs { id: n.id.clone(), name: n.name.clone(), here: same(c, kind, &service, n)?.and_then(|i| Some(Ref { id: i, name: a.index.name(c, who, list, i)? })) }) };
-        let more = More { code: s.code.clone(), director: s.director.clone(), details: s.details.clone(), links: s.links.clone(), studio: s.studio.as_ref().map(|n| known("studio", "studios", n)).transpose()?, tags: s.tags.iter().map(|n| known("tag", "tags", n)).collect::<Result<_>>()? };
+        let more = More { code: s.code.clone(), director: s.director.clone(), details: s.details.clone(), links: s.links.clone(), studio: s.studio.as_ref().map(|n| known("studio", "studio", n)).transpose()?, tags: s.tags.iter().map(|n| known("tag", "tags", n)).collect::<Result<_>>()? };
         let tags: Vec<String> = more.tags.iter().filter_map(|t| t.here.as_ref().map(|h| h.name.clone())).collect();
         Ok(Candidate { id, page: services::page(&service, &s.id), service: services::name(&service), why, sure, title: s.title, studio: s.studio.map(|t| t.name), date: s.date, duration: s.duration, has_picture: s.cover.is_some(), performers, other_tags: s.tags.len() - tags.len(), tags, more })
     }).collect()
@@ -855,14 +855,16 @@ pub fn find(a: &Arc<App>, options: Value) -> Result<()> {
     STOP.store(false, std::sync::atomic::Ordering::Relaxed);
     let mut state = Finding { of: o.scenes.len() as i64, ..Default::default() };
     *FINDING.lock().unwrap() = Some(state);
-    let mut run = None;
-    let done = find_these(a, &o, &mut run, &mut state);
+    // Made at once, so that what found nothing is on its page of results too.
+    let run = a.db.write(|c| new_run(c, Some(o.who), "Find details"))?;
+    let done = find_these(a, &o, run, &mut state);
     *FINDING.lock().unwrap() = None;
-    if run.is_some() { a.names_changed()?; sort_new_tags(a)?; }
+    a.names_changed()?;
+    sort_new_tags(a)?;
     let _ = a.work.events.send(work::Event::Work);
     done
 }
-fn find_these(a: &Arc<App>, o: &Find, run: &mut Option<i64>, state: &mut Finding) -> Result<()> {
+fn find_these(a: &Arc<App>, o: &Find, run: i64, state: &mut Finding) -> Result<()> {
     let clients = services::clients(a)?;
     let leave = a.work.settings().leave_out;
     for (n, batch) in o.scenes.chunks(BATCH).enumerate() {
@@ -883,8 +885,10 @@ fn find_these(a: &Arc<App>, o: &Find, run: &mut Option<i64>, state: &mut Finding
         }
         for (scene, f) in batch.iter().zip(found) {
             let sure: Vec<&Judged> = f.iter().filter(|j| j.sure).collect();
+            let outcome = |c: &Connection, o: &str| -> Result<()> { c.execute("INSERT OR REPLACE INTO run_scenes VALUES(?1,?2,?3)", params![run, scene, o])?; Ok(()) };
             if sure.is_empty() {
-                if !f.is_empty() { a.db.write(|c| keep(c, *scene, &f))?; state.suggested += 1; }
+                a.db.write(|c| { if !f.is_empty() { keep(c, *scene, &f)?; } outcome(c, if f.is_empty() { "nothing" } else { "suggested" }) })?;
+                if !f.is_empty() { state.suggested += 1; }
                 continue;
             }
             let client = |j: &Judged| clients.iter().find(|c| c.endpoint == j.service);
@@ -895,14 +899,13 @@ fn find_these(a: &Arc<App>, o: &Find, run: &mut Option<i64>, state: &mut Finding
             }
             a.db.write(|c| {
                 keep(c, *scene, &f)?;
-                let r = match *run { Some(r) => r, None => new_run(c, Some(o.who), "Find details")? };
-                *run = Some(r);
+                let r = run;
                 // In the order the services were put in: the first fills in most, the next what is still empty.
                 for (j, p) in sure.iter().zip(&pics) {
                     apply(c, r, &j.service, *scene, &j.scene, p, &leave, &Answers::new(), &o.want)?;
                     c.execute("UPDATE matches SET state='applied' WHERE kind='scene' AND item=?1 AND service=?2 AND external_id=?3", params![scene, j.service, j.scene.id])?;
                 }
-                Ok(())
+                outcome(c, "filled")
             })?;
             state.filled += 1;
         }

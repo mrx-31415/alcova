@@ -95,9 +95,13 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   const bar = page.getByRole('region', { name: 'Selected' }); await expect(bar).toContainText('1 selected')
   await bar.getByRole('button', { name: 'Find details' }).click()
   const fd = page.getByRole('dialog', { name: 'Find details' }); await fd.getByRole('button', { name: 'Tags' }).click(); await fd.getByRole('button', { name: 'Start' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Details found for 1 scene' })).toBeVisible(); await expect(bar).toHaveCount(0)
-  await page.locator('#q').fill('morning ferry'); await expect(total(page)).toHaveText('1')
-  await page.getByRole('status').filter({ hasText: 'Details found' }).getByRole('button', { name: 'Undo' }).click(); await expect(total(page)).toHaveText('0')
+  await expect(page.getByRole('status').filter({ hasText: 'Details found for 1 of 1 scene' })).toBeVisible(); await expect(bar).toHaveCount(0)
+  // Its results say what changed in each scene, and each can be undone by itself.
+  await page.getByRole('link', { name: 'See what changed' }).click(); await expect(page.locator('main h1:visible')).toHaveText('Found details')
+  const row = page.locator('.chc', { hasText: 'The Morning Ferry' }); await expect(row.locator('.chst')).toHaveText('Changed')
+  await expect(row.locator('.chf')).toContainText('Title'); await expect(row.locator('.chf')).toContainText('from 127.0.0.1'); await expect(row).toContainText('Matched at 127.0.0.1')
+  await row.getByRole('button', { name: 'Undo' }).click(); await expect(page.locator('.chc .chst')).toHaveText('Undone')
+  await page.goto('/#/'); await page.locator('#q').fill('morning ferry'); await expect(total(page)).toHaveText('0')
   await page.locator('#q').fill(''); await expect(total(page)).toHaveText('151')
   // The rest of the library is linked in the background, and taken back again.
   await page.goto('/#/settings/metadata')

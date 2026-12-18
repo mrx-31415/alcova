@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Changes from './Changes.svelte'
   import { chosen, parts } from './lib/filter'
   import { app, device } from './lib/state.svelte'
   import Door from './Door.svelte'
@@ -51,7 +52,7 @@
     <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes'}><Panel {total} /></aside>
     <main id="main">
       <div use:list hidden={app.page !== 'scenes'}><Scenes bind:total /></div>
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -67,6 +68,7 @@
     {#if app.me?.can_edit}<a href="#/new" onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
     <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
     <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
+    {#if app.me?.can_edit}<a href="#/changes" onclick={shut}><Icon name="check" /><span>Changes</span></a>{/if}
     <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
   </div>
 {/if}

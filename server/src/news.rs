@@ -292,7 +292,7 @@ async fn find_details(State(a): S, who: Who, Json(b): Json<FindDetails>) -> R<(S
 #[derive(Serialize, ToSchema)]
 struct FindState { /** While it goes on */ now: Option<lookup::Finding>, /** The last time, if it can still be undone */ last: Option<LastFind> }
 #[derive(Serialize, ToSchema)]
-struct LastFind { run: i64, scenes: i64, at: i64 }
+struct LastFind { run: i64, /** Asked about */ scenes: i64, /** Of those, filled in and not undone */ filled: i64, at: i64 }
 /// How finding details for many scenes goes
 #[utoipa::path(get, path = "/scenes/find-details", tag = "New scenes", responses((status = 200, body = FindState)))]
 async fn finding(State(a): S, who: Who) -> R<Json<FindState>> {
@@ -300,8 +300,9 @@ async fn finding(State(a): S, who: Who) -> R<Json<FindState>> {
     blocking(move || {
         let last = a.db.read(|c| {
             let Some((run, at)): Option<(i64, i64)> = c.query_row("SELECT id,at FROM runs WHERE what='Find details' AND person_id=?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1", [who.viewer.person], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
-            let scenes: Vec<i64> = c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene'")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            Ok((!scenes.is_empty() && scenes.iter().all(|s| a.index.can_see(&who.viewer, *s))).then_some(LastFind { run, scenes: scenes.len() as i64, at }))
+            let scenes: Vec<i64> = c.prepare_cached("SELECT scene_id FROM run_scenes WHERE run_id=?1")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let filled: i64 = c.query_row("SELECT count(DISTINCT item) FROM changes WHERE run_id=?1 AND kind='scene'", [run], |r| r.get(0))?;
+            Ok((!scenes.is_empty() && scenes.iter().all(|s| a.index.can_see(&who.viewer, *s))).then_some(LastFind { run, scenes: scenes.len() as i64, filled, at }))
         })?;
         Ok(Json(FindState { now: lookup::finding(), last }))
     }).await

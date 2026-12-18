@@ -91,7 +91,7 @@
   <label class="sel"><span>Sort</span><Icon name="sort" /><select value={app.view.sort} onchange={e => { app.view.sort = e.currentTarget.value; if (app.view.sort === 'random') app.view.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
 </div>
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
-{:else if run?.last}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button></div>{/if}
+{:else if run?.last}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}</div>{/if}
 <div class="box">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="grid" onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}</div>

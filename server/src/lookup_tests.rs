@@ -453,6 +453,9 @@ async fn a_scene_is_changed_by_hand() {
         let (s, v) = edit(1, b).await; assert_eq!((s, &v["error"]["field"]), (StatusCode::BAD_REQUEST, &json!(field)), "{v}");
     }
     assert_eq!(edit(1, json!({"performers": [999]})).await.0, StatusCode::NOT_FOUND);
+    let own = t.n("SELECT id FROM studios WHERE name='Own Studio'");
+    assert_eq!(edit(2, json!({"studio": own})).await.1["scene"]["studio"]["name"], "Own Studio", "one that is here, by its id");
+    t.ok("POST", &format!("/runs/{}/undo", t.n("SELECT max(id) FROM runs")), json!({})).await;
     assert_eq!(edit(99, json!({"title": "x"})).await.0, StatusCode::NOT_FOUND);
     // All of it goes back at once, with what it made.
     t.ok("POST", &format!("/runs/{}/undo", v["run"]), json!({})).await;
@@ -492,7 +495,7 @@ async fn details_are_found_for_many_scenes() {
     assert_eq!(t.ok("GET", "/scenes/find-details", json!(null)).await["now"]["of"], 4);
     t.finish().await;
     let f = t.ok("GET", "/scenes/find-details", json!(null)).await;
-    assert_eq!((&f["now"], &f["last"]["scenes"]), (&Value::Null, &json!(2)), "{f}");
+    assert_eq!((&f["now"], &f["last"]["scenes"], &f["last"]["filled"]), (&Value::Null, &json!(4), &json!(2)), "{f}");
     let one = t.ok("GET", "/scenes/1", json!(null)).await;
     let names = |s: &Value| s["cast"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!((&one["title"], &one["studio"]["name"], names(&one), one["tags"].as_array().unwrap().len(), one["cover"].is_string()), (&json!("Mine"), &json!("Paper Kite"), vec!["Ada Birch".to_string(), "Nora Field".into(), "Felix Moor".into()], 0, false), "what someone typed stays, and only what was chosen is filled in: {one}");
@@ -501,6 +504,20 @@ async fn details_are_found_for_many_scenes() {
     let q = t.told.lock().unwrap().questions.clone();
     assert!(q.iter().any(|q| q.get("i0") == Some(&json!("named"))) && !q.iter().any(|q| q.get("t").is_some()), "by id, and never by name: {q:?}");
     assert_eq!(t.n("SELECT count(*) FROM matches WHERE item=2 AND state='open'"), 2, "unclear ones are suggestions on its page");
+    // Its page of results says what became of each scene, and one can be undone by itself.
+    let run = f["last"]["run"].as_i64().unwrap();
+    let r = t.ok("GET", &format!("/runs/{run}"), json!(null)).await;
+    assert_eq!((&r["run"]["name"], &r["run"]["counts"], &r["total"]), (&json!("Found details"), &json!({"changed": 2, "suggested": 1, "nothing": 1, "undone": 0}), &json!(4)), "{r}");
+    let one = r["scenes"].as_array().unwrap().iter().find(|s| s["scene"]["id"] == 1).unwrap();
+    let field = |f: &str| one["changes"].as_array().unwrap().iter().find(|c| c["field"] == f).cloned().unwrap_or(Value::Null);
+    assert_eq!((&field("studio")["after"], &field("studio")["from"], &field("performers")["added"], &field("title"), &one["matched"][0]["service"]), (&json!("Paper Kite"), &json!("127.0.0.1"), &json!(["Ada Birch", "Nora Field", "Felix Moor"]), &Value::Null, &json!("127.0.0.1")), "{one}");
+    assert!(r["made"].as_array().unwrap().iter().any(|m| m["name"] == "Nora Field"));
+    let only = t.ok("GET", &format!("/runs/{run}?state=suggested"), json!(null)).await;
+    assert_eq!((&only["total"], &only["scenes"][0]["scene"]["id"]), (&json!(1), &json!(2)));
+    t.ok("POST", &format!("/runs/{run}/undo"), json!({"scenes": [3]})).await;
+    assert_eq!(t.ok("GET", &format!("/runs/{run}?state=undone"), json!(null)).await["scenes"][0]["scene"]["id"], 3);
+    assert_eq!(t.ok("GET", "/runs", json!(null)).await[0]["id"], run);
+    assert_eq!(t.ask("GET", "/runs/999", json!(null)).await.0, StatusCode::NOT_FOUND);
     // All of it can be undone, and a filter chooses as the list does.
     t.ok("POST", &format!("/runs/{}/undo", f["last"]["run"]), json!({})).await;
     assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='scene' AND item=1"), 0, "no longer linked");
