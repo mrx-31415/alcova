@@ -1,0 +1,22 @@
+<script lang="ts">
+  import type { Schemas } from './lib/api'
+  import { day, time, together } from './lib/format'
+  import Icon from './Icon.svelte'
+  /** A scene at a service that this file may be. */
+  let { m, label, use }: { m: Schemas['Candidate']; label: string; use: (people: Record<string, string>) => void } = $props()
+  let who = $state<Record<string, string>>({}), broken = $state(false)
+  const names = new Intl.DisplayNames(['en'], { type: 'region' })
+  const land = (c: string) => (/^[A-Z]{2}$/.test(c) ? (names.of(c) ?? c) : c)
+  const unclear = $derived(m.performers.filter(p => p.state === 'unclear')), fresh = $derived(m.performers.filter(p => p.state === 'new' || who[p.id] === 'new')), left = $derived(m.performers.filter(p => p.state === 'left'))
+</script>
+<div class="cand">
+  <span class="pic">{#if m.has_picture && !broken}<img src="/api/v1/matches/{m.id}/picture" alt="" loading="lazy" onerror={() => (broken = true)} />{/if}</span>
+  <div><b>{m.title ?? 'Untitled'}</b><small>{[m.studio, day(m.date), time(m.duration), m.performers.map(p => p.name).join(', ')].filter(Boolean).join(' · ')}</small>
+    <small class="why" class:sure={m.sure}>{#if m.sure}<Icon name="check" />{/if}{#if m.page}<a href={m.page} target="_blank" rel="noreferrer noopener">{m.service}</a>{:else}{m.service}{/if}: {m.why}</small>
+    {#if fresh.length}<small class="adds">Adds {together(fresh.map(p => p.name))}, with details</small>{/if}
+    {#if left.length}<small>Leaves out {together(left.map(p => p.name))}</small>{/if}
+    {#if m.other_tags}<small>{m.other_tags === 1 ? "1 tag you don't have is" : `${m.other_tags} tags you don't have are`} left out</small>{/if}</div>
+  <button class="do" disabled={unclear.some(p => !who[p.id])} onclick={() => use({ ...who })}>{label}</button>
+  {#each unclear as p (p.id)}<div class="whois" role="group" aria-label="Who is {p.name}?"><span>Who is <b>{p.name}</b>?{#if p.birthdate || p.country} <small>{[p.birthdate && `Born ${day(p.birthdate)}`, p.country && land(p.country)].filter(Boolean).join(', ')}</small>{/if}</span>
+    <div class="sug">{#each [...p.here.map(h => [String(h.id), h.name]), ['new', 'Someone new'], ['no', 'Leave out']] as [v, t] (v)}<button aria-pressed={who[p.id] === v} onclick={() => (who[p.id] = v)}>{t}{#if p.here.some(h => String(h.id) === v)}<i>in your library</i>{/if}</button>{/each}</div></div>{/each}
+</div>

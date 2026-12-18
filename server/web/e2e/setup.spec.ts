@@ -22,6 +22,7 @@ test('a new server is set up with the link it printed, then asks for the passwor
 
 // Alone, before the others: they count on 150 scenes.
 test('a new folder is read by itself, and shows up without reloading', async ({ browser }) => {
+  test.slow()
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), list = await context.newPage(), page = await context.newPage()
   await list.goto('/'); await expect(total(list)).toHaveText('150')
   await list.evaluate(() => ((window as any).same = true))
@@ -47,8 +48,64 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await pause.click(); await expect(pause).toHaveAttribute('aria-checked', 'false')
   await page.goto('/#/settings/libraries')
   await page.getByLabel('Skip files and folders named').fill('*.part'); await page.getByRole('button', { name: 'Save' }).click(); await expect(page.getByRole('status')).toContainText('Saved')
+  // Nothing was asked yet. With a key for the made-up service, one click fills in everything, and one takes it back.
+  await page.goto('/#/settings/metadata')
+  await page.getByRole('button', { name: 'Another database' }).click()
+  await page.getByLabel('Address').fill('http://127.0.0.1:8651/graphql')
+  const key = page.getByLabel('API key for it'), keep = page.getByRole('button', { name: 'Save key' })
+  await key.fill('wrong'); await keep.click(); await expect(page.getByRole('alert')).toContainText("doesn't accept the key")
+  await key.fill('made-up-key'); await keep.click(); await expect(page.getByRole('status')).toContainText('The key works')
+  const men = page.getByRole('checkbox', { name: 'Men', exact: true })
+  await men.uncheck(); await page.reload(); await expect(men).not.toBeChecked(); await men.check(); await expect(page.getByRole('checkbox', { name: 'Trans men' })).toBeChecked()
+  await page.goto('/#/new')
+  const fresh = page.locator('.nw', { hasText: 'Fresh start.mp4' })
+  await fresh.getByRole('button', { name: 'Find details' }).click()
+  const filled = page.locator('.nw', { hasText: 'The Morning Ferry' })
+  await expect(filled).toContainText('Nell Harrow'); await expect(filled).toContainText('the same file'); await expect(filled.locator('.asked .used')).toHaveText('127.0.0.1')
+  await filled.locator('a.nfile').click(); await expect(page.locator('a.db.on')).toHaveAttribute('href', /:8651\/scenes\/file-/); await page.goBack()
+  await expect(page.getByRole('status')).toContainText('1 scene filled in, with new: Nell Harrow')
+  await list.locator('#q').fill('nell harrow'); await expect(total(list)).toHaveText('1')
+  await page.getByRole('button', { name: 'Undo all' }).click()
+  const ready = page.locator('.npart', { hasText: 'Ready to add' })
+  await expect(ready).toContainText("a performer you don't have yet: Nell Harrow"); await expect(total(list)).toHaveText('0')
+  await ready.getByRole('button', { name: 'Add', exact: true }).click(); await expect(filled).toContainText('Chosen by you')
+  await filled.getByRole('button', { name: 'Undo' }).click(); await expect(ready).toBeVisible()
+  const its = (await ready.locator('a.nfile').getAttribute('href'))!
+  await ready.getByRole('checkbox').click(); await page.getByRole('button', { name: 'Leave as it is' }).click(); await expect(ready).toHaveCount(0)
+  // It can also be looked up from its own page.
+  await page.goto('/' + its)
+  const here = page.locator('.dbs')
+  await expect(here.locator('.db.off')).toContainText('Not linked'); await here.getByRole('button', { name: 'Look up at 127.0.0.1' }).click()
+  await expect(here).toContainText('Filled in what was empty'); await expect(here.locator('.db.on')).toContainText('127.0.0.1Linked just now'); await expect(page.locator('.facts2 h1')).toHaveText('The Morning Ferry')
+  await expect(page.locator('.weblinks h2')).toContainText('Links')
+  await here.getByRole('button', { name: 'Undo' }).click(); await expect(here.getByRole('button', { name: 'Look up at 127.0.0.1' })).toBeVisible()
+  // The rest of the library is linked in the background, and taken back again.
+  await page.goto('/#/settings/metadata')
+  const linking = page.locator('.set1', { hasText: 'Link scenes' })
+  await expect(linking).toContainText(/\d+ scenes aren't linked/)
+  await linking.getByRole('button', { name: /^Link scenes at/ }).click()
+  // Only one has the length the made-up database knows.
+  await expect(linking).toContainText('Linked 1 scene last time', { timeout: 30_000 })
+  await expect(page.locator('.set1', { hasText: 'Tag categories' })).toContainText(/\d+ of \d+ tags have one/)
+  const before = await linking.locator('small').first().textContent()
+  await linking.getByRole('button', { name: /^Undo linking/ }).click(); await expect(linking.getByRole('button', { name: /^Undo linking/ })).toHaveCount(0)
+  await expect(linking.locator('small').first()).not.toHaveText(before!)
+  // A second database, put first by dragging its handle.
+  await page.getByRole('button', { name: 'Another database' }).click()
+  await page.getByLabel('Address').fill('http://127.0.0.1:8651/graphql?second'); await key.fill('made-up-key'); await keep.click(); await expect(page.getByRole('status')).toContainText('The key works')
+  const order = async () => (await (await page.request.get('/api/v1/services')).json()).filter((s: { has_key: boolean }) => s.has_key).map((s: { endpoint: string }) => s.endpoint)
+  expect(await order()).toEqual(['http://127.0.0.1:8651/graphql', 'http://127.0.0.1:8651/graphql?second'])
+  const grips = page.locator('.keys1 .grip'); await grips.nth(1).scrollIntoViewIfNeeded()
+  const from = (await grips.nth(1).boundingBox())!, to = (await grips.nth(0).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + 4, { steps: 5 }); await page.mouse.up()
+  await expect.poll(order).toEqual(['http://127.0.0.1:8651/graphql?second', 'http://127.0.0.1:8651/graphql'])
+  await grips.nth(0).focus(); await page.keyboard.press('ArrowDown')
+  await expect.poll(order).toEqual(['http://127.0.0.1:8651/graphql', 'http://127.0.0.1:8651/graphql?second'])
+  await page.getByRole('button', { name: 'Remove key for 127.0.0.1' }).nth(1).click(); await expect(grips).toHaveCount(0)
   // Its file goes. The made-up library has another one like that, which other tests need, so nothing is removed here.
   unlinkSync(more + '/deeper/Fresh start.mp4')
+  await page.goto('/#/settings/libraries')
   // It counts the files while it looks, and says how many there were and how long it took.
   await page.getByRole('button', { name: 'Look now' }).click()
   await expect(page.getByText(/^\d+ files checked in [\d.]+ s$/)).toBeVisible()

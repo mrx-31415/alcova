@@ -76,6 +76,8 @@ impl App {
         let _ = self.work.events.send(work::Event::Library(r));
         Ok(())
     }
+    /// Call it instead when performers, studios or tags were added, changed or removed.
+    pub fn names_changed(&self) -> Result<()> { self.index.load(&self.db)?; self.library_changed(&[]) }
     pub fn mine_revision(&self, person: i64) -> u64 { self.mine.lock().unwrap().get(&person).copied().unwrap_or(0) }
     pub fn changed_mine(&self, person: i64, scene: i64) -> Result<()> {
         self.index.changed_mine(&self.db, person, scene)?;

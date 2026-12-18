@@ -57,3 +57,13 @@ pub fn step_back() {
     unsafe extern "system" { fn GetCurrentProcess() -> *mut std::ffi::c_void; fn SetPriorityClass(process: *mut std::ffi::c_void, class: u32) -> i32; }
     unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL); }
 }
+/// A new file that nobody else on this computer can read.
+pub fn write_secret(to: &Path, what: &[u8]) -> Result<()> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(to)?;
+    std::io::Write::write_all(&mut f, what)?;
+    Ok(f.sync_all()?)
+}

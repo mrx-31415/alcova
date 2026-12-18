@@ -30,7 +30,7 @@ pub fn events_route() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(r
 // Libraries ------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Library { id: i64, name: String, /** False if only chosen people see it */ everyone: bool, scenes: i64, /** Scenes whose file is gone */ missing: i64, bytes: i64, folders: Vec<Folder> }
+struct Library { id: i64, name: String, /** False if only chosen people see it */ everyone: bool, /** Whether services such as StashDB may be asked about its scenes */ lookups: bool, scenes: i64, /** Scenes whose file is gone */ missing: i64, bytes: i64, folders: Vec<Folder> }
 #[derive(Serialize, ToSchema)]
 struct Folder { id: i64, #[schema(example = "/mnt/videos")] path: String, scenes: i64, /** False if it can't be opened, such as when its disk is off */ connected: bool }
 /// The libraries, and the folders they are made of
@@ -39,7 +39,7 @@ async fn libraries(State(a): S, who: Who) -> R<Json<Vec<Library>>> {
     who.must_administer()?;
     blocking(move || {
         let mut all: Vec<Library> = a.db.read(|c| {
-            let mut all: Vec<Library> = c.prepare("SELECT id,name,everyone FROM libraries ORDER BY name COLLATE NOCASE")?.query_map([], |r| Ok(Library { id: r.get(0)?, name: r.get(1)?, everyone: r.get(2)?, scenes: 0, missing: 0, bytes: 0, folders: vec![] }))?.collect::<rusqlite::Result<_>>()?;
+            let mut all: Vec<Library> = c.prepare("SELECT id,name,everyone,lookups FROM libraries ORDER BY name COLLATE NOCASE")?.query_map([], |r| Ok(Library { id: r.get(0)?, name: r.get(1)?, everyone: r.get(2)?, lookups: r.get(3)?, scenes: 0, missing: 0, bytes: 0, folders: vec![] }))?.collect::<rusqlite::Result<_>>()?;
             all.retain(|l| who.sees_library(l.id));
             for l in &mut all {
                 let mut q = c.prepare_cached("SELECT r.id,r.path,count(x.scene_id),count(x.scene_id) FILTER (WHERE f.missing_since IS NOT NULL),coalesce(sum(f.size) FILTER (WHERE f.missing_since IS NULL),0)
@@ -80,8 +80,8 @@ async fn make_library(State(a): S, who: Who, Json(b): Json<MakeLibrary>) -> R<(S
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"name": "Home videos"}))]
-struct ChangeLibrary { name: Option<String>, everyone: Option<bool> }
-/// Rename a library, or change whether everyone sees it
+struct ChangeLibrary { name: Option<String>, everyone: Option<bool>, lookups: Option<bool> }
+/// Rename a library, or change whether everyone sees it and whether services may be asked about it
 #[utoipa::path(patch, path = "/libraries/{id}", tag = "Server", params(("id" = i64, Path)), request_body = ChangeLibrary, responses((status = 204, description = "Changed")))]
 async fn change_library(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<ChangeLibrary>) -> R<StatusCode> {
     who.must_administer()?;
@@ -90,6 +90,7 @@ async fn change_library(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Jso
         let there: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM libraries WHERE id=?1)", [id], |r| r.get(0))?;
         found((there && who.sees_library(id)).then_some(()))?;
         if let Some(n) = &name { free(c, n, id)?; c.execute("UPDATE libraries SET name=?2 WHERE id=?1", params![id, n])?; }
+        if let Some(l) = b.lookups { c.execute("UPDATE libraries SET lookups=?2 WHERE id=?1", params![id, l])?; }
         if let Some(e) = b.everyone {
             c.execute("UPDATE libraries SET everyone=?2 WHERE id=?1", params![id, e])?;
             // Whoever hides it from the others still sees it.
@@ -306,7 +307,7 @@ async fn change_settings(State(a): S, who: Who, Json(b): Json<Value>) -> R<Json<
 /// Tells what changed, as it happens
 ///
 /// A stream of server-sent events. `{"library": 12}` is the library's revision: if it is newer than what you show, ask again.
-/// `{"work": true}` says that `GET /jobs` has something new; only administrators get it. The first one tells the current revision.
+/// `{"work": true}` says that `GET /jobs` and `GET /new-scenes` have something new; only those who may edit get it. The first one tells the current revision.
 #[utoipa::path(get, path = "/events", tag = "Server", responses((status = 200, description = "One event per change, at most about three a second", content_type = "text/event-stream")))]
 async fn events(State(a): S, who: Who) -> Response {
     let rx = a.work.events.subscribe();
@@ -321,7 +322,7 @@ async fn events(State(a): S, who: Who) -> Response {
             while let Ok(e) = rx.try_recv() { note(Ok(e)); }
             let mut say = serde_json::Map::new();
             if library { say.insert("library".into(), a.revision.load(Relaxed).into()); }
-            if work && who.must_administer().is_ok() { say.insert("work".into(), true.into()); }
+            if work && who.must_edit().is_ok() { say.insert("work".into(), true.into()); }
             if !say.is_empty() { return Some((Value::from(say), (rx, a, who))); }
         }
     });

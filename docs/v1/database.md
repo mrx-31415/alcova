@@ -48,6 +48,28 @@ as a check: every count matched, no reference was broken, and it took about 2 se
 - **`jobs` holds what is still to do.** Finished work is removed. Work that was cut off starts again, three times at most.
 - **`scans` holds what each one found**, and why one changed nothing.
 
+## New scenes
+- **`new_scenes` lists what scans found** until it has its details, or someone says it's fine. `matches` holds what services
+  answered, `runs` and `changes` what was filled in and what was there before, so it can be undone.
+- **A match is certain** when the file is the same (its oshash, and the length within a second) or the pictures are (phash at most 8
+  bits apart, the length within 5 seconds), or when two names, or a studio, a date and a name, are in the file's name and the length
+  fits. And only if exactly one scene fits best. The rest waits for a person.
+- **Only empty fields are filled.** A cover that was only a moment from the file may go. Tags this library doesn't have are left out.
+- **Several services**: the first in order that is certain fills in, then the others that are certain of the same scene fill
+  in what is still empty. Who is in it comes from the first; each fills in what is empty about the people it knows too.
+- **Linking** a library asks one service about scenes it doesn't know, by fingerprint only, and is one run that can be undone.
+  `new_scenes.asked` keeps which services were asked about a new scene, to tell what each of them did.
+- **From a scene's page** the services that don't know it are asked, a certain match is filled in at once, and each time is
+  a run of its own (`runs.what` is `Scene`), so it doesn't show up among new scenes. A new scene that is done stays done.
+- **Tag categories** come from the services that know a tag (`queryTags`, the whole list a hundred at a time: `findTags` is too new for StashDB). `tags.category_id` points to
+  `tag_categories`; the first service in order that has one decides. Only for sorting tags on a scene's page. Tags are asked
+  about by themselves once (`tags.category_at`), when a key is added, after a look-up and when the server starts.
+- **People** of a gender in `server_settings.leave_out` aren't put on scenes or filled in, also when they are in the library already. A library with fewer than 5% of a gender among at
+  least 50 people starts with that gender left out.
+- **Somebody is the same person** if they have the service's id, or the same full name and no other id there. A first name alone, or
+  one of someone's other names, waits for a person.
+- A library can be kept out: `libraries.lookups`.
+
 ## The move from Stash
 1. It reads a copy of Stash's database and never writes to Stash.
 2. It fills an empty Alcova. Ids stay the same, which keeps the move simple and checkable.

@@ -5,8 +5,8 @@
   import { app } from './lib/state.svelte'
   /** What happens in the background, and how much it may do. */
   let jobs = $state<Schemas['Jobs'] | null>(null), set = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
-  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures' }
-  const waits = (w: Schemas['Waiting']) => (w.kind === 'scan' ? 'Looking for files' : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
+  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes' }
+  const waits = (w: Schemas['Waiting']) => (['scan', 'lookup', 'fill', 'link'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
   const read = async () => { try { jobs = await api.get<Schemas['Jobs']>('/jobs') } catch (e) { wrong = (e as Error).message } }
   $effect(() => { void app.work; untrack(read) })
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); await read() } catch (e) { wrong = (e as Error).message } }

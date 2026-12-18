@@ -5,6 +5,7 @@
   import Find from './Find.svelte'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
+  import New from './New.svelte'
   import Panel from './Panel.svelte'
   import Scene from './Scene.svelte'
   import Scenes from './Scenes.svelte'
@@ -40,7 +41,7 @@
 {:else}
   <header id="bar">
     <a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>
-    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><button popovertarget="menu" class="menub"><span>More</span></button></nav>
+    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>More</span></button></nav>
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
     <label class="search"><Icon name="search" /><input id="q" type="search" placeholder="Search scenes" aria-label="Search scenes" autocomplete="off" bind:value={q} oninput={type} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
@@ -50,7 +51,7 @@
     <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes'}><Panel {total} /></aside>
     <main id="main">
       <div use:list hidden={app.page !== 'scenes'}><Scenes bind:total /></div>
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -59,10 +60,11 @@
     <a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" />Scenes</a>
     <button onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
     {#if app.page === 'scenes'}<button id="dfilter" onclick={() => (app.panel = !app.panel)}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>{/if}
-    <button popovertarget="menu"><Icon name="menu" />Menu</button>
+    <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
   </nav>
   {#if app.finding}<Find />{/if}
   <div id="menu" popover>
+    {#if app.me?.can_edit}<a href="#/new" onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
     <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
     <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
     <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>

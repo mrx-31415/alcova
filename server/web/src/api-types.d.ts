@@ -14,7 +14,7 @@ export interface paths {
         /**
          * Tells what changed, as it happens
          * @description A stream of server-sent events. `{"library": 12}` is the library's revision: if it is newer than what you show, ask again.
-         *     `{"work": true}` says that `GET /jobs` has something new; only administrators get it. The first one tells the current revision.
+         *     `{"work": true}` says that `GET /jobs` and `GET /new-scenes` have something new; only those who may edit get it. The first one tells the current revision.
          */
         get: operations["events"];
         put?: never;
@@ -142,7 +142,7 @@ export interface paths {
         delete: operations["remove_library"];
         options?: never;
         head?: never;
-        /** Rename a library, or change whether everyone sees it */
+        /** Rename a library, or change whether everyone sees it and whether services may be asked about it */
         patch: operations["change_library"];
         trace?: never;
     };
@@ -157,6 +157,40 @@ export interface paths {
         put?: never;
         /** Add a folder to a library. Alcova looks through it right away, and only ever reads it */
         post: operations["add_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/link-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The icon of a site that a scene links to, 32 by 32. Only when the server's settings allow loading them */
+        get: operations["icon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches/{id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The picture of a match, loaded from the service by the server */
+        get: operations["picture"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -372,6 +406,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/new-scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scenes a scan found, with what is known about them */
+        get: operations["new_scenes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/new-scenes/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fills in the details of a match. What is there already stays, and all of it can be undone */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/new-scenes/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many new scenes wait for someone */
+        get: operations["how_many"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/new-scenes/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes these off the list of new scenes. The scenes stay as they are */
+        post: operations["leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/new-scenes/look-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks the services about these. What is certain is filled in, the rest waits for someone to choose */
+        post: operations["look_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/new-scenes/{id}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks the services with other words, or about a link */
+        post: operations["search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pictures/{hash}": {
         parameters: {
             query?: never;
@@ -383,6 +519,23 @@ export interface paths {
         get: operations["picture"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts back what was there before, except where it was changed again since */
+        post: operations["undo"];
         delete?: never;
         options?: never;
         head?: never;
@@ -498,6 +651,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes/{id}/look-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks the services that don't know this scene yet. A certain match fills in what is empty at once, and can be undone */
+        post: operations["look_up_scene"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/{id}/playback": {
         parameters: {
             query?: never;
@@ -549,6 +719,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fills in this scene from one of the matches its look-up found. What is there already stays */
+        post: operations["use_match"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -593,6 +780,58 @@ export interface paths {
         get?: never;
         /** Turn signing in on or off. Off only works while one person uses this server */
         put: operations["require_sign_in"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The services that can be asked, in order. The first with a certain match fills in the details, the others what it leaves empty */
+        get: operations["all"];
+        /** Adds a service, or another key for it */
+        put: operations["set_key"];
+        post?: never;
+        delete: operations["forget_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks a service about every scene you can see that it doesn't know yet, in the background. What it is certain of is tied to it, and fills in what is empty */
+        post: operations["link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Puts the services in the order they are asked. The first with a certain match fills in the details, the others what it leaves empty */
+        put: operations["order"];
         post?: never;
         delete?: never;
         options?: never;
@@ -687,10 +926,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tags/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many tags have a category from a service, such as "Hair color" */
+        get: operations["categories"];
+        put?: never;
+        /** Asks the services for the categories of the tags they know, in the background. The first in order that has one decides */
+        post: operations["get_categories"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Add: {
+            /** @description Take the first suggestion where none is certain or chosen */
+            first?: boolean;
+            scenes: components["schemas"]["Choice"][];
+        };
         /**
          * @example {
          *       "path": "/mnt/videos"
@@ -700,6 +962,20 @@ export interface components {
             /** @description Its whole address, on the computer Alcova runs on */
             path: string;
         };
+        /** @description What one service did for a new scene. */
+        Asked: {
+            /** @example StashDB */
+            name: string;
+            /** @description The scene there */
+            page?: string | null;
+            /** @description `used`: it filled in details. `found`: it suggests something. `nothing`: it was asked and knew nothing. `linked`: the scene was tied to it already */
+            state: string;
+        };
+        BTreeMap: {
+            [key: string]: string;
+        };
+        /** @enum {string} */
+        ByName: "add" | "ask" | "no";
         /**
          * @description What a device can play beyond H.264 and AAC, which everything can.
          * @example {
@@ -729,6 +1005,29 @@ export interface components {
              * @default false
              */
             hevc: boolean;
+        };
+        Candidate: {
+            date?: string | null;
+            /** Format: double */
+            duration?: number | null;
+            /** @description See `/matches/{id}/picture` */
+            has_picture: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description How many it doesn't have. Those aren't added */
+            other_tags: number;
+            /** @description The scene there */
+            page?: string | null;
+            performers: components["schemas"]["Somebody"][];
+            /** @example StashDB */
+            service: string;
+            studio?: string | null;
+            sure: boolean;
+            /** @description Tags this library has too */
+            tags: string[];
+            title?: string | null;
+            /** @description Why it was found */
+            why: string;
         };
         Card: {
             /** @description For `/pictures/{hash}` */
@@ -778,6 +1077,7 @@ export interface components {
          */
         ChangeLibrary: {
             everyone?: boolean | null;
+            lookups?: boolean | null;
             name?: string | null;
         };
         ChangeMe: {
@@ -791,6 +1091,17 @@ export interface components {
         };
         /** @enum {string} */
         Check: "often" | "hourly" | "nightly" | "never";
+        Choice: {
+            /**
+             * Format: int64
+             * @description Which of the matches. The certain one if left out
+             */
+            match?: number | null;
+            /** @description For performers that aren't clear, by their id at the service: the id of someone here, `new` or `no` */
+            people?: components["schemas"]["BTreeMap"];
+            /** Format: int64 */
+            scene: number;
+        };
         Counted: {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
             counted: boolean;
@@ -886,6 +1197,8 @@ export interface components {
              */
             waiting: number;
         };
+        /** @enum {string} */
+        Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
         Hit: {
             /** @description The other name that matched */
             also?: string | null;
@@ -958,6 +1271,31 @@ export interface components {
         };
         /** @enum {string} */
         Kind: "scene" | "performer" | "studio" | "tag";
+        Known: {
+            /** @example https://stashdb.org/graphql */
+            endpoint: string;
+            /** @description The key itself is never told */
+            has_key: boolean;
+            linked?: components["schemas"]["Linked"] | null;
+            linking?: components["schemas"]["Progress"] | null;
+            /** @example StashDB */
+            name: string;
+            /**
+             * Format: int64
+             * @description Scenes you can see that aren't linked to it yet, in libraries that look things up
+             */
+            unlinked: number;
+        };
+        LastRun: {
+            /** Format: int64 */
+            at: number;
+            /** @description Performers it added */
+            performers: string[];
+            /** Format: int64 */
+            run: number;
+            /** Format: int64 */
+            scenes: number;
+        };
         Library: {
             /** Format: int64 */
             bytes: number;
@@ -966,6 +1304,8 @@ export interface components {
             folders: components["schemas"]["Folder"][];
             /** Format: int64 */
             id: number;
+            /** @description Whether services such as StashDB may be asked about its scenes */
+            lookups: boolean;
             /**
              * Format: int64
              * @description Scenes whose file is gone
@@ -974,6 +1314,37 @@ export interface components {
             name: string;
             /** Format: int64 */
             scenes: number;
+        };
+        LinkThis: {
+            endpoint: string;
+        };
+        Linked: {
+            /** Format: int64 */
+            at: number;
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`
+             */
+            run: number;
+            /** Format: int64 */
+            scenes: number;
+        };
+        /** @example {} */
+        LookUp: {
+            /** @description Words to search for, or a link to a scene at a service. By its file if left out */
+            words?: string | null;
+        };
+        /** @description What asking from a scene's own page found. */
+        Looked: {
+            /** @description To choose from */
+            matches: components["schemas"]["Candidate"][];
+            /**
+             * Format: int64
+             * @description What filled it in, to undo
+             */
+            run?: number | null;
+            /** @description The services asked, and what each said */
+            services: components["schemas"]["Asked"][];
         };
         MadeId: {
             /** Format: int64 */
@@ -1054,6 +1425,15 @@ export interface components {
             studios: components["schemas"]["Ref"][];
             tags: components["schemas"]["Ref"][];
         };
+        NewCount: {
+            /**
+             * Format: int64
+             * @description New scenes that still need something from a person
+             */
+            scenes: number;
+        };
+        /** @enum {string} */
+        NewFiles: "auto" | "ask" | "no";
         NewKey: {
             /** Format: int64 */
             id: number;
@@ -1062,6 +1442,45 @@ export interface components {
              * @example alc_…
              */
             key: string;
+        };
+        NewScene: {
+            /** @description Whether its library may ask services */
+            askable: boolean;
+            /** @description The name of its file */
+            file: string;
+            matches: components["schemas"]["Candidate"][];
+            /** @description Why it waits, or how it got its details */
+            note?: string | null;
+            /**
+             * Format: int64
+             * @description What filled it in, for `/runs/{id}/undo`
+             */
+            run?: number | null;
+            scene: components["schemas"]["Card"];
+            /** @description What each service did, in the order they are asked */
+            services: components["schemas"]["Asked"][];
+            /** @description `new`: not looked up. `asked`: being looked up. `ready`: one is certain. `choice`: someone has to choose. `nothing`: not found. `adding`, then `done` */
+            state: string;
+        };
+        NewScenes: {
+            last?: components["schemas"]["LastRun"] | null;
+            /**
+             * Format: int64
+             * @description More than the 300 shown
+             */
+            more: number;
+            /** @description What happens when a scan finds new files */
+            new_files: components["schemas"]["NewFiles"];
+            scenes: components["schemas"]["NewScene"][];
+            /** @description Whether a service can be asked */
+            services: boolean;
+            /** @description Why looking up didn't work */
+            trouble?: string | null;
+        };
+        /** @description Forgets the key for a service, which is then no longer asked */
+        Order: {
+            /** @description Addresses of services with a key, the first asked first */
+            endpoints: string[];
         };
         Page: {
             items: components["schemas"]["Card"][];
@@ -1112,6 +1531,12 @@ export interface components {
              * @example There is no such scene
              */
             message: string;
+        };
+        Progress: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            of: number;
         };
         /**
          * @example {
@@ -1193,6 +1618,8 @@ export interface components {
             details?: string | null;
             director?: string | null;
             file?: components["schemas"]["File"] | null;
+            /** @description Whether `/link-icon` has icons for the sites in `links` */
+            link_icons: boolean;
             links: string[];
             moments_list: components["schemas"]["Moment"][];
             organized: boolean;
@@ -1201,6 +1628,8 @@ export interface components {
             /** @description Address of a sheet of 9 by 9 pictures from the whole video */
             sprites?: string | null;
             tags: components["schemas"]["SceneTag"][];
+            /** @description Services with a key that don't know it yet, by name. Only for someone who may change it, and only where its library asks others */
+            unknown_to: string[];
         };
         SceneQuery: {
             /** @default false */
@@ -1226,6 +1655,10 @@ export interface components {
             sort: string;
         };
         SceneTag: {
+            /** @description Its kind, from a service, such as "Hair color" */
+            category?: string | null;
+            /** @description What the category is about: `PEOPLE`, `SCENE` or `ACTION` */
+            category_group?: string | null;
             /** @description The outermost tag above it */
             group?: string | null;
             /** Format: int64 */
@@ -1233,6 +1666,16 @@ export interface components {
             name: string;
             /** Format: int64 */
             scenes: number;
+        };
+        /**
+         * @example {
+         *       "scenes": [
+         *         1
+         *       ]
+         *     }
+         */
+        Scenes: {
+            scenes: number[];
         };
         /** @enum {string} */
         Scope: "read" | "edit" | "admin";
@@ -1243,6 +1686,11 @@ export interface components {
         };
         Service: {
             id: string;
+            /** @example StashDB */
+            name: string;
+            /** @description The scene there */
+            page?: string | null;
+            /** @description Its address */
             service: string;
         };
         Session: {
@@ -1271,6 +1719,26 @@ export interface components {
              */
             check: components["schemas"]["Check"];
             /**
+             * @description People of these genders are left out of scenes, and not filled in, also when they are in the library already
+             * @default []
+             */
+            leave_out: components["schemas"]["Gender"][];
+            /**
+             * @description Load the icons of sites that scenes link to. The server asks each site once
+             * @default true
+             */
+            link_icons: boolean;
+            /**
+             * @description What the name of a file may lead to, when the file itself isn't known
+             * @default add
+             */
+            names: components["schemas"]["ByName"];
+            /**
+             * @description What happens to the details of new files
+             * @default no
+             */
+            new_files: components["schemas"]["NewFiles"];
+            /**
              * @description Make pictures only between 1 and 7 at night
              * @default false
              */
@@ -1291,7 +1759,7 @@ export interface components {
              */
             previews: boolean;
             /**
-             * @description Names of files and folders to leave out, separated by commas. `*` stands for anything
+             * @description ByName of files and folders to leave out, separated by commas. `*` stands for anything
              * @default
              * @example *.part, sample*
              */
@@ -1307,6 +1775,39 @@ export interface components {
             name: string;
             password: string;
         };
+        Somebody: {
+            birthdate?: string | null;
+            breast_type?: string | null;
+            country?: string | null;
+            has_picture: boolean;
+            /** Format: int64 */
+            height_cm?: number | null;
+            /** @description Who it is, or may be, in this library */
+            here: components["schemas"]["Ref"][];
+            /** @description At the service */
+            id: string;
+            measurements?: string | null;
+            name: string;
+            /** @description `here`, `new`, `unclear` or `left` */
+            state: string;
+        };
+        /** @description How many tags a service knows, and how many of those have a category. */
+        Sorted: {
+            /** Format: int64 */
+            categories: number;
+            /**
+             * Format: int64
+             * @description Those with a category
+             */
+            sorted: number;
+            /**
+             * Format: int64
+             * @description Tags tied to a service with a key
+             */
+            tags: number;
+            /** @description Getting them now */
+            working: boolean;
+        };
         /** @example {} */
         StartScan: {
             /** @description Also when a large part of the library is gone, which otherwise changes nothing */
@@ -1321,6 +1822,22 @@ export interface components {
             sign_in: boolean;
             signed_in: boolean;
             version: string;
+        };
+        /** @example {} */
+        Undo: {
+            /** @description Only for these scenes. All of them if left out */
+            scenes?: number[] | null;
+        };
+        /**
+         * @example {
+         *       "match": 1
+         *     }
+         */
+        UseThis: {
+            /** Format: int64 */
+            match: number;
+            /** @description For performers that aren't clear, by their id at the service: the id of someone here, `new` or `no` */
+            people?: components["schemas"]["BTreeMap"];
         };
         Waiting: {
             /** Format: int64 */
@@ -1349,6 +1866,15 @@ export interface components {
              * @description Seconds watched since the last report
              */
             watched?: number;
+        };
+        /**
+         * @example {
+         *       "words": "golden morning"
+         *     }
+         */
+        Words: {
+            /** @description Words to search for, or a link to a scene at a service */
+            words: string;
         };
     };
     responses: never;
@@ -1670,6 +2196,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MadeId"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    icon: {
+        parameters: {
+            query: {
+                /** @description As in a link of a scene, such as `www.example.com` */
+                host: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The icon */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description There is none, or they aren't loaded */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    picture: {
+        parameters: {
+            query?: {
+                /** @description Someone in it, by their id at the service. The scene itself if left out */
+                person?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -2212,6 +2811,190 @@ export interface operations {
             };
         };
     };
+    new_scenes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewScenes"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Add"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HowMany"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    how_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewCount"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Scenes"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Scenes"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HowMany"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Words"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Candidate"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     picture: {
         parameters: {
             query?: {
@@ -2233,6 +3016,40 @@ export interface operations {
                 };
                 content: {
                     "image/webp": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Undo"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HowMany"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -2465,6 +3282,40 @@ export interface operations {
             };
         };
     };
+    look_up_scene: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookUp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Looked"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     playback: {
         parameters: {
             query?: never;
@@ -2548,6 +3399,40 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    use_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseThis"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Looked"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -2647,6 +3532,160 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Known"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    set_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewKey"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Known"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    forget_key: {
+        parameters: {
+            query: {
+                endpoint: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Known"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkThis"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Known"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Order"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Known"][];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -2859,6 +3898,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sorted"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    get_categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sorted"];
                 };
             };
             /** @description It didn't work. `code` says why */

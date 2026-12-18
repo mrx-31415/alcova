@@ -73,7 +73,7 @@ test('a file that is gone is said so', async ({ page }) => {
   await expect(page.locator('.player .oops')).toContainText(/isn't there|missing/, { timeout: 15_000 })
 })
 
-test('a quick look at the newest scenes ends when leaving it', async ({ page }) => {
+test('a quick look at the missing scenes ends when leaving it', async ({ page }) => {
   await open(page)
   await page.evaluate(() => { const v = JSON.parse(sessionStorage['alcova.scenes'] ?? 'null') ?? { sets: [{ chips: [], r: {}, any: {} }], cur: 0, seed: 7 }; sessionStorage['alcova.scenes'] = JSON.stringify({ ...v, q: 'golden', sort: 'title' }) })
   await page.reload()
@@ -81,12 +81,12 @@ test('a quick look at the newest scenes ends when leaving it', async ({ page }) 
   await expect(sort).toHaveValue('title'); await expect(total(page)).toHaveText(/^\d{1,2}$/)
   const mine = await total(page).textContent()
   await page.goto('/#/settings/libraries')
-  await page.getByRole('button', { name: 'Show newest' }).click()
-  await expect(total(page)).toHaveText('150'); await expect(sort).toHaveValue('created_at')
+  await page.getByRole('button', { name: 'Show them' }).click()
+  await expect(total(page)).toHaveText('1'); await expect(sort).toHaveValue('created_at')
   // Still the same look after a reload, and after opening a scene.
   await page.reload(); await expect(sort).toHaveValue('created_at')
   await page.goto('/#/scene/1'); await page.goto('/#/scenes'); await expect(sort).toHaveValue('created_at')
-  await page.goto('/#/settings/libraries'); await expect(page.getByRole('button', { name: 'Show newest' })).toBeVisible()
+  await page.goto('/#/settings/libraries'); await expect(page.getByRole('button', { name: 'Show them' })).toBeVisible()
   await noSideScroll(page)
   await page.goto('/#/scenes')
   await expect(sort).toHaveValue('title'); await expect(total(page)).toHaveText(mine!)
@@ -131,4 +131,31 @@ test('every settings page fits, and colours change', async ({ page }) => {
   const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(dark)
+})
+
+test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
+  // One for each kind of client, as all of them change the same library.
+  const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `
+  await open(page)
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: /New scenes/ }).click()
+  await expect(page.getByRole('heading', { name: 'New scenes' })).toBeVisible()
+  await expect(page.locator('.npart', { hasText: 'Not looked up yet' }).locator('.nw')).toHaveCount(1)
+  const one = page.locator('.nw', { hasText: file })
+  // By its own label: while other clients change the list, a row of theirs may briefly mention this file too.
+  const words = page.getByRole('textbox', { name: 'Other words for ' + file })
+  await words.fill('golden kites'); await one.getByRole('button', { name: 'Search' }).click()
+  const at = await one.locator('a.nfile').getAttribute('href'), match = one.locator('.cand').filter({ hasNotText: 'part two' })
+  await expect(one.locator('.cand')).toHaveCount(2); await expect(match).toContainText('Adds Gwen Alder, with details')
+  await noSideScroll(page)
+  // Adele Birch is another name of someone here, which isn't certain enough.
+  await expect(match.getByRole('button', { name: 'Use this' })).toBeDisabled()
+  await match.getByRole('button', { name: /Ada Birch/ }).click(); await match.getByRole('button', { name: 'Use this' }).click()
+  const done = page.locator('.npart', { hasText: 'Filled in' }).locator('.nw').filter({ has: page.locator(`a[href="${at}"]`) })
+  await expect(done).toContainText('Chosen by you')
+  await done.getByRole('button', { name: 'Undo' }).click()
+  await expect(one.locator('.cand')).toHaveCount(2)
+  await one.getByRole('checkbox').click(); await expect(page.locator('#bulk')).toContainText('1 selected'); await noSideScroll(page)
+  await page.getByRole('button', { name: 'Stop selecting' }).click(); await expect(page.locator('#bulk')).toHaveCount(0)
+  // As it was, so this can run again.
+  await words.fill('zzzzz'); await one.getByRole('button', { name: 'Search' }).click(); await expect(one).toContainText('Nothing found for those words')
 })

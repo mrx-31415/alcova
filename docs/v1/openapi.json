@@ -16,7 +16,7 @@
           "Server"
         ],
         "summary": "Tells what changed, as it happens",
-        "description": "A stream of server-sent events. `{\"library\": 12}` is the library's revision: if it is newer than what you show, ask again.\n`{\"work\": true}` says that `GET /jobs` has something new; only administrators get it. The first one tells the current revision.",
+        "description": "A stream of server-sent events. `{\"library\": 12}` is the library's revision: if it is newer than what you show, ask again.\n`{\"work\": true}` says that `GET /jobs` and `GET /new-scenes` have something new; only those who may edit get it. The first one tells the current revision.",
         "operationId": "events",
         "responses": {
           "200": {
@@ -293,7 +293,7 @@
         "tags": [
           "Server"
         ],
-        "summary": "Rename a library, or change whether everyone sees it",
+        "summary": "Rename a library, or change whether everyone sees it and whether services may be asked about it",
         "operationId": "change_library",
         "parameters": [
           {
@@ -369,6 +369,94 @@
                   "$ref": "#/components/schemas/MadeId"
                 }
               }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/link-icon": {
+      "get": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "The icon of a site that a scene links to, 32 by 32. Only when the server's settings allow loading them",
+        "operationId": "icon",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "description": "As in a link of a scene, such as `www.example.com`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The icon",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "404": {
+            "description": "There is none, or they aren't loaded"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{id}/picture": {
+      "get": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "The picture of a match, loaded from the service by the server",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "description": "Someone in it, by their id at the service. The scene itself if left out",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/webp": {}
             }
           },
           "default": {
@@ -1062,6 +1150,232 @@
         }
       }
     },
+    "/api/v1/new-scenes": {
+      "get": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Scenes a scan found, with what is known about them",
+        "operationId": "new_scenes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewScenes"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/new-scenes/add": {
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Fills in the details of a match. What is there already stays, and all of it can be undone",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Add"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HowMany"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/new-scenes/count": {
+      "get": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "How many new scenes wait for someone",
+        "operationId": "how_many",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewCount"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/new-scenes/leave": {
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Takes these off the list of new scenes. The scenes stay as they are",
+        "operationId": "leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Scenes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/new-scenes/look-up": {
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Asks the services about these. What is certain is filled in, the rest waits for someone to choose",
+        "operationId": "look_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Scenes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HowMany"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/new-scenes/{id}/search": {
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Asks the services with other words, or about a link",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Words"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Candidate"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pictures/{hash}": {
       "get": {
         "tags": [
@@ -1096,6 +1410,57 @@
             "description": "The picture. It never changes, so keep it",
             "content": {
               "image/webp": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{id}/undo": {
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Puts back what was there before, except where it was changed again since",
+        "operationId": "undo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Undo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HowMany"
+                }
+              }
             }
           },
           "default": {
@@ -1434,6 +1799,57 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/look-up": {
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Asks the services that don't know this scene yet. A certain match fills in what is empty at once, and can be undone",
+        "operationId": "look_up_scene",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Looked"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/playback": {
       "post": {
         "tags": [
@@ -1546,6 +1962,57 @@
             "description": "The sheet",
             "content": {
               "image/jpeg": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/use": {
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Fills in this scene from one of the matches its look-up found. What is there already stays",
+        "operationId": "use_match",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseThis"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Looked"
+                }
+              }
             }
           },
           "default": {
@@ -1675,6 +2142,206 @@
         "responses": {
           "204": {
             "description": "Changed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The services that can be asked, in order. The first with a certain match fills in the details, the others what it leaves empty",
+        "operationId": "all",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Known"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Adds a service, or another key for it",
+        "operationId": "set_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Known"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "operationId": "forget_key",
+        "parameters": [
+          {
+            "name": "endpoint",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Known"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/link": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Asks a service about every scene you can see that it doesn't know yet, in the background. What it is certain of is tied to it, and fills in what is empty",
+        "operationId": "link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkThis"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Known"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/order": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Puts the services in the order they are asked. The first with a certain match fills in the details, the others what it leaves empty",
+        "operationId": "order",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Known"
+                  }
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -1932,10 +2599,87 @@
           {}
         ]
       }
+    },
+    "/api/v1/tags/categories": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "How many tags have a category from a service, such as \"Hair color\"",
+        "operationId": "categories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sorted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Asks the services for the categories of the tags they know, in the background. The first in order that has one decides",
+        "operationId": "get_categories",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sorted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Add": {
+        "type": "object",
+        "required": [
+          "scenes"
+        ],
+        "properties": {
+          "first": {
+            "type": "boolean",
+            "description": "Take the first suggestion where none is certain or chosen"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AddFolder": {
         "type": "object",
         "required": [
@@ -1951,6 +2695,48 @@
         "example": {
           "path": "/mnt/videos"
         }
+      },
+      "Asked": {
+        "type": "object",
+        "description": "What one service did for a new scene.",
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "StashDB"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scene there"
+          },
+          "state": {
+            "type": "string",
+            "description": "`used`: it filled in details. `found`: it suggests something. `nothing`: it was asked and knew nothing. `linked`: the scene was tied to it already"
+          }
+        }
+      },
+      "BTreeMap": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "propertyNames": {
+          "type": "string"
+        }
+      },
+      "ByName": {
+        "type": "string",
+        "enum": [
+          "add",
+          "ask",
+          "no"
+        ]
       },
       "Can": {
         "type": "object",
@@ -1982,6 +2768,90 @@
         "example": {
           "ac3": false,
           "hevc": true
+        }
+      },
+      "Candidate": {
+        "type": "object",
+        "required": [
+          "id",
+          "service",
+          "why",
+          "sure",
+          "has_picture",
+          "performers",
+          "tags",
+          "other_tags"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "has_picture": {
+            "type": "boolean",
+            "description": "See `/matches/{id}/picture`"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "other_tags": {
+            "type": "integer",
+            "description": "How many it doesn't have. Those aren't added",
+            "minimum": 0
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scene there"
+          },
+          "performers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Somebody"
+            }
+          },
+          "service": {
+            "type": "string",
+            "example": "StashDB"
+          },
+          "studio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sure": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags this library has too"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "why": {
+            "type": "string",
+            "description": "Why it was found"
+          }
         }
       },
       "Card": {
@@ -2112,6 +2982,12 @@
               "null"
             ]
           },
+          "lookups": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "name": {
             "type": [
               "string",
@@ -2165,6 +3041,31 @@
           "nightly",
           "never"
         ]
+      },
+      "Choice": {
+        "type": "object",
+        "required": [
+          "scene"
+        ],
+        "properties": {
+          "match": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Which of the matches. The certain one if left out"
+          },
+          "people": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "For performers that aren't clear, by their id at the service: the id of someone here, `new` or `no`"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
       },
       "Counted": {
         "type": "object",
@@ -2434,6 +3335,17 @@
           }
         }
       },
+      "Gender": {
+        "type": "string",
+        "enum": [
+          "FEMALE",
+          "MALE",
+          "TRANSGENDER_FEMALE",
+          "TRANSGENDER_MALE",
+          "INTERSEX",
+          "NON_BINARY"
+        ]
+      },
       "Hit": {
         "type": "object",
         "required": [
@@ -2677,12 +3589,93 @@
           "tag"
         ]
       },
+      "Known": {
+        "type": "object",
+        "required": [
+          "name",
+          "endpoint",
+          "has_key",
+          "unlinked"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "example": "https://stashdb.org/graphql"
+          },
+          "has_key": {
+            "type": "boolean",
+            "description": "The key itself is never told"
+          },
+          "linked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Linked",
+                "description": "The last time it was linked, if that can still be undone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linking": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Progress",
+                "description": "Scenes looked up so far, while it is being linked"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "StashDB"
+          },
+          "unlinked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes you can see that aren't linked to it yet, in libraries that look things up"
+          }
+        }
+      },
+      "LastRun": {
+        "type": "object",
+        "required": [
+          "run",
+          "scenes",
+          "at",
+          "performers"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "performers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Performers it added"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Library": {
         "type": "object",
         "required": [
           "id",
           "name",
           "everyone",
+          "lookups",
           "scenes",
           "missing",
           "bytes",
@@ -2707,6 +3700,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "lookups": {
+            "type": "boolean",
+            "description": "Whether services such as StashDB may be asked about its scenes"
+          },
           "missing": {
             "type": "integer",
             "format": "int64",
@@ -2718,6 +3715,86 @@
           "scenes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LinkThis": {
+        "type": "object",
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          }
+        }
+      },
+      "Linked": {
+        "type": "object",
+        "required": [
+          "run",
+          "scenes",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LookUp": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Words to search for, or a link to a scene at a service. By its file if left out"
+          }
+        },
+        "additionalProperties": false,
+        "example": {}
+      },
+      "Looked": {
+        "type": "object",
+        "description": "What asking from a scene's own page found.",
+        "required": [
+          "services",
+          "matches"
+        ],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "description": "To choose from"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What filled it in, to undo"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Asked"
+            },
+            "description": "The services asked, and what each said"
           }
         }
       },
@@ -2928,6 +4005,27 @@
           }
         }
       },
+      "NewCount": {
+        "type": "object",
+        "required": [
+          "scenes"
+        ],
+        "properties": {
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "New scenes that still need something from a person"
+          }
+        }
+      },
+      "NewFiles": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "ask",
+          "no"
+        ]
+      },
       "NewKey": {
         "type": "object",
         "required": [
@@ -2943,6 +4041,125 @@
             "type": "string",
             "description": "Shown only this once",
             "example": "alc_…"
+          }
+        }
+      },
+      "NewScene": {
+        "type": "object",
+        "required": [
+          "scene",
+          "file",
+          "state",
+          "askable",
+          "matches",
+          "services"
+        ],
+        "properties": {
+          "askable": {
+            "type": "boolean",
+            "description": "Whether its library may ask services"
+          },
+          "file": {
+            "type": "string",
+            "description": "The name of its file"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it waits, or how it got its details"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What filled it in, for `/runs/{id}/undo`"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Asked"
+            },
+            "description": "What each service did, in the order they are asked"
+          },
+          "state": {
+            "type": "string",
+            "description": "`new`: not looked up. `asked`: being looked up. `ready`: one is certain. `choice`: someone has to choose. `nothing`: not found. `adding`, then `done`"
+          }
+        }
+      },
+      "NewScenes": {
+        "type": "object",
+        "required": [
+          "scenes",
+          "more",
+          "services",
+          "new_files"
+        ],
+        "properties": {
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "more": {
+            "type": "integer",
+            "format": "int64",
+            "description": "More than the 300 shown"
+          },
+          "new_files": {
+            "$ref": "#/components/schemas/NewFiles",
+            "description": "What happens when a scan finds new files"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewScene"
+            }
+          },
+          "services": {
+            "type": "boolean",
+            "description": "Whether a service can be asked"
+          },
+          "trouble": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why looking up didn't work"
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "description": "Forgets the key for a service, which is then no longer asked",
+        "required": [
+          "endpoints"
+        ],
+        "properties": {
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Addresses of services with a key, the first asked first"
           }
         }
       },
@@ -3084,6 +4301,23 @@
             "type": "string",
             "description": "For people",
             "example": "There is no such scene"
+          }
+        }
+      },
+      "Progress": {
+        "type": "object",
+        "required": [
+          "done",
+          "of"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -3250,7 +4484,9 @@
               "tags",
               "moments_list",
               "links",
-              "services"
+              "services",
+              "link_icons",
+              "unknown_to"
             ],
             "properties": {
               "cast": {
@@ -3291,6 +4527,10 @@
                   }
                 ]
               },
+              "link_icons": {
+                "type": "boolean",
+                "description": "Whether `/link-icon` has icons for the sites in `links`"
+              },
               "links": {
                 "type": "array",
                 "items": {
@@ -3325,6 +4565,13 @@
                 "items": {
                   "$ref": "#/components/schemas/SceneTag"
                 }
+              },
+              "unknown_to": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Services with a key that don't know it yet, by name. Only for someone who may change it, and only where its library asks others"
               }
             }
           }
@@ -3373,6 +4620,20 @@
           "scenes"
         ],
         "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its kind, from a service, such as \"Hair color\""
+          },
+          "category_group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the category is about: `PEOPLE`, `SCENE` or `ACTION`"
+          },
           "group": {
             "type": [
               "string",
@@ -3392,6 +4653,27 @@
             "format": "int64",
             "minimum": 0
           }
+        }
+      },
+      "Scenes": {
+        "type": "object",
+        "required": [
+          "scenes"
+        ],
+        "properties": {
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "scenes": [
+            1
+          ]
         }
       },
       "Scope": {
@@ -3422,14 +4704,27 @@
         "type": "object",
         "required": [
           "service",
-          "id"
+          "id",
+          "name"
         ],
         "properties": {
           "id": {
             "type": "string"
           },
+          "name": {
+            "type": "string",
+            "example": "StashDB"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scene there"
+          },
           "service": {
-            "type": "string"
+            "type": "string",
+            "description": "Its address"
           }
         }
       },
@@ -3497,6 +4792,29 @@
             "description": "How often to look for new files",
             "default": "often"
           },
+          "leave_out": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Gender"
+            },
+            "description": "People of these genders are left out of scenes, and not filled in, also when they are in the library already",
+            "default": []
+          },
+          "link_icons": {
+            "type": "boolean",
+            "description": "Load the icons of sites that scenes link to. The server asks each site once",
+            "default": true
+          },
+          "names": {
+            "$ref": "#/components/schemas/ByName",
+            "description": "What the name of a file may lead to, when the file itself isn't known",
+            "default": "add"
+          },
+          "new_files": {
+            "$ref": "#/components/schemas/NewFiles",
+            "description": "What happens to the details of new files",
+            "default": "no"
+          },
           "night_only": {
             "type": "boolean",
             "description": "Make pictures only between 1 and 7 at night",
@@ -3519,7 +4837,7 @@
           },
           "skip": {
             "type": "string",
-            "description": "Names of files and folders to leave out, separated by commas. `*` stands for anything",
+            "description": "ByName of files and folders to leave out, separated by commas. `*` stands for anything",
             "default": "",
             "example": "*.part, sample*"
           },
@@ -3547,6 +4865,100 @@
           }
         },
         "additionalProperties": false
+      },
+      "Somebody": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "state",
+          "here",
+          "has_picture"
+        ],
+        "properties": {
+          "birthdate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "breast_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_picture": {
+            "type": "boolean"
+          },
+          "height_cm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "here": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "description": "Who it is, or may be, in this library"
+          },
+          "id": {
+            "type": "string",
+            "description": "At the service"
+          },
+          "measurements": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "`here`, `new`, `unclear` or `left`"
+          }
+        }
+      },
+      "Sorted": {
+        "type": "object",
+        "description": "How many tags a service knows, and how many of those have a category.",
+        "required": [
+          "tags",
+          "sorted",
+          "categories",
+          "working"
+        ],
+        "properties": {
+          "categories": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sorted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those with a category"
+          },
+          "tags": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tags tied to a service with a key"
+          },
+          "working": {
+            "type": "boolean",
+            "description": "Getting them now"
+          }
+        }
       },
       "StartScan": {
         "type": "object",
@@ -3589,6 +5001,44 @@
           "version": {
             "type": "string"
           }
+        }
+      },
+      "Undo": {
+        "type": "object",
+        "properties": {
+          "scenes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Only for these scenes. All of them if left out"
+          }
+        },
+        "additionalProperties": false,
+        "example": {}
+      },
+      "UseThis": {
+        "type": "object",
+        "required": [
+          "match"
+        ],
+        "properties": {
+          "match": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "people": {
+            "$ref": "#/components/schemas/BTreeMap",
+            "description": "For performers that aren't clear, by their id at the service: the id of someone here, `new` or `no`"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "match": 1
         }
       },
       "Waiting": {
@@ -3639,6 +5089,22 @@
           "scene": 1,
           "watched": 10
         }
+      },
+      "Words": {
+        "type": "object",
+        "required": [
+          "words"
+        ],
+        "properties": {
+          "words": {
+            "type": "string",
+            "description": "Words to search for, or a link to a scene at a service"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "words": "golden morning"
+        }
       }
     },
     "securitySchemes": {
@@ -3683,6 +5149,10 @@
     {
       "name": "Playing",
       "description": "Video and pictures"
+    },
+    {
+      "name": "New scenes",
+      "description": "What a scan found, looking it up at services such as StashDB, and filling in the details"
     },
     {
       "name": "Server",

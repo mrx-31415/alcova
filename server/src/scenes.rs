@@ -51,16 +51,20 @@ pub struct Scene {
     pub cast: Vec<Cast>, pub tags: Vec<SceneTag>, pub moments_list: Vec<Moment>, pub links: Vec<String>,
     /// Where else this scene is known, such as StashDB
     pub services: Vec<Service>,
+    /// Whether `/link-icon` has icons for the sites in `links`
+    pub link_icons: bool,
+    /// Services with a key that don't know it yet, by name. Only for someone who may change it, and only where its library asks others
+    pub unknown_to: Vec<String>,
     pub file: Option<File>, /** Address of a sheet of 9 by 9 pictures from the whole video */ pub sprites: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Cast { pub id: i64, pub name: String, pub picture: Option<String>, pub gender: Option<String>, /** When this was made */ pub age: Option<i64> }
 #[derive(Serialize, ToSchema)]
-pub struct SceneTag { pub id: i64, pub name: String, /** The outermost tag above it */ pub group: Option<String>, pub scenes: u64 }
+pub struct SceneTag { pub id: i64, pub name: String, /** The outermost tag above it */ pub group: Option<String>, pub scenes: u64, /** Its kind, from a service, such as "Hair color" */ pub category: Option<String>, /** What the category is about: `PEOPLE`, `SCENE` or `ACTION` */ pub category_group: Option<String> }
 #[derive(Serialize, ToSchema)]
 pub struct Moment { pub id: i64, pub title: String, pub seconds: f64, pub end_seconds: Option<f64> }
 #[derive(Serialize, ToSchema)]
-pub struct Service { pub service: String, pub id: String }
+pub struct Service { /** Its address */ pub service: String, pub id: String, #[schema(example = "StashDB")] pub name: String, /** The scene there */ pub page: Option<String> }
 #[derive(Serialize, ToSchema)]
 pub struct File { pub path: String, pub size: i64, pub width: Option<i64>, pub height: Option<i64>, pub video_codec: Option<String>, pub audio_codec: Option<String>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64> }
 #[derive(Serialize, ToSchema)]
@@ -145,17 +149,20 @@ pub fn one(a: &App, who: &Who, id: i64) -> Result<Option<Scene>> {
         let Some(card) = cards(a, c, who, &[id])?.pop() else { return Ok(None) };
         let cast = c.prepare_cached("SELECT p.id,p.name,p.picture,p.gender,p.birthdate FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=?1 ORDER BY p.gender='MALE',p.name")?
             .query_map([id], |r| { let born: Option<String> = r.get(4)?; Ok(Cast { id: r.get(0)?, name: r.get(1)?, picture: r.get(2)?, gender: r.get(3)?, age: born.zip(card.date.clone()).and_then(|(b, d)| index::age(&b, &d)).map(|a| a as i64) }) })?.collect::<rusqlite::Result<_>>()?;
-        let tags: Vec<Ref> = c.prepare_cached("SELECT t.id,t.name FROM scene_tags x JOIN tags t ON t.id=x.tag_id WHERE x.scene_id=?1 ORDER BY t.name")?.query_map([id], |r| Ok(Ref { id: r.get(0)?, name: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
-        let uses = a.index.uses_tags(c, &who.viewer, &tags.iter().map(|t| t.id).collect::<Vec<_>>());
-        let tags = tags.into_iter().zip(uses).map(|(t, (group, scenes))| SceneTag { id: t.id, name: t.name, group, scenes }).collect();
+        type Kind = (Option<String>, Option<String>);
+        let tags: Vec<(Ref, Kind)> = c.prepare_cached("SELECT t.id,t.name,k.name,k.grp FROM scene_tags x JOIN tags t ON t.id=x.tag_id LEFT JOIN tag_categories k ON k.id=t.category_id WHERE x.scene_id=?1 ORDER BY t.name")?
+            .query_map([id], |r| Ok((Ref { id: r.get(0)?, name: r.get(1)? }, (r.get(2)?, r.get(3)?))))?.collect::<rusqlite::Result<_>>()?;
+        let uses = a.index.uses_tags(c, &who.viewer, &tags.iter().map(|t| t.0.id).collect::<Vec<_>>());
+        let tags = tags.into_iter().zip(uses).map(|((t, (category, category_group)), (group, scenes))| SceneTag { id: t.id, name: t.name, group, scenes, category, category_group }).collect();
         let moments_list = c.prepare_cached("SELECT m.id,coalesce(m.title,t.name,''),m.seconds,m.end_seconds FROM markers m LEFT JOIN tags t ON t.id=m.tag_id WHERE m.scene_id=?1 ORDER BY m.seconds")?
             .query_map([id], |r| Ok(Moment { id: r.get(0)?, title: r.get(1)?, seconds: r.get(2)?, end_seconds: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?;
         let links = c.prepare_cached("SELECT url FROM links WHERE kind='scene' AND item=?1 ORDER BY position")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        let services = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='scene' AND item=?1")?.query_map([id], |r| Ok(Service { service: r.get(0)?, id: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+        let services: Vec<Service> = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='scene' AND item=?1 ORDER BY service")?.query_map([id], |r| { let (service, id): (String, String) = (r.get(0)?, r.get(1)?); Ok(Service { name: crate::services::name(&service), page: crate::services::page(&service, &id), service, id }) })?.collect::<rusqlite::Result<_>>()?;
         let file = c.prepare_cached(&format!("SELECT {PATH},f.size,f.width,f.height,f.video_codec,f.audio_codec,f.frame_rate,f.bit_rate {FILE}"))?
             .query_row([id], |r| Ok(File { path: r.get(0)?, size: r.get(1)?, width: r.get(2)?, height: r.get(3)?, video_codec: r.get(4)?, audio_codec: r.get(5)?, frame_rate: r.get(6)?, bit_rate: r.get(7)? })).optional()?;
         let sprites = oshash(c, id)?.and_then(|h| sprite_file(a, &h)).map(|_| format!("/api/v1/scenes/{id}/sprites"));
-        Ok(Some(c.prepare_cached("SELECT code,director,details,organized,created_at FROM scenes WHERE id=?1")?.query_row([id], |r| Ok(Scene { code: r.get(0)?, director: r.get(1)?, details: r.get(2)?, organized: r.get(3)?, created_at: r.get(4)?, card, cast, tags, moments_list, links, services, file, sprites }))?))
+        let unknown_to = if who.must_edit().is_ok() && crate::lookup::askable(c, id)? { crate::services::clients(a)?.into_iter().filter(|k| !services.iter().any(|s| s.service == k.endpoint)).map(|k| crate::services::name(&k.endpoint)).collect() } else { vec![] };
+        Ok(Some(c.prepare_cached("SELECT code,director,details,organized,created_at FROM scenes WHERE id=?1")?.query_row([id], |r| Ok(Scene { code: r.get(0)?, director: r.get(1)?, details: r.get(2)?, organized: r.get(3)?, created_at: r.get(4)?, card, cast, tags, moments_list, links, services, link_icons: a.work.settings().link_icons, unknown_to, file, sprites }))?))
     })
 }
 

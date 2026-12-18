@@ -9,8 +9,8 @@ Alcova is inspired by [Stash](https://github.com/stashapp/stash), which showed h
 cares for it. Alcova is a separate project with its own code and its own taste: a small, quick program that feels at home on a phone.
 If you already use Stash, you can bring everything along, and keep using both.
 
-> **Early days.** Today Alcova finds, shows, searches and plays your videos. It can't look up or edit their details yet, so for now
-> it's at its best with a library moved from Stash. Details are what's being built now.
+> **Early days.** Today Alcova finds, shows, searches and plays your videos. It looks up the details of new scenes at StashDB
+> and others like it. Editing details by hand is what's being built now.
 
 ## What it does
 
@@ -18,6 +18,8 @@ If you already use Stash, you can bring everything along, and keep using both.
   leave out tags, studios and performers, join choices with "or", and ask for one performer who fits everything.
 - **Keeps itself up to date.** New files appear by themselves, with a cover, a preview and pictures for the timeline. Files you
   move or rename keep everything known about them.
+- **Fills in the details.** With a key for StashDB, ThePornDB or FansDB, new scenes get their title, performers, studio and cover.
+  What is certain is filled in, the rest asks you, and all of it can be undone.
 - **Plays what you have.** Files play as they are whenever your device can handle them. Otherwise only the part it can't
   handle is converted, while you watch.
 - **Fits every screen.** One app for phone, tablet, desktop and TV remotes, dark or light.
@@ -54,7 +56,7 @@ Measured on a 12th-generation Intel laptop processor with 8 threads, with the vi
 takes to answer; your network and your screen come on top. Try it with your own library: `scripts/speed.py` works on a copy
 of the database, and [what we measured](docs/findings.md) has the details.
 
-**Coming next:** details from stash-boxes, editing, and pages for performers, moments and tags.
+**Coming next:** editing, and pages for performers, moments and tags.
 
 ## Get started
 

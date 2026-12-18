@@ -31,6 +31,11 @@ class Shown {
   trouble = $state('')
   /** Go up when the library, or the work in the background, has something new to show. */
   revision = $state(0); work = $state(0)
+  /** New scenes that wait for someone. */
+  fresh = $state(0)
+  #counting = 0
+  /** Counts them again soon. Work can report something many times a second. */
+  count() { if (this.me?.can_edit) this.#counting ||= window.setTimeout(async () => { try { this.fresh = (await api.get<Schemas['NewCount']>('/new-scenes/count')).scenes } catch { /* the next one counts again */ } finally { this.#counting = 0 } }, this.work ? 800 : 0) }
   #events: EventSource | null = null
   constructor() {
     try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.view = { ...blank(), ...view }; this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
@@ -42,13 +47,13 @@ class Shown {
     // Opening one of its scenes and coming back is still the same look.
     if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.view = this.#before; this.#before = null; this.changed() }
   }
-  get page() { return ['scene', 'settings', 'setup'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  get page() { return ['scene', 'settings', 'setup', 'new'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   get set() { return this.view.sets[this.view.cur] }
   changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.view, before: this.#before }) }
-  /** A quick look at the scenes with just this, or at the newest. */
-  look(c?: Omit<Chip, 'not'>) {
+  /** A quick look at the scenes with just this. */
+  look(c: Omit<Chip, 'not'>) {
     const before = this.#before ?? $state.snapshot(this.view)
-    this.view = blank('created_at'); if (c) this.view.sets[0].chips = [{ ...c, not: false }]
+    this.view = blank('created_at'); this.view.sets[0].chips = [{ ...c, not: false }]
     this.#before = before; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0)
   }
   /** Shows the scenes with just this. */
@@ -62,7 +67,7 @@ class Shown {
     let wait = 0, newest = 0
     e.onmessage = m => {
       const d = JSON.parse(m.data) as { library?: number; work?: boolean }
-      if (d.work) this.work++
+      if (d.work) { this.work++; this.count() }
       // While many files are read there is something new all the time; every other second is often enough.
       if (d.library != null) { newest = d.library; wait ||= window.setTimeout(() => { wait = 0; if (this.revision !== newest) this.revision = newest }, this.revision ? 1500 : 0) }
     }
@@ -72,7 +77,7 @@ class Shown {
       this.trouble = ''
       this.status = await api.get<Schemas['Status']>('/status')
       this.me = this.status.signed_in && !this.status.needs_setup ? await api.get<Schemas['Me']>('/me') : null
-      this.listen()
+      this.listen(); this.count()
     } catch (e) { this.trouble = (e as Error).message }
   }
 }

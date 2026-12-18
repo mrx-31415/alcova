@@ -3,7 +3,7 @@
 use crate::db::{self, now};
 use crate::media::{self, About, Made, Question, Wanted};
 use crate::scan::{self, Mode};
-use crate::{App, scenes, stash};
+use crate::{App, lookup, scenes};
 use anyhow::{Context, Result, anyhow, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use utoipa::ToSchema;
 
 /// What there is to do, and how many at once.
-const KINDS: [(&str, usize); 3] = [("scan", 1), ("read", 4), ("pictures", 1)];
+const KINDS: [(&str, usize); 7] = [("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1)];
 const TRIES: i64 = 3;
 
 // Settings -------------------------------------------------------------------------------------
@@ -32,7 +32,7 @@ pub enum Power { /** A quarter of the processor */ Low, Half, All }
 pub struct Settings {
     /// How often to look for new files
     pub check: Check,
-    /// Names of files and folders to leave out, separated by commas. `*` stands for anything
+    /// ByName of files and folders to leave out, separated by commas. `*` stands for anything
     #[schema(example = "*.part, sample*")] pub skip: String,
     /// Make previews, which play under the mouse
     pub previews: bool,
@@ -44,8 +44,31 @@ pub struct Settings {
     pub night_only: bool,
     /// Start nothing new
     pub paused: bool,
+    /// What happens to the details of new files
+    pub new_files: NewFiles,
+    /// What the name of a file may lead to, when the file itself isn't known
+    pub names: ByName,
+    /// People of these genders are left out of scenes, and not filled in, also when they are in the library already
+    pub leave_out: Vec<Gender>,
+    /// Load the icons of sites that scenes link to. The server asks each site once
+    pub link_icons: bool,
 }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, sprites: true, power: Power::All, night_only: false, paused: false } } }
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Gender { Female, Male, TransgenderFemale, TransgenderMale, Intersex, NonBinary }
+impl Gender {
+    /// As services and the database write it.
+    pub fn word(self) -> &'static str {
+        match self { Self::Female => "FEMALE", Self::Male => "MALE", Self::TransgenderFemale => "TRANSGENDER_FEMALE", Self::TransgenderMale => "TRANSGENDER_MALE", Self::Intersex => "INTERSEX", Self::NonBinary => "NON_BINARY" }
+    }
+}
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** Look them up, and wait for someone to say yes */ Ask, /** Ask no service anything */ No }
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true } } }
 impl Settings {
     pub fn load(c: &Connection) -> Result<Self> {
         let known = serde_json::to_value(Self::default())?;
@@ -94,7 +117,7 @@ impl Work {
     /// Waits for new work. `seen` is what `turn` was before looking, so nothing that came meanwhile is slept through.
     fn wait(&self, seen: u64, most: Duration) { let t = self.wake.0.lock().unwrap(); let _t = self.wake.1.wait_timeout_while(t, most, |t| *t == seen).unwrap(); }
     fn turn(&self) -> u64 { *self.wake.0.lock().unwrap() }
-    fn settings(&self) -> Settings { self.settings.lock().unwrap().clone() }
+    pub fn settings(&self) -> Settings { self.settings.lock().unwrap().clone() }
 }
 
 pub fn playing(a: &App) -> bool { a.plays.lock().unwrap().values().any(|p| p.at.elapsed() < Duration::from_secs(20)) }
@@ -116,7 +139,7 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None, files: None });
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
     a.work.now.lock().unwrap().remove(&j.id);
     a.db.write(|c| {
         match &done {
@@ -131,12 +154,15 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
         }
         Ok(())
     })?;
+    // Its pictures have a fingerprint now, or never will.
+    if j.kind == "pictures" { lookup::pictures_done(a, j.item)?; }
     let _ = a.work.events.send(Event::Work);
     Ok(true)
 }
 
 /// Starts the threads. They end with the program.
 pub fn start(a: &Arc<App>) {
+    if let Err(e) = lookup::sort_new_tags(a) { tracing::warn!("tag categories: {e:#}"); }
     for (kind, n) in KINDS {
         for i in 0..n {
             let a = a.clone();
@@ -229,7 +255,7 @@ fn do_read(a: &Arc<App>, j: &Job) -> Result<()> {
             Some(h) if had.is_none() => c.prepare_cached("SELECT sf.scene_id FROM fingerprints p JOIN files f ON f.id=p.file_id JOIN scene_files sf ON sf.file_id=f.id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE p.type='oshash' AND p.value=?1 AND f.size=?2 AND r.library_id=?3 AND f.id<>?4 LIMIT 1")?.query_row(params![h, size, library, j.item], |r| r.get(0)).optional()?,
             _ => None,
         };
-        let scene = match had.or(twin) { Some(s) => s, None => { c.execute("INSERT INTO scenes(created_at,updated_at,file_id) VALUES(?1,?1,?2)", [now(), j.item])?; c.last_insert_rowid() } };
+        let scene = match had.or(twin) { Some(s) => s, None => { c.execute("INSERT INTO scenes(created_at,updated_at,file_id) VALUES(?1,?1,?2)", [now(), j.item])?; let s = c.last_insert_rowid(); lookup::found_new(c, s, a.work.settings().new_files)?; s } };
         if had.is_none() { c.execute("INSERT INTO scene_files VALUES(?1,?2)", [j.item, scene])?; scan::choose_file(c, scene)?; }
         // A cover made from what the file was before.
         else { c.execute("UPDATE scenes SET cover=NULL WHERE id=?1 AND EXISTS(SELECT 1 FROM sources WHERE kind='scene' AND item=?1 AND field='cover' AND source='file')", [scene])?; }
@@ -264,26 +290,18 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() { return Ok(()); }
     let result = media::ask(&Question::Pictures(w), Duration::from_secs(600), |m| match m {
         Made::Phash(v) => a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) }),
-        Made::Cover { width, height } => { save_cover(a, j.item, &new_cover, width, height)?; a.library_changed(&[j.item]) }
+        Made::Cover => { save_cover(a, j.item, &new_cover)?; a.library_changed(&[j.item]) }
         Made::Sprites | Made::Preview => Ok(()),
     });
     let _ = std::fs::remove_file(&new_cover);
     result
 }
-fn save_cover(a: &App, scene: i64, from: &std::path::Path, width: u32, height: u32) -> Result<()> {
-    use md5::Digest;
-    let b = std::fs::read(from)?;
-    let hash: String = md5::Md5::digest(&b).iter().map(|b| format!("{b:02x}")).collect();
-    let to = stash::picture(&a.data.join("pictures"), &hash);
-    std::fs::create_dir_all(to.parent().unwrap())?;
-    // Written beside its place first: the folder for pictures can be on another disk, where a file can't simply be moved to.
-    let part = to.with_extension("part");
-    std::fs::write(&part, &b)?;
-    std::fs::rename(part, &to)?;
+fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
+    let k = crate::pictures::Kept::new(a, &std::fs::read(from)?)?;
     a.db.write(|c| {
-        c.execute("INSERT OR IGNORE INTO pictures VALUES(?1,?2,?3,?4)", params![hash, width, height, b.len() as i64])?;
+        k.note(c)?;
         // Someone may have chosen one while this was being made.
-        if c.execute("UPDATE scenes SET cover=?2 WHERE id=?1 AND cover IS NULL", params![scene, hash])? > 0 { c.execute("INSERT OR REPLACE INTO sources VALUES('scene',?1,'cover','file',?2)", [scene, now()])?; }
+        if c.execute("UPDATE scenes SET cover=?2 WHERE id=?1 AND cover IS NULL", params![scene, k.hash])? > 0 { c.execute("INSERT OR REPLACE INTO sources VALUES('scene',?1,'cover','file',?2)", [scene, now()])?; }
         Ok(())
     })
 }

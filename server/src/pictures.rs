@@ -25,8 +25,25 @@ pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
     }
 }
 
-fn make(from: &Path, to: &Path, width: u32) -> Result<()> {
-    let mut r = ImageReader::open(from)?.with_guessed_format()?;
+/// A picture that was given to us, kept under its hash.
+pub struct Kept { pub hash: String, width: u32, height: u32, bytes: i64 }
+impl Kept {
+    /// Only what can be read as a picture is kept.
+    pub fn new(app: &App, b: &[u8]) -> Result<Self> {
+        use md5::Digest;
+        let im = read(ImageReader::new(std::io::Cursor::new(b)))?;
+        let hash: String = md5::Md5::digest(b).iter().map(|b| format!("{b:02x}")).collect();
+        let to = crate::stash::picture(&app.data.join("pictures"), &hash);
+        std::fs::create_dir_all(to.parent().context("no folder")?)?;
+        let part = to.with_extension("part");
+        std::fs::write(&part, b)?;
+        std::fs::rename(part, &to)?;
+        Ok(Self { hash, width: im.width(), height: im.height(), bytes: b.len() as i64 })
+    }
+    pub fn note(&self, c: &rusqlite::Connection) -> Result<()> { c.execute("INSERT OR IGNORE INTO pictures VALUES(?1,?2,?3,?4)", rusqlite::params![self.hash, self.width, self.height, self.bytes])?; Ok(()) }
+}
+fn read<T: std::io::BufRead + std::io::Seek>(r: ImageReader<T>) -> Result<DynamicImage> {
+    let mut r = r.with_guessed_format()?;
     // A small file can claim to be an enormous picture.
     let mut limits = image::Limits::default();
     (limits.max_image_width, limits.max_image_height, limits.max_alloc) = (Some(20_000), Some(20_000), Some(1 << 30));
@@ -35,6 +52,12 @@ fn make(from: &Path, to: &Path, width: u32) -> Result<()> {
     let turn = d.orientation()?;
     let mut im = DynamicImage::from_decoder(d)?;
     im.apply_orientation(turn);
+    Ok(im)
+}
+fn make(from: &Path, to: &Path, width: u32) -> Result<()> { shrink(read(ImageReader::open(from)?)?, to, width) }
+/// One from elsewhere, only to look at: made small, and not part of the library.
+pub fn preview(b: &[u8], to: &Path) -> Result<()> { shrink(read(ImageReader::new(std::io::Cursor::new(b)))?, to, WIDTHS[0]) }
+fn shrink(mut im: DynamicImage, to: &Path, width: u32) -> Result<()> {
     // Never made larger than it is.
     let k = (width as f64 / im.width() as f64).min(width as f64 * 2.0 / im.height() as f64).min(1.0);
     if k < 1.0 {

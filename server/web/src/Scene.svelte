@@ -4,6 +4,7 @@
   import { play } from './lib/stream'
   import { day, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import Databases from './Databases.svelte'
   import Photo from './Photo.svelte'
   import SceneCard from './SceneCard.svelte'
   let { id }: { id: number } = $props()
@@ -26,6 +27,9 @@
       if (who.length) { const r = await api.post<Schemas['Page']>('/scenes/query', { filter: { field: 'performers', op: 'any', value: who.map(p => p.id) }, sort: 'date', desc: true, limit: 25 }); if (i === id) rest = r.items.filter(c => c.id !== i).slice(0, 24) }
     } catch (e) { if (i === id) problem = (e as Error).message }
   }
+
+  /** Reads it again after a change, without taking the page down meanwhile. */
+  async function again() { const i = id; try { const x = await api.get<S>('/scenes/' + i); if (i === id && s) s = { ...x, my: s.my } } catch { /* what is shown stays */ } }
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
@@ -59,13 +63,21 @@
   async function rate(n: number) { if (!s) return; const r = n === stars ? null : n * 20, old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
   async function like() { if (!s) return; const on = (s.my.favorite = !s.my.favorite); try { await (on ? api.put(`/me/favorites/scene/${s.id}`) : api.delete(`/me/favorites/scene/${s.id}`)) } catch { s.my.favorite = !on } }
   // Groups of one or two would each take a line, so they share the last one.
+  const KINDS: Record<string, string> = { PEOPLE: 'People', SCENE: 'Scene', ACTION: 'Action' }, ORDER = ['People', 'Scene', 'Action', 'Other']
   const groups = $derived.by(() => {
     const g = new Map<string, S['tags']>(), all = (s?.tags ?? []).filter(t => !t.name.startsWith('['))
     for (const t of all) g.set(t.group ?? 'Other', [...(g.get(t.group ?? 'Other') ?? []), t])
     const big = [...g].filter(([n, t]) => n !== 'Other' && t.length > 2).sort((a, b) => b[1].length - a[1].length), small = [...g].filter(([n, t]) => n === 'Other' || t.length < 3).flatMap(x => x[1])
-    return (small.length ? [...big, [big.length ? 'Also' : 'All', small] as [string, S['tags']]] : big).map(([n, t]) => [n, t.toSorted((a, b) => a.scenes - b.scenes)] as const)
+    const rare = (t: S['tags']) => t.toSorted((a, b) => a.scenes - b.scenes)
+    // Sorted the way a database such as StashDB does, when it told: what it is about, then what kind.
+    if (all.some(t => t.category)) {
+      const k = new Map<string, Map<string, S['tags']>>()
+      for (const t of all) { const o = KINDS[t.category_group ?? ''] ?? 'Other', m = k.get(o) ?? new Map(); m.set(t.category ?? '', [...(m.get(t.category ?? '') ?? []), t]); k.set(o, m) }
+      return [...k].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0])).map(([n, m]) => [n, [...m].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || a[0].localeCompare(b[0])).map(([c, t]) => [c, rare(t)] as const)] as const)
+    }
+    return (small.length ? [...big, [big.length ? 'Also' : 'All', small] as [string, S['tags']]] : big).map(([n, t]) => [n, [['', rare(t)] as const]] as const)
   })
-  const links = $derived([...new Map((s?.links ?? []).filter(u => /^https?:/.test(u)).flatMap(u => { try { return [[new URL(u).hostname.replace(/^www\./, ''), u] as const] } catch { return [] } }))])
+  const links = $derived([...new Map((s?.links ?? []).filter(u => /^https?:/.test(u)).flatMap(u => { try { const x = new URL(u); return [[x.hostname.replace(/^www\./, ''), [u, x.host]] as const] } catch { return [] } }))])
 </script>
 <svelte:window onkeydown={e => { if (e.key === 'Escape' && !document.fullscreenElement && !app.finding) back() }} />
 {#if problem}<p class="end">Couldn't load this page: {problem}</p>
@@ -84,9 +96,11 @@
     <div class="under">
       {#if s.moments_list.length}<section class="marks"><h2>Moments <span class="n">{s.moments_list.length}</span></h2><div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<button class="mk" class:now={i === now} onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic">{#if s.sprites}<span class="cut9" style={frame(m.seconds)}></span>{/if}<span class="len">{time(m.seconds)}</span></span><span class="what">{m.title}</span></button>{/each}</div></section>{/if}
       {#if s.details}<section><h2>About</h2><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}
-      {#if groups.length}<section class="tagged"><h2>Tags <span class="n">{groups.reduce((n, g) => n + g[1].length, 0)}</span></h2>{#each groups as [name, tags] (name)}<div class="tg"><h3>{name}</h3><div>{#each tags as t (t.id)}<button class="ft" onclick={() => app.only({ kind: 'tags', id: t.id, name: t.name })}>{t.name}</button>{/each}</div></div>{/each}</section>{/if}
+      <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
+      {#if groups.length}<section class="tagged"><h2>Tags <span class="n">{groups.reduce((n, g) => n + g[1].reduce((m, c) => m + c[1].length, 0), 0)}</span></h2>{#each groups as [name, cats] (name)}<div class="tg"><h3>{name}</h3><div class="cats">{#each cats as [c, tags] (c)}<div class="cat">{#if c}<span class="cn">{c}</span>{/if}{#each tags as t (t.id)}<button class="ft" onclick={() => app.only({ kind: 'tags', id: t.id, name: t.name })}>{t.name}</button>{/each}</div>{/each}</div></div>{/each}</section>{/if}
       <section class="file"><h2>File</h2><p>{#if s.file}{[s.file.width && `${s.file.width} × ${s.file.height}`, s.file.video_codec, s.file.audio_codec, s.file.frame_rate && `${Math.round(s.file.frame_rate * 100) / 100} frames/s`, `${num(Math.round(s.file.size / 1e7) / 100)} GB`].filter(Boolean).join(' · ')}{:else}This scene has no file.{/if}</p>
-        {#if links.length}<p class="links">{#each links.slice(0, 6) as [h, u] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{h}</a>{/each}</p>{/if}</section>
+</section>
+      {#if links.length}<section class="weblinks"><h2>Links <span class="n">{links.length}</span></h2><p class="links">{#each links as [h, [u, host]] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if s.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host)}" alt="" loading="lazy" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p></section>{/if}
       {#if rest.length}<section class="same"><h2>More with {together(s.cast.slice(0, 3).map(p => p.name))}</h2><div class="row wide">{#each rest as c (c.id)}<SceneCard scene={c} />{/each}</div></section>{/if}
     </div>
   </div>

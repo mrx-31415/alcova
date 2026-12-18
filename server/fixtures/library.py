@@ -49,4 +49,7 @@ add('scene_urls',scene_id=1,position=0,url='https://example.com/one'); add('scen
 add('saved_filters',id=1,name='At the beach',mode='SCENES',find_filter='{"sort":"date","direction":"DESC"}',object_filter='{"tags":{"modifier":"INCLUDES","value":{"items":[{"id":"2"}],"excluded":[],"depth":-1}}}')
 c.commit(); c.close(); os.remove(f'{out}/videos/new/005 first.mp4') # one whose file is gone
 subprocess.run([program,'--data',out+'/data','move-from-stash',out+'/stash.sqlite','--pictures',out+'/blobs','--map',f'/stash={out}/videos','--start'],check=True,stdout=subprocess.DEVNULL)
+# As if scans had found some of them: one that nobody looked up yet, and ones that nothing was found for, one for each kind of client.
+c=sqlite3.connect(out+'/data/alcova.db'); c.executemany("insert into new_scenes(scene_id,state,at) values((select s.id from scenes s join files f on f.id=s.file_id where f.name like ?),?,0)",[(f'{i:03} %','new' if i==20 else 'looked') for i in range(20,27)])
+c.execute("insert into server_settings values('link_icons','false')"); c.commit(); c.close()  # tests never ask other sites
 open(out+'/data/config.toml','w').write(f"stash_generated = '{out}/generated'\n"); print(out+'/data')

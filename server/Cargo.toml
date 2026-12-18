@@ -11,7 +11,7 @@ axum = "0.8.9"
 base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 futures-util = "0.3.34"
-image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 md-5 = "0.10"
 rand = "0.10"
 rayon = "1.12.0"
@@ -29,6 +29,8 @@ tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs", "compression-gzip"] }
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+url = "2.5.9"
 utoipa = { version = "6", features = ["axum_extras", "preserve_order"] }
 utoipa-axum = "0.3.0"
 webp = "0.3.1"

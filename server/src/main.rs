@@ -4,9 +4,12 @@ mod auth;
 mod body;
 mod db;
 mod filters;
+mod icons;
 mod index;
+mod lookup;
 mod measure;
 mod media;
+mod news;
 mod phash;
 mod pictures;
 mod play;
@@ -14,12 +17,15 @@ mod problem;
 mod scan;
 mod scenes;
 mod serve;
+mod services;
 mod stash;
 mod system;
 mod work;
 
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod lookup_tests;
 #[cfg(test)]
 mod tests;
 

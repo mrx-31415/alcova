@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: 'e2e', outputDir: 'test-results', fullyParallel: false, workers: process.env.CI ? 2 : 4, retries: process.env.CI ? 1 : 0, forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: `http://127.0.0.1:${port}`, trace: 'retain-on-failure', storageState: undefined },
-  webServer: { command: `python3 ../fixtures/library.py "$ALCOVA" test-library && exec "$ALCOVA" --data test-library/data serve --listen 127.0.0.1:${port} > test-library/log`, url: `http://127.0.0.1:${port}/api/v1/status`, timeout: 90_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, reuseExistingServer: false, env: { ALCOVA: process.env.ALCOVA ?? '../../target/release/alcova' } },
+  webServer: [{ command: 'python3 ../fixtures/box.py 8651 test-library/sprite.jpg', url: 'http://127.0.0.1:8651/', gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 } }, { command: `python3 ../fixtures/library.py "$ALCOVA" test-library && exec "$ALCOVA" --data test-library/data serve --listen 127.0.0.1:${port} > test-library/log`, url: `http://127.0.0.1:${port}/api/v1/status`, timeout: 90_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, reuseExistingServer: false, env: { ALCOVA: process.env.ALCOVA ?? '../../target/release/alcova' } }],
   projects: [
     { name: 'fresh', testMatch: 'setup.spec.ts', use: { ...devices['Desktop Chrome'] } },
     ...([

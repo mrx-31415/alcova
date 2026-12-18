@@ -33,6 +33,7 @@ pub fn found<T>(v: Option<T>) -> Result<T> { v.ok_or_else(|| Problem::not_found(
         (name = "Scenes", description = "Finding scenes, and everything about one"),
         (name = "Search", description = "Finding performers, tags and studios by name"),
         (name = "Playing", description = "Video and pictures"),
+        (name = "New scenes", description = "What a scan found, looking it up at services such as StashDB, and filling in the details"),
         (name = "Server", description = "For administrators")),
     components(schemas(Kind)),
 )]
@@ -46,7 +47,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::news::routes()).merge(crate::icons::routes())
         .layer(tower_http::compression::CompressionLayer::new());
     let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();

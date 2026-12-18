@@ -85,6 +85,26 @@ A query is a tree, and also what a saved filter stores:
 Tickets let players outside the browser work without giving them a key. Pictures also need a session, and
 the server checks that the person can see something that uses them.
 
+## New scenes and services
+Built. For whoever may edit; services for administrators only.
+
+| | |
+|---|---|
+| `GET /new-scenes`, `GET /new-scenes/count` | What scans found, with what services say about it and who in it is new here |
+| `POST /new-scenes/look-up` | Ask the services. What is certain is filled in, the rest waits |
+| `POST /new-scenes/{id}/search` | Ask with other words, or a link to a scene there |
+| `POST /scenes/{id}/look-up` | From a scene's page: ask the services that don't know it yet, by its file, or by words or a link. A certain match fills in what is empty at once |
+| `POST /scenes/{id}/use` | Fill in a scene from a match its look-up found |
+| `GET /tags/categories`, `POST` | How many tags have a category such as "Hair color", and asking the services for them in the background |
+| `GET /link-icon?host=` | The icon of a site a scene links to, unless the setting `link_icons` is off. The server asks each site once and keeps it; the browser never goes there |
+| `POST /new-scenes/add` | Fill in a match: the certain one, a chosen one, or the first. `people` says who the unclear ones are |
+| `POST /new-scenes/leave` | Takes them off the list |
+| `POST /runs/{id}/undo` | Put back what a run changed, or only some scenes of it, except where someone has changed it since |
+| `GET /matches/{id}/picture` | The picture of a match or someone in it, loaded by the server, so the service never sees who looks |
+| `GET`, `PUT`, `DELETE /services` | Which services have a key. The key is tried first, and never told |
+| `POST /services/link` | Asks a service about every scene it doesn't know yet, by fingerprints only, in the background. `GET /services` tells how far it is, and the run to undo |
+| `PUT /services/order` | The order they are asked in. The first that is certain fills in, the others what it leaves empty |
+
 ## Metadata
 | | |
 |---|---|
@@ -92,7 +112,6 @@ the server checks that the person can see something that uses them.
 | `POST /{items}/lookup` | The same for someone or something not in the library yet, by name or link |
 | `POST /{items}/{id}/apply` | Take chosen fields from a candidate |
 | `POST /{items}/lookup-many` | The same for a list or a query, in the background: which fields, replace or not, what to do with new performers |
-| `POST /runs/{id}/undo` | Put back what a run changed, except where someone has changed it since |
 | `GET /matches`, `POST /matches/{id}` | Uncertain ones waiting for a person: apply or refuse |
 | `POST /extension/page` | What the browser extension read, with the link; answers likely scenes |
 | `/recipes` | Scrapers made by clicking: plain data, with a sample and what it should give |
@@ -110,7 +129,7 @@ Built. Administrators only, except asking for a scan (a key that may edit is eno
 | `POST /scenes/make-pictures` | Covers, previews and timeline pictures that are missing |
 | `POST /scenes/forget-missing` | Removes scenes whose files are gone |
 | `GET`, `PATCH /settings` | How often to look, what to skip, what to make, and how hard to work |
-| `GET /events` | A stream: `{"library": n}` when there is something new to show, `{"work": true}` for administrators |
+| `GET /events` | A stream: `{"library": n}` when there is something new to show, `{"work": true}` for whoever may edit |
 
 ## Plugins, workers, backups
 | | |

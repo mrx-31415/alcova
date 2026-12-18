@@ -66,6 +66,11 @@ fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
         }
         c.execute("INSERT INTO scenes_fts(rowid,title,performers,studio,path,details) VALUES(?1,?2,'','','','')", params![i, title.unwrap_or_default()]).unwrap();
     }
+    for i in [1, 5] {
+        let name = if i == 5 { "hidden match" } else { "match" };
+        c.execute("INSERT INTO new_scenes(scene_id,state,at) VALUES(?1,'looked',0)", [i]).unwrap();
+        c.execute("INSERT INTO matches(id,kind,item,service,external_id,score,data,at) VALUES(?1,'scene',?1,'https://example.com/graphql','x',1,?2,0)", params![i, json!({"id": "x", "title": name, "performers": [{"id": "p", "name": name}]}).to_string()]).unwrap();
+    }
     drop(c);
     App::open(dir, serve::Config::default(), false).unwrap()
 }
@@ -329,6 +334,10 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
     ("get", "/server/folders", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
+    ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
+    ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
+    ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
+    ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
 ];
 fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
@@ -376,6 +385,8 @@ async fn strangers_get_nothing() {
 async fn nobody_sees_anything_from_a_library_that_is_not_theirs() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
+    // Also someone who may change things.
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=1 WHERE id=2", [])?)).unwrap();
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "two").await);
     for c in CALLS.iter().filter(|c| c.1 != "/setup" && c.1 != "/sessions") {
         let m = c.0.to_uppercase();

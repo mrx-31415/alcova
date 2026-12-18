@@ -145,7 +145,7 @@ pub struct Wanted { pub path: PathBuf, pub duration: f64, pub threads: usize, pu
 #[derive(Serialize, Deserialize, Debug, Default, PartialEq)]
 pub struct About { pub duration: Option<f64>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64>, pub width: i64, pub height: i64, pub container: String, pub video: String, pub audio: Option<String>, pub oshash: Option<String> }
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
-pub enum Made { Phash(String), Sprites, Preview, Cover { width: u32, height: u32 } }
+pub enum Made { Phash(String), Sprites, Preview, Cover }
 
 pub fn helper() -> Result<()> {
     system::step_back();
@@ -297,7 +297,7 @@ fn cover(w: &Wanted, jumps: bool, t: f64, dest: &Path, say: &(dyn Fn(Made) -> Re
     let width = v.width.min(COVER_WIDTH) & !1;
     let p = v.rgb(width.max(2), Video::other(width.max(2), v.width, v.height))?;
     save_jpeg(&p, dest, 90)?;
-    say(Made::Cover { width: p.width(), height: p.height() })
+    say(Made::Cover)
 }
 fn save_jpeg(img: &RgbImage, dest: &Path, quality: u8) -> Result<()> {
     let mut buf = vec![];
