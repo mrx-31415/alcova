@@ -86,6 +86,13 @@ pub fn read_scene(v: &Value) -> Option<SceneFound> {
 
 // Asking -----------------------------------------------------------------------------------------
 
+/// What a question asks, for the log: its first field, and how many of it.
+fn what(question: &str, with: &Value) -> String {
+    let field = question.split('{').nth(1).unwrap_or("").split(['(', '{', ' ']).next().unwrap_or("");
+    let field = field.rsplit(':').next().unwrap_or(field);
+    let n = if let Some(f) = with["f"].as_array() { f.len() } else { question.matches(&format!(":{field}(")).count() };
+    if n > 1 { format!("{field} for {n} scenes") } else { field.to_string() }
+}
 const PARTS: &str = "fragment U on URL{url} fragment I on Image{url width height}
 fragment P on Performer{id name disambiguation aliases gender merged_ids urls{...U} images{...I} birth_date death_date ethnicity country eye_color hair_color height measurements{band_size cup_size waist hip} breast_type career_start_year career_end_year tattoos{location description} piercings{location description}}
 fragment S on Scene{id title code details director duration date production_date urls{...U} images{...I} studio{id name aliases parent{id name aliases}} tags{id name aliases} performers{as performer{...P}} fingerprints{algorithm hash duration}}";
@@ -98,8 +105,14 @@ impl Client {
         Self { endpoint: endpoint.into(), key: key.into(), http }
     }
     fn ask(&self, question: &str, with: Value) -> Result<Value> {
+        let took = std::time::Instant::now();
+        let v = self.ask_once(question, &with);
+        tracing::info!("{}: {} {:.2} s{}", name(&self.endpoint), what(question, &with), took.elapsed().as_secs_f64(), v.as_ref().err().map(|e| format!(", {e:#}")).unwrap_or_default());
+        v
+    }
+    fn ask_once(&self, question: &str, with: &Value) -> Result<Value> {
         let name = name(&self.endpoint);
-        let mut r = self.http.post(&self.endpoint).config().http_status_as_error(false).build().header("ApiKey", &self.key).send_json(json!({"query": question, "variables": with})).map_err(|_| anyhow!("{name} can't be reached"))?;
+        let mut r = self.http.post(&self.endpoint).config().http_status_as_error(false).build().header("ApiKey", &self.key).send_json(json!({"query": question, "variables": with.clone()})).map_err(|_| anyhow!("{name} can't be reached"))?;
         let status = r.status().as_u16();
         match status { 401 | 403 => bail!("{name} doesn't accept the key"), 429 => bail!("{name} wants us to slow down"), _ => {} }
         let v: Result<Value, _> = r.body_mut().with_config().limit(50_000_000).read_json();
@@ -154,9 +167,10 @@ impl Client {
         let local = allowed(&self.endpoint)?;
         ensure!(at.starts_with("https://") || local && allowed(at).is_ok_and(|l| l), "odd address for a picture");
         let http = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).https_only(!local).max_redirects(3).user_agent(format!("alcova/{}", env!("CARGO_PKG_VERSION"))).build().new_agent();
-        let mut b = vec![];
+        let (mut b, took) = (vec![], std::time::Instant::now());
         http.get(at).call().map_err(|_| anyhow!("the picture can't be loaded"))?.body_mut().as_reader().take(20_000_001).read_to_end(&mut b).map_err(|_| anyhow!("the picture can't be loaded"))?;
         ensure!(b.len() <= 20_000_000, "the picture is over 20 MB");
+        tracing::info!("{}: a picture of {} kB {:.2} s", name(&self.endpoint), b.len() / 1000, took.elapsed().as_secs_f64());
         Ok(b)
     }
 }

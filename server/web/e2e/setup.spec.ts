@@ -88,7 +88,7 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await ed.getByLabel('Add to tags').fill('Harbour test'); await ed.getByLabel('Add to tags').press('Enter')
   await ed.getByRole('button', { name: /^Save/ }).click(); await expect(ed).toHaveCount(0)
   await expect(page.locator('.facts2 h1')).toHaveText('The Morning Ferry'); await expect(page.locator('.tagged')).toContainText('Harbour test'); await expect(page.locator('.cast')).toContainText('Nell Harrow')
-  await page.locator('.edits').getByRole('button', { name: 'Undo' }).click(); await expect(page.locator('.under')).not.toContainText('Harbour test')
+  await page.locator('.rrow').getByRole('button', { name: 'Undo' }).click(); await expect(page.locator('.under')).not.toContainText('Harbour test')
   // Many at once from the list: chosen, found, and undone as one.
   await page.goto('/#/'); await page.locator('#q').fill('fresh start'); await expect(total(page)).toHaveText('1')
   await page.getByRole('button', { name: 'Select several' }).click(); await page.locator('main .card').first().click()

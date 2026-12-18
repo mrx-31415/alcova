@@ -100,7 +100,7 @@ pub fn add(c: &Connection, j: &NewJob) -> Result<i64> {
 struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i64 }
 /// Something that is being done right now.
 #[derive(Clone)]
-pub struct Now { pub kind: &'static str, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64> }
+pub struct Now { pub kind: &'static str, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part> }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
@@ -136,11 +136,13 @@ fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
 /// Does one piece of work of this kind, if there is one.
 fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let Some(j) = claim(a, kind)? else { return Ok(false) };
-    a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None, files: None });
+    a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None, files: None, parts: vec![] });
+    let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
-    a.work.now.lock().unwrap().remove(&j.id);
+    let parts = a.work.now.lock().unwrap().remove(&j.id).map(|n| n.parts).unwrap_or_default();
+    tell(a, &j, took.elapsed().as_secs_f64(), parts, &done);
     a.db.write(|c| {
         match &done {
             Ok(()) => { c.prepare_cached("DELETE FROM jobs WHERE id=?1")?.execute([j.id])?; }
@@ -158,6 +160,25 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     if j.kind == "pictures" { lookup::pictures_done(a, j.item)?; }
     let _ = a.work.events.send(Event::Work);
     Ok(true)
+}
+
+/// How long it took, in the log and for the Work page.
+fn tell(a: &App, j: &Job, seconds: f64, parts: Vec<crate::log::Part>, done: &Result<()>) {
+    let name = a.db.read(|c| name_of(c, j.kind, j.item)).ok().flatten();
+    let steps: Vec<String> = parts.iter().map(|p| match (p.seconds, &p.note) { (Some(s), _) if j.kind == "pictures" => format!("{} ready after {s:.1} s", p.name), (Some(s), _) => format!("{} {s:.1} s", p.name), (None, n) => format!("{} {}", p.name, n.as_deref().unwrap_or("skipped")) }).collect();
+    let what = match &name { Some(n) => format!("{} {n}", j.kind), None => j.kind.to_string() };
+    let together = if j.kind == "pictures" && parts.iter().any(|p| p.seconds.is_some()) { "made together: " } else { "" };
+    if done.is_ok() { tracing::info!("{what}: {seconds:.1} s{}", if steps.is_empty() { String::new() } else { format!(" ({together}{})", steps.join(", ")) }); }
+    crate::log::done(crate::log::Done { kind: j.kind.into(), name, seconds, parts, ok: done.is_ok(), at: now() });
+}
+/// The name of the file a job is about.
+pub fn name_of(c: &Connection, kind: &str, item: i64) -> Result<Option<String>> {
+    let file = match kind { "read" => "?1", "pictures" => "(SELECT file_id FROM scenes WHERE id=?1)", _ => return Ok(None) };
+    Ok(c.prepare_cached(&format!("SELECT name FROM files WHERE id={file}"))?.query_row([item], |r| r.get(0)).optional()?)
+}
+/// Notes a step of a job that is running, for the log.
+pub fn step(a: &App, job: i64, name: &str, seconds: Option<f64>, note: Option<&str>) {
+    if let Some(n) = a.work.now.lock().unwrap().get_mut(&job) { n.parts.push(crate::log::Part { name: name.into(), seconds, note: note.map(Into::into) }); }
 }
 
 /// Starts the threads. They end with the program.
@@ -214,7 +235,9 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
     // When the numbers were last brought up to date, and when clients were last told.
     let last = Mutex::new((Instant::now(), Instant::now()));
     let known: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM folders", [], |r| r.get(0))?))?;
+    let checked = std::sync::atomic::AtomicUsize::new(0);
     let found = scan::run(&a.db, &o, &|n, files| {
+        checked.fetch_max(files, std::sync::atomic::Ordering::Relaxed);
         let Ok(mut l) = last.try_lock() else { return };
         if l.0.elapsed() < Duration::from_millis(40) { return; }
         l.0 = Instant::now();
@@ -231,6 +254,8 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
         Ok(())
     })?;
     let (f, changed) = found?;
+    let files = checked.load(std::sync::atomic::Ordering::Relaxed);
+    step(a, j.id, "files", None, Some(&format!("{files} checked, {} new, {} changed, {} moved, {} gone", f.added, f.changed, f.moved, f.missing)));
     if f.added + f.changed > 0 { a.work.changed(); }
     if !changed.is_empty() { a.library_changed(&changed)?; }
     Ok(())
@@ -287,11 +312,23 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let new_cover = a.data.join("cache").join(format!("cover-{}.jpg", j.id));
     std::fs::create_dir_all(a.data.join("cache"))?;
     let w = Wanted { path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
+    // What isn't made says why, so the log shows where a preview came from.
+    let had = |on: bool, own: Option<PathBuf>, name: &str| {
+        let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| p.starts_with(&a.data)) { "made before" } else if own.is_some() { "from Stash" } else { return };
+        step(a, j.id, name, None, Some(why));
+    };
+    had(s.sprites, scenes::sprite_file(a, &hash), "timeline");
+    had(s.previews, scenes::preview_file(a, &hash), "preview");
+    if cover { step(a, j.id, "cover", None, Some("has one")); }
     if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() { return Ok(()); }
+    // They are made together in one pass over the file, so each says when it was ready, not how long it alone took.
+    let start = Instant::now();
+    let took = || Some(start.elapsed().as_secs_f64());
     let result = media::ask(&Question::Pictures(w), Duration::from_secs(600), |m| match m {
-        Made::Phash(v) => a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) }),
-        Made::Cover => { save_cover(a, j.item, &new_cover)?; a.library_changed(&[j.item]) }
-        Made::Sprites | Made::Preview => Ok(()),
+        Made::Phash(v) => { step(a, j.id, "fingerprint", took(), None); a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) }) }
+        Made::Cover => { step(a, j.id, "cover", took(), None); save_cover(a, j.item, &new_cover)?; a.library_changed(&[j.item]) }
+        Made::Sprites => { step(a, j.id, "timeline", took(), None); Ok(()) }
+        Made::Preview => { step(a, j.id, "preview", took(), None); Ok(()) }
     });
     let _ = std::fs::remove_file(&new_cover);
     result

@@ -117,7 +117,7 @@ async fn web(req: Request) -> Response {
 }
 
 pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
-    tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_target(false).init();
+    crate::log::init();
     let file = data.join("config.toml");
     let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => toml::from_str(&t).with_context(|| format!("reading {}", file.display()))?, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
     if let Some(l) = listen { config.listen = l; }

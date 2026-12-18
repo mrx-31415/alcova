@@ -180,6 +180,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The server's last lines, kept since it started */
+        get: operations["log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matches/{id}/picture": {
         parameters: {
             query?: never;
@@ -1128,6 +1145,23 @@ export interface components {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
             counted: boolean;
         };
+        /** @description A piece of background work that ended. */
+        Done: {
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            at: number;
+            /** @description `scan`, `read`, `pictures`, `lookup`… */
+            kind: string;
+            /** @description The file it was about, if any */
+            name?: string | null;
+            ok: boolean;
+            /** @description Steps and how long each took, in seconds, or what was there already */
+            parts: components["schemas"]["Part"][];
+            /** Format: double */
+            seconds: number;
+        };
         Edited: {
             /**
              * Format: int64
@@ -1326,6 +1360,8 @@ export interface components {
             /** Format: int64 */
             failed_total: number;
             paused: boolean;
+            /** @description The last 50 that ended since the server started, newest first */
+            recent: components["schemas"]["Done"][];
             running: components["schemas"]["Running"][];
             waiting: components["schemas"]["Waiting"][];
         };
@@ -1396,6 +1432,21 @@ export interface components {
             /** Format: int64 */
             scenes: number;
         };
+        Line: {
+            /**
+             * Format: int64
+             * @description Milliseconds since 1970
+             */
+            at: number;
+            /** @description `error`, `warn` or `info` */
+            level: string;
+            /**
+             * Format: int64
+             * @description Counts up, to ask only for what is newer
+             */
+            n: number;
+            text: string;
+        };
         LinkThis: {
             endpoint: string;
         };
@@ -1409,6 +1460,15 @@ export interface components {
             run: number;
             /** Format: int64 */
             scenes: number;
+        };
+        Log: {
+            /**
+             * Format: int64
+             * @description The newest `n` there is, to ask with `after` next time
+             */
+            last: number;
+            /** @description Oldest first */
+            lines: components["schemas"]["Line"][];
         };
         /** @example {} */
         LookUp: {
@@ -1585,6 +1645,15 @@ export interface components {
              */
             revision: number;
             total: number;
+        };
+        Part: {
+            name: string;
+            note?: string | null;
+            /**
+             * Format: double
+             * @description None when it wasn't made, with `note` saying why. For pictures, which are made together, when it was ready
+             */
+            seconds?: number | null;
         };
         PastScan: {
             /** @description Why nothing was changed, if it didn't work */
@@ -2384,6 +2453,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    log: {
+        parameters: {
+            query?: {
+                /** @description Only lines after this `n` */
+                after?: number;
+                /** @description `info` for all, `warn` for warnings and errors, `error` for errors only */
+                level?: string;
+                /** @description Only lines with these words, in any order and case */
+                q?: string;
+                /** @description At most this many, the newest. 500 if left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Log"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

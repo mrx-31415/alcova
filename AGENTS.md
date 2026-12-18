@@ -8,7 +8,7 @@ when something here stops being true.**
 | | |
 |---|---|
 | `server/` | Version 1, the program `alcova`. **New work goes here** |
-| `server/src/` | `api.rs` requests · `auth.rs` who may do what · `index.rs` filters in memory · `scenes.rs` lists and details · `play.rs` playing (with `csrc/stream.c`) · `pictures.rs` · `scan.rs` what changed on disk · `work.rs` the queue, when to do what, and settings · `media.rs` reading a video and making its pictures (with `csrc/video.c`), in a helper process `alcova look` · `services.rs` asking StashDB and others, and their keys · `lookup.rs` what is certain, filling in and undoing · `news.rs` requests for new scenes and services · `icons.rs` icons of linked sites · `edit.rs` changing a scene by hand · `admin.rs` requests for libraries, scans, work and settings · `db.rs` · `stash.rs` the move from Stash · `system.rs` what differs between Linux, Mac and Windows · `serve.rs` start-up and the built-in web app |
+| `server/src/` | `api.rs` requests · `auth.rs` who may do what · `index.rs` filters in memory · `scenes.rs` lists and details · `play.rs` playing (with `csrc/stream.c`) · `pictures.rs` · `scan.rs` what changed on disk · `work.rs` the queue, when to do what, and settings · `media.rs` reading a video and making its pictures (with `csrc/video.c`), in a helper process `alcova look` · `services.rs` asking StashDB and others, and their keys · `lookup.rs` what is certain, filling in and undoing · `news.rs` requests for new scenes and services · `icons.rs` icons of linked sites · `edit.rs` changing a scene by hand · `log.rs` the log kept in memory, and how long work took · `admin.rs` requests for libraries, scans, work and settings · `db.rs` · `stash.rs` the move from Stash · `system.rs` what differs between Linux, Mac and Windows · `serve.rs` start-up and the built-in web app |
 | `server/migrations/` | The database. Released steps never change: add a new one |
 | `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
 | `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn. `videos` is in the library, `more` isn't, for tests that add a folder. `box.py` is a made-up StashDB: **never ask a real one in a test** |
@@ -55,6 +55,8 @@ Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-d
 - Lists answer in a few milliseconds with 25,000 scenes. Measure with `scripts/speed.py` when touching `index.rs`,
   `scenes.rs` or `scan.rs`, and update the table in the README when a release changes it.
 - It has to keep working on Windows, Mac and Linux, and on arm64. What only one system has gets a place of its own.
+- Background work says what it did and how long it took: a job's steps go through `work::step`, and every question to
+  a database is logged with its time. The log is kept in memory and shown under Settings, Log.
 - Text in the interface is plain and short. Comments say why, not what.
 - **Never commit anything from a real library:** no names, titles, pictures, paths, addresses or keys, also not in commit
   messages or pull requests. `data/` is ignored for that reason.

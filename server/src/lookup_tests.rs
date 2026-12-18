@@ -510,3 +510,23 @@ async fn details_are_found_for_many_scenes() {
     t.finish().await;
     assert_eq!(t.ok("GET", "/scenes/find-details", json!(null)).await["now"], Value::Null);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_can_be_read_and_filtered() {
+    let t = setup().await;
+    crate::log::init();
+    tracing::info!("a line about kites");
+    tracing::warn!("a warning about kites");
+    let all = t.ok("GET", "/log?q=KITES%20about", json!(null)).await;
+    let texts = |v: &Value| v["lines"].as_array().unwrap().iter().map(|l| l["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(texts(&all), vec!["a line about kites", "a warning about kites"], "oldest first, any case and order");
+    assert_eq!(texts(&t.ok("GET", "/log?q=kites&level=warn", json!(null)).await), vec!["a warning about kites"]);
+    assert!(texts(&t.ok("GET", "/log?q=kites&level=error", json!(null)).await).is_empty());
+    assert!(texts(&t.ok("GET", &format!("/log?q=kites&after={}", all["last"]), json!(null)).await).is_empty(), "only what is newer");
+    // Work that ends says how long it took, and asking a service is logged with its time.
+    t.key().await;
+    t.look(json!([1])).await;
+    let jobs = t.ok("GET", "/jobs", json!(null)).await;
+    assert!(jobs["recent"].as_array().unwrap().iter().any(|d| d["kind"] == "lookup" && d["ok"] == true && d["seconds"].is_number()), "{jobs}");
+    assert!(texts(&t.ok("GET", "/log?q=127.0.0.1%20findScenesBySceneFingerprints", json!(null)).await).iter().any(|l| l.ends_with(" s")));
+}

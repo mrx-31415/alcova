@@ -12,6 +12,9 @@
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); await read() } catch (e) { wrong = (e as Error).message } }
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
+  const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Made pictures', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags' }
+  const secs = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString()) + ' s'
+  const steps = (d: Schemas['Done']) => (d.kind === 'pictures' && d.parts.some(p => p.seconds != null) ? 'Made together · ' : '') + d.parts.map(p => p.seconds != null ? `${p.name} ${d.kind === 'pictures' ? 'ready after ' : ''}${secs(p.seconds)}` : `${p.name} ${p.note ?? 'skipped'}`).join(' · ')
   const make = () => save(async () => { const n = (await api.post<Schemas['HowMany']>('/scenes/make-pictures', {})).scenes; note = n ? `${num(n)} ${n === 1 ? 'scene gets its' : 'scenes get their'} pictures, after anything new` : 'Every scene has its pictures' })
 </script>
 {#snippet flip(label: string, help: string, on: boolean, f: (v: boolean) => void)}<div class="set1"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => f(!on)}><i></i></button></div>{/snippet}
@@ -29,6 +32,9 @@
       <details><summary>Show which</summary><div class="lines">{#each jobs.failed as f (f.id)}<div><span><b class="path">{f.name ?? DOING[f.kind]}</b><small>{f.error}</small></span></div>{/each}</div></details>
       <div class="buttons"><button class="do" onclick={() => save(() => api.post('/jobs/retry', {}))}>Try again</button><button class="do" onclick={() => save(() => api.delete('/jobs/failed'))}>Forget them</button></div></div>{/if}
   </div>
+  {#if jobs.recent.length}<h2>Recently done</h2>
+  <div class="sets"><div class="set1 tall"><div class="lines done1">{#each jobs.recent.slice(0, 12) as d, i (i)}<div><span><b>{DONE[d.kind] ?? d.kind}{#if !d.ok}<em> · didn't work</em>{/if}</b>{#if d.name}<small class="path">{d.name}</small>{/if}{#if d.parts.length}<small>{steps(d)}</small>{/if}</span><time>{secs(d.seconds)}</time></div>{/each}</div>
+    <a class="lnk" href="#/settings/log">The whole log</a></div></div>{/if}
   <h2>Pictures</h2>
   <div class="sets">
     {@render flip('Previews of scenes', 'Played under the mouse. About 1 MB each.', set.previews, v => change({ previews: v }))}

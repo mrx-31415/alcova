@@ -126,7 +126,7 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'work', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'work', 'log', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
@@ -187,4 +187,18 @@ test('several scenes can be chosen, and what to find for them', async ({ page })
   await d.getByRole('button', { name: 'Cancel' }).click(); await noSideScroll(page)
   await bar.getByRole('button', { name: 'Stop selecting' }).click(); await expect(bar).toHaveCount(0)
   await cards.nth(0).locator('.cover').click(); await expect(page.locator('.facts2 h1')).toBeVisible()
+})
+
+test('the log shows what the server did, and can be filtered', async ({ page }) => {
+  await page.goto('/#/settings/work'); await expect(page.locator('.sbody h2').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Recently done' })).toBeVisible()
+  await page.getByRole('link', { name: 'The whole log' }).click()
+  const log = page.getByRole('log', { name: 'Log lines' })
+  await expect(log.locator('.l').first()).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Only lines with' }).fill('made pictures nothing-like-this')
+  await expect(log).toContainText('No lines with these words')
+  await page.getByRole('searchbox', { name: 'Only lines with' }).fill('pictures')
+  await expect(log.locator('.l').first()).toContainText('pictures'); await noSideScroll(page)
+  await page.getByRole('group', { name: 'Which lines' }).getByRole('button', { name: 'Errors' }).click()
+  await expect(page.getByRole('switch', { name: 'Follow new lines' })).toBeVisible()
 })

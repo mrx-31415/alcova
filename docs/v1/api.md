@@ -94,6 +94,7 @@ Built. For whoever may edit; services for administrators only.
 | `POST /new-scenes/look-up` | Ask the services. What is certain is filled in, the rest waits |
 | `POST /new-scenes/{id}/search` | Ask with other words, or a link to a scene there |
 | `POST /scenes/{id}/look-up` | From a scene's page: ask the services that don't know it yet, by its file, or by words or a link. A certain match fills in what is empty at once. With `"apply": false` nothing is filled in and services that know it are asked by its id, for the editor |
+| `GET /log` | The server's last 5,000 lines since it started (administrators): `after`, `level`, `q`, `limit` |
 | `POST /scenes/find-details` | Find details for many scenes in the background: `scenes`, or a `filter` and `q` as for `/scenes/query`. `want` chooses the fields and what happens to new performers. Only certain matches fill in, only what is empty; one run |
 | `GET`, `DELETE /scenes/find-details` | How it goes, and the last run that can be undone; stop it |
 | `PATCH /scenes/{id}` | Change a scene: only what is sent. Studios, performers and tags are an id, `{"name"}` for a new one, or `{"found"}` for one from the `match` being used. One run, undone with `/runs/{id}/undo` |
@@ -128,7 +129,7 @@ Built. Administrators only, except asking for a scan (a key that may edit is eno
 | `GET /server/folders?path=` | Look around on the server's computer, to choose a folder |
 | `POST /scans` | Look for new files: everywhere, or at one `path`. `force` accepts that many files are gone |
 | `GET /scans` | What the last ones found |
-| `GET /jobs`, `POST /jobs/retry`, `DELETE /jobs/failed` | What is being done, what waits, what failed and why |
+| `GET /jobs`, `POST /jobs/retry`, `DELETE /jobs/failed` | What is being done, what waits, what failed and why, and how long the last 50 took (`recent`) |
 | `POST /scenes/make-pictures` | Covers, previews and timeline pictures that are missing |
 | `POST /scenes/forget-missing` | Removes scenes whose files are gone |
 | `GET`, `PATCH /settings` | How often to look, what to skip, what to make, and how hard to work |

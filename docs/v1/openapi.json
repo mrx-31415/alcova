@@ -425,6 +425,77 @@
         }
       }
     },
+    "/api/v1/log": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The server's last lines, kept since it started",
+        "operationId": "log",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Only lines after this `n`",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "`info` for all, `warn` for warnings and errors, `error` for errors only",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only lines with these words, in any order and case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, the newest. 500 if left out",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Log"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/matches/{id}/picture": {
       "get": {
         "tags": [
@@ -3223,6 +3294,49 @@
           }
         }
       },
+      "Done": {
+        "type": "object",
+        "description": "A piece of background work that ended.",
+        "required": [
+          "kind",
+          "seconds",
+          "parts",
+          "ok",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`scan`, `read`, `pictures`, `lookup`…"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file it was about, if any"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "description": "Steps and how long each took, in seconds, or what was there already"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "Edited": {
         "type": "object",
         "required": [
@@ -3771,7 +3885,8 @@
           "waiting",
           "failed",
           "failed_total",
-          "paused"
+          "paused",
+          "recent"
         ],
         "properties": {
           "failed": {
@@ -3787,6 +3902,13 @@
           },
           "paused": {
             "type": "boolean"
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Done"
+            },
+            "description": "The last 50 that ended since the server started, newest first"
           },
           "running": {
             "type": "array",
@@ -4002,6 +4124,35 @@
           }
         }
       },
+      "Line": {
+        "type": "object",
+        "required": [
+          "n",
+          "at",
+          "level",
+          "text"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since 1970"
+          },
+          "level": {
+            "type": "string",
+            "description": "`error`, `warn` or `info`"
+          },
+          "n": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Counts up, to ask only for what is newer",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "LinkThis": {
         "type": "object",
         "required": [
@@ -4033,6 +4184,28 @@
           "scenes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "Log": {
+        "type": "object",
+        "required": [
+          "lines",
+          "last"
+        ],
+        "properties": {
+          "last": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The newest `n` there is, to ask with `after` next time",
+            "minimum": 0
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "description": "Oldest first"
           }
         }
       },
@@ -4537,6 +4710,31 @@
           "total": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "Part": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "None when it wasn't made, with `note` saying why. For pictures, which are made together, when it was ready"
           }
         }
       },

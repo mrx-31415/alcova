@@ -231,7 +231,7 @@ async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<Status
 // Work -----------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Jobs { running: Vec<Running>, waiting: Vec<Waiting>, /** At most 100 */ failed: Vec<Failed>, failed_total: i64, paused: bool }
+struct Jobs { running: Vec<Running>, waiting: Vec<Waiting>, /** At most 100 */ failed: Vec<Failed>, failed_total: i64, paused: bool, /** The last 50 that ended since the server started, newest first */ recent: Vec<crate::log::Done> }
 #[derive(Serialize, ToSchema)]
 struct Running { /** `scan`, `read` or `pictures` */ kind: String, /** The file it is about */ name: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64> }
 #[derive(Serialize, ToSchema)]
@@ -257,7 +257,7 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
             let waiting = c.prepare_cached("SELECT kind,count(*) FROM jobs WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY kind ORDER BY kind DESC")?.query_map([], |r| Ok(Waiting { kind: r.get(0)?, count: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
             let failed: Vec<(i64, String, i64, Option<String>)> = c.prepare_cached("SELECT id,kind,item,error FROM jobs WHERE state='failed' ORDER BY id DESC LIMIT 100")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
             let failed = failed.into_iter().map(|(id, kind, item, error)| Ok(Failed { id, name: about(c, &who.viewer, &kind, item)?, kind, error: error.unwrap_or_default() })).collect::<Result<_>>()?;
-            Ok(Json(Jobs { running, waiting, failed, failed_total: c.query_row("SELECT count(*) FROM jobs WHERE state='failed'", [], |r| r.get(0))?, paused: a.work.settings.lock().unwrap().paused }))
+            Ok(Json(Jobs { running, waiting, failed, failed_total: c.query_row("SELECT count(*) FROM jobs WHERE state='failed'", [], |r| r.get(0))?, paused: a.work.settings.lock().unwrap().paused, recent: crate::log::recent() }))
         })
     }).await
 }

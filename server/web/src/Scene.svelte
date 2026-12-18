@@ -6,6 +6,7 @@
   import { app, device } from './lib/state.svelte'
   import Databases from './Databases.svelte'
   import Editor from './Editor.svelte'
+  import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import SceneCard from './SceneCard.svelte'
   let { id }: { id: number } = $props()
@@ -93,9 +94,8 @@
       <p class="from">{#if s.studio}<button onclick={() => app.only({ kind: 'studio', ...s!.studio! })}>{s.studio.name}</button>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
       <h1>{s.title}</h1>
       <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
-      <div class="rate" role="group" aria-label="My rating">{#each [1, 2, 3, 4, 5] as n (n)}<button class:on={n <= stars} aria-label="{n} of 5" aria-pressed={n === stars} onclick={() => rate(n)}>★</button>{/each}<button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>
+      <div class="rrow"><div class="rate" role="group" aria-label="My rating">{#each [1, 2, 3, 4, 5] as n (n)}<button class:on={n <= stars} aria-label="{n} of 5" aria-pressed={n === stars} onclick={() => rate(n)}>★</button>{/each}<button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
       {#if s.my.resume_at > 0}<button class="do resume" onclick={() => { view?.seek(s!.my.resume_at); s!.my.resume_at = 0 }}>Go on from {time(s.my.resume_at)}</button>{/if}
-      {#if app.me?.can_edit}<div class="edits"><button class="do edit1" onclick={() => (editing = true)}>Edit</button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}</div>{/if}
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/scenes" onclick={e => { e.preventDefault(); app.only({ kind: 'performers', id: p.id, name: p.name }) }}><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">

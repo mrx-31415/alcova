@@ -4,6 +4,7 @@ mod auth;
 mod body;
 mod db;
 mod edit;
+mod log;
 mod filters;
 mod icons;
 mod index;
