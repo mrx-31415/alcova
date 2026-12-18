@@ -94,6 +94,8 @@ Built. For whoever may edit; services for administrators only.
 | `POST /new-scenes/look-up` | Ask the services. What is certain is filled in, the rest waits |
 | `POST /new-scenes/{id}/search` | Ask with other words, or a link to a scene there |
 | `POST /scenes/{id}/look-up` | From a scene's page: ask the services that don't know it yet, by its file, or by words or a link. A certain match fills in what is empty at once. With `"apply": false` nothing is filled in and services that know it are asked by its id, for the editor |
+| `POST /scenes/find-details` | Find details for many scenes in the background: `scenes`, or a `filter` and `q` as for `/scenes/query`. `want` chooses the fields and what happens to new performers. Only certain matches fill in, only what is empty; one run |
+| `GET`, `DELETE /scenes/find-details` | How it goes, and the last run that can be undone; stop it |
 | `PATCH /scenes/{id}` | Change a scene: only what is sent. Studios, performers and tags are an id, `{"name"}` for a new one, or `{"found"}` for one from the `match` being used. One run, undone with `/runs/{id}/undo` |
 | `POST /scenes/{id}/use` | Fill in a scene from a match its look-up found |
 | `GET /tags/categories`, `POST` | How many tags have a category such as "Hair color", and asking the services for them in the background |

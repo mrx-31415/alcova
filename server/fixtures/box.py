@@ -20,6 +20,7 @@ class H(BaseHTTPRequestHandler):
         elif 'findScenesBySceneFingerprints' in t: a={'data':{'findScenesBySceneFingerprints':[[scene('file-'+p['hash'],'The Morning Ferry',24,[person('nell','Nell Harrow'),person('ada','Ada Birch')],[('OSHASH',p['hash'])]) for p in f if p['algorithm']=='OSHASH' and not p['hash'].startswith('0000')] for f in v['f']]}}
         elif 'queryTags' in t: a={'data':{'queryTags':{'count':0,'tags':[]}}}
         elif 'searchScene' in t: a={'data':{'searchScene':[s for s in NAMED if any(len(w)>4 and w in s['title'].lower() for w in v['t'].lower().split())]}}
+        elif 's0:findScene' in t: a={'data':{'s'+k[1:]:next((s for s in NAMED if s['id']==i),None) for k,i in v.items()}}
         else: a={'data':{'findScene':next((s for s in NAMED if s['id']==v['i']),None)}}
         self.send(json.dumps(a).encode(),'application/json')
 ThreadingHTTPServer(('127.0.0.1',port),H).serve_forever()

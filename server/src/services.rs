@@ -140,6 +140,15 @@ impl Client {
         let v = self.ask(&format!("query($i:ID!){{findScene(id:$i){{...S}}}} {PARTS}"), json!({"i": id}))?;
         Ok(read_scene(&v["findScene"]))
     }
+    /// Several scenes by their ids, in one question: in the same order, None where it has none of that id.
+    pub fn by_ids(&self, ids: &[String]) -> Result<Vec<Option<SceneFound>>> {
+        if ids.is_empty() { return Ok(vec![]); }
+        let vars: Vec<String> = (0..ids.len()).map(|i| format!("$i{i}:ID!")).collect();
+        let asks: Vec<String> = (0..ids.len()).map(|i| format!("s{i}:findScene(id:$i{i}){{...S}}")).collect();
+        let values: serde_json::Map<String, Value> = ids.iter().enumerate().map(|(i, id)| (format!("i{i}"), json!(id))).collect();
+        let v = self.ask(&format!("query({}){{{}}} {PARTS}", vars.join(","), asks.join(" ")), Value::Object(values))?;
+        Ok((0..ids.len()).map(|i| read_scene(&v[format!("s{i}")])).collect())
+    }
     /// A picture a service pointed to. It is usually somewhere else, so this goes without the key.
     pub fn picture(&self, at: &str) -> Result<Vec<u8>> {
         let local = allowed(&self.endpoint)?;

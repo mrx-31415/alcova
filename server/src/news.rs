@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(new_scenes)).routes(routes!(how_many)).routes(routes!(look_up)).routes(routes!(search)).routes(routes!(add)).routes(routes!(leave)).routes(routes!(undo)).routes(routes!(all, set_key, forget_key)).routes(routes!(order)).routes(routes!(link)).routes(routes!(picture)).routes(routes!(look_up_scene)).routes(routes!(use_match)).routes(routes!(categories, get_categories))
+    OpenApiRouter::new().routes(routes!(new_scenes)).routes(routes!(how_many)).routes(routes!(look_up)).routes(routes!(search)).routes(routes!(add)).routes(routes!(leave)).routes(routes!(undo)).routes(routes!(all, set_key, forget_key)).routes(routes!(order)).routes(routes!(link)).routes(routes!(picture)).routes(routes!(look_up_scene)).routes(routes!(use_match)).routes(routes!(categories, get_categories)).routes(routes!(find_details, finding, stop_finding))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -268,3 +268,44 @@ async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Of>
     }).await?;
     Ok(([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response())
 }
+
+// Many scenes at once -----------------------------------------------------------------------------
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"scenes": [1, 2], "want": {"fields": ["title", "tags"], "people": "name"}}))]
+struct FindDetails {
+    /** These scenes. Or leave it out and give a filter and words, as for `/scenes/query`, for all it shows */ #[serde(default)] scenes: Option<Vec<i64>>,
+    #[serde(default)] #[schema(value_type = Option<Object>)] filter: Option<serde_json::Value>,
+    #[serde(default)] q: String,
+    #[serde(default)] want: lookup::Want,
+}
+/// Finds details for many scenes in the background, as one run that can be undone. Only certain matches fill in, and only what is empty
+#[utoipa::path(post, path = "/scenes/find-details", tag = "New scenes", request_body = FindDetails, responses((status = 202, body = HowMany)))]
+async fn find_details(State(a): S, who: Who, Json(b): Json<FindDetails>) -> R<(StatusCode, Json<HowMany>)> {
+    who.must_edit()?;
+    blocking(move || {
+        let scenes = match b.scenes { Some(s) => s, None => a.db.read(|c| a.index.query(c, &who.viewer, b.filter.as_ref(), &b.q, "date", true))? };
+        Ok((StatusCode::ACCEPTED, Json(HowMany { scenes: lookup::find_many(&a, &who.viewer, scenes, b.want)? })))
+    }).await
+}
+#[derive(Serialize, ToSchema)]
+struct FindState { /** While it goes on */ now: Option<lookup::Finding>, /** The last time, if it can still be undone */ last: Option<LastFind> }
+#[derive(Serialize, ToSchema)]
+struct LastFind { run: i64, scenes: i64, at: i64 }
+/// How finding details for many scenes goes
+#[utoipa::path(get, path = "/scenes/find-details", tag = "New scenes", responses((status = 200, body = FindState)))]
+async fn finding(State(a): S, who: Who) -> R<Json<FindState>> {
+    who.must_edit()?;
+    blocking(move || {
+        let last = a.db.read(|c| {
+            let Some((run, at)): Option<(i64, i64)> = c.query_row("SELECT id,at FROM runs WHERE what='Find details' AND person_id=?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1", [who.viewer.person], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
+            let scenes: Vec<i64> = c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene'")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok((!scenes.is_empty() && scenes.iter().all(|s| a.index.can_see(&who.viewer, *s))).then_some(LastFind { run, scenes: scenes.len() as i64, at }))
+        })?;
+        Ok(Json(FindState { now: lookup::finding(), last }))
+    }).await
+}
+/// Stops finding details after the scenes being asked about now. What was filled in stays, and can be undone
+#[utoipa::path(delete, path = "/scenes/find-details", tag = "New scenes", responses((status = 204, description = "It stops in a moment")))]
+async fn stop_finding(who: Who) -> R<StatusCode> { who.must_edit()?; lookup::stop_finding(); Ok(StatusCode::NO_CONTENT) }

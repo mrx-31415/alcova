@@ -58,6 +58,10 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
             json!({"queryTags": {"count": 150, "tags": all.iter().skip((p - 1) * 100).take(100).collect::<Vec<_>>()}})
         }
         else if text.contains("searchScene") { let w = v["t"].as_str().unwrap().to_lowercase(); json!({"searchScene": give(scenes().into_iter().filter(|s| w.split(' ').any(|w| w.len() > 4 && s["title"].as_str().unwrap().to_lowercase().contains(w))).collect())}) }
+        else if text.contains("s0:findScene") {
+            let one = |i: &str| scenes().into_iter().find(|s| s["id"] == i.trim_start_matches("b-")).map(|s| give(vec![s])[0].clone());
+            Value::Object(v.as_object().unwrap().iter().map(|(k, i)| (format!("s{}", &k[1..]), json!(one(i.as_str().unwrap())))).collect())
+        }
         else { json!({"findScene": scenes().into_iter().find(|s| s["id"] == v["i"].as_str().unwrap().trim_start_matches("b-")).map(|s| give(vec![s])[0].clone())}) };
     axum::Json(json!({"data": data})).into_response()
 }
@@ -471,4 +475,38 @@ async fn a_scene_is_changed_by_hand() {
     let l = t.ok("POST", "/scenes/2/look-up", json!({"apply": false})).await;
     assert_eq!((&l["matches"][0]["why"], &l["matches"][0]["sure"], &l["services"][0]["state"]), (&json!("linked to it already"), &json!(true), &json!("used")), "{l}");
     assert_eq!(edit(2, json!({"match": 999})).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn details_are_found_for_many_scenes() {
+    let t = setup().await;
+    assert_eq!(t.ask("POST", "/scenes/find-details", json!({"scenes": [1]})).await.0, StatusCode::BAD_REQUEST, "no key yet");
+    t.key().await;
+    // New scenes wait on their own page; the others were there before. One is linked already, and one has a title someone typed.
+    t.sql("DELETE FROM new_scenes WHERE scene_id<>5;");
+    t.a.db.write(|c| Ok(c.execute("INSERT INTO external_ids(kind,item,service,id) VALUES('scene',3,?1,'named')", [&t.at])?)).unwrap();
+    t.ok("PATCH", "/scenes/1", json!({"title": "Mine"})).await;
+    assert_eq!(t.ask("POST", "/scenes/find-details", json!({"scenes": [1], "want": {"fields": ["colour"]}})).await.0, StatusCode::BAD_REQUEST);
+    let v = t.ok("POST", "/scenes/find-details", json!({"scenes": [1, 2, 3, 4, 5, 6], "want": {"fields": ["title", "date", "studio", "performers", "links"], "people": "name"}})).await;
+    assert_eq!(v["scenes"], 4, "not the new one, nor one in a library that doesn't ask");
+    assert_eq!(t.ok("GET", "/scenes/find-details", json!(null)).await["now"]["of"], 4);
+    t.finish().await;
+    let f = t.ok("GET", "/scenes/find-details", json!(null)).await;
+    assert_eq!((&f["now"], &f["last"]["scenes"]), (&Value::Null, &json!(2)), "{f}");
+    let one = t.ok("GET", "/scenes/1", json!(null)).await;
+    let names = |s: &Value| s["cast"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!((&one["title"], &one["studio"]["name"], names(&one), one["tags"].as_array().unwrap().len(), one["cover"].is_string()), (&json!("Mine"), &json!("Paper Kite"), vec!["Ada Birch".to_string(), "Nora Field".into(), "Felix Moor".into()], 0, false), "what someone typed stays, and only what was chosen is filled in: {one}");
+    assert_eq!(t.n("SELECT count(*) FROM performers WHERE name='Nora Field' AND picture IS NULL AND birthdate IS NULL"), 1, "a name only");
+    assert_eq!(t.ok("GET", "/scenes/3", json!(null)).await["title"], "Quiet Harbour Letters", "asked by its id");
+    let q = t.told.lock().unwrap().questions.clone();
+    assert!(q.iter().any(|q| q.get("i0") == Some(&json!("named"))) && !q.iter().any(|q| q.get("t").is_some()), "by id, and never by name: {q:?}");
+    assert_eq!(t.n("SELECT count(*) FROM matches WHERE item=2 AND state='open'"), 2, "unclear ones are suggestions on its page");
+    // All of it can be undone, and a filter chooses as the list does.
+    t.ok("POST", &format!("/runs/{}/undo", f["last"]["run"]), json!({})).await;
+    assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='scene' AND item=1"), 0, "no longer linked");
+    assert_eq!((t.n("SELECT count(*) FROM performers WHERE name='Nora Field'"), t.ok("GET", "/scenes/find-details", json!(null)).await["last"].clone()), (0, Value::Null));
+    assert_eq!(t.ok("POST", "/scenes/find-details", json!({"filter": {"field": "duration", "op": "gte", "value": 300}})).await["scenes"], 1, "of three that long, one isn't new and is in a library that asks");
+    assert_eq!(t.ask("DELETE", "/scenes/find-details", json!(null)).await.0, StatusCode::NO_CONTENT);
+    t.finish().await;
+    assert_eq!(t.ok("GET", "/scenes/find-details", json!(null)).await["now"], Value::Null);
 }

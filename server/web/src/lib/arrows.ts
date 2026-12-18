@@ -18,6 +18,8 @@ export function nearest(from: Box, way: Way, others: Box[]): number {
   })
   return best
 }
+/** Where a remote starts: the first scene if there is one, as that is what one came for. */
+const first = (all: HTMLElement[]) => { const c = all.findIndex(x => x.matches('.card .cover')); return c >= 0 ? c : all.findIndex(x => x.matches('main a,main button')) }
 export const television = () => /\bTV\b|AFT[A-Z]|BRAVIA|SMART-?TV|GoogleTV|Web0S|Tizen/i.test(navigator.userAgent)
 export function followArrows() {
   addEventListener('keydown', e => {
@@ -27,7 +29,7 @@ export function followArrows() {
     // In the player the keys keep their meaning until one leaves it downwards.
     if (document.querySelector('dialog[open]') || (document.querySelector('.player') && (!a || a === document.body) && e.key !== 'ArrowDown')) return
     const all = [...document.querySelectorAll<HTMLElement>('a[href],button,input,select,summary')].filter(x => x !== a && x.checkVisibility({ visibilityProperty: true }) && !x.matches(':disabled') && !x.closest('[hidden]'))
-    const here = a && a !== document.body ? a.getBoundingClientRect() : null, i = here ? nearest(here, e.key, all.map(x => x.getBoundingClientRect())) : all.findIndex(x => x.matches('.card .cover,main a,main button'))
+    const here = a && a !== document.body ? a.getBoundingClientRect() : null, i = here ? nearest(here, e.key, all.map(x => x.getBoundingClientRect())) : first(all)
     if (i < 0) return
     e.preventDefault(); all[i].focus({ preventScroll: true }); all[i].scrollIntoView({ block: 'center', inline: 'nearest' })
   })

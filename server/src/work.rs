@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use utoipa::ToSchema;
 
 /// What there is to do, and how many at once.
-const KINDS: [(&str, usize); 7] = [("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1)];
+const KINDS: [(&str, usize); 8] = [("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1)];
 const TRIES: i64 = 3;
 
 // Settings -------------------------------------------------------------------------------------
@@ -139,7 +139,7 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None, files: None });
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
     a.work.now.lock().unwrap().remove(&j.id);
     a.db.write(|c| {
         match &done {

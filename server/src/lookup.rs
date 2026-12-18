@@ -268,21 +268,39 @@ pub(crate) fn load(a: &App, client: Option<&Client>, service: &str, s: &SceneFou
     Ok(Loaded { cover: if cover { one(&s.cover) } else { None }, people: new.into_iter().filter_map(|p| Some((p.id.clone(), one(&p.picture)?))).collect() })
 }
 /// Fills in what is empty. What is there already stays, except a cover that was only a moment from the file.
-fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pics: &Loaded, leave: &[Gender], said: &Answers) -> Result<()> {
+/// What to fill in from a match, when someone chose.
+#[derive(Serialize, Deserialize, utoipa::ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Want {
+    /// Of `title`, `date`, `details`, `code`, `director`, `studio`, `performers`, `tags`, `cover` and `links`. All if left out
+    #[serde(default = "every")] pub fields: Vec<String>,
+    /// Performers who aren't here yet
+    #[serde(default)] pub people: NewPeople,
+}
+#[derive(Serialize, Deserialize, utoipa::ToSchema, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum NewPeople { /** With all the service knows about them */ #[default] Full, /** Only their name */ Name, /** Not at all */ No }
+pub const FIELDS: [&str; 10] = ["title", "date", "details", "code", "director", "studio", "performers", "tags", "cover", "links"];
+fn every() -> Vec<String> { FIELDS.map(String::from).to_vec() }
+impl Default for Want { fn default() -> Self { Want { fields: every(), people: NewPeople::Full } } }
+impl Want { fn has(&self, f: &str) -> bool { self.fields.iter().any(|x| x == f) } }
+
+fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pics: &Loaded, leave: &[Gender], said: &Answers, want: &Want) -> Result<()> {
     let r = Run { c, id: run, from: service };
     let fill = |field: &str, v: Option<Value>| -> Result<()> {
         let Some(v) = v.filter(|v| !empty(v)) else { return Ok(()) };
+        if !want.has(match field { "production_date" => "date", "studio_id" => "studio", f => f }) { return Ok(()); }
         if empty(&get(c, "scene", scene, field)?) || field == "cover" && source(c, "scene", scene, "cover")?.as_deref() == Some("file") { r.set("scene", scene, field, v)?; }
         Ok(())
     };
     if let Some(k) = &pics.cover { k.note(c)?; }
     for (f, v) in [("title", &s.title), ("date", &s.date), ("production_date", &s.production_date), ("code", &s.code), ("director", &s.director), ("details", &s.details)] { fill(f, v.as_ref().map(|v| json!(v)))?; }
     fill("cover", pics.cover.as_ref().map(|k| json!(k.hash)))?;
-    if let Some(n) = &s.studio && empty(&get(c, "scene", scene, "studio_id")?) { fill("studio_id", Some(json!(r.studio(n)?)))?; }
+    if let Some(n) = &s.studio && want.has("studio") && empty(&get(c, "scene", scene, "studio_id")?) { fill("studio_id", Some(json!(r.studio(n)?)))?; }
     // Who is in it comes from one service; what they know about each person fills in what is empty.
     let none = empty(&get(c, "scene", scene, "performers")?);
     let mut all = vec![];
-    for p in &s.performers {
+    for p in s.performers.iter().filter(|_| want.has("performers")) {
         match decide(c, service, p, leave, said)? {
             Whom::Here(i) => {
                 ensure!(c.prepare_cached("SELECT 1 FROM performers WHERE id=?1")?.exists([i])?, "there is no such performer");
@@ -290,14 +308,15 @@ fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pi
                 r.fill_person(i, p, pics.people.get(&p.id))?;
                 all.push(json!(i));
             }
-            Whom::New if none => all.push(json!(r.person(p, pics.people.get(&p.id))?)),
+            Whom::New if none && want.people == NewPeople::Full => all.push(json!(r.person(p, pics.people.get(&p.id))?)),
+            Whom::New if none && want.people == NewPeople::Name => all.push(json!(r.person(&PersonFound { id: p.id.clone(), name: p.name.clone(), gender: p.gender.clone(), ..Default::default() }, None)?)),
             _ => {}
         }
     }
-    if none { r.more("scene", scene, "performers", all)?; }
+    if none && want.has("performers") { r.more("scene", scene, "performers", all)?; }
     // The tags are the library's own words, so those it doesn't have aren't added.
-    if empty(&get(c, "scene", scene, "tags")?) { let all = s.tags.iter().filter_map(|t| same(c, "tag", service, t).transpose()).collect::<Result<BTreeSet<_>>>()?; r.more("scene", scene, "tags", all.into_iter().map(|i| json!(i)).collect())?; }
-    r.more("scene", scene, "links", s.links.iter().map(|l| json!(l)).collect())?;
+    if want.has("tags") && empty(&get(c, "scene", scene, "tags")?) { let all = s.tags.iter().filter_map(|t| same(c, "tag", service, t).transpose()).collect::<Result<BTreeSet<_>>>()?; r.more("scene", scene, "tags", all.into_iter().map(|i| json!(i)).collect())?; }
+    if want.has("links") { r.more("scene", scene, "links", s.links.iter().map(|l| json!(l)).collect())?; }
     r.known_as("scene", scene, &s.id)?;
     scenes::words_changed(c, scene)
 }
@@ -487,8 +506,8 @@ fn add_one(a: &App, clients: &[Client], run: &mut Option<i64>, who: Option<i64>,
     }
     a.db.write(|c| {
         let r = match *run { Some(r) => r, None => new_run(c, who, what)? };
-        apply(c, r, service, x.scene, s, &pics, &men, &x.people)?;
-        for (o, p) in &more { apply(c, r, &o.1, x.scene, &o.2, p, &men, &Answers::new())?; c.execute("UPDATE matches SET state='applied' WHERE id=?1", [o.0])?; }
+        apply(c, r, service, x.scene, s, &pics, &men, &x.people, &Want::default())?;
+        for (o, p) in &more { apply(c, r, &o.1, x.scene, &o.2, p, &men, &Answers::new(), &Want::default())?; c.execute("UPDATE matches SET state='applied' WHERE id=?1", [o.0])?; }
         c.execute("UPDATE matches SET state='applied' WHERE id=?1", [id])?;
         let mut how = if who.is_some() { "Chosen by you".to_string() } else { format!("{}: {why}", services::name(service)) };
         if !more.is_empty() { how += &format!(", more from {}", more.iter().map(|(o, _)| services::name(&o.1)).collect::<Vec<_>>().join(" and ")); }
@@ -783,7 +802,7 @@ pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
                 a.db.write(|c| {
                     let r = match run { Some(r) => r, None => new_run(c, Some(who.person), &format!("Link {}", client.endpoint))? };
                     run = Some(r);
-                    apply(c, r, &client.endpoint, *scene, &m.scene, &pics, &leave, &Answers::new())
+                    apply(c, r, &client.endpoint, *scene, &m.scene, &pics, &leave, &Answers::new(), &Want::default())
                 })?;
             }
             progress(((n + 1) * BATCH).min(all.len()) as i64);
@@ -795,4 +814,104 @@ pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
     })();
     LINKING.lock().unwrap().remove(&o.endpoint);
     done
+}
+
+// Finding details for many scenes at once -----------------------------------------------------------
+
+#[derive(Serialize, Deserialize)]
+struct Find { who: i64, libraries: Option<Vec<i64>>, scenes: Vec<i64>, want: Want }
+/// How finding details for many scenes goes.
+#[derive(Serialize, utoipa::ToSchema, Clone, Copy, Default)]
+pub struct Finding { pub done: i64, pub of: i64, /** Scenes filled in so far */ pub filled: i64, /** Scenes with only suggestions, on their own page */ pub suggested: i64 }
+static FINDING: Mutex<Option<Finding>> = Mutex::new(None);
+static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn finding() -> Option<Finding> { *FINDING.lock().unwrap() }
+pub fn stop_finding() { STOP.store(true, std::sync::atomic::Ordering::Relaxed) }
+
+/// Of these scenes, those that can be asked about. New scenes wait on their own page.
+pub fn findable(a: &App, c: &Connection, who: &Viewer, scenes: &[i64]) -> Result<Vec<i64>> {
+    let mut q = c.prepare_cached(&format!("SELECT 1 FROM {ASKABLE} WHERE s.id=?1 AND NOT EXISTS(SELECT 1 FROM new_scenes n WHERE n.scene_id=s.id AND n.state<>'done')"))?;
+    let mut all = vec![];
+    for s in scenes { if a.index.can_see(who, *s) && q.exists([s])? { all.push(*s); } }
+    Ok(all)
+}
+pub fn find_many(a: &App, who: &Viewer, scenes: Vec<i64>, want: Want) -> Result<usize> {
+    ensure!(!services::clients(a)?.is_empty(), "no service has a key yet: see Settings, Metadata");
+    ensure!(finding().is_none(), "details are being found already: wait, or stop it");
+    for f in &want.fields { ensure!(FIELDS.contains(&f.as_str()), "there is no field {f} to fill in"); }
+    let all = a.db.read(|c| findable(a, c, who, &scenes))?;
+    if all.is_empty() { return Ok(0); }
+    let n = all.len();
+    *FINDING.lock().unwrap() = Some(Finding { of: n as i64, ..Default::default() });
+    let o = Find { who: who.person, libraries: who.libraries.clone(), scenes: all, want };
+    a.db.write(|c| work::add(c, &work::NewJob { kind: "find", item: 0, options: serde_json::to_value(&o)?, priority: 40, delay_s: 0 }))?;
+    a.work.changed();
+    Ok(n)
+}
+/// Asks every service about the scenes: by its id where it knows one already, by the file where it doesn't. Only
+/// certain matches fill in, and only what is empty; the others wait as suggestions on the scene's page.
+pub fn find(a: &Arc<App>, options: Value) -> Result<()> {
+    let o: Find = serde_json::from_value(options)?;
+    STOP.store(false, std::sync::atomic::Ordering::Relaxed);
+    let mut state = Finding { of: o.scenes.len() as i64, ..Default::default() };
+    *FINDING.lock().unwrap() = Some(state);
+    let mut run = None;
+    let done = find_these(a, &o, &mut run, &mut state);
+    *FINDING.lock().unwrap() = None;
+    if run.is_some() { a.names_changed()?; sort_new_tags(a)?; }
+    let _ = a.work.events.send(work::Event::Work);
+    done
+}
+fn find_these(a: &Arc<App>, o: &Find, run: &mut Option<i64>, state: &mut Finding) -> Result<()> {
+    let clients = services::clients(a)?;
+    let leave = a.work.settings().leave_out;
+    for (n, batch) in o.scenes.chunks(BATCH).enumerate() {
+        if STOP.load(std::sync::atomic::Ordering::Relaxed) { break; }
+        let (ours, known): (Vec<Ours>, Vec<Vec<(String, String)>>) = a.db.read(|c| batch.iter().map(|i| Ok((ours(c, *i)?, tied(c, *i)?))).collect::<Result<Vec<_>>>())?.into_iter().unzip();
+        let mut found: Vec<Vec<Judged>> = batch.iter().map(|_| vec![]).collect();
+        for client in &clients {
+            let id_of = |k: &Vec<(String, String)>| k.iter().find(|x| x.0 == client.endpoint).map(|x| x.1.clone());
+            // Those it knows, by their id.
+            let linked: Vec<(usize, String)> = known.iter().enumerate().filter_map(|(i, k)| Some((i, id_of(k)?))).collect();
+            for (s, (i, _)) in client.by_ids(&linked.iter().map(|x| x.1.clone()).collect::<Vec<_>>())?.into_iter().zip(&linked) {
+                if let Some(s) = s { found[*i].push(Judged { service: client.endpoint.clone(), score: 1000.0, sure: true, why: "linked to it already".into(), scene: s }); }
+            }
+            // The others by their file; a name says too little about a scene that may be filled in already.
+            let rest: Vec<usize> = (0..batch.len()).filter(|i| id_of(&known[*i]).is_none() && (ours[*i].oshash.is_some() || ours[*i].phash.is_some())).collect();
+            let prints: Vec<Vec<(String, String)>> = rest.iter().map(|i| { let o = &ours[*i]; o.oshash.iter().map(|h| ("OSHASH".into(), h.clone())).chain(o.phash.iter().map(|h| ("PHASH".into(), h.clone()))).collect() }).collect();
+            if !prints.is_empty() { for (i, l) in rest.iter().zip(client.by_prints(&prints)?) { found[*i].extend(judge(&client.endpoint, &ours[*i], l, ByName::No)); } }
+        }
+        for (scene, f) in batch.iter().zip(found) {
+            let sure: Vec<&Judged> = f.iter().filter(|j| j.sure).collect();
+            if sure.is_empty() {
+                if !f.is_empty() { a.db.write(|c| keep(c, *scene, &f))?; state.suggested += 1; }
+                continue;
+            }
+            let client = |j: &Judged| clients.iter().find(|c| c.endpoint == j.service);
+            let mut pics = vec![];
+            for j in &sure {
+                let cover = o.want.has("cover") && pics.is_empty() && a.db.read(|c| Ok(empty(&get(c, "scene", *scene, "cover")?) || source(c, "scene", *scene, "cover")?.as_deref() == Some("file")))?;
+                pics.push(load(a, client(j), &j.service, &j.scene, &Answers::new(), cover)?);
+            }
+            a.db.write(|c| {
+                keep(c, *scene, &f)?;
+                let r = match *run { Some(r) => r, None => new_run(c, Some(o.who), "Find details")? };
+                *run = Some(r);
+                // In the order the services were put in: the first fills in most, the next what is still empty.
+                for (j, p) in sure.iter().zip(&pics) {
+                    apply(c, r, &j.service, *scene, &j.scene, p, &leave, &Answers::new(), &o.want)?;
+                    c.execute("UPDATE matches SET state='applied' WHERE kind='scene' AND item=?1 AND service=?2 AND external_id=?3", params![scene, j.service, j.scene.id])?;
+                }
+                Ok(())
+            })?;
+            state.filled += 1;
+        }
+        state.done = ((n + 1) * BATCH).min(o.scenes.len()) as i64;
+        *FINDING.lock().unwrap() = Some(*state);
+        if let Some(w) = a.work.now.lock().unwrap().values_mut().find(|w| w.kind == "find") { w.done = Some(state.done as f64 / state.of.max(1) as f64); }
+        if n % 10 == 9 { a.names_changed()?; }
+        let _ = a.work.events.send(work::Event::Work);
+        if !cfg!(test) { std::thread::sleep(Duration::from_millis(250)); }
+    }
+    Ok(())
 }

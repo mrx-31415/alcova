@@ -577,6 +577,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes/find-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How finding details for many scenes goes */
+        get: operations["finding"];
+        put?: never;
+        /** Finds details for many scenes in the background, as one run that can be undone. Only certain matches fill in, and only what is empty */
+        post: operations["find_details"];
+        /** Stops finding details after the scenes being asked about now. What was filled in stays, and can be undone */
+        delete: operations["stop_finding"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/forget-missing": {
         parameters: {
             query?: never;
@@ -1160,6 +1179,49 @@ export interface components {
             /** Format: int64 */
             width?: number | null;
         };
+        /**
+         * @example {
+         *       "scenes": [
+         *         1,
+         *         2
+         *       ],
+         *       "want": {
+         *         "fields": [
+         *           "title",
+         *           "tags"
+         *         ],
+         *         "people": "name"
+         *       }
+         *     }
+         */
+        FindDetails: {
+            filter?: Record<string, never> | null;
+            q?: string;
+            /** @description These scenes. Or leave it out and give a filter and words, as for `/scenes/query`, for all it shows */
+            scenes?: number[] | null;
+            want?: components["schemas"]["Want"];
+        };
+        FindState: {
+            last?: components["schemas"]["LastFind"] | null;
+            now?: components["schemas"]["Finding"] | null;
+        };
+        /** @description How finding details for many scenes goes. */
+        Finding: {
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description Scenes filled in so far
+             */
+            filled: number;
+            /** Format: int64 */
+            of: number;
+            /**
+             * Format: int64
+             * @description Scenes with only suggestions, on their own page
+             */
+            suggested: number;
+        };
         Folder: {
             /** @description False if it can't be opened, such as when its disk is off */
             connected: boolean;
@@ -1296,6 +1358,14 @@ export interface components {
              * @description Scenes you can see that aren't linked to it yet, in libraries that look things up
              */
             unlinked: number;
+        };
+        LastFind: {
+            /** Format: int64 */
+            at: number;
+            /** Format: int64 */
+            run: number;
+            /** Format: int64 */
+            scenes: number;
         };
         LastRun: {
             /** Format: int64 */
@@ -1465,6 +1535,8 @@ export interface components {
              */
             key: string;
         };
+        /** @enum {string} */
+        NewPeople: "full" | "name" | "no";
         NewScene: {
             /** @description Whether its library may ask services */
             askable: boolean;
@@ -1909,6 +1981,16 @@ export interface components {
             /** Format: int64 */
             count: number;
             kind: string;
+        };
+        /**
+         * @description Fills in what is empty. What is there already stays, except a cover that was only a moment from the file.
+         *     What to fill in from a match, when someone chose.
+         */
+        Want: {
+            /** @description Of `title`, `date`, `details`, `code`, `director`, `studio`, `performers`, `tags`, `cover` and `links`. All if left out */
+            fields?: string[];
+            /** @description Performers who aren't here yet */
+            people?: components["schemas"]["NewPeople"];
         };
         /**
          * @example {
@@ -3218,6 +3300,93 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Facets"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    finding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindState"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    find_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindDetails"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HowMany"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop_finding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It stops in a moment */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

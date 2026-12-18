@@ -6,6 +6,7 @@
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
+  import FindMany from './FindMany.svelte'
   import SceneCard from './SceneCard.svelte'
   let { total = $bindable() }: { total: number | null } = $props()
   const SORTS = [['date', 'Release date'], ['created_at', 'Newest added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['title', 'Title'], ['random', 'Shuffled']]
@@ -59,13 +60,44 @@
   // What was watched or rated on a scene's own page shows when coming back.
   let was = ''
   $effect(() => { const p = app.page, id = app.path[1]; untrack(() => { if (p === 'scene') was = id; else if (was) { const i = was; was = ''; api.get<Schemas['Scene']>('/scenes/' + i).then(s => { items = items.map(x => (x.id === s.id ? { ...x, my: s.my } : x)) }).catch(() => {}) } }) })
+  // Choosing several, and finding their details together.
+  let choosing = $state(false), picked = $state<number[]>([]), whole = $state(false), finding = $state(false)
+  let run = $state<Schemas['FindState'] | null>(null), said = $state('')
+  $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
+  $effect(() => { if (app.page !== 'scenes') untrack(stop) })
+  function stop() { choosing = false; picked = []; whole = false }
+  function pick(e: MouseEvent) {
+    if (!choosing) return
+    const c = (e.target as HTMLElement).closest<HTMLElement>('.card[data-id]')
+    if (!c) return
+    e.preventDefault(); e.stopPropagation()
+    const id = +c.dataset.id!
+    if (whole) { whole = false; picked = [] }
+    picked = picked.includes(id) ? picked.filter(i => i !== id) : [...picked, id]
+  }
+  $effect(() => { for (const c of document.querySelectorAll<HTMLElement>('main .card[data-id]')) c.classList.toggle('picked1', choosing && (whole || picked.includes(+c.dataset.id!))) ; void items })
+  const many = $derived(whole ? (total ?? 0) : picked.length)
+  const ask = $derived(whole ? (() => { const q = JSON.parse(asked || '{}'); return { filter: q.filter, q: q.q ?? '' } })() : { scenes: picked })
+  async function refresh() { if (!app.me?.can_edit) return; try { run = await api.get<Schemas['FindState']>('/scenes/find-details') } catch { /* shown again with the next change */ } }
+  $effect(() => { void app.work; untrack(refresh) })
+  $effect(() => { if (!run?.now) return; const t = setInterval(refresh, 1500); return () => clearInterval(t) })
+  async function undoFind(id: number) { await api.post(`/runs/${id}/undo`, {}); said = ''; await refresh(); first(asked) }
+  async function stopFind() { await api.delete('/scenes/find-details'); await refresh() }
 </script>
 <div class="head">
   <h1>Scenes <span class="n">{total == null ? '' : num(total)}</span></h1>
   <div class="chips">{#each chosen(app.view) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips set={s} />{/each}</div>
+  {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
   <label class="sel"><span>Sort</span><Icon name="sort" /><select value={app.view.sort} onchange={e => { app.view.sort = e.currentTarget.value; if (app.view.sort === 'random') app.view.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
 </div>
+{#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
+{:else if run?.last}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button></div>{/if}
 <div class="box">
-  <div class="grid">{#each items as s (s.id)}<SceneCard scene={s} />{/each}</div>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="grid" onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}{#if app.me?.administrator}<p>There are no videos here yet.</p><a class="do main start" href="#/settings/libraries">Choose a folder</a>{:else}There are no videos here yet.{/if}{:else if total === 0}Nothing matches. Remove a filter to see more.{/if}</div>
 </div>
+{#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the scenes you want'}</b>
+  <div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button>{/if}{#if many}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>
+  <button class="ex" aria-label="Stop selecting" onclick={stop}><Icon name="close" /></button></div>{/if}
+{#if finding}<FindMany n={many} {ask} close={() => (finding = false)} started={n => { finding = false; stop(); said = ''; if (!n) said = 'None of these can be looked up'; refresh() }} />{/if}

@@ -1589,6 +1589,96 @@
         }
       }
     },
+    "/api/v1/scenes/find-details": {
+      "get": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "How finding details for many scenes goes",
+        "operationId": "finding",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Finds details for many scenes in the background, as one run that can be undone. Only certain matches fill in, and only what is empty",
+        "operationId": "find_details",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HowMany"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "New scenes"
+        ],
+        "summary": "Stops finding details after the scenes being asked about now. What was filled in stays, and can be undone",
+        "operationId": "stop_finding",
+        "responses": {
+          "204": {
+            "description": "It stops in a moment"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/forget-missing": {
       "post": {
         "tags": [
@@ -3320,6 +3410,105 @@
           }
         }
       },
+      "FindDetails": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "q": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "These scenes. Or leave it out and give a filter and words, as for `/scenes/query`, for all it shows"
+          },
+          "want": {
+            "$ref": "#/components/schemas/Want"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "scenes": [
+            1,
+            2
+          ],
+          "want": {
+            "fields": [
+              "title",
+              "tags"
+            ],
+            "people": "name"
+          }
+        }
+      },
+      "FindState": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastFind",
+                "description": "The last time, if it can still be undone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "now": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Finding",
+                "description": "While it goes on"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "description": "How finding details for many scenes goes.",
+        "required": [
+          "done",
+          "of",
+          "filled",
+          "suggested"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "filled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes filled in so far"
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "suggested": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes with only suggestions, on their own page"
+          }
+        }
+      },
       "Folder": {
         "type": "object",
         "required": [
@@ -3709,6 +3898,28 @@
             "type": "integer",
             "format": "int64",
             "description": "Scenes you can see that aren't linked to it yet, in libraries that look things up"
+          }
+        }
+      },
+      "LastFind": {
+        "type": "object",
+        "required": [
+          "run",
+          "scenes",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -4170,6 +4381,14 @@
             "example": "alc_…"
           }
         }
+      },
+      "NewPeople": {
+        "type": "string",
+        "enum": [
+          "full",
+          "name",
+          "no"
+        ]
       },
       "NewScene": {
         "type": "object",
@@ -5342,6 +5561,24 @@
             "type": "string"
           }
         }
+      },
+      "Want": {
+        "type": "object",
+        "description": "Fills in what is empty. What is there already stays, except a cover that was only a moment from the file.\nWhat to fill in from a match, when someone chose.",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of `title`, `date`, `details`, `code`, `director`, `studio`, `performers`, `tags`, `cover` and `links`. All if left out"
+          },
+          "people": {
+            "$ref": "#/components/schemas/NewPeople",
+            "description": "Performers who aren't here yet"
+          }
+        },
+        "additionalProperties": false
       },
       "Watched": {
         "type": "object",

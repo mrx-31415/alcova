@@ -89,6 +89,16 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await ed.getByRole('button', { name: /^Save/ }).click(); await expect(ed).toHaveCount(0)
   await expect(page.locator('.facts2 h1')).toHaveText('The Morning Ferry'); await expect(page.locator('.tagged')).toContainText('Harbour test'); await expect(page.locator('.cast')).toContainText('Nell Harrow')
   await page.locator('.edits').getByRole('button', { name: 'Undo' }).click(); await expect(page.locator('.under')).not.toContainText('Harbour test')
+  // Many at once from the list: chosen, found, and undone as one.
+  await page.goto('/#/'); await page.locator('#q').fill('fresh start'); await expect(total(page)).toHaveText('1')
+  await page.getByRole('button', { name: 'Select several' }).click(); await page.locator('main .card').first().click()
+  const bar = page.getByRole('region', { name: 'Selected' }); await expect(bar).toContainText('1 selected')
+  await bar.getByRole('button', { name: 'Find details' }).click()
+  const fd = page.getByRole('dialog', { name: 'Find details' }); await fd.getByRole('button', { name: 'Tags' }).click(); await fd.getByRole('button', { name: 'Start' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Details found for 1 scene' })).toBeVisible(); await expect(bar).toHaveCount(0)
+  await page.locator('#q').fill('morning ferry'); await expect(total(page)).toHaveText('1')
+  await page.getByRole('status').filter({ hasText: 'Details found' }).getByRole('button', { name: 'Undo' }).click(); await expect(total(page)).toHaveText('0')
+  await page.locator('#q').fill(''); await expect(total(page)).toHaveText('151')
   // The rest of the library is linked in the background, and taken back again.
   await page.goto('/#/settings/metadata')
   const linking = page.locator('.set1', { hasText: 'Link scenes' })
