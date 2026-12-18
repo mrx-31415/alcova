@@ -1447,6 +1447,142 @@
         }
       }
     },
+    "/api/v1/performers": {
+      "get": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Performers, with how many scenes you can see with each",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words in a name or another name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`scenes` (the default), `name`, `age`, `added` or `rating`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "desc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "gender",
+            "in": "query",
+            "description": "Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "favorites",
+            "in": "query",
+            "description": "Only favourites",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "60 if left out, at most 500",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/People"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/{id}": {
+      "get": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Everything about one performer",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Performer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pictures/{hash}": {
       "get": {
         "tags": [
@@ -3052,6 +3188,39 @@
         },
         "propertyNames": {
           "type": "string"
+        }
+      },
+      "Body": {
+        "type": "object",
+        "properties": {
+          "breasts": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Medium"
+          },
+          "butt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Large"
+          },
+          "height": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Average"
+          },
+          "shape": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Hourglass"
+          }
         }
       },
       "ByName": {
@@ -4722,6 +4891,25 @@
           }
         }
       },
+      "MyPerson": {
+        "type": "object",
+        "required": [
+          "favorite"
+        ],
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 80
+          }
+        }
+      },
       "Names": {
         "type": "object",
         "required": [
@@ -5006,6 +5194,293 @@
           "took_ms": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "People": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonCard"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Performer": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "body",
+          "links",
+          "tags",
+          "services",
+          "scenes",
+          "my"
+        ],
+        "properties": {
+          "age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Now, or when they died"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other names"
+          },
+          "birthdate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "$ref": "#/components/schemas/Body",
+            "description": "Worked out from height and measurements"
+          },
+          "breast_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bust": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "career_end": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "career_start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Two letters, such as `SE`"
+          },
+          "cup": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "death_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disambiguation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ethnicity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eye_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hair_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height_cm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "hips": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "measurements": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As given"
+          },
+          "my": {
+            "$ref": "#/components/schemas/MyPerson"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "piercings": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes with them that you can see",
+            "minimum": 0
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Service"
+            },
+            "description": "At StashDB and the others"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            }
+          },
+          "tattoos": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "waist": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "weight_kg": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "PersonCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "died",
+          "scenes",
+          "my"
+        ],
+        "properties": {
+          "age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Now, or when they died"
+          },
+          "also": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The other name the words fit, when it wasn't the name"
+          },
+          "died": {
+            "type": "boolean"
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "my": {
+            "$ref": "#/components/schemas/MyPerson"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes with them that you can see",
+            "minimum": 0
           }
         }
       },

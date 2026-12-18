@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { GENDERS } from './lib/people'
   import { api, type Schemas } from './lib/api'
   import Icon from './Icon.svelte'
   import { num } from './lib/format'
@@ -12,7 +13,6 @@
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   const keep = (endpoint: string) => save(async () => { await api.put('/services', { endpoint, key }); open = key = address = ''; await read() }, 'The key works, and is saved')
   const NEW = [['auto', 'Fill in'], ['ask', 'Ask me'], ['no', 'Do nothing']] as const, NAMES = [['add', 'Fill in'], ['ask', 'Only suggest'], ['no', "Don't search"]] as const
-  const GENDERS = [['FEMALE', 'Women'], ['MALE', 'Men'], ['TRANSGENDER_FEMALE', 'Trans women'], ['TRANSGENDER_MALE', 'Trans men'], ['INTERSEX', 'Intersex'], ['NON_BINARY', 'Non-binary']] as const
   type Gender = Schemas['Gender']
   const gender = (g: Gender, on: boolean) => change({ leave_out: on ? set!.leave_out.filter(x => x !== g) : [...set!.leave_out, g] })
   // Databases with a key are put in order by dragging their handle, or with the arrow keys on it.

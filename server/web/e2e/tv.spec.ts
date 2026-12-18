@@ -16,3 +16,11 @@ test('a remote control is enough to find a scene, open it and come back', async 
   await page.keyboard.press('Escape')
   await expect(page.locator('.facts2')).toHaveCount(0)
 })
+
+test('a rating moves by tenths with left and right, and up and down leave it', async ({ page }) => {
+  await page.goto('/#/performer/6'); await expect(page.locator('.id h1')).toBeVisible()
+  const rating = page.getByRole('slider', { name: 'My rating' }); await rating.focus()
+  const was = +(await rating.inputValue())
+  await page.keyboard.press(was < 100 ? 'ArrowRight' : 'ArrowLeft'); await expect(rating).toHaveValue(String(was < 100 ? was + 1 : was - 1))
+  await page.keyboard.press('ArrowDown'); await expect(rating).not.toBeFocused()
+})

@@ -1,0 +1,76 @@
+<script lang="ts">
+  import Rating from './Rating.svelte'
+  import { api, type Schemas } from './lib/api'
+  import { day, num } from './lib/format'
+  import { app } from './lib/state.svelte'
+  import Icon from './Icon.svelte'
+  import Photo from './Photo.svelte'
+  import SceneCard from './SceneCard.svelte'
+  /** One performer: who they are, and their scenes. */
+  let { id }: { id: number } = $props()
+  let p = $state<Schemas['Performer'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), end = $state<HTMLElement>(), busy = false
+  const land = new Intl.DisplayNames(['en'], { type: 'region' })
+  const country = (c: string) => { try { return /^[A-Z]{2}$/.test(c) ? land.of(c) ?? c : c } catch { return c } }
+  const query = () => ({ filter: { field: 'performers', op: 'any', value: [id] }, sort: 'date', desc: true })
+  $effect(() => {
+    const me = id
+    api.get<Schemas['Performer']>('/performers/' + me).then(r => { if (me === id) { p = r; wrong = '' } }).catch(e => (wrong = (e as Error).message))
+    api.post<Schemas['Page']>('/scenes/query', { ...query(), limit: 60 }).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {})
+  })
+  async function more() {
+    if (busy || scenes.length >= total) return
+    busy = true
+    try { const r = await api.post<Schemas['Page']>('/scenes/query', { ...query(), offset: scenes.length, limit: 60 }); scenes = [...scenes, ...r.items] } finally { busy = false }
+  }
+  $effect(() => {
+    if (!end) return
+    const o = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, { rootMargin: '1200px' })
+    o.observe(end); return () => o.disconnect()
+  })
+  async function rate(r: number | null) {
+    if (!p) return
+    const old = p.my.rating
+    p.my.rating = r
+    try { await (r ? api.put(`/me/ratings/performer/${p.id}`, { rating: r }) : api.delete(`/me/ratings/performer/${p.id}`)) } catch { p.my.rating = old }
+  }
+  async function like() {
+    if (!p) return
+    const on = !p.my.favorite
+    p.my.favorite = on
+    try { await (on ? api.put(`/me/favorites/performer/${p.id}`, {}) : api.delete(`/me/favorites/performer/${p.id}`)) } catch { p.my.favorite = !on }
+  }
+  /** Natural or Fake, as the databases say it; they also say NA for men. */
+  const kind = (t: string | null | undefined) => (t && t.toUpperCase() !== 'NA' ? t[0].toUpperCase() + t.slice(1).toLowerCase() : null)
+  const year = (d: string | null | undefined) => d?.slice(0, 4)
+  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return null } }
+  const links = $derived(p ? [...new Map(p.links.filter(u => /^https?:/.test(u)).map(u => [host(u), u] as const)).entries()] : [])
+  const sizes = $derived(p ? ([[p.bust ? `${p.bust}${p.cup ?? ''}` : null, 'Bust'], [p.waist, 'Waist'], [p.hips, 'Hips'], [kind(p.breast_type), 'Breasts']] as [string | number | null, string][]).filter(x => x[0]) : [])
+  type Row = [string, string | number | null | undefined | false]
+  const facts = (rows: Row[]) => rows.filter((r): r is [string, string] => !!r[1])
+  const about = $derived(p ? facts([['Born', p.birthdate && day(p.birthdate)], ['Died', p.death_date && day(p.death_date)], ['Country', p.country && country(p.country)], ['Ethnicity', p.ethnicity], ['Active', year(p.career_start) && `${year(p.career_start)} to ${year(p.career_end) ?? 'now'}`]]) : [])
+  const looks = $derived(p ? facts([['Hair', p.hair_color], ['Eyes', p.eye_color], ['Height', p.height_cm && [`${p.height_cm} cm`, p.body.height?.toLowerCase()].filter(Boolean).join(', ')], ['Weight', p.weight_kg && `${p.weight_kg} kg`], ['Shape', p.body.shape], ['Breasts', p.body.breasts], ['Breast type', kind(p.breast_type)], ['Butt', p.body.butt], ['Tattoos', p.tattoos], ['Piercings', p.piercings]]) : [])
+  const aka = $derived(p ? p.aliases.slice(0, 5).join(', ') + (p.aliases.length > 5 ? ` and ${p.aliases.length - 5} more` : '') : '')
+</script>
+{#if wrong}<div class="head"><a class="back" href="#/performers"><Icon name="back" />Performers</a></div><p class="wrong" role="alert">{wrong}</p>
+{:else if p}
+  <div class="hero">
+    <Photo name={p.name} hash={p.picture} sizes="(max-width:760px) 94vw, 380px" />
+    <div class="id">
+      <button class="back" onclick={() => (history.length > 1 ? history.back() : (location.hash = '#/performers'))}><Icon name="back" />Back</button>
+      <h1>{p.name}</h1>
+      {#if p.disambiguation}<p class="aka">{p.disambiguation}</p>{/if}
+      {#if aka}<p class="aka">Also {aka}</p>{/if}
+      <p class="quick">{#if p.age != null}<b>{p.death_date ? `${p.age} at death` : `${p.age} years`}</b>{/if}{#if p.country}<span>{country(p.country)}</span>{/if}{#if p.height_cm}<span>{p.height_cm} cm</span>{/if}<span>{num(p.scenes)} {p.scenes === 1 ? 'scene' : 'scenes'}</span></p>
+      {#if sizes.length}<div class="sizes">{#each sizes as [v, k] (k)}<div><b>{v}</b><span>{k}</span></div>{/each}</div>{/if}
+      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div></div>
+      {#if about.length || looks.length}<div class="groups">
+        {#each [['About', about], ['Looks', looks]] as const as [t, rows] (t)}{#if rows.length}<section class="facts"><h4>{t}</h4><dl>{#each rows as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}</dl></section>{/if}{/each}
+      </div>{/if}
+      {#if p.details}<p class="bio">{p.details}</p>{/if}
+      {#if links.length || p.services.length}<p class="links">{#each p.services as s (s.service)}{#if s.page}<a href={s.page} target="_blank" rel="noreferrer noopener">{s.name}</a>{/if}{/each}{#each links.slice(0, 6) as [h, u] (u)}<a href={u} target="_blank" rel="noreferrer noopener">{h}</a>{/each}{#if links.length > 6}<span>+{links.length - 6}</span>{/if}</p>{/if}
+    </div>
+  </div>
+  <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span><button class="do" onclick={() => app.only({ kind: 'performers', id: p!.id, name: p!.name })}>Filter scenes</button></div>
+  <div class="grid">{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
+  <div class="end" bind:this={end}></div>
+{/if}

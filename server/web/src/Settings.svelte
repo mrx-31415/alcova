@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { GENDERS, hidden, hide } from './lib/people'
   import { api, type Schemas } from './lib/api'
   import { ago } from './lib/format'
   import { app, device } from './lib/state.svelte'
@@ -7,7 +8,7 @@
   import Log from './Log.svelte'
   import Metadata from './Metadata.svelte'
   import Work from './Work.svelte'
-  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['metadata', 'Metadata'], ['work', 'Background work'], ['log', 'Log'], ['access', 'Signing in'], ['api', 'API']]]] as const
+  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['people', 'Performers'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['metadata', 'Metadata'], ['work', 'Background work'], ['log', 'Log'], ['access', 'Signing in'], ['api', 'API']]]] as const
   const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'metadata', 'work', 'log'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
   let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
   let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
@@ -25,6 +26,8 @@
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
     {#if here === 'look'}<h2>Look</h2><div class="sets">{@render pick('Colours', [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']], device.mode, v => device.set('mode', v))}{@render flip('Play previews under the mouse', '', device.previews, v => device.set('previews', v))}</div>
     {:else if here === 'sfw'}<h2>SFW mode</h2><div class="sets">{@render flip('SFW mode', 'Covers pictures and turns the sound off. Alt and S does the same anywhere.', device.sfw, v => device.set('sfw', v))}{@render pick('Pictures', [['blur', 'Blurred'], ['hide', 'Hidden']], device.sfwPics, v => device.set('sfwPics', v))}{@render flip('Cover titles and names too', '', device.sfwWords, v => device.set('sfwWords', v))}{@render flip('Show what the mouse is on', '', device.sfwPeek, v => device.set('sfwPeek', v))}{@render flip('Start in SFW mode', 'Each new tab opens covered.', device.sfwStart, v => device.set('sfwStart', v))}</div>
+    {:else if here === 'people'}<h2>Performers</h2><div class="sets"><div class="set1 tall"><div><h3>Show performers who are</h3><p>For the list of performers, on all your devices. Those whose gender isn't known are always shown.</p></div>
+      <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!hidden().includes(g)} onchange={e => hide(g, !e.currentTarget.checked)} />{t}</label>{/each}</div></div></div>
     {:else if here === 'account'}<h2>Account</h2>
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { name }); if (app.me) app.me.name = name }, 'Name saved') }}><div class="set1 tall"><div><h3>Name</h3></div><label class="fld"><input aria-label="Name" bind:value={name} required maxlength="60" /></label><button class="do add">Save name</button></div></form><br />
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { password: fresh, old_password: old || null }); old = fresh = ''; if (app.me) app.me.has_password = true }, 'Password saved. Your other devices have to sign in again') }}><div class="set1 tall"><div><h3>{app.me?.has_password ? 'Change password' : 'Choose a password'}</h3></div>

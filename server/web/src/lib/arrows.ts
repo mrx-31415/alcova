@@ -24,7 +24,8 @@ export const television = () => /\bTV\b|AFT[A-Z]|BRAVIA|SMART-?TV|GoogleTV|Web0S
 export function followArrows() {
   addEventListener('keydown', e => {
     const a = document.activeElement as HTMLElement | null
-    if (!isWay(e.key) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || a?.matches('[role=slider],input[type=range],select')) return
+    // A slider keeps left and right; up and down leave it, as on a remote they are the only way out.
+    if (!isWay(e.key) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || a?.matches('select') || (a?.matches('[role=slider],input[type=range]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return
     if (a?.matches('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
     // In the player the keys keep their meaning until one leaves it downwards.
     if (document.querySelector('dialog[open]') || (document.querySelector('.player') && (!a || a === document.body) && e.key !== 'ArrowDown')) return

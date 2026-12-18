@@ -57,7 +57,7 @@
     <Chooser kind="w.shape" name="Shape" items={['Hourglass', 'Pear', 'Top-heavy', 'Straight'].map(x => ({ id: x, name: x }))} />
   </details>
 </section>
-{@render ranged('min', 0, 999)}{@render ranged('year', 1950, 2100)}{@render ranged('stars', 0, 5, 0.5)}
+{@render ranged('min', 0, 999)}{@render ranged('year', 1950, 2100)}{@render ranged('stars', 0, 10, 1)}
 <section><h4>Quality</h4><div class="seg">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>
 <section><label class="tick"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
   <label class="tick"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label></section>

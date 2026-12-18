@@ -5,6 +5,7 @@ mod body;
 mod db;
 mod edit;
 mod log;
+mod performers;
 mod runs;
 mod filters;
 mod icons;

@@ -331,6 +331,8 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>) -> Result<usize> {
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| r.0 == "scene" && only.is_none_or(|o| o.contains(&r.1))) {
             if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; set_source(c, kind, *item, field, before_source.as_deref())?; }
             c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
+            // So its page of results still lists it, as undone.
+            c.execute("INSERT OR IGNORE INTO run_scenes(run_id,scene_id,outcome) VALUES(?1,?2,'filled')", [run, *item])?;
             touched.insert(*item);
         }
         let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='scene'")?.exists([run])?;

@@ -525,6 +525,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/performers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Performers, with how many scenes you can see with each */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything about one performer */
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pictures/{hash}": {
         parameters: {
             query?: never;
@@ -1044,6 +1078,16 @@ export interface components {
         };
         BTreeMap: {
             [key: string]: string;
+        };
+        Body: {
+            /** @example Medium */
+            breasts?: string | null;
+            /** @example Large */
+            butt?: string | null;
+            /** @example Average */
+            height?: string | null;
+            /** @example Hourglass */
+            shape?: string | null;
         };
         /** @enum {string} */
         ByName: "add" | "ask" | "no";
@@ -1650,6 +1694,14 @@ export interface components {
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
         };
+        MyPerson: {
+            favorite: boolean;
+            /**
+             * Format: int64
+             * @example 80
+             */
+            rating?: number | null;
+        };
         Names: {
             performers: components["schemas"]["Ref"][];
             studios: components["schemas"]["Ref"][];
@@ -1744,6 +1796,85 @@ export interface components {
             started_at: number;
             /** Format: int64 */
             took_ms: number;
+        };
+        People: {
+            items: components["schemas"]["PersonCard"][];
+            total: number;
+        };
+        Performer: {
+            /**
+             * Format: int64
+             * @description Now, or when they died
+             */
+            age?: number | null;
+            /** @description Other names */
+            aliases: string[];
+            birthdate?: string | null;
+            /** @description Worked out from height and measurements */
+            body: components["schemas"]["Body"];
+            breast_type?: string | null;
+            /** Format: int64 */
+            bust?: number | null;
+            career_end?: string | null;
+            career_start?: string | null;
+            /** @description Two letters, such as `SE` */
+            country?: string | null;
+            cup?: string | null;
+            death_date?: string | null;
+            details?: string | null;
+            disambiguation?: string | null;
+            ethnicity?: string | null;
+            eye_color?: string | null;
+            gender?: string | null;
+            hair_color?: string | null;
+            /** Format: int64 */
+            height_cm?: number | null;
+            /** Format: int64 */
+            hips?: number | null;
+            /** Format: int64 */
+            id: number;
+            links: string[];
+            /** @description As given */
+            measurements?: string | null;
+            my: components["schemas"]["MyPerson"];
+            name: string;
+            picture?: string | null;
+            piercings?: string | null;
+            /**
+             * Format: int64
+             * @description Scenes with them that you can see
+             */
+            scenes: number;
+            /** @description At StashDB and the others */
+            services: components["schemas"]["Service"][];
+            tags: components["schemas"]["Ref"][];
+            tattoos?: string | null;
+            /** Format: int64 */
+            waist?: number | null;
+            /** Format: int64 */
+            weight_kg?: number | null;
+        };
+        PersonCard: {
+            /**
+             * Format: int64
+             * @description Now, or when they died
+             */
+            age?: number | null;
+            /** @description The other name the words fit, when it wasn't the name */
+            also?: string | null;
+            died: boolean;
+            gender?: string | null;
+            /** Format: int64 */
+            id: number;
+            my: components["schemas"]["MyPerson"];
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description Scenes with them that you can see
+             */
+            scenes: number;
         };
         /** @description Someone or something to put on a scene: one that is here, a new one by name, or one from the match being used. */
         Pick: number | {
@@ -3346,6 +3477,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Candidate"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: {
+                /** @description Words in a name or another name */
+                q?: string;
+                /** @description `scenes` (the default), `name`, `age`, `added` or `rating` */
+                sort?: string;
+                desc?: boolean;
+                /** @description Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */
+                gender?: string;
+                /** @description Only favourites */
+                favorites?: boolean;
+                offset?: number;
+                /** @description 60 if left out, at most 500 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["People"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Performer"];
                 };
             };
             /** @description It didn't work. `code` says why */

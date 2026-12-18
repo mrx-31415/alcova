@@ -15,7 +15,7 @@ describe('a set as a question', () => {
     expect(node(s).all).toEqual([{ field: 'performers', op: 'any', value: [3], children: false }, { field: 'studio', op: 'any', value: [1, 2], children: true }])
   })
   it('includes the last minute, year and half star of a range', () => {
-    const s = make(s => (s.r = { min: ['10', '20'], year: ['2019', '2020'], stars: ['3.5', '4'] }))
+    const s = make(s => (s.r = { min: ['10', '20'], year: ['2019', '2020'], stars: ['7', '9'] }))
     expect(node(s).all).toEqual([['duration', 'gte', 600], ['duration', 'lt', 1260], ['date', 'gte', '2019'], ['date', 'lt', '2021'], ['my.rating', 'gte', 70], ['my.rating', 'lt', 100]].map(([field, op, value]) => ({ field, op, value })))
   })
   it('asks for one performer who fits everything', () => {

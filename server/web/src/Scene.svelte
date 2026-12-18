@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Rating from './Rating.svelte'
   import { api, type Schemas } from './lib/api'
   import { player, type Player } from './lib/player'
   import { play } from './lib/stream'
@@ -14,8 +15,7 @@
   let s = $state<S | null>(null), problem = $state(''), rest = $state<Schemas['Card'][]>([]), now = $state(-1), long = $state(false), view = $state.raw<Player | null>(null)
   let sheet = $state<{ w: number; h: number } | null>(null), row = $state<HTMLElement>()
   const back = () => (history.length > 1 ? history.back() : (location.hash = '#/scenes'))
-  const stars = $derived(s?.my.rating ? Math.round(s.my.rating / 20) : 0)
-
+  
   $effect(() => { load(id) })
   async function load(i: number) {
     s = null; rest = []; problem = ''; sheet = null
@@ -65,7 +65,7 @@
   $effect(() => { const m = row?.children[now] as HTMLElement | undefined; if (m && row) row.scrollTo({ left: m.offsetLeft - row.offsetLeft - row.clientWidth / 2 + m.clientWidth / 2, behavior: 'smooth' }) })
   const frame = (t: number) => { const i = Math.min(80, Math.floor((81 * t) / (s?.duration || 1))); return `background:url(${s?.sprites}) ${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%/900% 900%` }
 
-  async function rate(n: number) { if (!s) return; const r = n === stars ? null : n * 20, old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
+  async function rate(r: number | null) { if (!s) return; const old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
   async function like() { if (!s) return; const on = (s.my.favorite = !s.my.favorite); try { await (on ? api.put(`/me/favorites/scene/${s.id}`) : api.delete(`/me/favorites/scene/${s.id}`)) } catch { s.my.favorite = !on } }
   // Groups of one or two would each take a line, so they share the last one.
   const KINDS: Record<string, string> = { PEOPLE: 'People', SCENE: 'Scene', ACTION: 'Action' }, ORDER = ['People', 'Scene', 'Action', 'Other']
@@ -94,9 +94,9 @@
       <p class="from">{#if s.studio}<button onclick={() => app.only({ kind: 'studio', ...s!.studio! })}>{s.studio.name}</button>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
       <h1>{s.title}</h1>
       <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
-      <div class="rrow"><div class="rate" role="group" aria-label="My rating">{#each [1, 2, 3, 4, 5] as n (n)}<button class:on={n <= stars} aria-label="{n} of 5" aria-pressed={n === stars} onclick={() => rate(n)}>★</button>{/each}<button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
       {#if s.my.resume_at > 0}<button class="do resume" onclick={() => { view?.seek(s!.my.resume_at); s!.my.resume_at = 0 }}>Go on from {time(s.my.resume_at)}</button>{/if}
-      {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/scenes" onclick={e => { e.preventDefault(); app.only({ kind: 'performers', id: p.id, name: p.name }) }}><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
+      {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">
       {#if s.moments_list.length}<section class="marks"><h2>Moments <span class="n">{s.moments_list.length}</span></h2><div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<button class="mk" class:now={i === now} onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic">{#if s.sprites}<span class="cut9" style={frame(m.seconds)}></span>{/if}<span class="len">{time(m.seconds)}</span></span><span class="what">{m.title}</span></button>{/each}</div></section>{/if}

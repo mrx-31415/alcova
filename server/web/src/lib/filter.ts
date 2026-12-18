@@ -9,7 +9,7 @@ export type Part = { text: string; not: boolean; flip?: () => void; drop: () => 
 
 export const none = (): Choice => ({ chips: [], any: {}, r: {}, height: 0, unplayed: false, fav: false })
 export const blank = (sort = 'date'): View => ({ q: '', sort, sets: [none()], cur: 0, seed: 7 })
-export const RANGES: Record<RangeKey, [string, string]> = { min: ['Length', ' min'], year: ['Year', ''], stars: ['My rating', ' stars'], wage: ['Performer’s age', ''], wcm: ['Performer’s height', ' cm'], wcup: ['Performer’s cup', ''], whips: ['Performer’s hips', '″'] }
+export const RANGES: Record<RangeKey, [string, string]> = { min: ['Length', ' min'], year: ['Year', ''], stars: ['My rating', '/10'], wage: ['Performer’s age', ''], wcm: ['Performer’s height', ' cm'], wcup: ['Performer’s cup', ''], whips: ['Performer’s hips', '″'] }
 /** Steps as the server counts them. Sizes that hold the same share one. */
 export const CUPS = ['AA', 'A', 'B', 'C', 'D', 'DD / E', 'DDD / F', 'G', 'H', 'I', 'J', 'K', 'L', 'M']
 export const LACKS: Chip[] = [['studio', 'Studio'], ['performers', 'Performers'], ['tags', 'Tags'], ['date', 'Date'], ['file', 'File']].map(([id, name]) => ({ kind: 'missing', id, name, not: false }))
@@ -52,8 +52,8 @@ export function node(s: Choice, skip?: Kind): Node {
   if (m2) is('duration', 'lt', +m2 * 60 + 60)
   if (y1) is('date', 'gte', y1)
   if (y2) is('date', 'lt', String(+y2 + 1))
-  if (s1) is('my.rating', 'gte', +s1 * 20)
-  if (s2) is('my.rating', 'lt', +s2 * 20 + 20)
+  if (s1) is('my.rating', 'gte', +s1 * 10)
+  if (s2) is('my.rating', 'lt', +s2 * 10 + 10)
   if (s.height) is('height', 'gte', s.height)
   if (s.unplayed) is('my.plays', 'eq', 0)
   if (s.fav) is('my.favorite', 'eq', true)

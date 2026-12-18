@@ -184,6 +184,8 @@ fn allowed(endpoint: &str) -> Result<bool> {
 }
 pub const KNOWN: [(&str, &str); 3] = [("StashDB", "https://stashdb.org/graphql"), ("ThePornDB", "https://theporndb.net/graphql"), ("FansDB", "https://fansdb.cc/graphql")];
 /// Where a person can see a scene at a service: next to its address, the way stash-boxes have it.
+/// A performer's page at a service.
+pub fn person_page(endpoint: &str, id: &str) -> Option<String> { page(endpoint, id).map(|p| p.replacen("/scenes/", "/performers/", 1)) }
 pub fn page(endpoint: &str, id: &str) -> Option<String> {
     let base = endpoint.strip_suffix("graphql")?;
     (base.starts_with("https://") || base.starts_with("http://")).then_some(())?;

@@ -144,3 +144,13 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await expect(page.locator('.library')).toContainText('150 scenes')
   await context.close()
 })
+
+test('who is hidden among performers is one’s own setting, and the list says so', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
+  await page.goto('/#/settings/people'); const women = page.locator('.settings').getByRole('checkbox', { name: 'Women', exact: true }); await women.uncheck()
+  await page.goto('/#/performers'); await expect(page.locator('.phid')).toContainText('Not showing women'); await expect(page.locator('.person')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Show everyone' }).click(); await expect(page.locator('.person')).toHaveCount(6)
+  await page.reload(); await expect(page.locator('.person')).toHaveCount(1)
+  await page.goto('/#/settings/people'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6); await expect(page.locator('.phid')).toHaveCount(0)
+  await context.close()
+})

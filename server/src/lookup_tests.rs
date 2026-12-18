@@ -518,6 +518,12 @@ async fn details_are_found_for_many_scenes() {
     assert_eq!(t.ok("GET", &format!("/runs/{run}?state=undone"), json!(null)).await["scenes"][0]["scene"]["id"], 3);
     assert_eq!(t.ok("GET", "/runs", json!(null)).await[0]["id"], run);
     assert_eq!(t.ask("GET", "/runs/999", json!(null)).await.0, StatusCode::NOT_FOUND);
+    // An edit that was undone stays listed, as undone.
+    t.ok("PATCH", "/scenes/5", json!({"title": "Briefly"})).await;
+    let e = t.n("SELECT max(id) FROM runs");
+    t.ok("POST", &format!("/runs/{e}/undo"), json!({})).await;
+    let r = t.ok("GET", &format!("/runs/{e}"), json!(null)).await;
+    assert_eq!((&r["run"]["undone"], &r["run"]["counts"]["undone"], &r["scenes"][0]["state"]), (&json!(true), &json!(1), &json!("undone")), "{r}");
     // All of it can be undone, and a filter chooses as the list does.
     t.ok("POST", &format!("/runs/{}/undo", f["last"]["run"]), json!({})).await;
     assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='scene' AND item=1"), 0, "no longer linked");
@@ -546,4 +552,38 @@ async fn the_log_can_be_read_and_filtered() {
     let jobs = t.ok("GET", "/jobs", json!(null)).await;
     assert!(jobs["recent"].as_array().unwrap().iter().any(|d| d["kind"] == "lookup" && d["ok"] == true && d["seconds"].is_number()), "{jobs}");
     assert!(texts(&t.ok("GET", "/log?q=127.0.0.1%20findScenesBySceneFingerprints", json!(null)).await).iter().any(|l| l.ends_with(" s")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn performers_are_listed_and_shown() {
+    let t = setup().await;
+    t.sql("UPDATE performers SET birthdate='1990-05-10',height_cm=170,measurements='34C-25-36',bust=34,cup='C',waist=25,hips=36,country='SE',gender='FEMALE' WHERE id=1;
+        UPDATE performers SET gender='FEMALE',death_date='2020-01-01',birthdate='1980-01-01' WHERE id=2;
+        INSERT INTO scene_performers(scene_id,performer_id) VALUES(1,1),(2,1),(3,2),(6,3);
+        INSERT INTO aliases VALUES('performer',1,'Ada B');
+        INSERT INTO links VALUES('performer',1,0,'https://people.example/ada');");
+    t.a.names_changed().unwrap();
+    t.ok("PUT", "/me/ratings/performer/2", json!({"rating": 80})).await;
+    let names = |v: &Value| v["items"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let all = t.ok("GET", "/performers", json!(null)).await;
+    assert_eq!((names(&all), &all["total"], &all["items"][0]["scenes"]), (vec!["Ada Birch".to_string(), "Cleo".into(), "Secret Person".into()], &json!(3), &json!(2)), "most scenes first: {all}");
+    assert_eq!(names(&t.ok("GET", "/performers?sort=rating", json!(null)).await)[0], "Cleo");
+    assert_eq!(names(&t.ok("GET", "/performers?sort=age", json!(null)).await)[0], "Ada Birch", "the youngest first, and unknown ages last");
+    let found = t.ok("GET", "/performers?q=ada%20b", json!(null)).await;
+    assert_eq!((names(&found), &found["items"][0]["also"]), (vec!["Ada Birch".to_string()], &Value::Null));
+    assert_eq!(t.ok("GET", "/performers?gender=male", json!(null)).await["total"], 0);
+    t.ok("PATCH", "/me", json!({"settings": {"hide_genders": ["FEMALE"]}})).await;
+    assert_eq!(names(&t.ok("GET", "/performers", json!(null)).await), vec!["Secret Person".to_string()], "hidden by my settings; no gender is shown");
+    assert_eq!(t.ok("GET", "/performers?gender=all", json!(null)).await["total"], 3);
+    t.ok("PATCH", "/me", json!({"settings": {"hide_genders": null}})).await;
+    assert_eq!(t.ok("GET", "/performers?limit=1&offset=1", json!(null)).await["items"][0]["name"], "Cleo");
+    let p = t.ok("GET", "/performers/1", json!(null)).await;
+    assert_eq!((&p["aliases"], &p["body"]["breasts"], &p["body"]["butt"], &p["body"]["shape"], &p["links"], &p["scenes"]), (&json!(["Ada B"]), &json!("Medium"), &json!("Large"), &json!("Hourglass"), &json!(["https://people.example/ada"]), &json!(2)), "{p}");
+    assert!(p["age"].as_i64().unwrap() >= 36);
+    assert_eq!(t.ok("GET", "/performers/2", json!(null)).await["age"], 40, "at their death");
+    assert_eq!(t.ask("GET", "/performers/99", json!(null)).await.0, StatusCode::NOT_FOUND);
+    // Someone who only sees one library only hears of the people in it.
+    let few = crate::index::Viewer { person: 2, libraries: Some(vec![2]) };
+    let seen: Vec<i64> = t.a.db.read(|c| Ok(t.a.index.performers(c, &few, "").into_iter().map(|p| p.0).collect::<Vec<_>>())).unwrap();
+    assert_eq!(seen, vec![3]);
 }

@@ -469,6 +469,18 @@ impl Index {
         Ok([one("performers"), one("tags"), one("studio")])
     }
     /// The name of one thing, if this person can see it.
+    /// Every performer this person may know of, with how many of their scenes they see, and whether the words fit.
+    /// Someone limited to some libraries only hears of those who are in them.
+    pub fn performers(&self, c: &Connection, who: &Viewer, words: &str) -> Vec<(i64, String, Option<String>, u64, Option<String>)> {
+        let d = self.data();
+        let seen = Ask { d: &d, c, who }.visible();
+        let words = words.trim().to_lowercase();
+        d.names["performers"].iter().filter_map(|n| {
+            let also = if words.is_empty() { None } else { let k = n.said.iter().position(|s| s.contains(&words))?; (k > 0).then(|| n.also[k - 1].clone()) };
+            let scenes = match &who.libraries { None => d.people.get(&n.id).map_or(0, |s| s.len()), Some(_) => Self::uses(&d, &seen, "performers", n.id) };
+            (who.libraries.is_none() || scenes > 0).then(|| (n.id, n.name.clone(), n.picture.clone(), scenes, also))
+        }).collect()
+    }
     pub fn name(&self, c: &Connection, who: &Viewer, kind: &str, id: i64) -> Option<String> {
         let d = self.data();
         let n = d.names.get(kind)?.iter().find(|n| n.id == id)?;

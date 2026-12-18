@@ -38,7 +38,7 @@ test('searching everything finds other names too, and Back closes it', async ({ 
   await expect(page.locator('#find')).toHaveCount(0)
   await find(); await page.locator('#fq').fill('birch')
   await page.locator('#found .fp').getByText('Ada Birch').click()
-  await expect(total(page)).toHaveText('30')
+  await expect(page.locator('.id h1')).toHaveText('Ada Birch'); await expect(page.locator('.hero + .head .n')).toHaveText('30')
   await expect(page.locator('#find')).toHaveCount(0)
 })
 
@@ -62,10 +62,15 @@ test('a scene plays, or says why not; Back returns to the same place', async ({ 
 test('ratings and favourites are kept', async ({ page }, info) => {
   const id = 40 + info.parallelIndex
   await open(page, '/'); await page.goto(`/#/scene/${id}`)
-  const three = page.getByRole('button', { name: '3 of 5' }), heart = page.getByRole('button', { name: 'Favourite' })
-  for (const [b, path] of [[three, 'ratings'], [heart, 'favorites']] as const) if ((await b.getAttribute('aria-pressed')) === 'false') await Promise.all([page.waitForResponse(r => r.url().includes('/me/' + path)), b.click()])
+  const rating = page.getByRole('slider', { name: 'My rating' }), heart = page.getByRole('button', { name: 'Favourite' })
+  // A rating can be typed to a tenth.
+  if ((await rating.inputValue()) !== '73') {
+    await page.locator('.rate .score').click(); const f = page.getByRole('textbox', { name: 'My rating out of 10' }); await f.fill('7.3')
+    await Promise.all([page.waitForResponse(r => r.url().includes('/me/ratings')), f.press('Enter')])
+  }
+  if ((await heart.getAttribute('aria-pressed')) === 'false') await Promise.all([page.waitForResponse(r => r.url().includes('/me/favorites')), heart.click()])
   await page.reload()
-  await expect(three).toHaveAttribute('aria-pressed', 'true'); await expect(heart).toHaveAttribute('aria-pressed', 'true')
+  await expect(rating).toHaveValue('73'); await expect(page.locator('.rate .score')).toHaveText('7.3/10'); await expect(heart).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('a file that is gone is said so', async ({ page }) => {
@@ -207,4 +212,30 @@ test('the changes made are listed, and each run has its own page', async ({ page
   await page.goto('/#/changes'); await expect(page.locator('main h1:visible')).toHaveText('Changes'); await noSideScroll(page)
   const first = page.locator('.chr').first()
   if (await first.count()) { await first.click(); await expect(page.getByRole('group', { name: 'Show' })).toBeVisible(); await noSideScroll(page); await page.getByRole('link', { name: 'All changes' }).click(); await expect(page.locator('main h1:visible')).toHaveText('Changes') }
+})
+
+test('performers are listed, found and rated, and each has a page with their scenes', async ({ page }, info) => {
+  await open(page)
+  await (phone(page) ? page.locator('#dock') : page.locator('#bar')).getByRole('link', { name: 'Performers' }).click()
+  await expect(page.locator('main h1:visible')).toHaveText('Performers'); await expect(page.locator('.person').first()).toBeVisible(); await noSideScroll(page)
+  await page.getByRole('button', { name: 'Name' }).click(); await expect(page.locator('.person .name').first()).toHaveText('Ada Birch')
+  await page.getByRole('searchbox', { name: 'Find a performer' }).fill('cleo'); await expect(page.locator('.person')).toHaveCount(1)
+  await page.locator('.person').click()
+  await expect(page.locator('.id h1')).toHaveText('Cleo Marsh'); await noSideScroll(page)
+  await expect(page.locator('.sizes')).toContainText('36DD'); await expect(page.locator('.sizes')).toContainText('Fake'); await expect(page.locator('.facts').nth(1)).toContainText('Breast typeFake'); await expect(page.locator('.facts').first()).toContainText('Born')
+  await expect(page.locator('.hero ~ .grid .card').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Filter scenes' }).click(); await expect(page.locator('.chip', { hasText: 'Cleo Marsh' }).first()).toBeAttached()
+  // Every kind of client runs at once against the same server, so each rates someone of its own.
+  const id = 1 + info.parallelIndex
+  await page.goto(`/#/performer/${id}`); const name = await page.locator('.id h1').textContent()
+  const rating = page.getByRole('slider', { name: 'My rating' }), heart = page.getByRole('button', { name: 'Favourite' })
+  // Tapping the fourth star gives 8 of 10.
+  if ((await rating.inputValue()) !== '80') {
+    const stars = page.locator('.stars5'), b = (await stars.boundingBox())!, position = { x: b.width * 0.79, y: b.height / 2 }
+    await Promise.all([page.waitForResponse(r => r.url().includes('/me/ratings')), phone(page) ? stars.tap({ position }) : stars.click({ position })])
+  }
+  if ((await heart.getAttribute('aria-pressed')) === 'false') await Promise.all([page.waitForResponse(r => r.url().includes('/me/favorites')), heart.click()])
+  await page.reload(); await expect(rating).toHaveValue('80'); await expect(page.locator('.rate .score')).toHaveText('8/10'); await expect(heart).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/#/performers'); await page.getByRole('searchbox', { name: 'Find a performer' }).fill(''); await page.getByRole('button', { name: /Favourites/ }).click()
+  await expect(page.locator('.person', { hasText: name! }).locator('.stars')).toHaveText('★ 8')
 })
