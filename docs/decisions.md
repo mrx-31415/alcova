@@ -171,3 +171,6 @@ but `alcova-media` free. An AI company uses `Alcova-AI`. Not a trademark check.
 
 The extension still has its old internal id, because a new one would count as a different add-on. Change
 it before signing the first version.
+
+## Settings are a file (2026-12-18)
+The server's settings live in `config.toml` in the data folder, not in the database, so they can be edited while Alcova is stopped, kept in a backup or in git, and read by people. Alcova writes to it when a setting changes there, keeping comments, and uses changes made elsewhere within a few seconds. A file with a mistake is refused and the last good settings stay. Keys stay in `secrets.toml`; libraries, people and whether signing in is asked stay in the database, as they belong with the data.

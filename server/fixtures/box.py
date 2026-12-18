@@ -7,6 +7,7 @@ pic=lambda w,h:[{'url':f'http://127.0.0.1:{port}/picture','width':w,'height':h}]
 def person(i,name,gender='FEMALE'): return {'as':None,'performer':{'id':i,'name':name,'disambiguation':None,'aliases':[],'gender':gender,'merged_ids':[],'urls':[],'images':pic(600,800),'birth_date':'1994-06-01','death_date':None,'ethnicity':'CAUCASIAN','country':'SE','eye_color':'GREEN','hair_color':'RED','height':171,'measurements':{'band_size':32,'cup_size':'B','waist':24,'hip':34},'breast_type':'NATURAL','career_start_year':2016,'career_end_year':None,'tattoos':None,'piercings':None}}
 def scene(i,title,seconds,people,prints=()): return {'id':i,'title':title,'code':None,'details':'A made-up day, written down by a made-up service.','director':None,'duration':seconds,'date':'2023-04-05','production_date':None,'urls':[{'url':f'https://example.com/{i}'}],'images':pic(1600,900),
     'studio':{'id':'st','name':'Paper Kite','aliases':[],'parent':None},'tags':[{'id':'t1','name':'Beach','aliases':[]},{'id':'t2','name':'Kites in the wind','aliases':[]}],'performers':people,'fingerprints':[{'algorithm':a,'hash':h,'duration':seconds} for a,h in prints]}
+PEOPLE=[person('nell','Nell Harrow')['performer'],person('ada','Ada Birch')['performer'],person('dora','Dora Vale')['performer'],person('gus','Gwen Alder')['performer']]
 NAMED=[scene('kites','A Field of Kites',24,[person('gus','Gwen Alder'),person('adele','Adele Birch')]),scene('kites-2','A Field of Kites, part two',900,[])]
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -20,6 +21,8 @@ class H(BaseHTTPRequestHandler):
         elif 'findScenesBySceneFingerprints' in t: a={'data':{'findScenesBySceneFingerprints':[[scene('file-'+p['hash'],'The Morning Ferry',24,[person('nell','Nell Harrow'),person('ada','Ada Birch')],[('OSHASH',p['hash'])]) for p in f if p['algorithm']=='OSHASH' and not p['hash'].startswith('0000')] for f in v['f']]}}
         elif 'queryTags' in t: a={'data':{'queryTags':{'count':0,'tags':[]}}}
         elif 'searchScene' in t: a={'data':{'searchScene':[s for s in NAMED if any(len(w)>4 and w in s['title'].lower() for w in v['t'].lower().split())]}}
+        elif 'findPerformer' in t: a={'data':{'findPerformer':next((x for x in PEOPLE if x['id']==v['i']),None)}}
+        elif 'searchPerformer' in t: a={'data':{'searchPerformer':[x for x in PEOPLE if v['t'].lower() in x['name'].lower()]}}
         elif 's0:findScene' in t: a={'data':{'s'+k[1:]:next((s for s in NAMED if s['id']==i),None) for k,i in v.items()}}
         else: a={'data':{'findScene':next((s for s in NAMED if s['id']==v['i']),None)}}
         self.send(json.dumps(a).encode(),'application/json')

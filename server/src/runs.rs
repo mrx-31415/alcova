@@ -22,7 +22,7 @@ pub struct RunInfo {
     /** Who started it, if a person did */ pub by: Option<String>, pub at: i64, /** All of it was undone */ pub undone: bool, pub counts: Counts,
 }
 #[derive(Serialize, ToSchema, Default)]
-pub struct Counts { pub changed: i64, pub suggested: i64, pub nothing: i64, /** Changed, then undone */ pub undone: i64 }
+pub struct Counts { pub changed: i64, pub suggested: i64, pub nothing: i64, /** Changed, then undone */ pub undone: i64, /** Found, and already as it says */ pub current: i64 }
 #[derive(Serialize, ToSchema)]
 pub struct RunScene {
     pub scene: Card, /** `changed`, `suggested`, `nothing` or `undone` */ pub state: String,
@@ -38,14 +38,18 @@ pub struct FieldChange {
 }
 #[derive(Serialize, ToSchema)]
 pub struct Matched { pub service: String, pub page: Option<String> }
+/// What a run did with one performer.
 #[derive(Serialize, ToSchema)]
-pub struct Report { pub run: RunInfo, /** Of the state asked for, newest scene first */ pub scenes: Vec<RunScene>, /** How many of that state there are */ pub total: usize, /** Performers, studios and tags it made, that are still there */ pub made: Vec<Made> }
+pub struct RunPerson { pub id: i64, pub name: String, /** For `/pictures/{hash}` */ pub picture: Option<String>, /** `changed`, `suggested`, `nothing` or `undone` */ pub state: String, pub changes: Vec<FieldChange>, pub matched: Vec<Matched> }
+#[derive(Serialize, ToSchema)]
+pub struct Report { pub run: RunInfo, /** Of the state asked for, newest scene first */ pub scenes: Vec<RunScene>, /** How many of that state there are */ pub total: usize,
+    /** Performers it looked at, of the state asked for, by name: the same offset and limit page them */ pub people: Vec<RunPerson>, /** How many of those there are */ pub people_total: usize, /** Performers, studios and tags it made, that are still there */ pub made: Vec<Made> }
 #[derive(Serialize, ToSchema)]
 pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        "Find details" => "Found details".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
+        "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -58,14 +62,25 @@ fn states(c: &Connection, run: i64) -> Result<BTreeMap<i64, &'static str>> {
     for s in c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene'")?.query_map([run], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { all.insert(s, "changed"); }
     Ok(all)
 }
-fn info(a: &App, c: &Connection, who: &Who, run: i64) -> Result<Option<(RunInfo, BTreeMap<i64, &'static str>)>> {
+/// Every performer a run listed, with what became of them.
+fn people_states(c: &Connection, run: i64) -> Result<BTreeMap<i64, &'static str>> {
+    let mut all: BTreeMap<i64, &'static str> = BTreeMap::new();
+    for (p, o) in c.prepare_cached("SELECT performer_id,outcome FROM run_people WHERE run_id=?1")?.query_map([run], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? {
+        all.insert(p, match o.as_str() { "filled" => "undone", "current" => "current", "suggested" => "suggested", _ => "nothing" });
+    }
+    for p in c.prepare_cached("SELECT DISTINCT c.item FROM changes c JOIN run_people r ON r.run_id=c.run_id AND r.performer_id=c.item WHERE c.run_id=?1 AND c.kind='performer' AND c.field<>'made'")?.query_map([run], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { all.insert(p, "changed"); }
+    Ok(all)
+}
+type States = BTreeMap<i64, &'static str>;
+fn info(a: &App, c: &Connection, who: &Who, run: i64) -> Result<Option<(RunInfo, States, States)>> {
     let Some((what, by, at, undone)): Option<(String, Option<String>, i64, Option<i64>)> = rusqlite::OptionalExtension::optional(c.query_row("SELECT r.what,p.name,r.at,r.undone_at FROM runs r LEFT JOIN people p ON p.id=r.person_id WHERE r.id=?1", [run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))))? else { return Ok(None) };
     let all = states(c, run)?;
-    // A run with a scene someone can't see isn't theirs to look at.
-    if all.is_empty() || !all.keys().all(|s| a.index.can_see(&who.viewer, *s)) { return Ok(None); }
+    let people = people_states(c, run)?;
+    // A run with a scene or performer someone can't see isn't theirs to look at.
+    if (all.is_empty() && people.is_empty()) || !all.keys().all(|s| a.index.can_see(&who.viewer, *s)) || !people.keys().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some()) { return Ok(None); }
     let mut n = Counts::default();
-    for s in all.values() { match *s { "changed" => n.changed += 1, "suggested" => n.suggested += 1, "nothing" => n.nothing += 1, _ => n.undone += 1 } }
-    Ok(Some((RunInfo { id: run, name: name_of(&what), what, by, at, undone: undone.is_some(), counts: n }, all)))
+    for s in all.values().chain(people.values()) { match *s { "changed" => n.changed += 1, "suggested" => n.suggested += 1, "nothing" => n.nothing += 1, "current" => n.current += 1, _ => n.undone += 1 } }
+    Ok(Some((RunInfo { id: run, name: name_of(&what), what, by, at, undone: undone.is_some(), counts: n }, all, people)))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -78,39 +93,49 @@ async fn runs(State(a): S, who: Who, Query(q): Query<Some50>) -> R<Json<Vec<RunI
     blocking(move || a.db.read(|c| {
         let ids: Vec<i64> = c.prepare_cached("SELECT id FROM runs ORDER BY id DESC LIMIT 500")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let mut all = vec![];
-        for i in ids { if let Some((r, _)) = info(&a, c, &who, i)? { all.push(r); if all.len() >= q.limit.unwrap_or(50).min(200) { break; } } }
+        for i in ids { if let Some((r, ..)) = info(&a, c, &who, i)? { all.push(r); if all.len() >= q.limit.unwrap_or(50).min(200) { break; } } }
         Ok(Json(all))
     })).await
 }
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-struct Part { /** Only scenes in this state: `changed`, `suggested`, `nothing` or `undone` */ #[serde(default)] state: Option<String>, #[serde(default)] offset: usize, /** 60 if left out */ #[serde(default)] limit: Option<usize> }
+struct Part { /** Only scenes and performers in this state: `changed`, `suggested`, `nothing`, `undone` or `current` */ #[serde(default)] state: Option<String>, #[serde(default)] offset: usize, /** 60 if left out */ #[serde(default)] limit: Option<usize> }
 /// What one run did, scene by scene
 #[utoipa::path(get, path = "/runs/{id}", tag = "New scenes", params(("id" = i64, Path), Part), responses((status = 200, body = Report)))]
 async fn run(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Part>) -> R<Json<Report>> {
     who.must_edit()?;
     blocking(move || a.db.read(|c| {
-        let (info, all) = found(info(&a, c, &who, id)?)?;
+        let (info, all, people) = found(info(&a, c, &who, id)?)?;
         let chosen: Vec<i64> = all.iter().rev().filter(|(_, s)| q.state.as_deref().is_none_or(|w| w == **s)).map(|x| *x.0).collect();
         let page: Vec<i64> = chosen.iter().skip(q.offset).take(q.limit.unwrap_or(60).min(200)).copied().collect();
         let cards = scenes::cards(&a, c, &who, &page)?;
         let mut out = vec![];
         for card in cards {
-            let (changes, matched) = changes(&a, c, &who, id, card.id)?;
+            let (changes, matched) = changes(&a, c, &who, id, "scene", card.id)?;
             out.push(RunScene { state: all[&card.id].into(), changes, matched, scene: card });
         }
         let made = c.prepare_cached("SELECT kind,item FROM changes WHERE run_id=?1 AND field='made'")?.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
             .into_iter().filter_map(|(k, i)| { let list = match k.as_str() { "performer" => "performers", "studio" => "studio", _ => "tags" }; Some(Made { name: a.index.name(c, &who.viewer, list, i)?, kind: k, id: i }) }).collect();
-        Ok(Json(Report { run: info, total: chosen.len(), scenes: out, made }))
+        let mut them: Vec<(i64, String, Option<String>)> = people.iter().filter(|(_, s)| q.state.as_deref().is_none_or(|w| w == **s))
+            .filter_map(|(p, _)| c.query_row("SELECT name,picture FROM performers WHERE id=?1", [p], |r| Ok((*p, r.get(0)?, r.get(1)?))).ok()).collect();
+        them.sort_by_key(|x| x.1.to_lowercase());
+        let people_total = them.len();
+        let mut listed = vec![];
+        for (p, name, picture) in them.into_iter().skip(q.offset).take(q.limit.unwrap_or(60).min(200)) {
+            let (changes, matched) = changes(&a, c, &who, id, "performer", p)?;
+            listed.push(RunPerson { state: people[&p].into(), id: p, name, picture, changes, matched });
+        }
+        Ok(Json(Report { run: info, total: chosen.len(), scenes: out, made, people: listed, people_total }))
     })).await
 }
 
 /// A scene's changes in a run, as people read them.
-fn changes(a: &App, c: &Connection, who: &Who, run: i64, scene: i64) -> Result<(Vec<FieldChange>, Vec<Matched>)> {
-    let rows: Vec<(String, String, String)> = c.prepare_cached("SELECT field,coalesce(before,'null'),coalesce(after,'null') FROM changes WHERE run_id=?1 AND kind='scene' AND item=?2")?
-        .query_map(params![run, scene], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
-    const ORDER: [&str; 12] = ["title", "date", "production_date", "studio_id", "performers", "tags", "details", "code", "director", "cover", "links", "organized"];
+fn changes(a: &App, c: &Connection, who: &Who, run: i64, kind: &str, scene: i64) -> Result<(Vec<FieldChange>, Vec<Matched>)> {
+    let rows: Vec<(String, String, String)> = c.prepare_cached("SELECT field,coalesce(before,'null'),coalesce(after,'null') FROM changes WHERE run_id=?1 AND kind=?3 AND item=?2 AND field<>'made'")?
+        .query_map(params![run, scene, kind], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    const ORDER: [&str; 34] = ["title", "date", "production_date", "studio_id", "performers", "picture", "name", "disambiguation", "aliases", "gender", "birthdate", "death_date", "country", "ethnicity", "career_start", "career_end",
+        "hair_color", "eye_color", "height_cm", "weight_kg", "measurements", "breast_type", "tattoos", "piercings", "tags", "details", "code", "director", "cover", "links", "organized", "favorite", "rating", "services"];
     let mut out = vec![];
     let mut matched = vec![];
     let mut rows = rows;
@@ -121,12 +146,12 @@ fn changes(a: &App, c: &Connection, who: &Who, run: i64, scene: i64) -> Result<(
             let had: Vec<String> = b.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
             for s in f.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !had.iter().any(|h| h == s)) {
                 let (endpoint, id) = s.split_once(' ').unwrap_or((s, ""));
-                matched.push(Matched { service: services::name(endpoint), page: services::page(endpoint, id) });
+                matched.push(Matched { service: services::name(endpoint), page: if kind == "performer" { services::person_page(endpoint, id) } else { services::page(endpoint, id) } });
             }
             continue;
         }
-        let now = lookup::get(c, "scene", scene, &field)?;
-        let from = if now == f { lookup::source(c, "scene", scene, &field)?.filter(|s| s.contains("://")).map(|s| services::name(&s)) } else { None };
+        let now = lookup::get(c, kind, scene, &field)?;
+        let from = if now == f { lookup::source(c, kind, scene, &field)?.filter(|s| s.contains("://")).map(|s| services::name(&s)) } else { None };
         let names = |v: &Value| -> Vec<String> {
             let list = match field.as_str() { "performers" => Some("performers"), "tags" => Some("tags"), "studio_id" => Some("studio"), _ => None };
             let each = |x: &Value| match (list, x) { (Some(l), Value::Number(n)) => n.as_i64().and_then(|i| a.index.name(c, &who.viewer, l, i)), (_, Value::String(s)) => Some(s.clone()), (_, Value::Null) => None, (_, Value::Bool(b)) => Some(if *b { "Yes" } else { "No" }.into()), (_, x) => Some(x.to_string()) };

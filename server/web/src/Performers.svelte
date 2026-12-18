@@ -1,47 +1,75 @@
 <script lang="ts">
-  import { GENDERS, hidden } from './lib/people'
+  import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
+  import { body, keep, people, picked, SORTS } from './lib/people.svelte'
+  import { app } from './lib/state.svelte'
+  import FindPeople from './FindPeople.svelte'
+  import Icon from './Icon.svelte'
+  import { close, closed } from './lib/seen'
   import Photo from './Photo.svelte'
-  /** Everyone in the library, as cards with their photo, most scenes first. */
-  const SORTS: [string, string][] = [['scenes', 'Most scenes'], ['name', 'Name'], ['rating', 'Rating'], ['age', 'Youngest'], ['added', 'Newest']]
-  const KEPT = 'alcova.people'
-  const was = (() => { try { return JSON.parse(sessionStorage[KEPT] ?? '{}') } catch { return {} } })()
-  let q = $state<string>(was.q ?? ''), sort = $state<string>(was.sort ?? 'scenes'), loved = $state<boolean>(was.loved ?? false)
-  let items = $state<Schemas['PersonCard'][] | null>(null), total = $state(0), wrong = $state(''), busy = false, end = $state<HTMLElement>()
-  let everyone = $state(false)
-  const off = $derived(hidden())
-  const ask = () => `/performers?sort=${sort}${everyone ? '&gender=all' : ''}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}${loved ? '&favorites=true' : ''}`
+  /** Everyone in the library, as cards with their photo. The choices are in the filter panel beside it. */
+  let { total = $bindable(null) }: { total?: number | null } = $props()
+  let items = $state<Schemas['PersonCard'][] | null>(null), wrong = $state(''), busy = false, end = $state<HTMLElement>()
   let turn = 0
   async function read() {
     const me = ++turn
-    sessionStorage[KEPT] = JSON.stringify({ q, sort, loved })
-    try { const r = await api.get<Schemas['People']>(ask() + '&limit=60'); if (me === turn) { items = r.items; total = r.total; wrong = '' } } catch (e) { wrong = (e as Error).message }
+    keep()
+    try { const r = await api.post<Schemas['People']>('/performers/query', { ...body(), limit: 60 }); if (me === turn) { items = r.items; total = r.total; wrong = '' } } catch (e) { wrong = (e as Error).message }
   }
   let wait: ReturnType<typeof setTimeout>
-  $effect(() => { void sort; void loved; void everyone; void off.length; read() })
+  $effect(() => { void people.sort; void people.loved; void people.who; void people.f; read() })
   const type = () => { clearTimeout(wait); wait = setTimeout(read, 200) }
   async function more() {
-    if (busy || !items || items.length >= total) return
+    if (busy || !items || items.length >= (total ?? 0)) return
     busy = true; const me = turn
-    try { const r = await api.get<Schemas['People']>(ask() + `&offset=${items.length}&limit=60`); if (me === turn) items = [...items, ...r.items] } finally { busy = false }
+    try { const r = await api.post<Schemas['People']>('/performers/query', { ...body(), offset: items.length, limit: 60 }); if (me === turn) items = [...items, ...r.items] } finally { busy = false }
   }
   $effect(() => {
     if (!end) return
     const o = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, { rootMargin: '1200px' })
     o.observe(end); return () => o.disconnect()
   })
+  // Choosing several, and finding their details together, as for scenes.
+  let choosing = $state(false), chosen = $state<number[]>([]), whole = $state(false), finding = $state(false)
+  let shut = $state(false), run = $state<Schemas['PeopleFindState'] | null>(null), said = $state('')
+  $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
+  function stop() { choosing = false; chosen = []; whole = false }
+  function pick(e: MouseEvent) {
+    if (!choosing) return
+    const c = (e.target as HTMLElement).closest<HTMLElement>('.person[data-id]')
+    if (!c) return
+    e.preventDefault(); e.stopPropagation()
+    const id = +c.dataset.id!
+    if (whole) { whole = false; chosen = [] }
+    chosen = chosen.includes(id) ? chosen.filter(i => i !== id) : [...chosen, id]
+  }
+  const many = $derived(whole ? (total ?? 0) : chosen.length)
+  const ask = $derived(whole ? { query: body() } : { performers: chosen })
+  async function refresh() { if (!app.me?.can_edit) return; try { const was = run?.last?.run; run = await api.get<Schemas['PeopleFindState']>('/performers/find-details'); if (run?.last?.run !== was) shut = false } catch { /* shown again with the next change */ } }
+  $effect(() => { void app.work; untrack(refresh) })
+  $effect(() => { if (!run?.now) return; const t = setInterval(refresh, 1500); return () => clearInterval(t) })
+  // What it filled in shows as it comes.
+  let shown: string | null = null
+  $effect(() => { const k = `${run?.now?.filled}/${run?.last?.run}/${run?.last?.filled}`; if (shown !== null && k !== shown) untrack(read); shown = k })
+  async function undoFind(id: number) { await api.post(`/runs/${id}/undo`, {}); said = ''; await refresh(); read() }
+  async function stopFind() { await api.delete('/performers/find-details'); await refresh() }
   const sub = (p: Schemas['PersonCard']) => [p.age != null && (p.died ? `died at ${p.age}` : String(p.age)), `${num(p.scenes)} ${p.scenes === 1 ? 'scene' : 'scenes'}`].filter(Boolean).join(' · ')
 </script>
-<div class="head"><h1>Performers</h1>{#if items}<span class="n">{num(total)}</span>{/if}</div>
-<div class="pbar">
-  <input type="search" class="pq" placeholder="Find a performer" aria-label="Find a performer" autocomplete="off" bind:value={q} oninput={type} />
-  <div class="seg" role="group" aria-label="Order">{#each SORTS as [k, t] (k)}<button aria-pressed={sort === k} onclick={() => (sort = k)}>{t}</button>{/each}</div>
-  <button class="do" aria-pressed={loved} onclick={() => (loved = !loved)}>{loved ? '♥' : '♡'} Favourites</button>
+<div class="head"><h1>Performers {#if items}<span class="n">{num(total ?? 0)}</span>{/if}</h1>
+  {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
+  <label class="sel"><span>Sort</span><Icon name="sort" /><select value={people.sort} onchange={e => { people.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
 </div>
-{#if off.length}<p class="hint2 phid">{everyone ? 'Showing everyone.' : `Not showing ${GENDERS.filter(([g]) => off.includes(g)).map(([, t]) => t.toLowerCase()).join(', ')}.`} <button class="linkish" onclick={() => (everyone = !everyone)}>{everyone ? 'Hide them again' : 'Show everyone'}</button> · <a href="#/settings/people">Change</a></p>{/if}
+{#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
+{:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.performers)} ${run.last.performers === 1 ? 'performer' : 'performers'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{:else if said}<div class="strip" role="status"><span>{said}</span></div>{/if}
+<div class="pbar"><input type="search" class="pq" placeholder="Find a performer" aria-label="Find a performer" autocomplete="off" bind:value={people.q} oninput={type} /></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if items}
-  <div class="people">{#each items as p (p.id)}<a class="person" data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="(max-width:760px) 46vw, 220px" /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}<p class="end">{q || loved ? 'Nobody fits.' : 'No performers yet.'}</p>{/each}</div>
-  <div class="end" bind:this={end}>{items.length < total ? '' : ''}</div>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="people" onclickcapture={pick}>{#each items as p (p.id)}<a class="person" class:picked1={choosing && (whole || chosen.includes(p.id))} data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="(max-width:760px) 46vw, 220px" /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}<p class="end">{people.q || picked() ? 'Nobody fits.' : 'No performers yet.'}</p>{/each}</div>
+  <div class="end" bind:this={end}></div>
 {/if}
+{#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the performers you want'}</b>
+  <div>{#if !whole && (total ?? 0) > chosen.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button>{/if}{#if many}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>
+  <button class="ex" aria-label="Stop selecting" onclick={stop}><Icon name="close" /></button></div>{/if}
+{#if finding}<FindPeople n={many} {ask} close={() => (finding = false)} started={n => { finding = false; stop(); said = n ? '' : 'None of these can be looked up'; refresh() }} />{/if}

@@ -14,7 +14,7 @@ h1,h2,h3,h4,p,ul,dl,dd{margin:0;padding:0}ul{list-style:none}a{color:inherit;tex
 .pages{display:flex;gap:4px}.pages a{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:20px;color:var(--dim);font-weight:550}.pages svg{display:none}.pages a:hover{color:var(--ink)}.pages a[aria-current]{color:var(--ink);background:var(--up)}
 .search{margin-left:auto;display:flex;align-items:center;gap:8px;width:min(340px,34vw);height:40px;padding:0 14px;border-radius:20px;background:var(--up);color:var(--dim)}.search svg{width:18px;height:18px}.search input{flex:1;background:none;border:0;outline:0;color:var(--ink)}.search:focus-within{outline:2px solid var(--accent)}
 .icon{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:20px;background:var(--up);font-weight:550}#count{background:var(--accent);color:var(--on);border-radius:10px;min-width:20px;padding:0 6px;text-align:center;font-size:13px;line-height:20px;font-weight:700}
-[data-page=performer] #filter,[data-page=performer] #dfilter{display:none}
+
 #dock{display:none}
 
 /* Pages */
@@ -66,7 +66,7 @@ main{flex:1;padding:8px 24px 120px}.head{display:flex;align-items:center;gap:14p
 #all{margin-left:auto;background:none;color:var(--dim)}#all:hover{color:var(--ink)}#all+.search{margin-left:0}@media(max-width:1000px){#all span{display:none}}
 
 /* One scene */
-:is([data-page=scene],[data-page=tags],[data-page=settings],[data-page=new]) :is(#filter,#dfilter){display:none}
+
 .scene{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0 28px;margin-top:8px}.stage{grid-area:1/1}.facts2{grid-area:1/2/3/3}.under{grid-area:2/1}.scene h1{font-stretch:var(--tight);font-weight:800;font-size:38px;line-height:1.02;margin:4px 0 8px;overflow-wrap:anywhere}.scene h2{font-stretch:var(--tight);font-weight:800;font-size:25px;margin-bottom:12px}.scene h2 .n{font-size:15px}.under section{padding-top:30px}
 .facts2 .from{font-size:15px}.facts2 .quick{margin:0;font-size:15px;color:var(--dim)}.rate{display:flex;align-items:center;margin:10px 0 18px -6px}.rate button{width:38px;height:44px;text-align:center;font-size:27px;line-height:1;color:var(--up)}.rate button.on{color:var(--accent)}.rate button:hover{color:var(--ink)}.rate small{margin-left:8px;color:var(--dim)}
 .cast{display:grid;gap:2px;margin:0 -8px}.cast .photo{width:66px;height:88px}.cast .fp{font-size:17px}.cast small{display:block;color:var(--dim);font-size:14px;font-weight:450}

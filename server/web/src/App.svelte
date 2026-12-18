@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PeoplePanel from './PeoplePanel.svelte'
+  import { picked } from './lib/people.svelte'
   import Performer from './Performer.svelte'
   import Performers from './Performers.svelte'
   import Changes from './Changes.svelte'
@@ -15,10 +17,14 @@
   import Settings from './Settings.svelte'
   const root = document.documentElement
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
-  const n = $derived(chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
+  // The filters of the list shown; elsewhere the scenes' own, which Filter opens.
+  const listed = $derived(app.page === 'performers' ? 'performers' : 'scenes')
+  const n = $derived(listed === 'performers' ? picked() : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
+  let peopleTotal = $state<number | null>(null)
+  function filter() { if (app.page === 'scenes' || app.page === 'performers') app.panel = !app.panel; else { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/scenes' } }
   app.enter()
   history.scrollRestoration = 'manual'
-  $effect(() => { root.dataset.page = app.page; root.classList.toggle('open', app.panel && app.page === 'scenes') })
+  $effect(() => { root.dataset.page = app.page; root.classList.toggle('open', app.panel && (app.page === 'scenes' || app.page === 'performers')) })
   $effect(() => { q = app.view.q })
   const type = () => { clearTimeout(wait); wait = window.setTimeout(() => { if (app.page === 'scenes') { app.view.q = q.trim(); app.changed() } else app.words(q.trim()) }, 160) }
   const sfw = () => device.set('sfw', !device.sfw)
@@ -48,13 +54,13 @@
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
     <label class="search"><Icon name="search" /><input id="q" type="search" placeholder="Search scenes" aria-label="Search scenes" autocomplete="off" bind:value={q} oninput={type} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
-    {#if app.page === 'scenes'}<button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={() => (app.panel = !app.panel)}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>{/if}
+    <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
-    <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes'}><Panel {total} /></aside>
+    <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes' && app.page !== 'performers'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else}<Panel {total} />{/if}</aside>
     <main id="main">
       <div use:list hidden={app.page !== 'scenes'}><Scenes bind:total /></div>
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performers'}<Performers />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performers'}<Performers bind:total={peopleTotal} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -63,7 +69,7 @@
     <a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" />Scenes</a>
     <a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" />Performers</a>
     <button onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
-    {#if app.page === 'scenes'}<button id="dfilter" onclick={() => (app.panel = !app.panel)}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>{/if}
+    <button id="dfilter" onclick={filter}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>
     <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
   </nav>
   {#if app.finding}<Find />{/if}

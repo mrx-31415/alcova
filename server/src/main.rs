@@ -1,11 +1,13 @@
 mod admin;
 mod api;
 mod auth;
+mod config;
 mod body;
 mod db;
 mod edit;
 mod log;
 mod performers;
+mod people_find;
 mod runs;
 mod filters;
 mod icons;

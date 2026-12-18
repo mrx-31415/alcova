@@ -82,3 +82,6 @@ class Shown {
   }
 }
 export const app = new Shown()
+
+// A change to this file while the page is open would leave screens holding the old state: the page starts again instead.
+if (import.meta.hot) import.meta.hot.accept(() => location.reload())

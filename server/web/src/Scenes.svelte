@@ -6,6 +6,7 @@
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
+  import { close, closed } from './lib/seen'
   import FindMany from './FindMany.svelte'
   import SceneCard from './SceneCard.svelte'
   let { total = $bindable() }: { total: number | null } = $props()
@@ -62,7 +63,7 @@
   $effect(() => { const p = app.page, id = app.path[1]; untrack(() => { if (p === 'scene') was = id; else if (was) { const i = was; was = ''; api.get<Schemas['Scene']>('/scenes/' + i).then(s => { items = items.map(x => (x.id === s.id ? { ...x, my: s.my } : x)) }).catch(() => {}) } }) })
   // Choosing several, and finding their details together.
   let choosing = $state(false), picked = $state<number[]>([]), whole = $state(false), finding = $state(false)
-  let run = $state<Schemas['FindState'] | null>(null), said = $state('')
+  let shut = $state(false), run = $state<Schemas['FindState'] | null>(null), said = $state('')
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
   $effect(() => { if (app.page !== 'scenes') untrack(stop) })
   function stop() { choosing = false; picked = []; whole = false }
@@ -78,7 +79,7 @@
   $effect(() => { for (const c of document.querySelectorAll<HTMLElement>('main .card[data-id]')) c.classList.toggle('picked1', choosing && (whole || picked.includes(+c.dataset.id!))) ; void items })
   const many = $derived(whole ? (total ?? 0) : picked.length)
   const ask = $derived(whole ? (() => { const q = JSON.parse(asked || '{}'); return { filter: q.filter, q: q.q ?? '' } })() : { scenes: picked })
-  async function refresh() { if (!app.me?.can_edit) return; try { run = await api.get<Schemas['FindState']>('/scenes/find-details') } catch { /* shown again with the next change */ } }
+  async function refresh() { if (!app.me?.can_edit) return; try { const was = run?.last?.run; run = await api.get<Schemas['FindState']>('/scenes/find-details'); if (run?.last?.run !== was) shut = false } catch { /* shown again with the next change */ } }
   $effect(() => { void app.work; untrack(refresh) })
   $effect(() => { if (!run?.now) return; const t = setInterval(refresh, 1500); return () => clearInterval(t) })
   async function undoFind(id: number) { await api.post(`/runs/${id}/undo`, {}); said = ''; await refresh(); first(asked) }
@@ -91,7 +92,7 @@
   <label class="sel"><span>Sort</span><Icon name="sort" /><select value={app.view.sort} onchange={e => { app.view.sort = e.currentTarget.value; if (app.view.sort === 'random') app.view.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
 </div>
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
-{:else if run?.last}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}</div>{/if}
+{:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}
 <div class="box">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="grid" onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}</div>

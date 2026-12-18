@@ -217,8 +217,8 @@ test('the changes made are listed, and each run has its own page', async ({ page
 test('performers are listed, found and rated, and each has a page with their scenes', async ({ page }, info) => {
   await open(page)
   await (phone(page) ? page.locator('#dock') : page.locator('#bar')).getByRole('link', { name: 'Performers' }).click()
-  await expect(page.locator('main h1:visible')).toHaveText('Performers'); await expect(page.locator('.person').first()).toBeVisible(); await noSideScroll(page)
-  await page.getByRole('button', { name: 'Name' }).click(); await expect(page.locator('.person .name').first()).toHaveText('Ada Birch')
+  await expect(page.locator('main h1:visible')).toHaveText(/^Performers/); await expect(page.locator('.person').first()).toBeVisible(); await noSideScroll(page)
+  await page.locator('.head .sel select:visible').selectOption('name'); await expect(page.locator('.person .name').first()).toHaveText('Ada Birch')
   await page.getByRole('searchbox', { name: 'Find a performer' }).fill('cleo'); await expect(page.locator('.person')).toHaveCount(1)
   await page.locator('.person').click()
   await expect(page.locator('.id h1')).toHaveText('Cleo Marsh'); await noSideScroll(page)
@@ -236,6 +236,24 @@ test('performers are listed, found and rated, and each has a page with their sce
   }
   if ((await heart.getAttribute('aria-pressed')) === 'false') await Promise.all([page.waitForResponse(r => r.url().includes('/me/favorites')), heart.click()])
   await page.reload(); await expect(rating).toHaveValue('80'); await expect(page.locator('.rate .score')).toHaveText('8/10'); await expect(heart).toHaveAttribute('aria-pressed', 'true')
-  await page.goto('/#/performers'); await page.getByRole('searchbox', { name: 'Find a performer' }).fill(''); await page.getByRole('button', { name: /Favourites/ }).click()
+  await page.goto('/#/performers'); await page.getByRole('searchbox', { name: 'Find a performer' }).fill(''); await filters(page); await page.locator('#side').getByRole('checkbox', { name: 'Only favourites' }).check(); await closeFilters(page)
   await expect(page.locator('.person', { hasText: name! }).locator('.stars')).toHaveText('★ 8')
+})
+
+test('Filter is in the same place on every page, and opens the filters of what is listed', async ({ page }) => {
+  await page.goto('/#/performer/3'); await expect(page.locator('.id h1')).toBeVisible()
+  const button = () => page.locator(phone(page) ? '#dfilter' : '#filter')
+  if (page.viewportSize()!.width < 1080 || phone(page)) { await button().click(); await expect(page).toHaveURL(/#\/scenes$/); await expect(page.locator('#side h2')).toBeInViewport() }
+  await page.goto('/#/performers'); await filters(page); await expect(page.locator('#side')).toContainText('Only favourites'); await closeFilters(page)
+})
+
+test('performers are filtered by anything about them', async ({ page }) => {
+  await page.goto('/#/performers'); await expect(page.locator('.person').first()).toBeVisible()
+  await filters(page); const side = page.locator('#side')
+  await side.locator('summary', { hasText: 'Looks' }).click(); await side.getByLabel('Height, cm from').fill('175'); await side.getByLabel('Height, cm from').press('Enter')
+  await expect(page.locator('.person')).toHaveCount(2)
+  await side.locator('summary', { hasText: 'Body' }).click(); await side.getByRole('group', { name: 'Breasts', exact: true }).getByRole('button', { name: 'Fake' }).click()
+  await expect(page.locator('.person .name')).toHaveText(['Cleo Marsh'])
+  await side.getByRole('button', { name: 'Clear' }).click(); await expect(page.locator('.person')).toHaveCount(6)
+  await noSideScroll(page); await closeFilters(page)
 })

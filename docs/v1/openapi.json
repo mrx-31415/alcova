@@ -10,6 +10,104 @@
     "version": "0.2.0"
   },
   "paths": {
+    "/api/v1/config": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "The settings file, `config.toml`, as it is",
+        "operationId": "show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigFile"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "A new settings file, as text. It is read first: one with a mistake is refused, and says where. The settings are used at once",
+        "operationId": "replace",
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigFile"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config/file": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "The settings file, to keep",
+        "operationId": "download",
+        "responses": {
+          "200": {
+            "content": {
+              "application/toml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -1484,7 +1582,7 @@
           {
             "name": "gender",
             "in": "query",
-            "description": "Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone",
+            "description": "Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone",
             "required": false,
             "schema": {
               "type": "string"
@@ -1519,6 +1617,166 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/People"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/facets": {
+      "get": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "The values performers have, with how many have each, most first: to choose from in a filter",
+        "operationId": "facets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleFacets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/find-details": {
+      "get": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "How finding details for many performers goes",
+        "operationId": "state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleFindState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Finds details for many performers in the background, as one run that can be undone. Only certain matches are used:\nthe entry they are linked to, or the only one with their name",
+        "operationId": "start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindPeople"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HowManyPeople"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Stops finding details for performers after the one being asked about now. What was filled in stays, and can be undone",
+        "operationId": "stop",
+        "responses": {
+          "204": {
+            "description": "It stops in a moment"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/query": {
+      "post": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Performers that fit everything asked, with how many scenes you can see with each",
+        "operationId": "query",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleQuery"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1615,6 +1873,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PerformerEdited"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/performers/{id}/look-up": {
+      "post": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "Asks every database with a key about a performer: by the id they have there, or else by their name or the words given.\nNothing changes until it is saved with `match`",
+        "operationId": "look_up",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonMatch"
+                  }
                 }
               }
             }
@@ -1802,7 +2114,7 @@
           {
             "name": "state",
             "in": "query",
-            "description": "Only scenes in this state: `changed`, `suggested`, `nothing` or `undone`",
+            "description": "Only scenes and performers in this state: `changed`, `suggested`, `nothing`, `undone` or `current`",
             "required": false,
             "schema": {
               "type": "string"
@@ -3295,6 +3607,27 @@
           "type": "string"
         }
       },
+      "Between": {
+        "type": "object",
+        "description": "From and to, both included. Either can be left out.",
+        "properties": {
+          "from": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "to": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
       "Body": {
         "type": "object",
         "properties": {
@@ -3670,6 +4003,35 @@
         },
         "additionalProperties": false
       },
+      "ConfigFile": {
+        "type": "object",
+        "required": [
+          "text",
+          "path",
+          "restart"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where it is"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is wrong with it, while the settings from before are used"
+          },
+          "restart": {
+            "type": "boolean",
+            "description": "It says something that is only read at start, and differs from what is used now"
+          },
+          "text": {
+            "type": "string",
+            "description": "The file as it is"
+          }
+        }
+      },
       "Counted": {
         "type": "object",
         "required": [
@@ -3688,12 +4050,18 @@
           "changed",
           "suggested",
           "nothing",
-          "undone"
+          "undone",
+          "current"
         ],
         "properties": {
           "changed": {
             "type": "integer",
             "format": "int64"
+          },
+          "current": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Found, and already as it says"
           },
           "nothing": {
             "type": "integer",
@@ -4030,6 +4398,49 @@
           }
         }
       },
+      "FindPeople": {
+        "type": "object",
+        "properties": {
+          "performers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "These performers. Or leave it out and give `query`, as for `/performers/query`, for all it lists"
+          },
+          "query": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeopleQuery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "want": {
+            "$ref": "#/components/schemas/WantPeople"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "performers": [
+            1,
+            2
+          ],
+          "want": {
+            "fields": [
+              "about",
+              "looks",
+              "photo"
+            ]
+          }
+        }
+      },
       "FindState": {
         "type": "object",
         "properties": {
@@ -4276,6 +4687,19 @@
           }
         }
       },
+      "HowManyPeople": {
+        "type": "object",
+        "required": [
+          "performers"
+        ],
+        "properties": {
+          "performers": {
+            "type": "integer",
+            "description": "Performers that will be asked about",
+            "minimum": 0
+          }
+        }
+      },
       "Ids": {
         "type": "object",
         "properties": {
@@ -4513,6 +4937,35 @@
             "type": "integer",
             "format": "int64",
             "description": "Asked about"
+          }
+        }
+      },
+      "LastPeople": {
+        "type": "object",
+        "required": [
+          "run",
+          "performers",
+          "filled",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "filled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, filled in and not undone"
+          },
+          "performers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Asked about"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -5321,6 +5774,403 @@
           }
         }
       },
+      "PeopleFacets": {
+        "type": "object",
+        "required": [
+          "hair",
+          "eyes",
+          "ethnicity",
+          "country",
+          "tags"
+        ],
+        "properties": {
+          "country": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Value1"
+            },
+            "description": "Two letters, such as `SE`"
+          },
+          "ethnicity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Value1"
+            }
+          },
+          "eyes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Value1"
+            }
+          },
+          "hair": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Value1"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            }
+          }
+        }
+      },
+      "PeopleFindState": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastPeople",
+                "description": "The last time, if it can still be undone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "now": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeopleFinding",
+                "description": "While it goes on"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PeopleFinding": {
+        "type": "object",
+        "description": "How finding details for many performers goes.",
+        "required": [
+          "done",
+          "of",
+          "filled",
+          "suggested"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "filled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Performers filled in so far"
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "suggested": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Not certain: the match waits in their editor"
+          }
+        }
+      },
+      "PeopleQuery": {
+        "type": "object",
+        "description": "What performers to list, and in what order. Everything left out lets everyone through.",
+        "properties": {
+          "active": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Active at some time in these years"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "age": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Now, or when they died"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alive": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Alive as far as is known"
+          },
+          "breast_type": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`Natural`, `Fake`"
+          },
+          "breasts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Worked out from measurements: `Small`, `Medium`, `Large`, `Very large`"
+          },
+          "build": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`Petite`, `Average`, `Tall`"
+          },
+          "bust": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Band, in inches"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "butt": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "country": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "cup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "In steps: 0 is AA, 1 A, 4 D, 5 DD or E"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "desc": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ethnicity": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "eyes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "favorites": {
+            "type": "boolean"
+          },
+          "gender": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these genders, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`)"
+          },
+          "hair": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "As `/performers/facets` lists them"
+          },
+          "height_cm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hips": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "60 if left out, at most 500",
+            "minimum": 0
+          },
+          "linked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Tied to an entry at a database"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "photo": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "piercings": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "q": {
+            "type": "string",
+            "description": "Words in a name or another name"
+          },
+          "rating": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Mine, 1 to 100"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Scenes with them that you can see"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shape": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`Straight`, `Top-heavy`, `Pear`, `Hourglass`"
+          },
+          "sort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`scenes` (the default), `name`, `age`, `added`, `rating` or `height`"
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Has any of these tags"
+          },
+          "tattoos": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "waist": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weight_kg": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "age": {
+            "from": 25,
+            "to": 35
+          },
+          "breast_type": [
+            "Natural"
+          ],
+          "hair": [
+            "Red"
+          ],
+          "sort": "name"
+        }
+      },
       "Performer": {
         "type": "object",
         "required": [
@@ -5333,7 +6183,8 @@
           "services",
           "scenes",
           "my",
-          "link_icons"
+          "link_icons",
+          "can_look_up"
         ],
         "properties": {
           "age": {
@@ -5373,6 +6224,10 @@
               "null"
             ],
             "format": "int64"
+          },
+          "can_look_up": {
+            "type": "boolean",
+            "description": "Whether any database has a key, to find their details"
           },
           "career_end": {
             "type": [
@@ -5640,6 +6495,14 @@
               "type": "string"
             }
           },
+          "match": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The match from `/performers/{id}/look-up` these come from, if any. They are then tied to it there, and what is\nthe same as it says is marked as its"
+          },
           "measurements": {
             "type": [
               "string",
@@ -5652,6 +6515,10 @@
               "string",
               "null"
             ]
+          },
+          "photo_from_match": {
+            "type": "boolean",
+            "description": "Use the match's photo"
           },
           "piercings": {
             "type": [
@@ -5768,6 +6635,189 @@
             "format": "int64",
             "description": "Scenes with them that you can see",
             "minimum": 0
+          }
+        }
+      },
+      "PersonFound": {
+        "type": "object",
+        "description": "Someone as a service knows them.",
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "birthdate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "breast_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "career_end": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "career_start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "credited": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name in this scene"
+          },
+          "death_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disambiguation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ethnicity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eye_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hair_color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height_cm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "default": ""
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "measurements": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "merged": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids that became this one",
+            "default": []
+          },
+          "name": {
+            "type": "string",
+            "default": ""
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "piercings": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tattoos": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PersonMatch": {
+        "type": "object",
+        "required": [
+          "id",
+          "service",
+          "service_name",
+          "linked",
+          "has_picture",
+          "found"
+        ],
+        "properties": {
+          "found": {
+            "$ref": "#/components/schemas/PersonFound"
+          },
+          "has_picture": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For `/matches/{id}/picture`, and to save with"
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Already tied to them there"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their page there"
+          },
+          "service": {
+            "type": "string",
+            "description": "Its address"
+          },
+          "service_name": {
+            "type": "string",
+            "example": "StashDB"
           }
         }
       },
@@ -5933,6 +6983,8 @@
           "run",
           "scenes",
           "total",
+          "people",
+          "people_total",
           "made"
         ],
         "properties": {
@@ -5942,6 +6994,18 @@
               "$ref": "#/components/schemas/Made"
             },
             "description": "Performers, studios and tags it made, that are still there"
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunPerson"
+            },
+            "description": "Performers it looked at, of the state asked for, by name: the same offset and limit page them"
+          },
+          "people_total": {
+            "type": "integer",
+            "description": "How many of those there are",
+            "minimum": 0
           },
           "run": {
             "$ref": "#/components/schemas/RunInfo"
@@ -6015,6 +7079,49 @@
           "what": {
             "type": "string",
             "description": "`Find details`, `Edit`, `New scenes`, `Scene`, `Link …`"
+          }
+        }
+      },
+      "RunPerson": {
+        "type": "object",
+        "description": "What a run did with one performer.",
+        "required": [
+          "id",
+          "name",
+          "state",
+          "changes",
+          "matched"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "matched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Matched"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "state": {
+            "type": "string",
+            "description": "`changed`, `suggested`, `nothing` or `undone`"
           }
         }
       },
@@ -6812,6 +7919,17 @@
       "Undo": {
         "type": "object",
         "properties": {
+          "performers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Only for these performers"
+          },
           "scenes": {
             "type": [
               "array",
@@ -6847,6 +7965,23 @@
           "match": 1
         }
       },
+      "Value1": {
+        "type": "object",
+        "required": [
+          "value",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "Waiting": {
         "type": "object",
         "required": [
@@ -6877,6 +8012,23 @@
           "people": {
             "$ref": "#/components/schemas/NewPeople",
             "description": "Performers who aren't here yet"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WantPeople": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`about` (birth, country and the like), `looks`, `aliases`, `links`, `photo`. All of them if left out"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Also bring up to date what came from that database before. What someone typed always stays"
           }
         },
         "additionalProperties": false

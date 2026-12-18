@@ -298,13 +298,16 @@ impl Answer {
 }
 impl Client<'_> {
     pub fn new(app: &Arc<App>) -> Client<'_> { Client { app, cookie: None, key: None } }
-    async fn raw(&self, method: &str, path: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Answer {
+    async fn raw(&self, method: &str, path: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Answer { self.send(method, path, body.map(|b| b.to_string().into_bytes()), headers).await }
+    /// Sends text as it is, such as a settings file.
+    pub async fn text(&self, method: &str, path: &str, body: &str) -> Answer { self.send(method, &format!("/api/v1{path}"), Some(body.as_bytes().to_vec()), &[]).await }
+    async fn send(&self, method: &str, path: &str, body: Option<Vec<u8>>, headers: &[(&str, &str)]) -> Answer {
         let mut r = Request::builder().method(method).uri(path);
         if !headers.iter().any(|h| h.0 == "host") { r = r.header("host", "localhost:8600"); }
         if let Some(c) = &self.cookie { r = r.header("cookie", c); }
         if let Some(k) = &self.key { r = r.header("authorization", format!("Bearer {k}")); } else if !headers.iter().any(|h| h.0 == "origin") { r = r.header("origin", "http://localhost:8600"); }
         for (k, v) in headers.iter().filter(|h| !h.1.is_empty()) { r = r.header(*k, *v); }
-        let b = body.map_or(Body::empty(), |b| Body::from(b.to_string()));
+        let b = body.map_or(Body::empty(), Body::from);
         let x = serve::router(self.app.clone()).oneshot(r.header("content-type", "application/json").body(b).unwrap()).await.unwrap();
         let cookie = x.headers().get("set-cookie").map(|c| c.to_str().unwrap().split(';').next().unwrap().to_string());
         // This one never ends, so its first event has to do.
@@ -328,7 +331,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
-    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
+    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
@@ -552,4 +555,55 @@ async fn pictures_that_cannot_be_made_smaller_are_sent_as_they_are() {
     }
     std::fs::remove_file(&f).unwrap();
     assert_eq!(one.ask("GET", &format!("/pictures/{}?w=480", PIC[0]), None).await.status, 404);
+}
+
+#[tokio::test]
+async fn the_settings_are_a_file_that_can_be_edited_anywhere() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    let file = t.path().join("config.toml");
+    let text = || std::fs::read_to_string(&file).unwrap();
+    // Made at start, with every setting and what it is.
+    assert!(text().contains("[settings]") && text().contains("# How often to look for new files") && text().contains("check = \"often\""), "{}", text());
+    let me = Client::signed_in(&a, "One").await;
+    // A change in Alcova is written to it, and what someone wrote in it stays.
+    std::fs::write(&file, text().replace("[settings]", "# mine, kept\n[settings]")).unwrap();
+    assert_eq!(me.ask("PATCH", "/settings", Some(json!({"check": "nightly", "leave_out": ["MALE"]}))).await.status, 200);
+    assert!(text().contains("check = \"nightly\"") && text().contains("leave_out = [\"MALE\"]") && text().contains("# mine, kept") && text().contains("# How often"), "{}", text());
+    // A change in the file is used.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&file, text().replace("\"nightly\"", "\"hourly\"")).unwrap();
+    crate::config::check(&a);
+    assert_eq!(me.ask("GET", "/settings", None).await.json()["check"], "hourly");
+    // One with a mistake leaves them as they were, says where it is, and isn't written over.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&file, text().replace("check = \"hourly\"", "check = \"weekly\"\npaused = maybe")).unwrap();
+    let shown = me.ask("GET", "/config", None).await.json();
+    assert!(shown["problem"].as_str().unwrap().contains("line"), "{shown}");
+    assert_eq!(me.ask("GET", "/settings", None).await.json()["check"], "hourly");
+    let r = me.ask("PATCH", "/settings", Some(json!({"paused": true}))).await;
+    assert!(r.status == 400 && r.json()["error"]["message"].as_str().unwrap().contains("Config file"), "{}", text());
+    // A whole file is read before it is kept: what is wrong is refused.
+    for bad in ["check = \"x\"", "[settings]\ncheck = \"weekly\"", "[settings]\ncolour = 1", "listen = 5", "settings = 1"] {
+        let r = me.text("PUT", "/config", bad).await;
+        assert_eq!((r.status, &r.json()["error"]["field"]), (StatusCode::BAD_REQUEST, &json!("text")), "{bad}");
+    }
+    let good = "listen = \"127.0.0.1:9999\"\n[settings]\nprevious = 1\n";
+    assert_eq!(me.text("PUT", "/config", good).await.status, StatusCode::BAD_REQUEST);
+    let good = "# by hand\nlisten = \"127.0.0.1:9999\"\n[settings]\npaused = true\n";
+    let r = me.text("PUT", "/config", good).await.json();
+    assert_eq!((&r["problem"], &r["restart"], &r["text"]), (&Value::Null, &json!(true), &json!(good)), "a new address waits for a new start");
+    assert_eq!(me.ask("GET", "/settings", None).await.json()["paused"], true);
+    let d = me.ask("GET", "/config/file", None).await;
+    assert_eq!(String::from_utf8(d.body).unwrap(), good);
+    assert_eq!(Client::new(&a).ask("GET", "/config", None).await.status, 401);
+    // Someone who isn't an administrator doesn't see it.
+    me.ask("POST", "/people", Some(json!({"name": "Two", "password": "password 1"}))).await;
+    assert_eq!(Client::signed_in(&a, "Two").await.ask("GET", "/config", None).await.status, 403);
+}
+
+#[test]
+fn numbers_and_lists_are_written_as_toml_has_them() {
+    let v = |x: Value| crate::config::value(&x).to_string().trim().to_string();
+    assert_eq!((v(json!(3)), v(json!(1.5)), v(json!(["A", true])), v(json!("a \"b\""))), ("3".into(), "1.5".into(), "[\"A\", true]".into(), "'a \"b\"'".into()));
 }

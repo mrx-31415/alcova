@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::Semaphore;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub listen: SocketAddr,
@@ -32,6 +32,8 @@ pub struct Play { pub watched: f64, pub counted: bool, pub at: Instant }
 pub struct App {
     pub data: PathBuf,
     pub config: Config,
+    /// config.toml, which the settings are kept in.
+    pub config_file: crate::config::File,
     pub db: db::Db,
     pub index: Index,
     pub cache: scenes::Cache,
@@ -60,13 +62,15 @@ impl App {
         }
         let db = db::Db::open(&path)?;
         let work = work::Work::new(&db)?;
+        let (config_file, settings) = crate::config::open(data, &db)?;
+        *work.settings.lock().unwrap() = settings;
         let sign_in: Option<bool> = db.setting("sign_in")?;
         let setup = (sign_in.is_none() || set_up_again).then(auth::secret);
         let index = Index::default();
         index.load(&db)?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
-        Ok(Arc::new(Self { data: data.into(), config, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+        Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
             passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work }))
     }
     /// Call it after a change to these scenes was saved.
@@ -119,7 +123,7 @@ async fn web(req: Request) -> Response {
 pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
     crate::log::init();
     let file = data.join("config.toml");
-    let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => toml::from_str(&t).with_context(|| format!("reading {}", file.display()))?, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
+    let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => crate::config::read(&t).with_context(|| format!("reading {}", file.display()))?.0, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
     if let Some(l) = listen { config.listen = l; }
     let t = Instant::now();
     let app = App::open(data, config, set_up_again)?;
@@ -129,6 +133,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         let a = app.clone();
         std::thread::spawn(move || scenes::list_made(&a));
         work::start(&app);
+        crate::config::watch(app.clone());
         let at = l.local_addr()?;
         println!("Alcova is ready after {:.1} s on port {}", t.elapsed().as_secs_f32(), at.port());
         if let Some(code) = app.setup.lock().unwrap().as_ref() { println!("Set it up by opening http://{}/#/setup/{code}", if at.ip().is_unspecified() { format!("localhost:{}", at.port()) } else { at.to_string() }); }

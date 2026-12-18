@@ -5,11 +5,12 @@
   import { app, device } from './lib/state.svelte'
   import Icon from './Icon.svelte'
   import Libraries from './Libraries.svelte'
+  import ConfigFile from './ConfigFile.svelte'
   import Log from './Log.svelte'
   import Metadata from './Metadata.svelte'
   import Work from './Work.svelte'
-  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['people', 'Performers'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['metadata', 'Metadata'], ['work', 'Background work'], ['log', 'Log'], ['access', 'Signing in'], ['api', 'API']]]] as const
-  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'metadata', 'work', 'log'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
+  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['people', 'Performers'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['metadata', 'Metadata'], ['work', 'Background work'], ['log', 'Log'], ['config', 'Config file'], ['access', 'Signing in'], ['api', 'API']]]] as const
+  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'metadata', 'work', 'log', 'config'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
   let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
   let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
   $effect(() => { note = wrong = ''; made = null; if (here === 'devices') read(); if (here === 'keys') read() })
@@ -43,6 +44,7 @@
     {:else if here === 'metadata' && app.me?.administrator}<Metadata />
     {:else if here === 'work' && app.me?.administrator}<Work />
     {:else if here === 'log' && app.me?.administrator}<Log />
+    {:else if here === 'config' && app.me?.administrator}<ConfigFile />
     {:else if here === 'access' && app.me?.administrator}<h2>Signing in</h2><div class="sets">{@render flip('Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}</div>
     {:else if here === 'api'}<h2>API</h2><div class="sets"><div class="set1"><div><h3>API explorer</h3><p>Every request Alcova understands, with examples you can run on your own library.</p></div><a class="do" href="/api" target="_blank" style="display:grid;place-items:center">Open</a></div></div>{/if}
   </section></div>

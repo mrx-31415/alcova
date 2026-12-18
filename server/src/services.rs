@@ -25,7 +25,8 @@ pub struct Category { pub id: String, pub name: String, pub group: Option<String
 pub struct Named { pub id: String, pub name: String, pub aliases: Vec<String>, pub parent: Option<Box<Named>> }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Print { pub algorithm: String, pub hash: String, pub duration: Option<f64> }
-#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+/// Someone as a service knows them.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, utoipa::ToSchema)]
 #[serde(default)]
 pub struct PersonFound {
     pub id: String, /** Ids that became this one */ pub merged: Vec<String>, pub name: String, /** The name in this scene */ pub credited: Option<String>, pub disambiguation: Option<String>, pub aliases: Vec<String>,
@@ -93,6 +94,9 @@ fn what(question: &str, with: &Value) -> String {
     let n = if let Some(f) = with["f"].as_array() { f.len() } else { question.matches(&format!(":{field}(")).count() };
     if n > 1 { format!("{field} for {n} scenes") } else { field.to_string() }
 }
+/// Only what a question about people uses: a fragment left unused is an error.
+const PEOPLE: &str = "fragment U on URL{url} fragment I on Image{url width height}
+fragment P on Performer{id name disambiguation aliases gender merged_ids urls{...U} images{...I} birth_date death_date ethnicity country eye_color hair_color height measurements{band_size cup_size waist hip} breast_type career_start_year career_end_year tattoos{location description} piercings{location description}}";
 const PARTS: &str = "fragment U on URL{url} fragment I on Image{url width height}
 fragment P on Performer{id name disambiguation aliases gender merged_ids urls{...U} images{...I} birth_date death_date ethnicity country eye_color hair_color height measurements{band_size cup_size waist hip} breast_type career_start_year career_end_year tattoos{location description} piercings{location description}}
 fragment S on Scene{id title code details director duration date production_date urls{...U} images{...I} studio{id name aliases parent{id name aliases}} tags{id name aliases} performers{as performer{...P}} fingerprints{algorithm hash duration}}";
@@ -144,6 +148,16 @@ impl Client {
             let c = &t["category"];
             Some((t["id"].as_str()?.into(), Category { id: c["id"].as_str()?.into(), name: c["name"].as_str()?.into(), group: c["group"].as_str().map(Into::into), description: c["description"].as_str().map(Into::into) }))
         }).collect()))
+    }
+    /// Someone by their id there.
+    pub fn person(&self, id: &str) -> Result<Option<PersonFound>> {
+        let v = self.ask(&format!("query($i:ID!){{findPerformer(id:$i){{...P}}}} {PEOPLE}"), json!({"i": id}))?;
+        Ok(read_person(&v["findPerformer"]))
+    }
+    /// People whose name or other names fit the words, best first.
+    pub fn people(&self, words: &str) -> Result<Vec<PersonFound>> {
+        let v = self.ask(&format!("query($t:String!){{searchPerformer(term:$t,limit:8){{...P}}}} {PEOPLE}"), json!({"t": words}))?;
+        Ok(list(&v["searchPerformer"]).filter_map(read_person).collect())
     }
     pub fn by_words(&self, words: &str) -> Result<Vec<SceneFound>> {
         let v = self.ask(&format!("query($t:String!){{searchScene(term:$t){{...S}}}} {PARTS}"), json!({"t": words}))?;

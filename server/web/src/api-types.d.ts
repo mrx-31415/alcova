@@ -4,6 +4,41 @@
  */
 
 export interface paths {
+    "/api/v1/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The settings file, `config.toml`, as it is */
+        get: operations["show"];
+        /** A new settings file, as text. It is read first: one with a mistake is refused, and says where. The settings are used at once */
+        put: operations["replace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The settings file, to keep */
+        get: operations["download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -542,6 +577,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/performers/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The values performers have, with how many have each, most first: to choose from in a filter */
+        get: operations["facets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/find-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How finding details for many performers goes */
+        get: operations["state"];
+        put?: never;
+        /**
+         * Finds details for many performers in the background, as one run that can be undone. Only certain matches are used:
+         *     the entry they are linked to, or the only one with their name
+         */
+        post: operations["start"];
+        /** Stops finding details for performers after the one being asked about now. What was filled in stays, and can be undone */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performers/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Performers that fit everything asked, with how many scenes you can see with each */
+        post: operations["query"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/performers/{id}": {
         parameters: {
             query?: never;
@@ -558,6 +649,26 @@ export interface paths {
         head?: never;
         /** Changes a performer. Only what is sent changes; all of it can be undone at once */
         patch: operations["edit"];
+        trace?: never;
+    };
+    "/api/v1/performers/{id}/look-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks every database with a key about a performer: by the id they have there, or else by their name or the words given.
+         *     Nothing changes until it is saved with `match`
+         */
+        post: operations["look_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/performers/{id}/picture": {
@@ -1097,6 +1208,13 @@ export interface components {
         BTreeMap: {
             [key: string]: string;
         };
+        /** @description From and to, both included. Either can be left out. */
+        Between: {
+            /** Format: double */
+            from?: number | null;
+            /** Format: double */
+            to?: number | null;
+        };
         Body: {
             /** @example Medium */
             breasts?: string | null;
@@ -1237,6 +1355,16 @@ export interface components {
             /** Format: int64 */
             scene: number;
         };
+        ConfigFile: {
+            /** @description Where it is */
+            path: string;
+            /** @description What is wrong with it, while the settings from before are used */
+            problem?: string | null;
+            /** @description It says something that is only read at start, and differs from what is used now */
+            restart: boolean;
+            /** @description The file as it is */
+            text: string;
+        };
         Counted: {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
             counted: boolean;
@@ -1244,6 +1372,11 @@ export interface components {
         Counts: {
             /** Format: int64 */
             changed: number;
+            /**
+             * Format: int64
+             * @description Found, and already as it says
+             */
+            current: number;
             /** Format: int64 */
             nothing: number;
             /** Format: int64 */
@@ -1357,6 +1490,27 @@ export interface components {
             scenes?: number[] | null;
             want?: components["schemas"]["Want"];
         };
+        /**
+         * @example {
+         *       "performers": [
+         *         1,
+         *         2
+         *       ],
+         *       "want": {
+         *         "fields": [
+         *           "about",
+         *           "looks",
+         *           "photo"
+         *         ]
+         *       }
+         *     }
+         */
+        FindPeople: {
+            /** @description These performers. Or leave it out and give `query`, as for `/performers/query`, for all it lists */
+            performers?: number[] | null;
+            query?: components["schemas"]["PeopleQuery"] | null;
+            want?: components["schemas"]["WantPeople"];
+        };
         FindState: {
             last?: components["schemas"]["LastFind"] | null;
             now?: components["schemas"]["Finding"] | null;
@@ -1453,6 +1607,10 @@ export interface components {
         HowMany: {
             scenes: number;
         };
+        HowManyPeople: {
+            /** @description Performers that will be asked about */
+            performers: number;
+        };
         /**
          * @example {
          *       "performers": [],
@@ -1532,6 +1690,22 @@ export interface components {
              * @description Asked about
              */
             scenes: number;
+        };
+        LastPeople: {
+            /** Format: int64 */
+            at: number;
+            /**
+             * Format: int64
+             * @description Of those, filled in and not undone
+             */
+            filled: number;
+            /**
+             * Format: int64
+             * @description Asked about
+             */
+            performers: number;
+            /** Format: int64 */
+            run: number;
         };
         LastRun: {
             /** Format: int64 */
@@ -1819,6 +1993,97 @@ export interface components {
             items: components["schemas"]["PersonCard"][];
             total: number;
         };
+        PeopleFacets: {
+            /** @description Two letters, such as `SE` */
+            country: components["schemas"]["Value1"][];
+            ethnicity: components["schemas"]["Value1"][];
+            eyes: components["schemas"]["Value1"][];
+            hair: components["schemas"]["Value1"][];
+            tags: components["schemas"]["Facet"][];
+        };
+        PeopleFindState: {
+            last?: components["schemas"]["LastPeople"] | null;
+            now?: components["schemas"]["PeopleFinding"] | null;
+        };
+        /** @description How finding details for many performers goes. */
+        PeopleFinding: {
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description Performers filled in so far
+             */
+            filled: number;
+            /** Format: int64 */
+            of: number;
+            /**
+             * Format: int64
+             * @description Not certain: the match waits in their editor
+             */
+            suggested: number;
+        };
+        /**
+         * @description What performers to list, and in what order. Everything left out lets everyone through.
+         * @example {
+         *       "age": {
+         *         "from": 25,
+         *         "to": 35
+         *       },
+         *       "breast_type": [
+         *         "Natural"
+         *       ],
+         *       "hair": [
+         *         "Red"
+         *       ],
+         *       "sort": "name"
+         *     }
+         */
+        PeopleQuery: {
+            active?: components["schemas"]["Between"] | null;
+            age?: components["schemas"]["Between"] | null;
+            /** @description Alive as far as is known */
+            alive?: boolean | null;
+            /** @description `Natural`, `Fake` */
+            breast_type?: string[] | null;
+            /** @description Worked out from measurements: `Small`, `Medium`, `Large`, `Very large` */
+            breasts?: string[] | null;
+            /** @description `Petite`, `Average`, `Tall` */
+            build?: string[] | null;
+            bust?: components["schemas"]["Between"] | null;
+            butt?: string[] | null;
+            country?: string[] | null;
+            cup?: components["schemas"]["Between"] | null;
+            desc?: boolean | null;
+            ethnicity?: string[] | null;
+            eyes?: string[] | null;
+            favorites?: boolean;
+            /** @description Only these genders, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`) */
+            gender?: string[] | null;
+            /** @description As `/performers/facets` lists them */
+            hair?: string[] | null;
+            height_cm?: components["schemas"]["Between"] | null;
+            hips?: components["schemas"]["Between"] | null;
+            /** @description 60 if left out, at most 500 */
+            limit?: number | null;
+            /** @description Tied to an entry at a database */
+            linked?: boolean | null;
+            offset?: number;
+            photo?: boolean | null;
+            piercings?: boolean | null;
+            /** @description Words in a name or another name */
+            q?: string;
+            rating?: components["schemas"]["Between"] | null;
+            scenes?: components["schemas"]["Between"] | null;
+            /** @description `Straight`, `Top-heavy`, `Pear`, `Hourglass` */
+            shape?: string[] | null;
+            /** @description `scenes` (the default), `name`, `age`, `added`, `rating` or `height` */
+            sort?: string | null;
+            /** @description Has any of these tags */
+            tags?: number[] | null;
+            tattoos?: boolean | null;
+            waist?: components["schemas"]["Between"] | null;
+            weight_kg?: components["schemas"]["Between"] | null;
+        };
         Performer: {
             /**
              * Format: int64
@@ -1833,6 +2098,8 @@ export interface components {
             breast_type?: string | null;
             /** Format: int64 */
             bust?: number | null;
+            /** @description Whether any database has a key, to find their details */
+            can_look_up: boolean;
             career_end?: string | null;
             career_start?: string | null;
             /** @description Two letters, such as `SE` */
@@ -1905,9 +2172,17 @@ export interface components {
             /** Format: int64 */
             height_cm?: number | null;
             links?: string[] | null;
+            /**
+             * Format: int64
+             * @description The match from `/performers/{id}/look-up` these come from, if any. They are then tied to it there, and what is
+             *     the same as it says is marked as its
+             */
+            match?: number | null;
             /** @description Such as `34C-25-36`; bust, cup, waist and hips are read from it */
             measurements?: string | null;
             name?: string | null;
+            /** @description Use the match's photo */
+            photo_from_match?: boolean;
             piercings?: string | null;
             /** @description Tags that are here, by id */
             tags?: number[] | null;
@@ -1944,6 +2219,58 @@ export interface components {
              * @description Scenes with them that you can see
              */
             scenes: number;
+        };
+        /** @description Someone as a service knows them. */
+        PersonFound: {
+            /** @default [] */
+            aliases: string[];
+            birthdate?: string | null;
+            breast_type?: string | null;
+            career_end?: string | null;
+            career_start?: string | null;
+            country?: string | null;
+            /** @description The name in this scene */
+            credited?: string | null;
+            death_date?: string | null;
+            disambiguation?: string | null;
+            ethnicity?: string | null;
+            eye_color?: string | null;
+            gender?: string | null;
+            hair_color?: string | null;
+            /** Format: int64 */
+            height_cm?: number | null;
+            /** @default  */
+            id: string;
+            /** @default [] */
+            links: string[];
+            measurements?: string | null;
+            /**
+             * @description Ids that became this one
+             * @default []
+             */
+            merged: string[];
+            /** @default  */
+            name: string;
+            picture?: string | null;
+            piercings?: string | null;
+            tattoos?: string | null;
+        };
+        PersonMatch: {
+            found: components["schemas"]["PersonFound"];
+            has_picture: boolean;
+            /**
+             * Format: int64
+             * @description For `/matches/{id}/picture`, and to save with
+             */
+            id: number;
+            /** @description Already tied to them there */
+            linked: boolean;
+            /** @description Their page there */
+            page?: string | null;
+            /** @description Its address */
+            service: string;
+            /** @example StashDB */
+            service_name: string;
         };
         /** @description Someone or something to put on a scene: one that is here, a new one by name, or one from the match being used. */
         Pick: number | {
@@ -2005,6 +2332,10 @@ export interface components {
         Report: {
             /** @description Performers, studios and tags it made, that are still there */
             made: components["schemas"]["Made"][];
+            /** @description Performers it looked at, of the state asked for, by name: the same offset and limit page them */
+            people: components["schemas"]["RunPerson"][];
+            /** @description How many of those there are */
+            people_total: number;
             run: components["schemas"]["RunInfo"];
             /** @description Of the state asked for, newest scene first */
             scenes: components["schemas"]["RunScene"][];
@@ -2033,6 +2364,18 @@ export interface components {
             undone: boolean;
             /** @description `Find details`, `Edit`, `New scenes`, `Scene`, `Link …` */
             what: string;
+        };
+        /** @description What a run did with one performer. */
+        RunPerson: {
+            changes: components["schemas"]["FieldChange"][];
+            /** Format: int64 */
+            id: number;
+            matched: components["schemas"]["Matched"][];
+            name: string;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /** @description `changed`, `suggested`, `nothing` or `undone` */
+            state: string;
         };
         RunScene: {
             changes: components["schemas"]["FieldChange"][];
@@ -2342,6 +2685,8 @@ export interface components {
         };
         /** @example {} */
         Undo: {
+            /** @description Only for these performers */
+            performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
             scenes?: number[] | null;
         };
@@ -2355,6 +2700,11 @@ export interface components {
             match: number;
             /** @description For performers that aren't clear, by their id at the service: the id of someone here, `new` or `no` */
             people?: components["schemas"]["BTreeMap"];
+        };
+        Value1: {
+            /** Format: int64 */
+            count: number;
+            value: string;
         };
         Waiting: {
             /** Format: int64 */
@@ -2370,6 +2720,12 @@ export interface components {
             fields?: string[];
             /** @description Performers who aren't here yet */
             people?: components["schemas"]["NewPeople"];
+        };
+        WantPeople: {
+            /** @description `about` (birth, country and the like), `looks`, `aliases`, `links`, `photo`. All of them if left out */
+            fields?: string[];
+            /** @description Also bring up to date what came from that database before. What someone typed always stays */
+            refresh?: boolean;
         };
         /**
          * @example {
@@ -2412,6 +2768,94 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigFile"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/plain": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigFile"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/toml": string;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     events: {
         parameters: {
             query?: never;
@@ -3567,7 +4011,7 @@ export interface operations {
                 /** @description `scenes` (the default), `name`, `age`, `added` or `rating` */
                 sort?: string;
                 desc?: boolean;
-                /** @description Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */
+                /** @description Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */
                 gender?: string;
                 /** @description Only favourites */
                 favorites?: boolean;
@@ -3580,6 +4024,153 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["People"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    facets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleFacets"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleFindState"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindPeople"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HowManyPeople"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It stops in a moment */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    query: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleQuery"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -3651,6 +4242,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PerformerEdited"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookUp"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMatch"][];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -3766,7 +4391,7 @@ export interface operations {
     run: {
         parameters: {
             query?: {
-                /** @description Only scenes in this state: `changed`, `suggested`, `nothing` or `undone` */
+                /** @description Only scenes and performers in this state: `changed`, `suggested`, `nothing`, `undone` or `current` */
                 state?: string;
                 offset?: number;
                 /** @description 60 if left out */

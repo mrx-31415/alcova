@@ -327,11 +327,26 @@ fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pi
 pub(crate) fn new_run(c: &Connection, who: Option<i64>, what: &str) -> Result<i64> { c.execute("INSERT INTO runs(person_id,what,at) VALUES(?1,?2,?3)", params![who, what, now()])?; Ok(c.last_insert_rowid()) }
 
 /// Puts back what a run changed, for all its scenes or some, except where it was changed again since.
-pub fn undo(a: &App, run: i64, only: Option<&[i64]>) -> Result<usize> {
+/// With `people`, only those performers' changes; else the scenes in `only`, or the whole run.
+pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> Result<usize> {
     let touched = a.db.write(|c| {
         type Row = (String, i64, String, String, Option<String>, String);
         let all: Vec<Row> = c.prepare("SELECT kind,item,field,before,before_source,after FROM changes WHERE run_id=?1 ORDER BY kind<>'scene',item DESC")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut touched = BTreeSet::new();
+        // A run of performers lists each, and keeps where each value came from, so it is undone person by person.
+        let by_person = c.prepare_cached("SELECT 1 FROM run_people WHERE run_id=?1")?.exists([run])?;
+        if let Some(p) = people {
+            let mut n = 0;
+            for (kind, item, field, before, before_source, after) in all.iter().filter(|r| r.0 == "performer" && r.2 != "made" && p.contains(&r.1)) {
+                if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; set_source(c, kind, *item, field, before_source.as_deref())?; }
+                c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
+                c.execute("INSERT OR IGNORE INTO run_people(run_id,performer_id,outcome) VALUES(?1,?2,'filled')", [run, *item])?;
+                c.execute("UPDATE matches SET state='open' WHERE kind='performer' AND item=?1 AND state='applied'", [item])?;
+                n += 1;
+            }
+            if !c.prepare("SELECT 1 FROM changes WHERE run_id=?1")?.exists([run])? { c.execute("UPDATE runs SET undone_at=?2 WHERE id=?1", [run, now()])?; }
+            return Ok((touched, n > 0));
+        }
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| r.0 == "scene" && only.is_none_or(|o| o.contains(&r.1))) {
             if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; set_source(c, kind, *item, field, before_source.as_deref())?; }
             c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
@@ -342,8 +357,16 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>) -> Result<usize> {
         let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='scene'")?.exists([run])?;
         let names = whole && all.iter().any(|r| r.0 != "scene");
         // Someone who was here already was only tied to the service.
-        for (kind, item, field, before, _, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
-            if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; }
+        for (kind, item, field, before, before_source, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
+            if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? {
+                put(c, kind, *item, field, &serde_json::from_str(before)?)?;
+                if by_person { set_source(c, kind, *item, field, before_source.as_deref())?; }
+            }
+            if by_person && kind == "performer" {
+                c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
+                c.execute("INSERT OR IGNORE INTO run_people(run_id,performer_id,outcome) VALUES(?1,?2,'filled')", [run, *item])?;
+                c.execute("UPDATE matches SET state='open' WHERE kind='performer' AND item=?1 AND state='applied'", [item])?;
+            }
         }
         // Who and what was added for these scenes goes as well, unless something uses it or someone worked on it since.
         // A studio goes before the one above it, which was made first.
@@ -711,9 +734,12 @@ pub fn candidates(a: &App, c: &Connection, who: &Viewer, scene: i64) -> Result<V
 }
 /// A picture of a match, or of someone in it, made small and kept for a while.
 pub fn picture(a: &App, id: i64, person: Option<&str>) -> Result<Option<std::path::PathBuf>> {
-    let Some((service, data)): Option<(String, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT service,data FROM matches WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))? else { return Ok(None) };
-    let s: SceneFound = serde_json::from_str(&data)?;
-    let Some(at) = (match person { Some(p) => s.performers.into_iter().find(|x| x.id == p).and_then(|x| x.picture), None => s.cover }) else { return Ok(None) };
+    let Some((service, data, kind)): Option<(String, String, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT service,data,kind FROM matches WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))? else { return Ok(None) };
+    let at = if kind == "performer" { serde_json::from_str::<services::PersonFound>(&data)?.picture } else {
+        let s: SceneFound = serde_json::from_str(&data)?;
+        match person { Some(p) => s.performers.into_iter().find(|x| x.id == p).and_then(|x| x.picture), None => s.cover }
+    };
+    let Some(at) = at else { return Ok(None) };
     let name: String = { use md5::Digest; md5::Md5::digest(at.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() };
     let to = a.data.join("cache/found").join(format!("{name}.webp"));
     if !to.exists() {

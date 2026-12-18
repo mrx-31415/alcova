@@ -142,22 +142,23 @@ async fn leave(State(a): S, who: Who, Json(b): Json<Scenes>) -> R<StatusCode> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({}))]
-struct Undo { /** Only for these scenes. All of them if left out */ #[serde(default)] scenes: Option<Vec<i64>> }
+struct Undo { /** Only for these scenes. All of them if left out */ #[serde(default)] scenes: Option<Vec<i64>>, /** Only for these performers */ #[serde(default)] performers: Option<Vec<i64>> }
 /// Puts back what was there before, except where it was changed again since
 #[utoipa::path(post, path = "/runs/{id}/undo", tag = "New scenes", params(("id" = i64, Path)), request_body = Undo, responses((status = 200, body = HowMany)))]
 async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -> R<Json<HowMany>> {
     who.must_edit()?;
     blocking(move || {
-        match &b.scenes {
-            Some(s) => seen(&a, &who, s)?,
+        match (&b.scenes, &b.performers) {
+            (Some(s), _) => seen(&a, &who, s)?,
+            (None, Some(p)) => { found(a.db.read(|c| Ok(p.iter().all(|i| a.index.name(c, &who.viewer, "performers", *i).is_some()).then_some(())))?)?; }
             // A run that only changed performers is theirs to undo who can see those performers.
-            None => { found(a.db.read(|c| Ok(match all_of(&a, &who, c, id)? { Some(s) if s.is_empty() => {
+            (None, None) => { found(a.db.read(|c| Ok(match all_of(&a, &who, c, id)? { Some(s) if s.is_empty() => {
                 let people: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='performer'")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
                 let open: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM runs WHERE id=?1 AND undone_at IS NULL)", [id], |r| r.get(0))?;
                 (open && !people.is_empty() && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
             } s => s.map(|_| ()) }))?)?; }
         }
-        Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref())? }))
+        Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref(), b.performers.as_deref())? }))
     }).await
 }
 
@@ -267,8 +268,8 @@ async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Of>
     let turn = a.drawing.clone().acquire_owned().await.map_err(anyhow::Error::from)?;
     let b = blocking(move || {
         let _turn = turn;
-        let scene: i64 = found(a.db.read(|c| Ok(c.prepare_cached("SELECT item FROM matches WHERE id=?1 AND kind='scene'")?.query_row(params![id], |r| r.get(0)).optional()?))?)?;
-        seen(&a, &who, &[scene])?;
+        let (kind, item): (String, i64) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT kind,item FROM matches WHERE id=?1")?.query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?)?;
+        if kind == "performer" { found(a.db.read(|c| Ok(a.index.name(c, &who.viewer, "performers", item)))?)?; } else { seen(&a, &who, &[item])?; }
         Ok(std::fs::read(found(lookup::picture(&a, id, q.person.as_deref())?)?)?)
     }).await?;
     Ok(([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response())

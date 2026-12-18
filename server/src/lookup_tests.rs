@@ -58,6 +58,14 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
             json!({"queryTags": {"count": 150, "tags": all.iter().skip((p - 1) * 100).take(100).collect::<Vec<_>>()}})
         }
         else if text.contains("searchScene") { let w = v["t"].as_str().unwrap().to_lowercase(); json!({"searchScene": give(scenes().into_iter().filter(|s| w.split(' ').any(|w| w.len() > 4 && s["title"].as_str().unwrap().to_lowercase().contains(w))).collect())}) }
+        else if text.contains("findPerformer") || text.contains("searchPerformer") {
+            let all: Vec<Value> = scenes().into_iter().flat_map(|s| s["performers"].as_array().unwrap().clone()).map(|p| p["performer"].clone()).collect();
+            let all: Vec<Value> = serde_json::from_str(&Value::from(all).to_string().replace("HOST", &at)).unwrap();
+            let mut seen = std::collections::HashSet::new();
+            let all: Vec<Value> = all.into_iter().filter(|p| seen.insert(p["id"].as_str().unwrap().to_string())).collect();
+            if text.contains("findPerformer") { json!({"findPerformer": all.into_iter().find(|p| p["id"] == v["i"])}) }
+            else { let w = v["t"].as_str().unwrap().to_lowercase(); json!({"searchPerformer": all.into_iter().filter(|p| p["name"].as_str().unwrap().to_lowercase().contains(&w)).collect::<Vec<_>>()}) }
+        }
         else if text.contains("s0:findScene") {
             let one = |i: &str| scenes().into_iter().find(|s| s["id"] == i.trim_start_matches("b-")).map(|s| give(vec![s])[0].clone());
             Value::Object(v.as_object().unwrap().iter().map(|(k, i)| (format!("s{}", &k[1..]), json!(one(i.as_str().unwrap())))).collect())
@@ -507,7 +515,7 @@ async fn details_are_found_for_many_scenes() {
     // Its page of results says what became of each scene, and one can be undone by itself.
     let run = f["last"]["run"].as_i64().unwrap();
     let r = t.ok("GET", &format!("/runs/{run}"), json!(null)).await;
-    assert_eq!((&r["run"]["name"], &r["run"]["counts"], &r["total"]), (&json!("Found details"), &json!({"changed": 2, "suggested": 1, "nothing": 1, "undone": 0}), &json!(4)), "{r}");
+    assert_eq!((&r["run"]["name"], &r["run"]["counts"], &r["total"]), (&json!("Found details"), &json!({"changed": 2, "suggested": 1, "nothing": 1, "undone": 0, "current": 0}), &json!(4)), "{r}");
     let one = r["scenes"].as_array().unwrap().iter().find(|s| s["scene"]["id"] == 1).unwrap();
     let field = |f: &str| one["changes"].as_array().unwrap().iter().find(|c| c["field"] == f).cloned().unwrap_or(Value::Null);
     assert_eq!((&field("studio")["after"], &field("studio")["from"], &field("performers")["added"], &field("title"), &one["matched"][0]["service"]), (&json!("Paper Kite"), &json!("127.0.0.1"), &json!(["Ada Birch", "Nora Field", "Felix Moor"]), &Value::Null, &json!("127.0.0.1")), "{one}");
@@ -571,11 +579,28 @@ async fn performers_are_listed_and_shown() {
     assert_eq!(names(&t.ok("GET", "/performers?sort=age", json!(null)).await)[0], "Ada Birch", "the youngest first, and unknown ages last");
     let found = t.ok("GET", "/performers?q=ada%20b", json!(null)).await;
     assert_eq!((names(&found), &found["items"][0]["also"]), (vec!["Ada Birch".to_string()], &Value::Null));
-    assert_eq!(t.ok("GET", "/performers?gender=male", json!(null)).await["total"], 0);
+    assert_eq!(names(&t.ok("GET", "/performers?gender=male", json!(null)).await), vec!["Secret Person".to_string()], "whose gender isn't known is still shown");
     t.ok("PATCH", "/me", json!({"settings": {"hide_genders": ["FEMALE"]}})).await;
     assert_eq!(names(&t.ok("GET", "/performers", json!(null)).await), vec!["Secret Person".to_string()], "hidden by my settings; no gender is shown");
     assert_eq!(t.ok("GET", "/performers?gender=all", json!(null)).await["total"], 3);
     t.ok("PATCH", "/me", json!({"settings": {"hide_genders": null}})).await;
+    // Filtered by anything about them.
+    t.sql("UPDATE performers SET hair_color='Red',breast_type='Natural',tattoos='Left arm, a bird',career_start='2012' WHERE id=1; INSERT INTO performer_tags VALUES(2,1); INSERT INTO external_ids(kind,item,service,id,updated_at) VALUES('performer',1,'https://db.example/graphql','x',0);");
+    let ask = |b: Value| { let t = &t; async move { names(&t.ok("POST", "/performers/query", b).await) } };
+    let ada = vec!["Ada Birch".to_string()];
+    for b in [json!({"height_cm": {"from": 165}}), json!({"cup": {"from": 3, "to": 3}}), json!({"bust": {"to": 34}, "waist": {"from": 25}, "hips": {"from": 36, "to": 36}}), json!({"hair": ["red"]}), json!({"breasts": ["Medium"], "butt": ["Large"], "shape": ["Hourglass"], "build": ["Tall"]}),
+        json!({"country": ["SE"]}), json!({"breast_type": ["Natural"]}), json!({"tattoos": true}), json!({"linked": true}), json!({"active": {"from": 2015, "to": 2030}}), json!({"age": {"from": 30, "to": 37}}), json!({"scenes": {"from": 2}})] {
+        assert_eq!(ask(b.clone()).await, ada, "{b}");
+    }
+    assert_eq!(ask(json!({"age": {"from": 39}, "alive": false, "tags": [1]})).await, vec!["Cleo".to_string()]);
+    assert_eq!(ask(json!({"linked": false, "tattoos": false})).await, vec!["Cleo".to_string(), "Secret Person".into()]);
+    assert_eq!(ask(json!({"photo": true})).await, Vec::<String>::new());
+    assert_eq!(ask(json!({"sort": "height", "gender": []})).await[0], "Ada Birch", "known heights first, and an empty list is everyone");
+    t.sql("UPDATE performers SET created_at=id");
+    assert_eq!(ask(json!({"sort": "added", "gender": []})).await.last().unwrap(), "Ada Birch", "the newest first");
+    assert_eq!(t.ask("POST", "/performers/query", json!({"tall": true})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let f = t.ok("GET", "/performers/facets", json!(null)).await;
+    assert_eq!((&f["hair"], &f["country"][0]["value"], &f["tags"][0]["name"]), (&json!([{"value": "Red", "count": 1}]), &json!("SE"), &json!("Beach")), "{f}");
     assert_eq!(t.ok("GET", "/performers?limit=1&offset=1", json!(null)).await["items"][0]["name"], "Cleo");
     let p = t.ok("GET", "/performers/1", json!(null)).await;
     assert_eq!((&p["aliases"], &p["body"]["breasts"], &p["body"]["butt"], &p["body"]["shape"], &p["links"], &p["scenes"]), (&json!(["Ada B"]), &json!("Medium"), &json!("Large"), &json!("Hourglass"), &json!(["https://people.example/ada"]), &json!(2)), "{p}");
@@ -611,4 +636,84 @@ async fn performers_are_listed_and_shown() {
     let few = crate::index::Viewer { person: 2, libraries: Some(vec![2]) };
     let seen: Vec<i64> = t.a.db.read(|c| Ok(t.a.index.performers(c, &few, "").into_iter().map(|p| p.0).collect::<Vec<_>>())).unwrap();
     assert_eq!(seen, vec![3]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_performer_is_found_and_filled_in_from_a_match() {
+    let t = setup().await;
+    t.key().await;
+    let m = t.ok("POST", "/performers/1/look-up", json!({})).await;
+    let first = &m[0];
+    assert_eq!((&first["found"]["name"], &first["linked"], &first["has_picture"], &first["found"]["measurements"]), (&json!("Ada Birch"), &json!(false), &json!(true), &json!("34C-25-36")), "asked by name: {m}");
+    assert!(first["page"].as_str().unwrap().ends_with("/performers/p1"));
+    let id = first["id"].as_i64().unwrap();
+    assert_eq!(Client::new(&t.a).ask("GET", &format!("/matches/{id}/picture"), None).await.status, StatusCode::OK);
+    // Saving what was taken from it: tied to it there, its photo, and what is the same marked as its.
+    let e = t.ok("PATCH", "/performers/1", json!({"birthdate": "1990-05-10", "height_cm": 171, "match": id, "photo_from_match": true})).await;
+    let p = &e["performer"];
+    assert!(p["picture"].is_string(), "{p}");
+    assert_eq!((&p["services"][0]["id"], &p["birthdate"], &p["height_cm"]), (&json!("p1"), &json!("1990-05-10"), &json!(171)));
+    let from = |f: &str| t.a.db.read(|c| Ok(crate::lookup::source(c, "performer", 1, f)?)).unwrap();
+    assert_eq!((from("birthdate"), from("height_cm")), (Some(t.at.clone()), Some("person 1".into())), "the date is the service's, the height one's own");
+    // Next time it is asked by the id it has there, and a link to their page there works too.
+    let again = t.ok("POST", "/performers/1/look-up", json!({})).await;
+    assert_eq!((&again[0]["linked"], &t.told.lock().unwrap().questions.last().unwrap()["i"]), (&json!(true), &json!("p1")));
+    let page = first["page"].as_str().unwrap().to_string();
+    assert_eq!(t.ok("POST", "/performers/2/look-up", json!({"words": page})).await[0]["found"]["id"], "p1");
+    assert_eq!(t.ok("POST", "/performers/2/look-up", json!({"words": "nora"})).await[0]["found"]["name"], "Nora Field");
+    assert_eq!(t.ok("POST", "/performers/2/look-up", json!({"words": "https://elsewhere.example/x"})).await, json!([]));
+    assert_eq!(t.ask("PATCH", "/performers/2", json!({"match": id})).await.0, StatusCode::NOT_FOUND, "a match of someone else");
+    assert_eq!(t.ask("POST", "/performers/99/look-up", json!({})).await.0, StatusCode::NOT_FOUND);
+    t.ok("POST", &format!("/runs/{}/undo", e["run"]), json!({})).await;
+    let p = t.ok("GET", "/performers/1", json!(null)).await;
+    assert_eq!((&p["picture"], &p["services"], &p["birthdate"]), (&Value::Null, &json!([]), &Value::Null), "all put back: {p}");
+}
+
+#[tokio::test]
+async fn many_performers_are_filled_in_and_undone_one_by_one() {
+    let t = setup().await;
+    assert_eq!(t.ask("POST", "/performers/find-details", json!({})).await.1["error"]["code"], "no_service");
+    t.key().await;
+    assert_eq!(t.ask("POST", "/performers/find-details", json!({"want": {"fields": ["colour"]}})).await.0, StatusCode::BAD_REQUEST);
+    // Ada is the only one there with her name; nobody else is known there.
+    t.sql("UPDATE performers SET hair_color='Black' WHERE id=1");
+    let v = t.ok("POST", "/performers/find-details", json!({"query": {}})).await;
+    let asked = v["performers"].as_u64().unwrap();
+    assert!(asked >= 2, "{v}");
+    t.finish().await;
+    let f = t.ok("GET", "/performers/find-details", json!(null)).await;
+    assert_eq!((&f["now"], &f["last"]["performers"], &f["last"]["filled"]), (&Value::Null, &json!(asked), &json!(2)), "Ada and Cleo: {f}");
+    let p = t.ok("GET", "/performers/1", json!(null)).await;
+    assert_eq!((&p["services"][0]["id"], &p["hair_color"], p["picture"].is_string()), (&json!("p1"), &json!("Black"), true), "what she had stays, the photo comes: {p}");
+    let from = |f: &str| t.a.db.read(|c| Ok(crate::lookup::source(c, "performer", 1, f)?)).unwrap();
+    assert_eq!(from("country"), Some(t.at.clone()));
+    // Its page of results lists each, and undoes one at a time.
+    let run = f["last"]["run"].as_i64().unwrap();
+    let r = t.ok("GET", &format!("/runs/{run}"), json!(null)).await;
+    assert_eq!((&r["run"]["name"], &r["people_total"], &r["run"]["counts"]["changed"]), (&json!("Found performer details"), &json!(asked), &json!(2)), "{r}");
+    let ada = r["people"].as_array().unwrap().iter().find(|x| x["id"] == 1).unwrap().clone();
+    assert_eq!(ada["state"], "changed");
+    assert!(ada["changes"].as_array().unwrap().iter().any(|c| c["field"] == "country" && c["from"].is_string()), "{ada}");
+    assert_eq!(ada["matched"][0]["page"].as_str().map(|p| p.ends_with("/performers/p1")), Some(true));
+    assert!(t.ok("GET", "/runs", json!(null)).await.as_array().unwrap().iter().any(|x| x["id"] == run));
+    t.ok("POST", &format!("/runs/{run}/undo"), json!({"performers": [1]})).await;
+    let p = t.ok("GET", "/performers/1", json!(null)).await;
+    assert_eq!((&p["services"], &p["picture"], &p["country"], &p["hair_color"]), (&json!([]), &Value::Null, &Value::Null, &json!("Black")), "{p}");
+    assert_eq!(t.ok("GET", &format!("/runs/{run}?state=undone"), json!(null)).await["people"][0]["id"], 1);
+    assert_eq!(t.ok("GET", "/performers/find-details", json!(null)).await["last"]["filled"], 1, "Cleo is still filled in");
+    // Again, for her only: what came from there is brought up to date, what was typed stays.
+    t.ok("POST", "/performers/find-details", json!({"performers": [1, 99], "want": {"fields": ["about", "looks"]}})).await;
+    t.finish().await;
+    t.sql("UPDATE performers SET country='NO' WHERE id=1");
+    t.ok("PATCH", "/performers/1", json!({"height_cm": 150})).await;
+    t.ok("POST", "/performers/find-details", json!({"performers": [1]})).await;
+    t.finish().await;
+    let p = t.ok("GET", "/performers/1", json!(null)).await;
+    assert_eq!(p["country"], "SE", "its own value comes back: {p}");
+    assert_eq!(p["height_cm"], 150);
+    let last = t.ok("GET", "/performers/find-details", json!(null)).await["last"]["run"].clone();
+    t.ok("POST", &format!("/runs/{last}/undo"), json!({})).await;
+    assert_eq!(t.ok("GET", "/performers/1", json!(null)).await["country"], "NO", "the whole run undone");
+    assert_eq!(t.ask("POST", "/runs/1/undo", json!({"performers": [99]})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(t.ask("DELETE", "/performers/find-details", json!(null)).await.0, StatusCode::NO_CONTENT);
 }
