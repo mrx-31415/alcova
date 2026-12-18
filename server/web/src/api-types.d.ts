@@ -648,7 +648,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Changes a scene. Only what is sent changes; all of it can be undone at once */
+        patch: operations["edit_scene"];
         trace?: never;
     };
     "/api/v1/scenes/{id}/look-up": {
@@ -1014,6 +1015,8 @@ export interface components {
             has_picture: boolean;
             /** Format: int64 */
             id: number;
+            /** @description Everything else it knows, for the editor */
+            more: components["schemas"]["More"];
             /** @description How many it doesn't have. Those aren't added */
             other_tags: number;
             /** @description The scene there */
@@ -1105,6 +1108,14 @@ export interface components {
         Counted: {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
             counted: boolean;
+        };
+        Edited: {
+            /**
+             * Format: int64
+             * @description To undo it with `/runs/{id}/undo`. None when nothing changed
+             */
+            run?: number | null;
+            scene: components["schemas"]["Scene"];
         };
         Facet: {
             /** Format: int64 */
@@ -1331,6 +1342,8 @@ export interface components {
         };
         /** @example {} */
         LookUp: {
+            /** @description Fill in a certain match at once. Without, matches are only suggested, also from services that know the scene already, as the editor wants */
+            apply?: boolean;
             /** @description Words to search for, or a link to a scene at a service. By its file if left out */
             words?: string | null;
         };
@@ -1420,6 +1433,15 @@ export interface components {
             seconds: number;
             title: string;
         };
+        /** @description What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it. */
+        More: {
+            code?: string | null;
+            details?: string | null;
+            director?: string | null;
+            links: string[];
+            studio?: components["schemas"]["Theirs"] | null;
+            tags: components["schemas"]["Theirs"][];
+        };
         Names: {
             performers: components["schemas"]["Ref"][];
             studios: components["schemas"]["Ref"][];
@@ -1503,6 +1525,12 @@ export interface components {
             started_at: number;
             /** Format: int64 */
             took_ms: number;
+        };
+        /** @description Someone or something to put on a scene: one that is here, a new one by name, or one from the match being used. */
+        Pick: number | {
+            name: string;
+        } | {
+            found: string;
         };
         Playback: {
             /** Format: double */
@@ -1630,6 +1658,38 @@ export interface components {
             tags: components["schemas"]["SceneTag"][];
             /** @description Services with a key that don't know it yet, by name. Only for someone who may change it, and only where its library asks others */
             unknown_to: string[];
+        };
+        /**
+         * @example {
+         *       "tags": [
+         *         1,
+         *         {
+         *           "name": "Beach"
+         *         }
+         *       ],
+         *       "title": "Golden Morning"
+         *     }
+         */
+        SceneEdit: {
+            code?: string | null;
+            /** @description Use the match's picture as the cover */
+            cover_from_match?: boolean;
+            /** @description `YYYY-MM-DD`, or only the year or month */
+            date?: string | null;
+            details?: string | null;
+            director?: string | null;
+            links?: string[] | null;
+            /**
+             * Format: int64
+             * @description The match from `/scenes/{id}/look-up` these come from, if any. The scene is then tied to it, and `found` picks come from it
+             */
+            match?: number | null;
+            organized?: boolean | null;
+            /** @description Everyone in it: the list replaces the one there is */
+            performers?: components["schemas"]["Pick"][] | null;
+            studio?: components["schemas"]["Pick"] | null;
+            tags?: components["schemas"]["Pick"][] | null;
+            title?: string | null;
         };
         SceneQuery: {
             /** @default false */
@@ -1822,6 +1882,12 @@ export interface components {
             sign_in: boolean;
             signed_in: boolean;
             version: string;
+        };
+        Theirs: {
+            here?: components["schemas"]["Ref"] | null;
+            /** @description At the service */
+            id: string;
+            name: string;
         };
         /** @example {} */
         Undo: {
@@ -3269,6 +3335,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Scene"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    edit_scene: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Edited"];
                 };
             };
             /** @description It didn't work. `code` says why */

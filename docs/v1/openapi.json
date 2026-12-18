@@ -1797,6 +1797,55 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Changes a scene. Only what is sent changes; all of it can be undone at once",
+        "operationId": "edit_scene",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Edited"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/scenes/{id}/look-up": {
@@ -2780,7 +2829,8 @@
           "has_picture",
           "performers",
           "tags",
-          "other_tags"
+          "other_tags",
+          "more"
         ],
         "properties": {
           "date": {
@@ -2803,6 +2853,10 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "more": {
+            "$ref": "#/components/schemas/More",
+            "description": "Everything else it knows, for the editor"
           },
           "other_tags": {
             "type": "integer",
@@ -3076,6 +3130,25 @@
           "counted": {
             "type": "boolean",
             "description": "Whether this counts as a play by now: after a minute, or a tenth of a short one"
+          }
+        }
+      },
+      "Edited": {
+        "type": "object",
+        "required": [
+          "scene"
+        ],
+        "properties": {
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "To undo it with `/runs/{id}/undo`. None when nothing changed"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene"
           }
         }
       },
@@ -3755,6 +3828,10 @@
       "LookUp": {
         "type": "object",
         "properties": {
+          "apply": {
+            "type": "boolean",
+            "description": "Fill in a certain match at once. Without, matches are only suggested, also from services that know the scene already, as the editor wants"
+          },
           "words": {
             "type": [
               "string",
@@ -3974,6 +4051,56 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "More": {
+        "type": "object",
+        "description": "What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it.",
+        "required": [
+          "links",
+          "tags"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "director": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "studio": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Theirs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Theirs"
+            }
           }
         }
       },
@@ -4230,6 +4357,37 @@
             "format": "int64"
           }
         }
+      },
+      "Pick": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "found"
+            ],
+            "properties": {
+              "found": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "Someone or something to put on a scene: one that is here, a new one by name, or one from the match being used."
       },
       "Playback": {
         "type": "object",
@@ -4576,6 +4734,108 @@
             }
           }
         ]
+      },
+      "SceneEdit": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cover_from_match": {
+            "type": "boolean",
+            "description": "Use the match's picture as the cover"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`, or only the year or month"
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "director": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "match": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The match from `/scenes/{id}/look-up` these come from, if any. The scene is then tied to it, and `found` picks come from it"
+          },
+          "organized": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "performers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Pick"
+            },
+            "description": "Everyone in it: the list replaces the one there is"
+          },
+          "studio": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Pick"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Pick"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "tags": [
+            1,
+            {
+              "name": "Beach"
+            }
+          ],
+          "title": "Golden Morning"
+        }
       },
       "SceneQuery": {
         "type": "object",
@@ -4999,6 +5259,32 @@
             "type": "boolean"
           },
           "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Theirs": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "here": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "At the service"
+          },
+          "name": {
             "type": "string"
           }
         }

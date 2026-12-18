@@ -159,7 +159,8 @@ async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({}))]
-struct LookUp { /** Words to search for, or a link to a scene at a service. By its file if left out */ #[serde(default)] words: Option<String> }
+struct LookUp { /** Words to search for, or a link to a scene at a service. By its file if left out */ #[serde(default)] words: Option<String>, /** Fill in a certain match at once. Without, matches are only suggested, also from services that know the scene already, as the editor wants */ #[serde(default = "yes")] apply: bool }
+fn yes() -> bool { true }
 /// Asks the services that don't know this scene yet. A certain match fills in what is empty at once, and can be undone
 #[utoipa::path(post, path = "/scenes/{id}/look-up", tag = "New scenes", params(("id" = i64, Path)), request_body = LookUp, responses((status = 200, body = Looked)))]
 async fn look_up_scene(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<LookUp>) -> R<Json<Looked>> {
@@ -167,7 +168,7 @@ async fn look_up_scene(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json
     blocking(move || {
         seen(&a, &who, &[id])?;
         if services::clients(&a)?.is_empty() { return Err(Problem::new(StatusCode::CONFLICT, "no_service", "No service has a key yet. An administrator can add one under Settings, Metadata").into()); }
-        let l = lookup::look_up_scene(&a, &who.viewer, id, b.words.as_deref())?;
+        let l = lookup::look_up_scene(&a, &who.viewer, id, b.words.as_deref(), b.apply)?;
         let _ = a.work.events.send(work::Event::Work);
         Ok(Json(l))
     }).await

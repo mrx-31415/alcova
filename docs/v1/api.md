@@ -93,7 +93,8 @@ Built. For whoever may edit; services for administrators only.
 | `GET /new-scenes`, `GET /new-scenes/count` | What scans found, with what services say about it and who in it is new here |
 | `POST /new-scenes/look-up` | Ask the services. What is certain is filled in, the rest waits |
 | `POST /new-scenes/{id}/search` | Ask with other words, or a link to a scene there |
-| `POST /scenes/{id}/look-up` | From a scene's page: ask the services that don't know it yet, by its file, or by words or a link. A certain match fills in what is empty at once |
+| `POST /scenes/{id}/look-up` | From a scene's page: ask the services that don't know it yet, by its file, or by words or a link. A certain match fills in what is empty at once. With `"apply": false` nothing is filled in and services that know it are asked by its id, for the editor |
+| `PATCH /scenes/{id}` | Change a scene: only what is sent. Studios, performers and tags are an id, `{"name"}` for a new one, or `{"found"}` for one from the `match` being used. One run, undone with `/runs/{id}/undo` |
 | `POST /scenes/{id}/use` | Fill in a scene from a match its look-up found |
 | `GET /tags/categories`, `POST` | How many tags have a category such as "Hair color", and asking the services for them in the background |
 | `GET /link-icon?host=` | The icon of a site a scene links to, unless the setting `link_icons` is off. The server asks each site once and keeps it; the browser never goes there |

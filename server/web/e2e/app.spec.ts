@@ -159,3 +159,16 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   // As it was, so this can run again.
   await words.fill('zzzzz'); await one.getByRole('button', { name: 'Search' }).click(); await expect(one).toContainText('Nothing found for those words')
 })
+
+test('a scene can be edited, and nothing changes until it is saved', async ({ page }) => {
+  await page.goto('/#/scene/1'); await expect(page.locator('.facts2 h1')).toBeVisible()
+  const title = await page.locator('.facts2 h1').textContent()
+  // On a phone the player stays on top and can cover it while the page settles, so it is pressed from the keyboard.
+  const edit = page.getByRole('button', { name: 'Edit', exact: true }); await edit.focus(); await page.keyboard.press('Enter')
+  const d = page.getByRole('dialog', { name: 'Edit scene' })
+  await d.getByLabel('Title').fill('Something else')
+  await d.getByLabel('Add to tags').fill('bea'); await expect(d.locator('.sug button').first()).toBeVisible()
+  expect(await d.evaluate(e => { const b = e.querySelector('.ebody')!; return b.scrollWidth - b.clientWidth })).toBeLessThanOrEqual(0)
+  await d.getByRole('button', { name: 'Cancel' }).click(); await expect(d).toHaveCount(0)
+  await expect(page.locator('.facts2 h1')).toHaveText(title!)
+})

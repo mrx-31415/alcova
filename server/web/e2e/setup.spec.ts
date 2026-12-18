@@ -79,6 +79,16 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await expect(here).toContainText('Filled in what was empty'); await expect(here.locator('.db.on')).toContainText('127.0.0.1Linked just now'); await expect(page.locator('.facts2 h1')).toHaveText('The Morning Ferry')
   await expect(page.locator('.weblinks h2')).toContainText('Links')
   await here.getByRole('button', { name: 'Undo' }).click(); await expect(here.getByRole('button', { name: 'Look up at 127.0.0.1' })).toBeVisible()
+  // Edited with what a database found, plus a tag of one's own, and taken back.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const ed = page.getByRole('dialog', { name: 'Edit scene' })
+  await ed.getByRole('button', { name: 'Find details' }).click()
+  await ed.locator('.cand').first().getByRole('button', { name: 'Use this' }).click()
+  await expect(ed.getByLabel('Title')).toHaveValue('The Morning Ferry'); await expect(ed.locator('.ef.got').first()).toContainText('From 127.0.0.1')
+  await ed.getByLabel('Add to tags').fill('Harbour test'); await ed.getByLabel('Add to tags').press('Enter')
+  await ed.getByRole('button', { name: /^Save/ }).click(); await expect(ed).toHaveCount(0)
+  await expect(page.locator('.facts2 h1')).toHaveText('The Morning Ferry'); await expect(page.locator('.tagged')).toContainText('Harbour test'); await expect(page.locator('.cast')).toContainText('Nell Harrow')
+  await page.locator('.edits').getByRole('button', { name: 'Undo' }).click(); await expect(page.locator('.under')).not.toContainText('Harbour test')
   // The rest of the library is linked in the background, and taken back again.
   await page.goto('/#/settings/metadata')
   const linking = page.locator('.set1', { hasText: 'Link scenes' })

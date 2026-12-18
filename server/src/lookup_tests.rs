@@ -432,3 +432,43 @@ async fn tags_get_their_categories() {
     let s = t.ok("GET", "/scenes/1", json!(null)).await;
     assert_eq!((&s["tags"][0]["category"], &s["tags"][0]["category_group"], &s["tags"][1]["category"]), (&json!("Place"), &json!("SCENE"), &Value::Null), "{s}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scene_is_changed_by_hand() {
+    let t = setup().await;
+    let edit = async |id: i64, b: Value| t.ask("PATCH", &format!("/scenes/{id}"), b).await;
+    let (s, v) = edit(1, json!({"title": " Mine ", "date": "2024-05", "details": "About it", "tags": [1, {"name": "Fresh tag"}], "performers": [1, {"name": "New Person"}, {"name": "cleo"}], "studio": {"name": "Own Studio"}, "links": ["https://a.example/x", "https://a.example/x"], "organized": true})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let names = |l: &Value| l.as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let sc = &v["scene"];
+    assert_eq!((&sc["title"], &sc["date"], &sc["studio"]["name"], &sc["links"], &sc["organized"]), (&json!("Mine"), &json!("2024-05"), &json!("Own Studio"), &json!(["https://a.example/x"]), &json!(true)));
+    assert_eq!((names(&sc["tags"]), names(&sc["cast"])), (vec!["Beach".to_string(), "Fresh tag".into()], vec!["Ada Birch".to_string(), "Cleo".into(), "New Person".into()]), "someone of that name is meant, not a second one");
+    assert_eq!(t.n("SELECT count(*) FROM sources WHERE kind='scene' AND item=1 AND field='title' AND source='person 1'"), 1);
+    assert_eq!(edit(1, json!({"title": "Mine"})).await.1["run"], Value::Null, "nothing changed");
+    for (b, field) in [(json!({"date": "May 2024"}), "date"), (json!({"links": ["ftp://x"]}), "links"), (json!({"tags": [{"name": ""}]}), "tags"), (json!({"studio": {"found": "st1"}}), "studio")] {
+        let (s, v) = edit(1, b).await; assert_eq!((s, &v["error"]["field"]), (StatusCode::BAD_REQUEST, &json!(field)), "{v}");
+    }
+    assert_eq!(edit(1, json!({"performers": [999]})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(edit(99, json!({"title": "x"})).await.0, StatusCode::NOT_FOUND);
+    // All of it goes back at once, with what it made.
+    t.ok("POST", &format!("/runs/{}/undo", v["run"]), json!({})).await;
+    let sc = t.ok("GET", "/scenes/1", json!(null)).await;
+    assert_eq!((&sc["title"], &sc["studio"], sc["cast"].as_array().unwrap().len(), sc["tags"].as_array().unwrap().len()), (&json!("a"), &Value::Null, 0, 0), "{sc}");
+    assert_eq!(t.n("SELECT count(*) FROM tags WHERE name='Fresh tag'") + t.n("SELECT count(*) FROM performers WHERE name='New Person'") + t.n("SELECT count(*) FROM studios WHERE name='Own Studio'"), 0);
+
+    // From a match: suggested only, then taken with its people, studio, tags and picture.
+    t.key().await;
+    let l = t.ok("POST", "/scenes/2/look-up", json!({"apply": false})).await;
+    assert_eq!((&l["run"], l["matches"].as_array().unwrap().len()), (&Value::Null, 2), "{l}");
+    let m = l["matches"].as_array().unwrap().iter().find(|m| m["title"] == "Windy Road again").unwrap();
+    assert_eq!((&m["more"]["details"], &m["more"]["studio"]["id"], &m["more"]["tags"][0]["here"]["name"], &m["more"]["tags"][1]["here"]), (&json!("A day out"), &json!("st1"), &json!("Beach"), &Value::Null), "{m}");
+    let (s, v) = edit(2, json!({"match": m["id"], "title": "Windy Road again", "details": "My own words", "performers": [{"found": "p4"}], "tags": [{"found": "t1"}, {"found": "t2"}], "studio": {"found": "st1"}, "cover_from_match": true})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let sc = &v["scene"];
+    assert_eq!((&sc["studio"]["name"], names(&sc["tags"]), sc["cast"][0]["picture"].is_string(), sc["cover"].is_string(), &sc["services"][0]["id"]), (&json!("Paper Kite"), vec!["Beach".to_string(), "Never heard of".into()], true, true, &json!("two-b")), "{sc}");
+    assert_eq!((t.n(&format!("SELECT count(*) FROM sources WHERE kind='scene' AND item=2 AND field='title' AND source='{}'", t.at)), t.n("SELECT count(*) FROM sources WHERE kind='scene' AND item=2 AND field='details' AND source='person 1'")), (1, 1), "what came from it is marked as its");
+    // Once linked, the editor asks for it by its id.
+    let l = t.ok("POST", "/scenes/2/look-up", json!({"apply": false})).await;
+    assert_eq!((&l["matches"][0]["why"], &l["matches"][0]["sure"], &l["services"][0]["state"]), (&json!("linked to it already"), &json!(true), &json!("used")), "{l}");
+    assert_eq!(edit(2, json!({"match": 999})).await.0, StatusCode::NOT_FOUND);
+}

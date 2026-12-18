@@ -64,6 +64,8 @@ as a check: every count matched, no reference was broken, and it took about 2 se
 - **Tag categories** come from the services that know a tag (`queryTags`, the whole list a hundred at a time: `findTags` is too new for StashDB). `tags.category_id` points to
   `tag_categories`; the first service in order that has one decides. Only for sorting tags on a scene's page. Tags are asked
   about by themselves once (`tags.category_at`), when a key is added, after a look-up and when the server starts.
+- **Editing by hand** is a run too (`runs.what` is `Edit`). What a person typed has the source `person {id}`; what they took
+  from a match keeps the service as its source. Studios, performers and tags made while editing go again with an undo.
 - **People** of a gender in `server_settings.leave_out` aren't put on scenes or filled in, also when they are in the library already. A library with fewer than 5% of a gender among at
   least 50 people starts with that gender left out.
 - **Somebody is the same person** if they have the service's id, or the same full name and no other id there. A first name alone, or
