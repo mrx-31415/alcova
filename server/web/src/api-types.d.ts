@@ -1160,6 +1160,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every tag you can see, with how it is used and where it is in the tree. The list is sent whole: a library has a few thousand at most */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tags/categories": {
         parameters: {
             query?: never;
@@ -1176,6 +1193,119 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes many tags at once: puts them under a tag, takes them from under one, or gives them a category. One run, which can be undone */
+        post: operations["change_many"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Links tags to the same tags on a service whose list was read, and gives them its category, and with `names` its name.
+         *     One run, which can be undone
+         */
+        post: operations["link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merges tags into one: their scenes, moments, performers and place in the tree go to the one that stays, and their names
+         *     become its other names. It can be undone
+         */
+        post: operations["merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/merge-many": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Many merges at once, in the order given, as one run that can be undone. A tag an earlier one took away is left out */
+        post: operations["merge_many"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/tidy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What may need tidying: tags that look the same or are one tag on StashDB, tags to link to it, unused ones, loops in the
+         *     tree and the like. Only what you can see
+         */
+        get: operations["tidy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One tag: what it is, where it is in the tree, and how much it is used */
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        /** Deletes a tag. Scenes, moments and performers lose it; the tags below it stay. It can be undone */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        /** Changes a tag: its name, other names, description, category and place in the tree. It can be undone */
+        patch: operations["edit"];
         trace?: never;
     };
 }
@@ -1323,6 +1453,17 @@ export interface components {
             name: string;
             picture?: string | null;
         };
+        Category: {
+            /**
+             * Format: int64
+             * @description Tags in it
+             */
+            count: number;
+            group?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
         /**
          * @example {
          *       "name": "Home videos"
@@ -1332,6 +1473,30 @@ export interface components {
             everyone?: boolean | null;
             lookups?: boolean | null;
             name?: string | null;
+        };
+        /**
+         * @example {
+         *       "parent": 2,
+         *       "tags": [
+         *         4,
+         *         5
+         *       ]
+         *     }
+         */
+        ChangeMany: {
+            /** @description Give them all this category; `null` takes it away */
+            category?: string | null;
+            /**
+             * Format: int64
+             * @description Take them from under this tag
+             */
+            leave?: number | null;
+            /**
+             * Format: int64
+             * @description Put them all under this tag as well
+             */
+            parent?: number | null;
+            tags: number[];
         };
         ChangeMe: {
             /** @example Alex */
@@ -1751,8 +1916,20 @@ export interface components {
             n: number;
             text: string;
         };
+        Link: {
+            /** @description The service's address */
+            endpoint: string;
+            /** @description The tag's id there */
+            id: string;
+            /** Format: int64 */
+            tag: number;
+        };
         LinkThis: {
             endpoint: string;
+        };
+        LinkTo: {
+            endpoint: string;
+            id: string;
         };
         Linked: {
             /** Format: int64 */
@@ -1764,6 +1941,37 @@ export interface components {
             run: number;
             /** Format: int64 */
             scenes: number;
+        };
+        /**
+         * @example {
+         *       "links": [
+         *         {
+         *           "endpoint": "https://stashdb.org/graphql",
+         *           "id": "x1",
+         *           "tag": 4
+         *         }
+         *       ],
+         *       "names": true
+         *     }
+         */
+        Links: {
+            links: components["schemas"]["Link"][];
+            /** @description Also take the name it has there; its own becomes an other name */
+            names?: boolean;
+        };
+        /** @description A service's list of tags, as read. */
+        Listed: {
+            /**
+             * Format: int64
+             * @description When it was read, in seconds since 1970
+             */
+            at?: number | null;
+            service: string;
+            /**
+             * Format: int64
+             * @description Tags it has
+             */
+            tags: number;
         };
         Log: {
             /**
@@ -1846,6 +2054,28 @@ export interface components {
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
         };
+        /**
+         * @example {
+         *       "into": 2,
+         *       "tags": [
+         *         7,
+         *         9
+         *       ]
+         *     }
+         */
+        Merge: {
+            /**
+             * Format: int64
+             * @description The tag that stays
+             */
+            into: number;
+            link?: components["schemas"]["LinkTo"] | null;
+            /** @description Those that go into it */
+            tags: number[];
+        };
+        Merges: {
+            merges: components["schemas"]["Merge"][];
+        };
         /** @description What is the asking person's own */
         Mine: {
             favorite: boolean;
@@ -1893,6 +2123,11 @@ export interface components {
              * @example 80
              */
             rating?: number | null;
+        };
+        Named: {
+            /** Format: int64 */
+            id: number;
+            name: string;
         };
         Names: {
             performers: components["schemas"]["Ref"][];
@@ -2047,7 +2282,7 @@ export interface components {
             breast_type?: string[] | null;
             /** @description Worked out from measurements: `Small`, `Medium`, `Large`, `Very large` */
             breasts?: string[] | null;
-            /** @description `Petite`, `Average`, `Tall` */
+            /** @description Height as StashDB groups it, by gender: `Tiny` (women), `Short`, `Average`, `Tall` */
             build?: string[] | null;
             bust?: components["schemas"]["Between"] | null;
             butt?: string[] | null;
@@ -2074,7 +2309,7 @@ export interface components {
             q?: string;
             rating?: components["schemas"]["Between"] | null;
             scenes?: components["schemas"]["Between"] | null;
-            /** @description `Straight`, `Top-heavy`, `Pear`, `Hourglass` */
+            /** @description By FFIT: `Hourglass`, `Bottom hourglass`, `Top hourglass`, `Spoon`, `Triangle`, `Inverted triangle`, `Rectangle` */
             shape?: string[] | null;
             /** @description `scenes` (the default), `name`, `age`, `added`, `rating` or `height` */
             sort?: string | null;
@@ -2339,6 +2574,8 @@ export interface components {
             run: components["schemas"]["RunInfo"];
             /** @description Of the state asked for, newest scene first */
             scenes: components["schemas"]["RunScene"][];
+            /** @description Tags it changed, merged or deleted */
+            tags: components["schemas"]["RunTag"][];
             /** @description How many of that state there are */
             total: number;
         };
@@ -2383,6 +2620,19 @@ export interface components {
             matched: components["schemas"]["Matched"][];
             scene: components["schemas"]["Card"];
             /** @description `changed`, `suggested`, `nothing` or `undone` */
+            state: string;
+        };
+        /** @description What a run did with one tag. */
+        RunTag: {
+            changes: components["schemas"]["FieldChange"][];
+            /** Format: int64 */
+            id: number;
+            /** @description For a merge: the tag it went into */
+            into?: string | null;
+            /** @description Services it was linked to */
+            matched: components["schemas"]["Matched"][];
+            name: string;
+            /** @description `changed`, `merged`, `deleted` or `undone` */
             state: string;
         };
         Running: {
@@ -2677,11 +2927,109 @@ export interface components {
             signed_in: boolean;
             version: string;
         };
+        Tag: components["schemas"]["TagCard"] & {
+            can_edit: boolean;
+            child_names: components["schemas"]["Named"][];
+            details?: string | null;
+            /** @description The same tag on services it is linked to */
+            links: components["schemas"]["Matched"][];
+            parent_names: components["schemas"]["Named"][];
+            /** @description From the top of the tree down to it, along the first parent */
+            path: components["schemas"]["Named"][];
+        };
+        TagCard: {
+            /** @description Other names */
+            aliases: string[];
+            category?: string | null;
+            /** @description Tags right below it */
+            children: number[];
+            /** @description The category's group: `PEOPLE`, `SCENE` or `ACTION` on StashDB; none for your own */
+            group?: string | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Moments with it, in scenes you can see
+             */
+            moments: number;
+            name: string;
+            /** @description Tags right above it */
+            parents: number[];
+            /** Format: int64 */
+            performers: number;
+            /** @description For `/pictures/{hash}` */
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description Scenes you can see with it
+             */
+            scenes: number;
+            /**
+             * Format: int64
+             * @description Scenes with it or a tag below it
+             */
+            total: number;
+        };
+        /**
+         * @example {
+         *       "aliases": [
+         *         "Seaside"
+         *       ],
+         *       "category": "Place",
+         *       "name": "Beach",
+         *       "parents": [
+         *         3
+         *       ]
+         *     }
+         */
+        TagEdit: {
+            aliases?: string[] | null;
+            /** @description A category's name; a new name makes a category of your own. `null` takes it away */
+            category?: string | null;
+            /** @description Tags right below it */
+            children?: number[] | null;
+            details?: string | null;
+            name?: string | null;
+            /** @description Tags right above it */
+            parents?: number[] | null;
+        };
+        Tags: {
+            categories: components["schemas"]["Category"][];
+            tags: components["schemas"]["TagCard"][];
+        };
+        TagsChanged: {
+            /**
+             * Format: int64
+             * @description To undo it with `/runs/{id}/undo`; none if nothing changed
+             */
+            run?: number | null;
+            tags: components["schemas"]["Tags"];
+        };
+        /** @description A tag as a service has it. */
+        TheirTag: {
+            category?: string | null;
+            description?: string | null;
+            /** @description Its address, to link to it */
+            endpoint: string;
+            id: string;
+            name: string;
+            /** @description Its page there */
+            page?: string | null;
+            /** @example StashDB */
+            service: string;
+        };
         Theirs: {
             here?: components["schemas"]["Ref"] | null;
             /** @description At the service */
             id: string;
             name: string;
+        };
+        Tidy: {
+            found: components["schemas"]["Untidy"][];
+            /** @description The services with a key, whose tags are compared with yours */
+            services: components["schemas"]["Listed"][];
+            /** @description Their lists are being read */
+            working: boolean;
         };
         /** @example {} */
         Undo: {
@@ -2689,6 +3037,18 @@ export interface components {
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
             scenes?: number[] | null;
+        };
+        /** @description Tags that may need tidying, in groups of the same kind. */
+        Untidy: {
+            /**
+             * @description `same`: these look like one tag · `theirs`: the service has these as one tag · `maybe`: one is the other with a word
+             *         such as girl or sex · `alias`: another tag's other name is this one's name · `link`: the service has it, by its name or an
+             *         other name, and it isn't linked · `renamed`: linked, but named otherwise there · `unused` · `once`: one scene · `loop`:
+             *         above themselves · `loose`: nothing above or below · `uncategorized`. The tag to keep comes first
+             */
+            kind: string;
+            tags: number[];
+            to?: components["schemas"]["TheirTag"] | null;
         };
         /**
          * @example {
@@ -5427,6 +5787,34 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tags"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     categories: {
         parameters: {
             query?: never;
@@ -5470,6 +5858,256 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Sorted"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeMany"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Links"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Merge"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    merge_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Merges"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    tidy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tidy"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsChanged"];
                 };
             };
             /** @description It didn't work. `code` says why */

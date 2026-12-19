@@ -26,7 +26,7 @@ for h in covers+photos: add('blobs',checksum=h)
 add('folders',id=1,path='/stash'); add('folders',id=2,path='/stash/new',parent_folder_id=1)
 TAGS=['Place','Beach','Forest','City','Mood','Calm','Lively','Rainy','Boat','Bicycle','Picnic','Sunset','Morning','Lighthouse','Red door']
 for i,n in enumerate(TAGS,1): add('tags',id=i,name=n,created_at=T,updated_at=T,favorite=0)
-for p,k in((1,2),(1,3),(1,4),(5,6),(5,7),(5,8)): add('tags_relations',parent_id=p,child_id=k)
+for p,k in((1,2),(1,3),(1,4),(5,6),(5,7),(5,8),(5,4)): add('tags_relations',parent_id=p,child_id=k)
 add('tag_aliases',tag_id=2,alias='Seaside')
 for i,(n,up) in enumerate([('Blue Harbour',None),('Harbour Nights',1),('Paper Kite',None),('North Window',None)],1): add('studios',id=i,name=n,parent_id=up,created_at=T,updated_at=T,favorite=0)
 PEOPLE=[('Ada Birch','1990-05-10',172,'34C-25-36','Natural'),('Bea Linden','1985-01-02',160,'32A-24-33','Natural'),('Cleo Marsh','1998-11-20',181,'36DD-27-39','Fake'),('Dora Vale',None,None,None,None),('Edda Frost','1979-07-07',168,'34D-26-38','Natural'),('Felix Moor','1988-03-03',185,None,None)]

@@ -20,6 +20,8 @@ pub struct SceneFound {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Category { pub id: String, pub name: String, pub group: Option<String>, pub description: Option<String> }
+/// A tag as a service has it.
+pub struct ServiceTag { pub id: String, pub description: Option<String>, pub name: String, pub aliases: Vec<String>, pub category: Option<Category> }
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct Named { pub id: String, pub name: String, pub aliases: Vec<String>, pub parent: Option<Box<Named>> }
@@ -141,12 +143,19 @@ impl Client {
         Ok(all)
     }
     /// One page of all the tags it has: how many there are in all, how many on this page, and those with a category.
-    pub fn categories(&self, page: i64) -> Result<(i64, usize, Vec<(String, Category)>)> {
-        let v = self.ask("query($p:Int!){queryTags(input:{page:$p,per_page:100}){count tags{id category{id name group description}}}}", json!({"p": page}))?;
+    /// A page of every tag the service knows, with its other names and category.
+    pub fn tags(&self, page: i64) -> Result<(i64, Vec<ServiceTag>)> {
+        const Q: &str = "query($p:Int!){queryTags(input:{page:$p,per_page:100WAY}){count tags{id name aliases description category{id name group description}}}}";
+        // ThePornDB wants the order as words, where StashDB doesn't need it.
+        let v = match self.ask(&Q.replace("WAY", ""), json!({"p": page})) {
+            Err(e) if format!("{e:#}").contains("TagQueryInput") => self.ask(&Q.replace("WAY", ",direction:\"ASC\",sort:\"NAME\""), json!({"p": page}))?,
+            v => v?,
+        };
         let count = v["queryTags"]["count"].as_i64().context("no count of tags")?;
-        Ok((count, list(&v["queryTags"]["tags"]).count(), list(&v["queryTags"]["tags"]).filter_map(|t| {
+        Ok((count, list(&v["queryTags"]["tags"]).filter_map(|t| {
             let c = &t["category"];
-            Some((t["id"].as_str()?.into(), Category { id: c["id"].as_str()?.into(), name: c["name"].as_str()?.into(), group: c["group"].as_str().map(Into::into), description: c["description"].as_str().map(Into::into) }))
+            let category = (|| Some(Category { id: c["id"].as_str()?.into(), name: c["name"].as_str()?.into(), group: c["group"].as_str().map(Into::into), description: c["description"].as_str().map(Into::into) }))();
+            Some(ServiceTag { id: t["id"].as_str()?.into(), description: t["description"].as_str().map(Into::into), name: t["name"].as_str()?.into(), aliases: list(&t["aliases"]).filter_map(|a| a.as_str().map(Into::into)).collect(), category })
         }).collect()))
     }
     /// Someone by their id there.
@@ -199,6 +208,7 @@ fn allowed(endpoint: &str) -> Result<bool> {
 pub const KNOWN: [(&str, &str); 3] = [("StashDB", "https://stashdb.org/graphql"), ("ThePornDB", "https://theporndb.net/graphql"), ("FansDB", "https://fansdb.cc/graphql")];
 /// Where a person can see a scene at a service: next to its address, the way stash-boxes have it.
 /// A performer's page at a service.
+pub fn tag_page(endpoint: &str, id: &str) -> Option<String> { page(endpoint, id).map(|p| p.replacen("/scenes/", "/tags/", 1)) }
 pub fn person_page(endpoint: &str, id: &str) -> Option<String> { page(endpoint, id).map(|p| p.replacen("/scenes/", "/performers/", 1)) }
 pub fn page(endpoint: &str, id: &str) -> Option<String> {
     let base = endpoint.strip_suffix("graphql")?;

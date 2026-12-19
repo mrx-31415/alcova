@@ -66,7 +66,7 @@
 </details>
 <details class="whobox" open={has('height_cm', 'weight_kg', 'build', 'hair', 'eyes') || undefined}><summary>Looks</summary>
   {@render range('height_cm', 'Height, cm', 120, 220)}
-  {@render picks('build', 'Build', ['Petite', 'Average', 'Tall'].map(value => ({ value })))}
+  {@render picks('build', 'Height group', ['Tiny', 'Short', 'Average', 'Tall'].map(value => ({ value })))}
   {@render range('weight_kg', 'Weight, kg', 30, 200)}
   {@render picks('hair', 'Hair', facets?.hair ?? [])}
   {@render picks('eyes', 'Eyes', facets?.eyes ?? [])}
@@ -79,7 +79,7 @@
   {@render picks('breast_type', 'Breasts', ['Natural', 'Fake'].map(value => ({ value })))}
   {@render picks('breasts', 'Breast size', ['Small', 'Medium', 'Large', 'Very large'].map(value => ({ value })))}
   {@render picks('butt', 'Butt', ['Small', 'Medium', 'Large', 'Very large'].map(value => ({ value })))}
-  {@render picks('shape', 'Shape', ['Hourglass', 'Pear', 'Top-heavy', 'Straight'].map(value => ({ value })))}
+  {@render picks('shape', 'Shape', ['Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle'].map(value => ({ value })))}
 </details>
 <details class="whobox" open={has('tattoos', 'piercings', 'tags', 'scenes', 'rating', 'linked', 'photo') || undefined}><summary>More</summary>
   {@render three('tattoos', 'Tattoos', 'Some', 'None')}

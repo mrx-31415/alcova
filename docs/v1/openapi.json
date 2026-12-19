@@ -3477,6 +3477,36 @@
         ]
       }
     },
+    "/api/v1/tags": {
+      "get": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Every tag you can see, with how it is used and where it is in the tree. The list is sent whole: a library has a few thousand at most",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tags"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags/categories": {
       "get": {
         "tags": [
@@ -3518,6 +3548,325 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Sorted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/change": {
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Changes many tags at once: puts them under a tag, takes them from under one, or gives them a category. One run, which can be undone",
+        "operationId": "change_many",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMany"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/link": {
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Links tags to the same tags on a service whose list was read, and gives them its category, and with `names` its name.\nOne run, which can be undone",
+        "operationId": "link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Links"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/merge": {
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Merges tags into one: their scenes, moments, performers and place in the tree go to the one that stays, and their names\nbecome its other names. It can be undone",
+        "operationId": "merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Merge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/merge-many": {
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Many merges at once, in the order given, as one run that can be undone. A tag an earlier one took away is left out",
+        "operationId": "merge_many",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Merges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/tidy": {
+      "get": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "What may need tidying: tags that look the same or are one tag on StashDB, tags to link to it, unused ones, loops in the\ntree and the like. Only what you can see",
+        "operationId": "tidy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tidy"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}": {
+      "get": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "One tag: what it is, where it is in the tree, and how much it is used",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Deletes a tag. Scenes, moments and performers lose it; the tags below it stay. It can be undone",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Changes a tag: its name, other names, description, category and place in the tree. It can be undone",
+        "operationId": "edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsChanged"
                 }
               }
             }
@@ -3909,6 +4258,35 @@
           }
         }
       },
+      "Category": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tags in it",
+            "minimum": 0
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ChangeLibrary": {
         "type": "object",
         "properties": {
@@ -3934,6 +4312,52 @@
         "additionalProperties": false,
         "example": {
           "name": "Home videos"
+        }
+      },
+      "ChangeMany": {
+        "type": "object",
+        "required": [
+          "tags"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Give them all this category; `null` takes it away"
+          },
+          "leave": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Take them from under this tag"
+          },
+          "parent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Put them all under this tag as well"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "parent": 2,
+          "tags": [
+            4,
+            5
+          ]
         }
       },
       "ChangeMe": {
@@ -5077,6 +5501,29 @@
           }
         }
       },
+      "Link": {
+        "type": "object",
+        "required": [
+          "tag",
+          "endpoint",
+          "id"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "The service's address"
+          },
+          "id": {
+            "type": "string",
+            "description": "The tag's id there"
+          },
+          "tag": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "LinkThis": {
         "type": "object",
         "required": [
@@ -5087,6 +5534,22 @@
             "type": "string"
           }
         }
+      },
+      "LinkTo": {
+        "type": "object",
+        "required": [
+          "endpoint",
+          "id"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Linked": {
         "type": "object",
@@ -5108,6 +5571,62 @@
           "scenes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "Links": {
+        "type": "object",
+        "required": [
+          "links"
+        ],
+        "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            }
+          },
+          "names": {
+            "type": "boolean",
+            "description": "Also take the name it has there; its own becomes an other name"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "links": [
+            {
+              "endpoint": "https://stashdb.org/graphql",
+              "id": "x1",
+              "tag": 4
+            }
+          ],
+          "names": true
+        }
+      },
+      "Listed": {
+        "type": "object",
+        "description": "A service's list of tags, as read.",
+        "required": [
+          "service",
+          "tags"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was read, in seconds since 1970"
+          },
+          "service": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tags it has",
+            "minimum": 0
           }
         }
       },
@@ -5320,6 +5839,62 @@
           }
         }
       },
+      "Merge": {
+        "type": "object",
+        "required": [
+          "into",
+          "tags"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The tag that stays"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkTo",
+                "description": "Also link the one that stays to this tag on a service, and give it that name"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Those that go into it"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "into": 2,
+          "tags": [
+            7,
+            9
+          ]
+        }
+      },
+      "Merges": {
+        "type": "object",
+        "required": [
+          "merges"
+        ],
+        "properties": {
+          "merges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Merge"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "Mine": {
         "type": "object",
         "description": "What is the asking person's own",
@@ -5465,6 +6040,22 @@
             ],
             "format": "int64",
             "example": 80
+          }
+        }
+      },
+      "Named": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -5935,7 +6526,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`Petite`, `Average`, `Tall`"
+            "description": "Height as StashDB groups it, by gender: `Tiny` (women), `Short`, `Average`, `Tall`"
           },
           "bust": {
             "oneOf": [
@@ -6109,7 +6700,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`Straight`, `Top-heavy`, `Pear`, `Hourglass`"
+            "description": "By FFIT: `Hourglass`, `Bottom hourglass`, `Top hourglass`, `Spoon`, `Triangle`, `Inverted triangle`, `Rectangle`"
           },
           "sort": {
             "type": [
@@ -6985,6 +7576,7 @@
           "total",
           "people",
           "people_total",
+          "tags",
           "made"
         ],
         "properties": {
@@ -7016,6 +7608,13 @@
               "$ref": "#/components/schemas/RunScene"
             },
             "description": "Of the state asked for, newest scene first"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunTag"
+            },
+            "description": "Tags it changed, merged or deleted"
           },
           "total": {
             "type": "integer",
@@ -7153,6 +7752,50 @@
           "state": {
             "type": "string",
             "description": "`changed`, `suggested`, `nothing` or `undone`"
+          }
+        }
+      },
+      "RunTag": {
+        "type": "object",
+        "description": "What a run did with one tag.",
+        "required": [
+          "id",
+          "name",
+          "state",
+          "changes",
+          "matched"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            }
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "into": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a merge: the tag it went into"
+          },
+          "matched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Matched"
+            },
+            "description": "Services it was linked to"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "`changed`, `merged`, `deleted` or `undone`"
           }
         }
       },
@@ -7890,6 +8533,300 @@
           }
         }
       },
+      "Tag": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TagCard"
+          },
+          {
+            "type": "object",
+            "required": [
+              "path",
+              "parent_names",
+              "child_names",
+              "can_edit",
+              "links"
+            ],
+            "properties": {
+              "can_edit": {
+                "type": "boolean"
+              },
+              "child_names": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Named"
+                }
+              },
+              "details": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Matched"
+                },
+                "description": "The same tag on services it is linked to"
+              },
+              "parent_names": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Named"
+                }
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Named"
+                },
+                "description": "From the top of the tree down to it, along the first parent"
+              }
+            }
+          }
+        ]
+      },
+      "TagCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "scenes",
+          "total",
+          "moments",
+          "performers",
+          "parents",
+          "children"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other names"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tags right below it"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The category's group: `PEOPLE`, `SCENE` or `ACTION` on StashDB; none for your own"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moments": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Moments with it, in scenes you can see",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tags right above it"
+          },
+          "performers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `/pictures/{hash}`"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes you can see with it",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes with it or a tag below it",
+            "minimum": 0
+          }
+        }
+      },
+      "TagEdit": {
+        "type": "object",
+        "properties": {
+          "aliases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A category's name; a new name makes a category of your own. `null` takes it away"
+          },
+          "children": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tags right below it"
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parents": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Tags right above it"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "aliases": [
+            "Seaside"
+          ],
+          "category": "Place",
+          "name": "Beach",
+          "parents": [
+            3
+          ]
+        }
+      },
+      "Tags": {
+        "type": "object",
+        "required": [
+          "tags",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagCard"
+            }
+          }
+        }
+      },
+      "TagsChanged": {
+        "type": "object",
+        "required": [
+          "tags"
+        ],
+        "properties": {
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "To undo it with `/runs/{id}/undo`; none if nothing changed"
+          },
+          "tags": {
+            "$ref": "#/components/schemas/Tags"
+          }
+        }
+      },
+      "TheirTag": {
+        "type": "object",
+        "description": "A tag as a service has it.",
+        "required": [
+          "service",
+          "endpoint",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Its address, to link to it"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its page there"
+          },
+          "service": {
+            "type": "string",
+            "example": "StashDB"
+          }
+        }
+      },
       "Theirs": {
         "type": "object",
         "required": [
@@ -7913,6 +8850,33 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "Tidy": {
+        "type": "object",
+        "required": [
+          "found",
+          "services",
+          "working"
+        ],
+        "properties": {
+          "found": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Untidy"
+            }
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Listed"
+            },
+            "description": "The services with a key, whose tags are compared with yours"
+          },
+          "working": {
+            "type": "boolean",
+            "description": "Their lists are being read"
           }
         }
       },
@@ -7944,6 +8908,38 @@
         },
         "additionalProperties": false,
         "example": {}
+      },
+      "Untidy": {
+        "type": "object",
+        "description": "Tags that may need tidying, in groups of the same kind.",
+        "required": [
+          "kind",
+          "tags"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`same`: these look like one tag · `theirs`: the service has these as one tag · `maybe`: one is the other with a word\n    such as girl or sex · `alias`: another tag's other name is this one's name · `link`: the service has it, by its name or an\n    other name, and it isn't linked · `renamed`: linked, but named otherwise there · `unused` · `once`: one scene · `loop`:\n    above themselves · `loose`: nothing above or below · `uncategorized`. The tag to keep comes first"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TheirTag",
+                "description": "For `theirs`, `link` and `renamed`: the tag on the service"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "UseThis": {
         "type": "object",

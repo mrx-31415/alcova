@@ -155,7 +155,9 @@ async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -
             (None, None) => { found(a.db.read(|c| Ok(match all_of(&a, &who, c, id)? { Some(s) if s.is_empty() => {
                 let people: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='performer'")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
                 let open: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM runs WHERE id=?1 AND undone_at IS NULL)", [id], |r| r.get(0))?;
-                (open && !people.is_empty() && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
+                // Tags are everyone's who may edit.
+                let tags = c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='tag'")?.exists([id])?;
+                (open && (!people.is_empty() || tags) && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
             } s => s.map(|_| ()) }))?)?; }
         }
         Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref(), b.performers.as_deref())? }))

@@ -28,5 +28,7 @@ export const api = {
   /** Sends a file, such as a photo, and answers with the new state. */
   upload: <T>(path: string, file: Blob) => ask<T>('PUT', path, file),
   delete: (path: string) => ask<null>('DELETE', path),
+  /** Like delete, for what answers with the new state. */
+  remove: <T>(path: string) => ask<T>('DELETE', path),
 }
 export const picture = (hash: string, w: number) => `/api/v1/pictures/${hash}?w=${w}`

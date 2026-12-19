@@ -53,7 +53,10 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
         else if text.contains("findScenesBySceneFingerprints") { json!({"findScenesBySceneFingerprints": v["f"].as_array().unwrap().iter().map(|f| give(scenes().into_iter().filter(|s| f.as_array().unwrap().iter().any(|p| s["fingerprints"].as_array().unwrap().iter().any(|x| x["algorithm"] == p["algorithm"] && (x["hash"] == p["hash"] || p["algorithm"] == "PHASH" && near(x["hash"].as_str().unwrap(), p["hash"].as_str().unwrap()))))).collect())).collect::<Vec<_>>()}) }
         else if text.contains("queryTags") {
             // A hundred and fifty tags, so it takes two pages; the one with a category is on the second.
-            let all: Vec<Value> = (0..150).map(|i| if i == 120 { json!({"id": "t1", "category": {"id": "c1", "name": "Place", "group": "SCENE", "description": null}}) } else { json!({"id": format!("x{i}"), "category": null}) }).collect();
+            let all: Vec<Value> = (0..150).map(|i| match i {
+                120 => json!({"id": "t1", "name": "Beach", "aliases": ["Seaside"], "category": {"id": "c1", "name": "Place", "group": "SCENE", "description": null}}),
+                7 => json!({"id": "x7", "name": "Goth", "aliases": ["Gothic"], "category": {"id": "c2", "name": "Style", "group": "PEOPLE", "description": null}}),
+                _ => json!({"id": format!("x{i}"), "name": format!("Made-up {i}"), "aliases": [], "category": null}) }).collect();
             let p = v["p"].as_u64().unwrap() as usize;
             json!({"queryTags": {"count": 150, "tags": all.iter().skip((p - 1) * 100).take(100).collect::<Vec<_>>()}})
         }
@@ -252,6 +255,7 @@ async fn after_a_scan_as_the_settings_say() {
     again(NewFiles::Auto); t.finish().await;
     assert_eq!((t.n("SELECT count(*) FROM new_scenes WHERE state='new'"), t.n("SELECT count(*) FROM jobs")), (6, 0));
     t.key().await;
+    t.finish().await; // its list of tags
     t.told.lock().unwrap().questions.clear();
     again(NewFiles::No); t.finish().await;
     assert!(t.told.lock().unwrap().questions.is_empty(), "nobody is asked unless someone wants that");
@@ -588,7 +592,7 @@ async fn performers_are_listed_and_shown() {
     t.sql("UPDATE performers SET hair_color='Red',breast_type='Natural',tattoos='Left arm, a bird',career_start='2012' WHERE id=1; INSERT INTO performer_tags VALUES(2,1); INSERT INTO external_ids(kind,item,service,id,updated_at) VALUES('performer',1,'https://db.example/graphql','x',0);");
     let ask = |b: Value| { let t = &t; async move { names(&t.ok("POST", "/performers/query", b).await) } };
     let ada = vec!["Ada Birch".to_string()];
-    for b in [json!({"height_cm": {"from": 165}}), json!({"cup": {"from": 3, "to": 3}}), json!({"bust": {"to": 34}, "waist": {"from": 25}, "hips": {"from": 36, "to": 36}}), json!({"hair": ["red"]}), json!({"breasts": ["Medium"], "butt": ["Large"], "shape": ["Hourglass"], "build": ["Tall"]}),
+    for b in [json!({"height_cm": {"from": 165}}), json!({"cup": {"from": 3, "to": 3}}), json!({"bust": {"to": 34}, "waist": {"from": 25}, "hips": {"from": 36, "to": 36}}), json!({"hair": ["red"]}), json!({"breasts": ["Medium"], "butt": ["Large"], "shape": ["Hourglass"], "build": ["Average"]}),
         json!({"country": ["SE"]}), json!({"breast_type": ["Natural"]}), json!({"tattoos": true}), json!({"linked": true}), json!({"active": {"from": 2015, "to": 2030}}), json!({"age": {"from": 30, "to": 37}}), json!({"scenes": {"from": 2}})] {
         assert_eq!(ask(b.clone()).await, ada, "{b}");
     }
@@ -716,4 +720,51 @@ async fn many_performers_are_filled_in_and_undone_one_by_one() {
     assert_eq!(t.ok("GET", "/performers/1", json!(null)).await["country"], "NO", "the whole run undone");
     assert_eq!(t.ask("POST", "/runs/1/undo", json!({"performers": [99]})).await.0, StatusCode::NOT_FOUND);
     assert_eq!(t.ask("DELETE", "/performers/find-details", json!(null)).await.0, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tags_are_matched_with_a_services_own_and_linked() {
+    let t = setup().await;
+    assert_eq!(t.ok("GET", "/tags/tidy", json!(null)).await["services"], json!([]), "no key, nothing to compare with");
+    t.key().await;
+    t.sql("INSERT INTO tags(id,name,created_at,updated_at) VALUES(2,'Seaside',0,0),(3,'Goth Girl',0,0),(4,'gothic',0,0),(5,'made-up 3',0,0),(6,'Goth',0,0); INSERT INTO scene_tags VALUES(1,2),(1,6)");
+    t.a.names_changed().unwrap();
+    // Having a key is asking: its list is read by itself, once.
+    lookup::sort_new_tags(&t.a).unwrap();
+    t.finish().await;
+    let tidy = t.ok("GET", "/tags/tidy", json!(null)).await;
+    assert_eq!((&tidy["services"][0]["tags"], &tidy["working"]), (&json!(150), &json!(false)), "{tidy}");
+    let of = |k: &str| tidy["found"].as_array().unwrap().iter().filter(|x| x["kind"] == k).map(|x| (x["tags"].clone(), x["to"]["name"].clone())).collect::<Vec<_>>();
+    assert_eq!(of("theirs"), vec![(json!([1, 2]), json!("Beach")), (json!([6, 4]), json!("Goth"))], "{tidy}");
+    assert_eq!(of("maybe"), vec![(json!([6, 3]), Value::Null)]);
+    assert_eq!(of("link").len(), 5);
+    assert!(of("link").contains(&(json!([5]), json!("Made-up 3"))));
+    let to = |tag: i64, id: &str| json!({"tag": tag, "endpoint": t.at, "id": id});
+    assert_eq!(t.ask("POST", "/tags/link", json!({"links": [to(5, "nothing")]})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.ask("POST", "/tags/link", json!({"links": [to(99, "x3")]})).await.0, StatusCode::NOT_FOUND);
+    let r = t.ok("POST", "/tags/link", json!({"links": [to(5, "x3"), to(2, "t1"), to(4, "x7")], "names": true})).await;
+    let card = |id: i64| r["tags"]["tags"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap().clone();
+    assert_eq!((&card(5)["name"], &card(5)["aliases"]), (&json!("Made-up 3"), &json!([])), "the same name in other letters isn't another name");
+    assert_eq!((&card(2)["name"], &card(2)["category"], &card(2)["group"]), (&json!("Seaside"), &json!("Place"), &json!("SCENE")), "Beach is another tag's name");
+    assert_eq!((&card(4)["name"], &card(4)["category"]), (&json!("gothic"), &json!("Style")), "Goth is another tag's name too");
+    assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='tag' AND item IN (2,4,5)"), 3);
+    assert_eq!(t.ok("GET", "/tags/5", json!(null)).await["links"][0]["page"], json!(format!("{}tags/x3", t.at.trim_end_matches("graphql"))));
+    let tidy = t.ok("GET", "/tags/tidy", json!(null)).await;
+    assert!(tidy["found"].as_array().unwrap().iter().any(|x| x["kind"] == "theirs" && x["tags"] == json!([4, 6])), "the linked one first: {tidy}");
+    let run = r["run"].as_i64().unwrap();
+    assert_eq!(t.ok("GET", &format!("/runs/{run}"), json!(null)).await["run"]["name"], "Linked tags");
+    // Many at once are one run; a tag an earlier merge took is left out of a later one.
+    let m = t.ok("POST", "/tags/merge-many", json!({"merges": [{"into": 1, "tags": [2]}, {"into": 2, "tags": [5]}, {"into": 6, "tags": [4]}]})).await;
+    assert_eq!(t.n("SELECT count(*) FROM tags WHERE id IN (2,4)") + t.n("SELECT count(*) FROM tags WHERE id IN (1,5,6)"), 3, "{m}");
+    assert_eq!(t.ask("POST", "/tags/merge-many", json!({"merges": []})).await.0, StatusCode::BAD_REQUEST);
+    t.ok("POST", &format!("/runs/{}/undo", m["run"]), json!({})).await;
+    assert_eq!(t.n("SELECT count(*) FROM tags WHERE id IN (1,2,4,5,6)"), 5);
+    // Merging what is one tag there links the one that stays, and gives it that name.
+    let m = t.ok("POST", "/tags/merge", json!({"into": 6, "tags": [3], "link": {"endpoint": t.at, "id": "x7"}})).await;
+    assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='tag' AND item=6 AND id='x7'"), 1, "{m}");
+    t.ok("POST", &format!("/runs/{}/undo", m["run"]), json!({})).await;
+    assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='tag' AND item=6") + t.n("SELECT count(*) FROM tags WHERE id=3"), 1);
+    t.ok("POST", &format!("/runs/{run}/undo"), json!({})).await;
+    assert_eq!(t.n("SELECT count(*) FROM tags WHERE name IN ('made-up 3','gothic') AND category_id IS NULL"), 2);
+    assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='tag' AND item IN (2,4,5)"), 0);
 }

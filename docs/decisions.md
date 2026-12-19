@@ -174,3 +174,12 @@ it before signing the first version.
 
 ## Settings are a file (2026-12-18)
 The server's settings live in `config.toml` in the data folder, not in the database, so they can be edited while Alcova is stopped, kept in a backup or in git, and read by people. Alcova writes to it when a setting changes there, keeping comments, and uses changes made elsewhere within a few seconds. A file with a mistake is refused and the last good settings stay. Keys stay in `secrets.toml`; libraries, people and whether signing in is asked stay in the database, as they belong with the data.
+
+## Tags are matched with StashDB's whole list (2026-12-19)
+StashDB's tags have no tree, only a group and a category. Alcova reads each service's whole list of tags (a few thousand, about
+30 requests) when a key is added and then weekly, and keeps it, so that unlinked tags can be matched by name and other name
+without asking again. The tree on the Tags page shows the group and category on top and the library's own tree inside them.
+Tags that may mean the same are found by rules: the same name in other letters or plural, the same tag on a service, or one name
+with a word such as girl or sex added. A language model was considered and left out for now: the services' other names do most
+of it, rules are instant and never wrong in a hidden way, and a model would be a large download on every system.
+Body shapes follow FFIT, and height groups StashDB's Height category, by gender.

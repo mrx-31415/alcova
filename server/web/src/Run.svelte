@@ -8,7 +8,7 @@
   /** One run's results: what became of each scene, with Undo and Edit for each. */
   let { id }: { id: number } = $props()
   const STATES: [string, string][] = [['', 'All'], ['changed', 'Changed'], ['suggested', 'Suggestions'], ['current', 'Up to date'], ['nothing', 'Nothing found'], ['undone', 'Undone']]
-  const FIELDS: Record<string, string> = { picture: 'Photo', name: 'Name', disambiguation: 'To tell apart', aliases: 'Other names', gender: 'Gender', birthdate: 'Born', death_date: 'Died', country: 'Country', ethnicity: 'Ethnicity', career_start: 'Active from', career_end: 'Active until', hair_color: 'Hair', eye_color: 'Eyes', height_cm: 'Height', weight_kg: 'Weight', measurements: 'Measurements', breast_type: 'Breasts', tattoos: 'Tattoos', piercings: 'Piercings', title: 'Title', date: 'Released', production_date: 'Made', studio: 'Studio', performers: 'Performers', tags: 'Tags', details: 'About', code: 'Code', director: 'Director', cover: 'Cover', links: 'Links', organized: 'Organized' }
+  const FIELDS: Record<string, string> = { category: 'Category', parents: 'Above it', children: 'Below it', services: 'Linked to', picture: 'Photo', name: 'Name', disambiguation: 'To tell apart', aliases: 'Other names', gender: 'Gender', birthdate: 'Born', death_date: 'Died', country: 'Country', ethnicity: 'Ethnicity', career_start: 'Active from', career_end: 'Active until', hair_color: 'Hair', eye_color: 'Eyes', height_cm: 'Height', weight_kg: 'Weight', measurements: 'Measurements', breast_type: 'Breasts', tattoos: 'Tattoos', piercings: 'Piercings', title: 'Title', date: 'Released', production_date: 'Made', studio: 'Studio', performers: 'Performers', tags: 'Tags', details: 'About', code: 'Code', director: 'Director', cover: 'Cover', links: 'Links', organized: 'Organized' }
   let r = $state<Schemas['Report'] | null>(null), only = $state(''), wrong = $state(''), busy = $state(0), editing = $state<Schemas['Scene'] | null>(null), more = $state(false)
   async function read(keep = false) {
     try {
@@ -28,7 +28,7 @@
   }
   async function edit(scene: number) { try { editing = await api.get<Schemas['Scene']>('/scenes/' + scene) } catch (e) { wrong = (e as Error).message } }
   const n = (k: string) => (!r ? 0 : k === '' ? r.run.counts.changed + r.run.counts.suggested + r.run.counts.nothing + r.run.counts.undone + r.run.counts.current : r.run.counts[k as keyof Schemas['Counts']])
-  const label = (s: string) => ({ changed: 'Changed', suggested: 'Suggestions', nothing: 'Nothing found', undone: 'Undone', current: 'Up to date' })[s] ?? s
+  const label = (s: string) => ({ merged: 'Merged', deleted: 'Deleted', changed: 'Changed', suggested: 'Suggestions', nothing: 'Nothing found', undone: 'Undone', current: 'Up to date' })[s] ?? s
 </script>
 <div class="head"><a class="sback chback" href="#/changes" aria-label="All changes"><Icon name="back" /></a><h1>{r?.run.name ?? 'Changes'}</h1></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
@@ -76,6 +76,18 @@
         </div>
       </div>
     </article>{/each}</div>
+  {#each r.tags as x (x.id)}
+    <article class="chc chtag" data-state={x.state}>
+      <div class="chb">
+        <div class="cht">{#if x.state === 'changed'}<a href="#/tag/{x.id}"><b>{x.name}</b></a>{:else}<b>{x.name}</b>{/if}<span class="chst {x.state === 'merged' || x.state === 'deleted' ? 'changed' : x.state}">{label(x.state)}</span></div>
+        {#if x.into}<small class="chsub">Into {x.into}</small>{/if}
+        {#if x.matched.length}<small class="chsub">{#each x.matched as m, i (m.service)}{i ? ' · ' : ''}{#if m.page}<a href={m.page} target="_blank" rel="noreferrer">Linked at {m.service}</a>{:else}Linked at {m.service}{/if}{/each}</small>{/if}
+        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field}</dt><dd>
+          {#if c.added.length || c.removed.length}{#each c.added as a (a)}<span class="chip1 add">+ {a}</span>{/each}{#each c.removed as a (a)}<span class="chip1 rem">− {a}</span>{/each}
+          {:else}{#if c.before}<s>{c.before}</s> → {/if}<span class="chnew">{c.after ?? 'emptied'}</span>{/if}</dd></div>{/each}</dl>{/if}
+        {#if x.state === 'undone'}<p class="chnote">Put back as it was.</p>{/if}
+      </div>
+    </article>{/each}
   {#if r.scenes.length < r.total || r.people.length < r.people_total}<button class="do more1" disabled={more} onclick={further}>Show more ({num(r.total - r.scenes.length + r.people_total - r.people.length)})</button>{/if}
 {/if}
 {#if editing}<Editor s={editing} ask={editing.services.length + editing.unknown_to.length > 0} close={() => (editing = null)} done={() => { editing = null; read(true) }} />{/if}

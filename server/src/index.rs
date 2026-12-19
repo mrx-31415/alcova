@@ -179,12 +179,12 @@ impl Data {
         let mut rows = q.query([])?;
         while let Some(r) = rows.next()? { self.tag_children.entry(r.get(0)?).or_default().push(r.get(1)?); }
         for n in &self.names["studio"] { if let Some(p) = n.parent { self.studio_children.entry(p).or_default().push(n.id); } }
-        let mut q = c.prepare("SELECT id,birthdate,height_cm,bust,cup,waist,hips,breast_type,hair_color,country FROM performers")?;
+        let mut q = c.prepare("SELECT id,birthdate,height_cm,bust,cup,waist,hips,breast_type,hair_color,country,gender FROM performers")?;
         let mut rows = q.query([])?;
         while let Some(r) = rows.next()? {
             let (cm, hips): (Option<i64>, Option<i64>) = (r.get(2)?, r.get(6)?);
             let cup = r.get::<_, Option<String>>(4)?.and_then(|c| body::cup(&c));
-            let b = body::body(cm, r.get(3)?, cup, r.get(5)?, hips);
+            let b = body::body(r.get::<_, Option<String>>(10)?.as_deref(), cm, r.get(3)?, cup, r.get(5)?, hips);
             let facts = [("type", r.get::<_, Option<String>>(7)?), ("hair", r.get::<_, Option<String>>(8)?.map(|h| h.to_lowercase())), ("country", r.get(9)?), ("breasts", b.breasts.map(Into::into)), ("butt", b.butt.map(Into::into)), ("shape", b.shape.map(Into::into))];
             self.persons.insert(r.get(0)?, Person { born: r.get(1)?, cm: or_nan(cm), cup: or_nan(cup), hips: or_nan(hips), facts: facts.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() });
         }
@@ -479,6 +479,30 @@ impl Index {
             let also = if words.is_empty() { None } else { let k = n.said.iter().position(|s| s.contains(&words))?; (k > 0).then(|| n.also[k - 1].clone()) };
             let scenes = match &who.libraries { None => d.people.get(&n.id).map_or(0, |s| s.len()), Some(_) => Self::uses(&d, &seen, "performers", n.id) };
             (who.libraries.is_none() || scenes > 0).then(|| (n.id, n.name.clone(), n.picture.clone(), scenes, also))
+        }).collect()
+    }
+    /// Every tag this person may know of, with its scenes they see: those with it, and those with it or a tag below it.
+    /// Someone limited to some libraries only hears of tags that have scenes in them.
+    pub fn tags(&self, c: &Connection, who: &Viewer) -> Vec<(i64, String, Option<String>, u64, u64)> {
+        let d = self.data();
+        let seen: Option<RoaringBitmap> = who.libraries.is_some().then(|| Ask { d: &d, c, who }.visible().slots().collect());
+        let mine = |b: &RoaringBitmap| seen.as_ref().map_or(b.len(), |s| b.intersection_len(s));
+        // Below first, once each: a tag's scenes and all below it. A loop counts what it has met once.
+        let mut below: HashMap<i64, RoaringBitmap> = HashMap::new();
+        fn fill(id: i64, d: &Data, below: &mut HashMap<i64, RoaringBitmap>, path: &mut Vec<i64>) -> RoaringBitmap {
+            if let Some(b) = below.get(&id) { return b.clone(); }
+            let mut all = d.tags.get(&id).cloned().unwrap_or_default();
+            if path.contains(&id) { return all; }
+            path.push(id);
+            for c in d.tag_children.get(&id).into_iter().flatten() { all |= fill(*c, d, below, path); }
+            path.pop();
+            below.insert(id, all.clone());
+            all
+        }
+        d.names["tags"].iter().filter_map(|n| {
+            let total = mine(&fill(n.id, &d, &mut below, &mut vec![]));
+            let own = d.tags.get(&n.id).map_or(0, &mine);
+            (who.libraries.is_none() || total > 0).then(|| (n.id, n.name.clone(), n.picture.clone(), own, total))
         }).collect()
     }
     pub fn name(&self, c: &Connection, who: &Viewer, kind: &str, id: i64) -> Option<String> {

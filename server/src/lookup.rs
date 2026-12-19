@@ -134,6 +134,7 @@ pub fn same(c: &Connection, kind: &str, service: &str, n: &Named) -> Result<Opti
 // Filling in -------------------------------------------------------------------------------------
 
 const COLUMNS: [&str; 9] = ["title", "date", "production_date", "code", "director", "details", "studio_id", "cover", "organized"];
+pub(crate) const TAG: [&str; 4] = ["name", "details", "picture", "category_id"];
 const PERSON: [&str; 19] = ["name", "disambiguation", "weight_kg", "details", "gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "measurements", "breast_type", "tattoos", "piercings", "picture"];
 fn one(c: &Connection, sql: &str, item: i64) -> Result<Value> {
     Ok(c.prepare_cached(sql)?.query_row([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Null => Value::Null, rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?)
@@ -147,6 +148,9 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         (_, "links") => many(&format!("SELECT url FROM links WHERE kind='{kind}' AND item=?1 ORDER BY position")),
         (_, "aliases") => many(&format!("SELECT alias FROM aliases WHERE kind='{kind}' AND item=?1 ORDER BY 1")),
         ("performer", "tags") => many("SELECT tag_id FROM performer_tags WHERE performer_id=?1 ORDER BY 1"),
+        ("tag", "parents") => many("SELECT parent_id FROM tag_parents WHERE child_id=?1 ORDER BY 1"),
+        ("tag", "children") => many("SELECT child_id FROM tag_parents WHERE parent_id=?1 ORDER BY 1"),
+        ("tag", f) if TAG.contains(&f) => one(c, &format!("SELECT {f} FROM tags WHERE id=?1"), item),
         (_, "services") => many(&format!("SELECT service||' '||id FROM external_ids WHERE kind='{kind}' AND item=?1 ORDER BY 1")),
         ("scene", f) if COLUMNS.contains(&f) => one(c, &format!("SELECT {f} FROM scenes WHERE id=?1"), item),
         ("performer", f) if PERSON.contains(&f) => one(c, &format!("SELECT {f} FROM performers WHERE id=?1"), item),
@@ -162,6 +166,13 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
         (_, "links") => each(&format!("DELETE FROM links WHERE kind='{kind}' AND item=?1"), &format!("INSERT INTO links VALUES('{kind}',?1,?3,?2)")),
         (_, "aliases") => each(&format!("DELETE FROM aliases WHERE kind='{kind}' AND item=?1"), &format!("INSERT OR IGNORE INTO aliases SELECT '{kind}',?1,?2 WHERE ?3>=0")),
         ("performer", "tags") => each("DELETE FROM performer_tags WHERE performer_id=?1", "INSERT OR IGNORE INTO performer_tags SELECT ?1,id FROM tags WHERE id=?2 AND ?3>=0"),
+        ("tag", "parents") => each("DELETE FROM tag_parents WHERE child_id=?1", "INSERT OR IGNORE INTO tag_parents SELECT id,?1 FROM tags WHERE id=?2 AND id<>?1 AND ?3>=0"),
+        ("tag", "children") => each("DELETE FROM tag_parents WHERE parent_id=?1", "INSERT OR IGNORE INTO tag_parents SELECT ?1,id FROM tags WHERE id=?2 AND id<>?1 AND ?3>=0"),
+        ("tag", f) if TAG.contains(&f) => {
+            let sql = format!("UPDATE tags SET {f}=?2,updated_at=?3 WHERE id=?1");
+            match v.as_i64() { Some(n) => c.execute(&sql, params![item, n, now()])?, None => c.execute(&sql, params![item, v.as_str(), now()])? };
+            Ok(())
+        }
         (_, "services") => each(&format!("DELETE FROM external_ids WHERE kind='{kind}' AND item=?1"), &format!("INSERT INTO external_ids(kind,item,service,id,updated_at) SELECT '{kind}',?1,substr(?2,1,instr(?2,' ')-1),substr(?2,instr(?2,' ')+1),unixepoch() WHERE ?3>=0")),
         ("scene", f) if COLUMNS.contains(&f) => { let sql = format!("UPDATE scenes SET {f}=?2,updated_at=?3 WHERE id=?1"); match v.as_i64() { Some(n) => c.execute(&sql, params![item, n, now()])?, None => c.execute(&sql, params![item, v.as_str(), now()])? }; Ok(()) }
         // When someone last changed a person is left to Run, which knows whether it made them.
@@ -202,7 +213,8 @@ impl Run<'_> {
     pub(crate) fn more(&self, kind: &str, item: i64, field: &str, add: Vec<Value>) -> Result<()> {
         let mut all = get(self.c, kind, item, field)?.as_array().cloned().unwrap_or_default();
         for x in add { if !all.contains(&x) { all.push(x); } }
-        if field != "links" { all.sort_by(|a, b| a.as_i64().cmp(&b.as_i64()).then_with(|| a.as_str().cmp(&b.as_str()))); }
+        // In the order the database gives them back, so that undo can tell they weren't changed since: names ignore case.
+        if field != "links" { all.sort_by(|a, b| a.as_i64().cmp(&b.as_i64()).then_with(|| a.as_str().map(str::to_lowercase).cmp(&b.as_str().map(str::to_lowercase)))); }
         self.set(kind, item, field, all.into())
     }
     pub(crate) fn known_as(&self, kind: &str, item: i64, id: &str) -> Result<()> { self.more(kind, item, "services", vec![json!(format!("{} {id}", self.from))]) }
@@ -358,6 +370,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
         let names = whole && all.iter().any(|r| r.0 != "scene");
         // Someone who was here already was only tied to the service.
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
+            if field == "gone" { crate::tags::restore(c, *item, before)?; continue; }
             if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? {
                 put(c, kind, *item, field, &serde_json::from_str(before)?)?;
                 if by_person { set_source(c, kind, *item, field, before_source.as_deref())?; }
@@ -654,10 +667,12 @@ pub fn sort_new_tags(a: &App) -> Result<()> {
     let keyed: Vec<String> = services::clients(a)?.into_iter().map(|c| c.endpoint).collect();
     if keyed.is_empty() { return Ok(()); }
     let any = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM external_ids e JOIN tags t ON t.id=e.item WHERE e.kind='tag' AND t.category_at IS NULL AND e.service IN (SELECT value FROM json_each(?1)) LIMIT 1")?.exists([json!(keyed).to_string()])?))?;
-    if any { a.db.write(|c| work::add(c, &work::NewJob { kind: "categories", item: 0, options: json!({"all": false}), priority: 30, delay_s: 0 }))?; a.work.changed(); }
+    let unread = keyed.iter().map(|k| listed(a, k)).collect::<Result<Vec<_>>>()?.contains(&false);
+    if any || unread { a.db.write(|c| work::add(c, &work::NewJob { kind: "categories", item: 0, options: json!({"all": false}), priority: 30, delay_s: 0 }))?; a.work.changed(); }
     Ok(())
 }
-/// Asks each service for the categories of the tags it knows. The first in order that has one decides.
+/// Reads each service's whole list of tags, unless it was read in the last week and nobody asked, and gives the tags linked
+/// to it their category there. The first service in order that has one decides.
 pub fn categories(a: &Arc<App>, options: Value) -> Result<()> {
     let all = options["all"].as_bool().unwrap_or(true);
     let clients = services::clients(a)?;
@@ -667,32 +682,47 @@ pub fn categories(a: &Arc<App>, options: Value) -> Result<()> {
         let ids: Vec<(i64, String)> = a.db.read(|c| Ok(c.prepare("SELECT e.item,e.id FROM external_ids e JOIN tags t ON t.id=e.item WHERE e.kind='tag' AND e.service=?1 AND (?2 OR t.category_at IS NULL) ORDER BY e.item")?.query_map(params![client.endpoint, all], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
         let ids: Vec<(i64, String)> = ids.into_iter().filter(|x| !decided.contains(&x.0)).collect();
         asked.extend(ids.iter().map(|x| x.0));
-        if ids.is_empty() { continue; }
-        let mut wanted: HashMap<String, Vec<i64>> = HashMap::new();
-        for (tag, id) in ids { wanted.entry(id).or_default().push(tag); }
-        // Not every service can be asked for some tags by id, but each can list them all, a page at a time.
-        for page in 1..=300 {
-            let (count, n, found) = match client.categories(page) { Ok(f) => f, Err(e) => { tracing::warn!("tag categories from {}: {e:#}", services::name(&client.endpoint)); break } };
-            a.db.write(|c| {
-                for (id, k) in &found {
-                    let Some(tags) = wanted.remove(id) else { continue };
-                    let cat: i64 = c.query_row("INSERT INTO tag_categories(service,external_id,name,grp,description) VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET name=excluded.name,grp=excluded.grp,description=excluded.description RETURNING id",
-                        params![client.endpoint, k.id, k.name, k.group, k.description], |r| r.get(0))?;
-                    for t in tags { c.execute("UPDATE tags SET category_id=?2 WHERE id=?1", params![t, cat])?; decided.insert(t); }
-                }
-                Ok(())
-            })?;
-            if wanted.is_empty() || n == 0 || page * 100 >= count { break; }
-            if !cfg!(test) { std::thread::sleep(Duration::from_millis(250)); }
-        }
+        if all || !listed(a, &client.endpoint)? { if let Err(e) = read_tags(a, client) { tracing::warn!("tags from {}: {e:#}", services::name(&client.endpoint)); } }
+        a.db.write(|c| {
+            for (t, id) in &ids {
+                let Some(k) = c.prepare_cached("SELECT category_id FROM service_tags WHERE service=?1 AND id=?2 AND category_id IS NOT NULL")?.query_row(params![client.endpoint, id], |r| r.get::<_, i64>(0)).optional()? else { continue };
+                c.execute("UPDATE tags SET category_id=?2 WHERE id=?1", params![t, k])?;
+                decided.insert(*t);
+            }
+            Ok(())
+        })?;
     }
     // Also those no service had a category for, or it would be asked after every look-up.
     a.db.write(|c| {
         for t in &asked { c.execute("UPDATE tags SET category_at=unixepoch() WHERE id=?1", [t])?; }
-        Ok(c.execute("DELETE FROM tag_categories WHERE id NOT IN (SELECT category_id FROM tags WHERE category_id IS NOT NULL)", [])?)
+        Ok(c.execute("DELETE FROM tag_categories WHERE service<>'own' AND id NOT IN (SELECT category_id FROM tags WHERE category_id IS NOT NULL UNION SELECT category_id FROM service_tags WHERE category_id IS NOT NULL)", [])?)
     })?;
     let _ = a.work.events.send(work::Event::Work);
     Ok(())
+}
+/// Whether a service's list of tags was read in the last week.
+pub(crate) fn listed(a: &App, service: &str) -> Result<bool> { a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM service_lists WHERE service=?1 AND what='tags' AND at>unixepoch()-7*86400")?.exists([service])?)) }
+/// Reads every tag a service knows, a page at a time, and keeps them in place of those read before.
+fn read_tags(a: &App, client: &services::Client) -> Result<()> {
+    let mut all = vec![];
+    for page in 1..=300 {
+        let (count, l) = client.tags(page)?;
+        let n = l.len();
+        all.extend(l);
+        // ThePornDB's count isn't the number of tags: a page that isn't full is the last.
+        if n < 100 || (page * 100 >= count && count > 100) { break; }
+        if !cfg!(test) { std::thread::sleep(Duration::from_millis(250)); }
+    }
+    a.db.write(|c| {
+        c.execute("DELETE FROM service_tags WHERE service=?1", [&client.endpoint])?;
+        for t in &all {
+            let cat: Option<i64> = match &t.category { Some(k) => Some(c.query_row("INSERT INTO tag_categories(service,external_id,name,grp,description) VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET name=excluded.name,grp=excluded.grp,description=excluded.description RETURNING id",
+                params![client.endpoint, k.id, k.name, k.group, k.description], |r| r.get(0))?), None => None };
+            c.execute("INSERT OR REPLACE INTO service_tags(service,id,name,aliases,category_id,description) VALUES(?1,?2,?3,?4,?5,?6)", params![client.endpoint, t.id, t.name, json!(t.aliases).to_string(), cat, t.description])?;
+        }
+        c.execute("INSERT OR REPLACE INTO service_lists VALUES(?1,'tags',unixepoch())", [&client.endpoint])?;
+        Ok(())
+    })
 }
 
 // What is shown ----------------------------------------------------------------------------------

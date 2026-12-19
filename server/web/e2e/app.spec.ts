@@ -257,3 +257,33 @@ test('performers are filtered by anything about them', async ({ page }) => {
   await side.getByRole('button', { name: 'Clear' }).click(); await expect(page.locator('.person')).toHaveCount(6)
   await noSideScroll(page); await closeFilters(page)
 })
+
+test('tags are shown in groups and as a tree, filtered, and each has a page', async ({ page }) => {
+  await page.goto('/#/tags'); await expect(page.locator('.tile').first()).toBeVisible()
+  await expect(page.locator('main h1:visible')).toContainText('15')
+  await page.getByRole('button', { name: 'Tree' }).click()
+  const tree = page.getByRole('tree', { name: 'Tags' })
+  await expect(tree.getByRole('treeitem').filter({ hasText: 'Beach' })).toHaveCount(0)
+  await tree.getByRole('button', { name: 'Open Place' }).click()
+  await expect(tree.getByRole('treeitem').filter({ hasText: 'Beach' })).toBeVisible()
+  await expect(tree.getByRole('treeitem').filter({ hasText: 'Place' }).first()).toContainText('with those below')
+  // Words show what fits and what is above it.
+  await page.getByLabel('Find a tag').fill('seaside')
+  await expect(tree.getByRole('treeitem')).toHaveText([/Place/, /Beach.*also Seaside/])
+  // A tag below two others is found in both places.
+  await page.getByLabel('Find a tag').fill('city')
+  await expect(tree.getByRole('treeitem')).toHaveText([/Mood/, /City/, /Place/, /City/])
+  await page.getByLabel('Find a tag').fill('')
+  await filters(page); await page.locator('#side').getByLabel('With moments').check()
+  await expect(page.locator('main h1:visible')).toContainText('3'); await noSideScroll(page); await closeFilters(page)
+  await page.goto('/#/tag/2'); await expect(page.locator('.tline h1')).toHaveText('Beach')
+  await expect(page.locator('.crumbs')).toContainText('Place'); await expect(page.locator('.aka')).toContainText('Seaside')
+  await expect(page.locator('.card:visible').first()).toBeVisible(); await noSideScroll(page)
+  await page.locator('.crumbs a', { hasText: 'Place' }).click(); await expect(page.locator('.tline h1')).toHaveText('Place')
+  await expect(page.locator('.trel')).toContainText('Forest')
+  // Filter on a tag's page opens the filters of the tags.
+  await page.locator(phone(page) ? '#dfilter' : '#filter').click(); await expect(page).toHaveURL(/#\/tags$/); await expect(page.locator('#side')).toContainText('Show only')
+  await closeFilters(page); await page.goBack(); await expect(page.locator('.tline h1')).toHaveText('Place')
+  const all = Number(await page.locator('.head .n').last().innerText())
+  await page.getByLabel('With the tags below it').uncheck(); await expect(page.locator('.head .n').last()).not.toHaveText(String(all))
+})

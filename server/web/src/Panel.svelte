@@ -54,7 +54,7 @@
     {@render ranged('whips', 20, 70)}
     <Chooser kind="w.type" name="Breast type" items={['Natural', 'Fake'].map(x => ({ id: x, name: x }))} />
     <Chooser kind="w.butt" name="Butt" items={['Small', 'Medium', 'Large', 'Very large'].map(x => ({ id: x, name: x }))} />
-    <Chooser kind="w.shape" name="Shape" items={['Hourglass', 'Pear', 'Top-heavy', 'Straight'].map(x => ({ id: x, name: x }))} />
+    <Chooser kind="w.shape" name="Shape" items={['Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle'].map(x => ({ id: x, name: x }))} />
   </details>
 </section>
 {@render ranged('min', 0, 999)}{@render ranged('year', 1950, 2100)}{@render ranged('stars', 0, 10, 1)}

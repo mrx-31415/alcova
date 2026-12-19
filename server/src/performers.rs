@@ -52,7 +52,7 @@ fn rows(c: &Connection) -> Result<HashMap<i64, Row>> {
             let (height, bust, cup, waist, hips) = (r.get(5)?, r.get(7)?, r.get::<_, Option<String>>(8)?.and_then(|c| body::cup(&c)), r.get(9)?, r.get(10)?);
             let marked = |i: usize| -> rusqlite::Result<bool> { Ok(r.get::<_, Option<String>>(i)?.is_some_and(|t| !t.trim().is_empty() && !t.eq_ignore_ascii_case("none"))) };
             Ok((r.get(0)?, Row { born: r.get(1)?, died: r.get(2)?, gender: r.get(3)?, added: r.get(4)?, height, weight: r.get(6)?, bust, cup, waist, hips, kind: r.get(11)?, hair: r.get(12)?, eyes: r.get(13)?, ethnicity: r.get(14)?,
-                country: r.get(15)?, tattoos: marked(16)?, piercings: marked(17)?, from: year(r.get(18)?), until: year(r.get(19)?), photo: r.get(20)?, body: body::body(height, bust, cup, waist, hips) }))
+                country: r.get(15)?, tattoos: marked(16)?, piercings: marked(17)?, from: year(r.get(18)?), until: year(r.get(19)?), photo: r.get(20)?, body: body::body(r.get::<_, Option<String>>(3)?.as_deref(), height, bust, cup, waist, hips) }))
         })?.collect::<rusqlite::Result<_>>()?)
 }
 fn mine(c: &Connection, who: i64) -> Result<HashMap<i64, MyPerson>> {
@@ -91,7 +91,7 @@ pub struct PeopleQuery {
     #[serde(default)] pub waist: Option<Between>, #[serde(default)] pub hips: Option<Between>,
     /** `Natural`, `Fake` */ #[serde(default)] pub breast_type: Option<Vec<String>>,
     /** Worked out from measurements: `Small`, `Medium`, `Large`, `Very large` */ #[serde(default)] pub breasts: Option<Vec<String>>, #[serde(default)] pub butt: Option<Vec<String>>,
-    /** `Straight`, `Top-heavy`, `Pear`, `Hourglass` */ #[serde(default)] pub shape: Option<Vec<String>>, /** `Petite`, `Average`, `Tall` */ #[serde(default)] pub build: Option<Vec<String>>,
+    /** By FFIT: `Hourglass`, `Bottom hourglass`, `Top hourglass`, `Spoon`, `Triangle`, `Inverted triangle`, `Rectangle` */ #[serde(default)] pub shape: Option<Vec<String>>, /** Height as StashDB groups it, by gender: `Tiny` (women), `Short`, `Average`, `Tall` */ #[serde(default)] pub build: Option<Vec<String>>,
     /** As `/performers/facets` lists them */ #[serde(default)] pub hair: Option<Vec<String>>, #[serde(default)] pub eyes: Option<Vec<String>>, #[serde(default)] pub ethnicity: Option<Vec<String>>, #[serde(default)] pub country: Option<Vec<String>>,
     /** Has any of these tags */ #[serde(default)] pub tags: Option<Vec<i64>>,
     #[serde(default)] pub tattoos: Option<bool>, #[serde(default)] pub piercings: Option<bool>, /** Alive as far as is known */ #[serde(default)] pub alive: Option<bool>,
@@ -231,7 +231,7 @@ fn load(a: &App, who: &Who, id: i64) -> Result<Option<Performer>> {
                 Ok(Performer {
                     id, name: r.get(0)?, disambiguation: t(1)?, aliases: vec![], picture: t(2)?, gender: t(3)?, age: age(birthdate.as_deref(), death_date.as_deref()), birthdate, death_date, career_start: t(6)?, career_end: t(7)?,
                     country: t(8)?, ethnicity: t(9)?, eye_color: t(10)?, hair_color: t(11)?, height_cm, weight_kg: n(13)?, measurements: t(14)?,
-                    body: body::body(height_cm, bust, cup.as_deref().and_then(body::cup), waist, hips), bust, cup, waist, hips,
+                    body: body::body(r.get::<_, Option<String>>(3)?.as_deref(), height_cm, bust, cup.as_deref().and_then(body::cup), waist, hips), bust, cup, waist, hips,
                     breast_type: t(19)?, tattoos: t(20)?, piercings: t(21)?, details: t(22)?, links: vec![], tags: vec![], services: vec![], scenes, my: MyPerson::default(), link_icons: false, can_look_up: false,
                 })
             }).optional()?;

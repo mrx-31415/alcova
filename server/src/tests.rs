@@ -331,7 +331,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
-    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
+    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
@@ -606,4 +606,74 @@ async fn the_settings_are_a_file_that_can_be_edited_anywhere() {
 fn numbers_and_lists_are_written_as_toml_has_them() {
     let v = |x: Value| crate::config::value(&x).to_string().trim().to_string();
     assert_eq!((v(json!(3)), v(json!(1.5)), v(json!(["A", true])), v(json!("a \"b\""))), ("3".into(), "1.5".into(), "[\"A\", true]".into(), "'a \"b\"'".into()));
+}
+
+#[tokio::test]
+async fn tags_are_a_tree_that_can_be_tidied_and_put_back() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 60);
+    let me = Client::signed_in(&a, "One").await;
+    let all = me.ask("GET", "/tags", None).await.json();
+    let tag = |all: &Value, id: i64| all["tags"].as_array().unwrap().iter().find(|t| t["id"] == id).cloned().unwrap_or(Value::Null);
+    let four = tag(&all, 4);
+    assert_eq!((&four["children"], &four["aliases"]), (&json!([5, 6]), &json!(["other4"])));
+    assert!(four["total"].as_u64() >= four["scenes"].as_u64() && tag(&all, 1)["moments"].as_u64() > Some(0), "{four}");
+    let five = me.ask("GET", "/tags/5", None).await.json();
+    assert_eq!((&five["path"], &five["parent_names"][0]["name"], &five["can_edit"]), (&json!([{"id": 4, "name": "tag4"}]), &json!("tag4"), &json!(true)));
+    assert_eq!(me.ask("GET", "/tags/99", None).await.status, 404);
+    // Changes that would break it are refused, and say where.
+    for (b, field) in [(json!({"name": "TAG4"}), "name"), (json!({"name": " "}), "name"), (json!({"parents": [5]}), "parents"), (json!({"parents": [99]}), "parents"), (json!({"children": [4]}), "children"), (json!({"category": "x".repeat(101)}), "category")] {
+        let r = me.ask("PATCH", "/tags/5", Some(json!({"parents": [4]}).as_object().unwrap().clone().into_iter().chain(b.as_object().unwrap().clone()).collect::<serde_json::Map<_, _>>().into())).await;
+        if field == "parents" && b["parents"] == json!([4]) { continue; }
+        assert_eq!((r.status, &r.json()["error"]["field"]), (StatusCode::BAD_REQUEST, &json!(field)), "{b}");
+    }
+    assert_eq!(me.ask("PATCH", "/tags/4", Some(json!({"parents": [5]}))).await.json()["error"]["field"], "parents", "below itself");
+    let r = me.ask("PATCH", "/tags/7", Some(json!({"name": "Seven", "aliases": ["7", "seven", " "], "category": "Mine", "parents": [4], "details": "a number"}))).await.json();
+    assert!(r["run"].is_i64(), "{r}");
+    let seven = me.ask("GET", "/tags/7", None).await.json();
+    assert_eq!((&seven["name"], &seven["aliases"], &seven["category"], &seven["path"][0]["id"], &seven["details"]), (&json!("Seven"), &json!(["7"]), &json!("Mine"), &json!(4), &json!("a number")));
+    assert_eq!(me.ask("PATCH", "/tags/7", Some(json!({"name": "Seven"}))).await.json()["run"], Value::Null, "nothing changed");
+    let r = me.ask("PATCH", "/tags/10", Some(json!({"children": [9, 9]}))).await.json();
+    assert_eq!(tag(&r["tags"], 10)["children"], json!([9]), "{r}");
+    me.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await;
+    // Many at once.
+    let r = me.ask("POST", "/tags/change", Some(json!({"tags": [8, 9], "parent": 4, "category": "Mine"}))).await.json();
+    assert_eq!((tag(&r["tags"], 8)["parents"].clone(), tag(&r["tags"], 9)["category"].clone()), (json!([4]), json!("Mine")));
+    let r = me.ask("POST", "/tags/change", Some(json!({"tags": [9], "leave": 4, "category": null}))).await.json();
+    assert_eq!((tag(&r["tags"], 9)["parents"].clone(), tag(&r["tags"], 9)["category"].clone()), (json!([]), Value::Null));
+    assert_eq!(me.ask("POST", "/tags/change", Some(json!({"tags": [99], "parent": 4}))).await.status, 404);
+    // A merge moves everything to the one that stays, and undoing it puts it back.
+    let scenes = |id: i64| a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM scene_tags WHERE tag_id=?1", [id], |r| r.get::<_, i64>(0))?)).unwrap();
+    let (s4, s7) = (scenes(4), scenes(7));
+    let m = me.ask("POST", "/tags/merge", Some(json!({"into": 4, "tags": [7, 4]}))).await.json();
+    assert!(tag(&m["tags"], 7).is_null() && tag(&m["tags"], 4)["aliases"].as_array().unwrap().contains(&json!("Seven")), "{m}");
+    assert!(scenes(4) >= s4.max(s7) && scenes(4) <= s4 + s7);
+    let run = m["run"].as_i64().unwrap();
+    let report = me.ask("GET", &format!("/runs/{run}"), None).await.json();
+    assert_eq!((&report["run"]["name"], &report["tags"][0]["state"], &report["tags"][0]["into"], &report["run"]["counts"]["changed"]), (&json!("Merged tags"), &json!("merged"), &json!("tag4"), &json!(1)), "{report}");
+    assert!(me.ask("GET", "/runs", None).await.json().as_array().unwrap().iter().any(|r| r["id"] == run));
+    assert_eq!(me.ask("POST", "/tags/merge", Some(json!({"into": 4, "tags": [4]}))).await.status, 400);
+    assert_eq!(me.ask("POST", "/tags/merge", Some(json!({"into": 4, "tags": [99]}))).await.status, 404);
+    me.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await;
+    let back = me.ask("GET", "/tags/7", None).await.json();
+    assert_eq!((&back["name"], &back["path"][0]["id"], &back["category"], scenes(4), scenes(7)), (&json!("Seven"), &json!(4), &json!("Mine"), s4, s7), "{back}");
+    assert!(!tag(&me.ask("GET", "/tags", None).await.json(), 4)["aliases"].as_array().unwrap().contains(&json!("Seven")));
+    assert_eq!(me.ask("GET", &format!("/runs/{run}"), None).await.json()["tags"][0]["state"], "undone");
+    // Deleting is the same without the one that stays.
+    let d = me.ask("DELETE", "/tags/5", None).await.json();
+    assert!(tag(&d["tags"], 5).is_null() && !tag(&d["tags"], 4)["children"].as_array().unwrap().contains(&json!(5)));
+    assert_eq!(me.ask("GET", &format!("/runs/{}", d["run"]), None).await.json()["tags"][0]["state"], "deleted");
+    a.db.write(|c| Ok(c.execute("INSERT INTO tags(name,created_at,updated_at) VALUES('tag5',0,0)", [])?)).unwrap();
+    me.ask("POST", &format!("/runs/{}/undo", d["run"]), Some(json!({}))).await;
+    assert_eq!(me.ask("GET", "/tags/5", None).await.json()["name"], "tag5 (back)", "a new one of that name keeps it");
+    // What may need tidying.
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO tags(name,created_at,updated_at) VALUES('Beaches',0,0),('beach',0,0),('Lonely',0,0); INSERT INTO aliases VALUES('tag',2,'tag3');")?)).unwrap();
+    a.names_changed().unwrap();
+    let tidy = me.ask("GET", "/tidy", None).await;
+    assert_eq!(tidy.status, 404);
+    let tidy = me.ask("GET", "/tags/tidy", None).await.json()["found"].clone();
+    let kinds: Vec<&str> = tidy.as_array().unwrap().iter().map(|x| x["kind"].as_str().unwrap()).collect();
+    for k in ["same", "alias", "unused", "loop", "loose", "uncategorized"] { assert!(kinds.contains(&k), "{k}: {tidy}"); }
+    let looped = tidy.as_array().unwrap().iter().find(|x| x["kind"] == "loop").unwrap();
+    assert_eq!(looped["tags"], json!([1, 2, 3]));
 }

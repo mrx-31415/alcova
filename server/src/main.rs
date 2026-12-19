@@ -26,6 +26,7 @@ mod serve;
 mod services;
 mod stash;
 mod system;
+mod tags;
 mod work;
 
 #[cfg(test)]
