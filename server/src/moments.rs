@@ -27,13 +27,18 @@ fn stash_file(a: &App, hash: &str, second: i64, end: &str) -> Option<PathBuf> {
     let known = a.made.get().is_some_and(|m| m.contains(&format!("markers/{name}")));
     (known || crate::scenes::usable(&p)).then_some(p)
 }
-fn own_file(a: &App, hash: &str, second: i64, end: &str) -> PathBuf { work::made_file(a, "moments", &format!("{hash}-{second}"), end) }
+fn own_file(a: &App, hash: &str, seconds: f64, end: &str) -> PathBuf {
+    // Old whole-second names may contain a different frame, even at an exact second.
+    work::made_file(a, "moments", &format!("{hash}-{:016x}", seconds.to_bits()), end)
+}
 /// A moment's picture and clip, Alcova's own or else Stash's.
 pub fn files(a: &App, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<PathBuf>) {
     if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return (None, None); }
-    let s = seconds.max(0.0) as i64;
-    let own = |end| Some(own_file(a, hash, s, end)).filter(|p| p.is_file());
-    (own("jpg").or_else(|| stash_file(a, hash, s, "jpg")), own("mp4").or_else(|| stash_file(a, hash, s, "mp4")))
+    let find = |end| {
+        let p = own_file(a, hash, seconds, end);
+        if p.is_file() { Some(p) } else if seconds.fract() == 0.0 { stash_file(a, hash, seconds as i64, end) } else { None }
+    };
+    (find("jpg"), find("mp4"))
 }
 /// What the moments of a scene lack: a picture always, a clip if previews are made.
 pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<MomentWanted>> {
@@ -42,7 +47,7 @@ pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<Mo
     let mut out = vec![];
     for t in all {
         let (p, k) = files(a, hash, t);
-        let place = |end| own_file(a, hash, t.max(0.0) as i64, end);
+        let place = |end| own_file(a, hash, t, end);
         let want = MomentWanted { at: t, picture: p.is_none().then(|| place("jpg")), clip: (clips && k.is_none()).then(|| place("mp4")) };
         if want.picture.is_some() || want.clip.is_some() { out.push(want); }
     }
@@ -164,12 +169,21 @@ fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
     if a.db.read(|c| Ok(tags.iter().any(|t| a.index.name(c, &who.viewer, "tags", *t).is_none())))? { return Err(field("tags", "no such tag")); }
     let id = a.db.write(|c| {
         let at = crate::db::now();
+        let tags_changed = if let Some(id) = id {
+            let old: Option<i64> = c.query_row("SELECT tag_id FROM markers WHERE id=?1 AND scene_id=?2", [id, scene], |r| r.get(0)).optional()?.ok_or_else(Problem::not_found)?;
+            let others = c.prepare_cached("SELECT tag_id FROM marker_tags WHERE marker_id=?1 AND tag_id IS NOT ?2")?
+                .query_map(params![id, old], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+            old.as_ref() != tags.first() || others.len() != tags.len().saturating_sub(1) || others.iter().any(|t| !tags.contains(t))
+        } else { true };
         let id = match id {
             Some(id) => { c.execute("UPDATE markers SET seconds=?2,end_seconds=?3,title=?4,tag_id=?5 WHERE id=?1", params![id, b.seconds, b.end, title, tags.first()])?; id }
             None => { c.execute("INSERT INTO markers(scene_id,seconds,end_seconds,title,tag_id,created_at) VALUES(?1,?2,?3,?4,?5,?6)", params![scene, b.seconds, b.end, title, tags.first(), at])?; c.last_insert_rowid() }
         };
-        c.execute("DELETE FROM marker_tags WHERE marker_id=?1", [id])?;
-        for t in tags.iter().skip(1) { c.execute("INSERT INTO marker_tags VALUES(?1,?2)", [id, *t])?; }
+        if tags_changed {
+            c.execute("UPDATE markers SET tags_after_run=(SELECT coalesce(max(id),0) FROM runs) WHERE id=?1", [id])?;
+            c.execute("DELETE FROM marker_tags WHERE marker_id=?1", [id])?;
+            for t in tags.iter().skip(1) { c.execute("INSERT INTO marker_tags VALUES(?1,?2)", [id, *t])?; }
+        }
         // Its picture and clip are made where it is now.
         work::add(c, &work::pictures(scene, 20))?;
         Ok(id)

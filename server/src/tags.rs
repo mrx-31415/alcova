@@ -279,7 +279,7 @@ fn take(r: &Run, id: i64, into: Option<i64>) -> Result<String> {
     Ok(name)
 }
 /// Undoing a tag that was taken away: it comes back as it was, and what the one it went into got from it goes.
-pub fn restore(c: &Connection, id: i64, before: &str) -> Result<()> {
+pub fn restore(c: &Connection, run: i64, id: i64, before: &str) -> Result<()> {
     let g: Gone = serde_json::from_str(before)?;
     // A new tag of the same name since then keeps it; this one comes back with a mark.
     let free = !c.prepare_cached("SELECT 1 FROM tags WHERE name=?1 COLLATE NOCASE")?.exists([&g.name])?;
@@ -292,13 +292,13 @@ pub fn restore(c: &Connection, id: i64, before: &str) -> Result<()> {
     for x in &g.children { c.execute("INSERT OR IGNORE INTO tag_parents SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM tags WHERE id=?2)", [id, *x])?; }
     for x in &g.scenes { c.execute("INSERT OR IGNORE INTO scene_tags SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM scenes WHERE id=?1)", [*x, id])?; }
     for x in &g.performers { c.execute("INSERT OR IGNORE INTO performer_tags SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM performers WHERE id=?1)", [*x, id])?; }
-    for x in &g.marker_tags { c.execute("INSERT OR IGNORE INTO marker_tags SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM markers WHERE id=?1)", [*x, id])?; }
-    for x in &g.markers { c.execute("UPDATE markers SET tag_id=?2 WHERE id=?1", [*x, id])?; }
+    for x in &g.marker_tags { c.execute("INSERT OR IGNORE INTO marker_tags SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM markers WHERE id=?1 AND tags_after_run<?3)", [*x, id, run])?; }
+    for x in &g.markers { c.execute("UPDATE markers SET tag_id=?2 WHERE id=?1 AND tag_id IS ?3 AND tags_after_run<?4", params![x, id, g.into, run])?; }
     for (s, x) in &g.external { c.execute("INSERT OR IGNORE INTO external_ids(kind,item,service,id) VALUES('tag',?1,?2,?3)", params![id, s, x])?; }
     if let Some(t) = g.into {
         for x in &g.got_scenes { c.execute("DELETE FROM scene_tags WHERE scene_id=?1 AND tag_id=?2", [*x, t])?; }
         for x in &g.got_performers { c.execute("DELETE FROM performer_tags WHERE performer_id=?1 AND tag_id=?2", [*x, t])?; }
-        for x in &g.got_marker_tags { c.execute("DELETE FROM marker_tags WHERE marker_id=?1 AND tag_id=?2", [*x, t])?; }
+        for x in &g.got_marker_tags { c.execute("DELETE FROM marker_tags WHERE marker_id=?1 AND tag_id=?2 AND EXISTS(SELECT 1 FROM markers WHERE id=?1 AND tags_after_run<?3)", [*x, t, run])?; }
         for x in &g.got_children { c.execute("DELETE FROM tag_parents WHERE parent_id=?1 AND child_id=?2", [t, *x])?; }
         for x in &g.got_parents { c.execute("DELETE FROM tag_parents WHERE parent_id=?1 AND child_id=?2", [*x, t])?; }
         for (s, x) in &g.external { c.execute("DELETE FROM external_ids WHERE kind='tag' AND item=?1 AND service=?2 AND id=?3", params![t, s, x])?; }

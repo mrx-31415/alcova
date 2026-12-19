@@ -450,6 +450,16 @@ async fn tags_get_their_categories() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn undo_keeps_a_tag_used_only_as_a_secondary_moment_tag() {
+    let t = setup().await;
+    let v = t.ok("PATCH", "/scenes/1", json!({"tags": [{"name": "Fresh tag"}]})).await;
+    let tag = t.n("SELECT id FROM tags WHERE name='Fresh tag'");
+    t.ok("POST", "/moments", json!({"scene": 1, "seconds": 1, "tags": [1, tag]})).await;
+    t.ok("POST", &format!("/runs/{}/undo", v["run"]), json!({})).await;
+    assert_eq!(t.n("SELECT count(*) FROM marker_tags JOIN tags ON tags.id=tag_id WHERE name='Fresh tag'"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_scene_is_changed_by_hand() {
     let t = setup().await;
     let edit = async |id: i64, b: Value| t.ask("PATCH", &format!("/scenes/{id}"), b).await;

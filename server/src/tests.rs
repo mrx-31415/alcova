@@ -680,6 +680,29 @@ async fn tags_are_a_tree_that_can_be_tidied_and_put_back() {
 }
 
 #[tokio::test]
+async fn undo_keeps_later_moment_tags() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 60);
+    let me = Client::signed_in(&a, "One").await;
+    let mut paths = vec![];
+    for tags in [vec![7], vec![1, 7], vec![7], vec![7]] {
+        let v = me.ask("POST", "/moments", Some(json!({"scene": 2, "seconds": 1, "tags": tags}))).await.json();
+        paths.push(format!("/moments/{}", v["moment"]["id"].as_i64().unwrap()));
+    }
+    let merge = me.ask("POST", "/tags/merge", Some(json!({"into": 4, "tags": [7]}))).await.json();
+    for (path, tags) in paths.iter().zip([vec![6], vec![1, 6], vec![4]]) {
+        assert_eq!(me.ask("PUT", path, Some(json!({"seconds": 1, "title": "Changed", "tags": tags}))).await.status, StatusCode::OK);
+    }
+    me.ask("DELETE", &paths[3], None).await;
+    let new = me.ask("POST", "/moments", Some(json!({"scene": 2, "seconds": 2, "tags": [4]}))).await.json();
+    paths[3] = format!("/moments/{}", new["moment"]["id"]);
+    me.ask("POST", &format!("/runs/{}/undo", merge["run"]), Some(json!({}))).await;
+    for (path, tags) in paths.iter().zip([vec![6], vec![1, 6], vec![7], vec![4]]) {
+        assert_eq!(me.ask("GET", path, None).await.json()["saved"]["tags"], json!(tags));
+    }
+}
+
+#[tokio::test]
 async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
@@ -714,11 +737,15 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     assert_eq!(one.ask("GET", "/moments/900/picture", None).await.status, StatusCode::NOT_FOUND);
     let lacks = a.db.read(|c| crate::moments::lacking(&a, c, 2, "0123456789abcdef")).unwrap();
     assert_eq!((lacks.len(), lacks[1].at, lacks[1].clip.is_some()), (2, 30.5, true));
+    let clip = lacks[1].clip.as_ref().unwrap();
     let made = lacks[1].picture.as_ref().unwrap();
     std::fs::create_dir_all(made.parent().unwrap()).unwrap();
     std::fs::write(made, "a picture").unwrap();
     assert_eq!(one.ask("GET", "/moments/900/picture", None).await.status, StatusCode::OK);
     assert_eq!(a.db.read(|c| crate::moments::lacking(&a, c, 2, "0123456789abcdef")).unwrap()[1].picture, None);
+
+    std::fs::write(clip, "a clip").unwrap();
+    assert_eq!(crate::moments::files(&a, "0123456789abcdef", 30.6), (None, None));
     let hidden = n("SELECT min(id) FROM markers WHERE scene_id%5=0");
     assert_eq!(two.ask("GET", &format!("/moments/{hidden}/clip"), None).await.status, StatusCode::NOT_FOUND);
 
@@ -773,7 +800,8 @@ fn stash_files_it_may_not_read_are_missing() {
     for (f, mode) in [("30.jpg", 0o644), ("30.mp4", 0o000), ("40.mp4", 0o600)] { std::fs::write(d.join(f), "x").unwrap(); std::fs::set_permissions(d.join(f), std::fs::Permissions::from_mode(mode)).unwrap(); }
     std::fs::write(g.join("screenshots/0123456789abcdef.mp4"), "x").unwrap();
     let root = unsafe { libc::geteuid() } == 0;
-    let ask = || (crate::moments::files(&a, "0123456789abcdef", 30.2), crate::moments::files(&a, "0123456789abcdef", 40.0).1.is_some());
+    assert_eq!(crate::moments::files(&a, "0123456789abcdef", 30.2), (None, None));
+    let ask = || (crate::moments::files(&a, "0123456789abcdef", 30.0), crate::moments::files(&a, "0123456789abcdef", 40.0).1.is_some());
     let check = || { let ((p, k), own) = ask(); assert_eq!((p.is_some(), k.is_some() || root, own), (true, root, true)); };
     check();
     crate::scenes::list_made(&a);

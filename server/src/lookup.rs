@@ -370,7 +370,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
         let names = whole && all.iter().any(|r| r.0 != "scene");
         // Someone who was here already was only tied to the service.
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
-            if field == "gone" { crate::tags::restore(c, *item, before)?; continue; }
+            if field == "gone" { crate::tags::restore(c, run, *item, before)?; continue; }
             if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? {
                 put(c, kind, *item, field, &serde_json::from_str(before)?)?;
                 if by_person { set_source(c, kind, *item, field, before_source.as_deref())?; }
@@ -385,7 +385,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
         // A studio goes before the one above it, which was made first.
         for (kind, item, ..) in all.iter().filter(|r| r.2 == "made") {
             let free = if kind == "performer" { "DELETE FROM performers WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scene_performers WHERE performer_id=?1) AND NOT EXISTS(SELECT 1 FROM ratings WHERE kind='performer' AND item=?1) AND NOT EXISTS(SELECT 1 FROM favorites WHERE kind='performer' AND item=?1)" }
-                else if kind == "tag" { "DELETE FROM tags WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scene_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM performer_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM markers WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM tag_parents WHERE ?1 IN (parent_id,child_id))" }
+                else if kind == "tag" { "DELETE FROM tags WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scene_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM performer_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM markers WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM tag_parents WHERE ?1 IN (parent_id,child_id))" }
                 else { "DELETE FROM studios WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scenes WHERE studio_id=?1) AND NOT EXISTS(SELECT 1 FROM studios WHERE parent_id=?1)" };
             if c.execute(free, [item])? > 0 { c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3", params![run, kind, item])?; }
         }

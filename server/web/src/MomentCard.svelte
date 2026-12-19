@@ -9,7 +9,7 @@
   let { m, edit }: { m: Schemas['MomentCard']; edit?: (id: number) => void } = $props()
   let pic = $state(true), box = $state<HTMLElement>()
   const hovers = matchMedia('(hover:hover)').matches
-  const url = $derived(`/api/v1/moments/${m.id}/clip`)
+  const url = $derived(`/api/v1/moments/${m.id}/clip?at=${m.seconds}`)
   const self = $derived(device.clips && !device.sfw)
   $effect(() => {
     if (!box || !self) return
@@ -23,7 +23,7 @@
 <article class="card mark1" data-id={m.id}>
   <a class="cover" href="#/scene/{m.scene.id}/{Math.floor(m.seconds)}" aria-label="{m.title || m.scene.title} at {time(m.seconds)}" onmouseenter={enter} onmouseleave={leave}>
     <span class="pic" bind:this={box}>
-      {#if pic}<img src="/api/v1/moments/{m.id}/picture" alt="" loading="lazy" decoding="async" onerror={() => (pic = false)} />{:else if m.scene.cover}<Picture hash={m.scene.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
+      {#if pic}<img src="/api/v1/moments/{m.id}/picture?at={m.seconds}" alt="" loading="lazy" decoding="async" onerror={() => (pic = false)} />{:else if m.scene.cover}<Picture hash={m.scene.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
       <span class="len">{time(m.seconds)}</span>
     </span>
   </a>
