@@ -51,6 +51,15 @@ describe('what is shown as chosen', () => {
     choose(s, c, true); expect(s.chips).toEqual([])
   })
 })
+it('keeps an imported condition intact until its chip is removed', () => {
+  const v = blank(), filter = { field: 'organized', op: 'eq', value: true }
+  v.sets[0].saved = { name: 'Ready', filter }
+  v.desc = false
+  expect(question(v)).toMatchObject({ filter: { all: [filter] }, desc: false })
+  parts(v.sets[0])[0].drop()
+  expect(question(v).filter).toBeNull()
+})
+
 describe('sets joined by or', () => {
   it('asks nothing, one thing, or either', () => {
     const v = blank()

@@ -72,7 +72,7 @@ A query is a tree, and also what a saved filter stores:
 | `PUT /me/ratings/{kind}/{id}`, `PUT /me/favorites/{kind}/{id}` | A rating is 1 to 100, shown as out of 10 with one decimal, so 73 is 7.3. `DELETE` takes it away |
 | `POST /me/plays` | Started, position every 10 seconds, ended. A play counts after a minute or 10% of the video |
 | `GET /me/history`, `GET /me/continue` | What I watched, and what I can resume |
-| `/me/filters` | Saved filters |
+| `/me/filters` | Personal filters by page (Moments uses `markers`). POST with `create_only: true` to avoid replacing a name, or with `id` to update one. Omit the query with an ID to change only the name. Without either, the same name is replaced. Optional `editor` keeps the editable choices alongside the query. DELETE `/me/filters/{id}` removes one. |
 
 ## Playing
 | | |

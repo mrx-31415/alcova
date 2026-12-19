@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
   import { CUPS } from './lib/filter'
   import { num } from './lib/format'
@@ -54,6 +55,7 @@
     {#if picked()}<button onclick={clear}>Clear</button>{/if}
     <button class="x" aria-label="Close" onclick={() => (app.panel = false)}><Icon name="close" /></button></div>
 </div>
+<SavedFilters page="performers" />
 <section><label class="tick"><input type="checkbox" checked={people.loved} onchange={e => { people.loved = e.currentTarget.checked; keep() }} />Only favourites</label></section>
 <section><h4>Who</h4><div class="whos">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={shown.includes(g)} onchange={e => who(g, e.currentTarget.checked)} />{t}</label>{/each}</div>
   <p class="hint2">{hidden().length ? 'Starts from your setting, which hides some.' : 'Those whose gender isn’t known are always shown.'} <a href="#/settings/people" onclick={() => (app.panel = false)}>Change the setting</a></p></section>

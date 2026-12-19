@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
   import { blank, CUPS, isAny, LACKS, MOMENT_HAS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
   import { num } from './lib/format'
@@ -42,6 +43,7 @@
     </div>
   {/if}
 </div>
+<SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 {#if app.page === 'moments'}
   <Chooser kind="tags" name="Moment tags" items={tags} />
   <section class="mown"><h4>The moment</h4>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></section>

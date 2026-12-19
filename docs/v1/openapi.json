@@ -8327,10 +8327,28 @@
         "type": "object",
         "required": [
           "page",
-          "name",
-          "query"
+          "name"
         ],
         "properties": {
+          "create_only": {
+            "type": "boolean",
+            "description": "Refuse to replace another filter with the same name"
+          },
+          "editor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional editable choices for the client that saved it"
+          },
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Update this filter on this page, even if its name changes"
+          },
           "name": {
             "type": "string"
           },
@@ -8338,7 +8356,11 @@
             "type": "string"
           },
           "query": {
-            "type": "object"
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Omit with an id to change only the name"
           }
         },
         "additionalProperties": false,
@@ -8365,6 +8387,13 @@
           "query"
         ],
         "properties": {
+          "editor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional editable choices for the client that saved it"
+          },
           "id": {
             "type": "integer",
             "format": "int64"

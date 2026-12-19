@@ -2,9 +2,9 @@
 export type Kind = 'tags' | 'performers' | 'studio' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
 export type Chip = { kind: Kind; id: number | string; name: string; not: boolean }
 export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips' | 'mlen' | 'mat'
-export type Choice = { chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean }
+export type Choice = { saved?: { name: string; filter: Node }; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean }
 /** A result has to fit one of the sets completely. */
-export type View = { q: string; sort: string; sets: Choice[]; cur: number; seed: number }
+export type View = { q: string; sort: string; desc?: boolean; sets: Choice[]; cur: number; seed: number }
 export type Part = { text: string; not: boolean; flip?: () => void; drop: () => void }
 
 export const none = (): Choice => ({ chips: [], any: {}, r: {}, height: 0, unplayed: false, fav: false })
@@ -28,6 +28,7 @@ export function parts(s: Choice): Part[] {
     text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
     flip: () => { c.not = !c.not }, drop: () => { s.chips = s.chips.filter(x => x !== c) },
   }))
+  if (s.saved) out.unshift({ text: s.saved.name, not: false, drop: () => { delete s.saved } })
   for (const k of Object.keys(RANGES) as RangeKey[]) {
     const [name, unit] = RANGES[k], [a, b] = (s.r[k] ?? ['', '']).map(v => (v !== '' && k === 'wcup' ? CUPS[+v] : v))
     if (a || b) out.push({ text: a && b ? `${name} ${a} to ${b}${unit}` : a ? `${name} ${a}${unit} or more` : `${name} up to ${b}${unit}`, not: false, drop: () => { delete s.r[k] } })
@@ -42,6 +43,7 @@ type Node = Record<string, unknown>
 /** One set as a condition. `skip` leaves out what is chosen of one kind, for counting what else could be. */
 export function node(s: Choice, skip?: Kind): Node {
   const all: Node[] = [], is = (field: string, op: string, value: unknown) => all.push({ field, op, value })
+  if (s.saved) all.push(s.saved.filter)
   const ids = (field: Kind, value: unknown[]) => ({ field, op: 'any', value, children: field !== 'performers' })
   for (const kind of ['tags', 'performers', 'studio'] as const) {
     const a = within(s, kind).map(c => c.id)
@@ -84,7 +86,7 @@ export function node(s: Choice, skip?: Kind): Node {
 export const chosen = (v: View) => v.sets.filter(s => parts(s).length)
 export function question(v: View) {
   const sets = chosen(v).map(s => node(s))
-  return { filter: sets.length ? (sets.length === 1 ? sets[0] : { any: sets }) : null, q: v.q, sort: v.sort, desc: v.sort !== 'title', seed: v.seed }
+  return { filter: sets.length ? (sets.length === 1 ? sets[0] : { any: sets }) : null, q: v.q, sort: v.sort, desc: v.desc ?? !['title', 'name'].includes(v.sort), seed: v.seed }
 }
 /** Includes or excludes something. Asking for what it already is takes it away. */
 export function choose(s: Choice, c: Omit<Chip, 'not'>, not: boolean) {

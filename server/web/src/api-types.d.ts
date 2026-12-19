@@ -2841,11 +2841,23 @@ export interface components {
          *     }
          */
         SaveFilter: {
+            /** @description Refuse to replace another filter with the same name */
+            create_only?: boolean;
+            /** @description Optional editable choices for the client that saved it */
+            editor?: Record<string, never> | null;
+            /**
+             * Format: int64
+             * @description Update this filter on this page, even if its name changes
+             */
+            id?: number | null;
             name: string;
             page: string;
-            query: Record<string, never>;
+            /** @description Omit with an id to change only the name */
+            query?: Record<string, never> | null;
         };
         SavedFilter: {
+            /** @description Optional editable choices for the client that saved it */
+            editor?: Record<string, never> | null;
             /** Format: int64 */
             id: number;
             name: string;

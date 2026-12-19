@@ -1,0 +1,82 @@
+import { api, type Schemas } from './api'
+import { blank, question, type View } from './filter'
+import { app } from './state.svelte'
+import { body, keep as keepPeople, people, SORTS as peopleSorts, type Details } from './people.svelte'
+import { keep as keepTags, look, ONLY, SORTS as tagSorts } from './tags.svelte'
+
+export type Page = 'scenes' | 'markers' | 'performers' | 'tags'
+export type Saved = Schemas['SavedFilter']
+
+export function current(page: Page) {
+  if (page === 'performers') return { query: body() }
+  if (page === 'tags') {
+    const { q, sort, group, cats, only, view, bycat } = look
+    return { query: { q, sort, group, cats, only, view, bycat } }
+  }
+  return { query: question(app.view), editor: app.view }
+}
+
+const unsupported = () => { throw new Error('This filter uses choices that this page doesn’t support yet. Your current filters are unchanged.') }
+const strings = (a: unknown): a is string[] => Array.isArray(a) && a.every(x => typeof x === 'string')
+
+/** Prepare before changing the page. A saved query can also come from Stash or an API client. */
+export async function prepare(row: Saved) {
+  const { page, name } = row
+  const query: Record<string, unknown> = structuredClone(row.query)
+  const { q = '', sort = page === 'scenes' || page === 'markers' ? 'created_at' : page === 'performers' ? 'scenes' : 'name', filter, desc, seed, ...rest } = query
+  if (typeof q !== 'string' || typeof sort !== 'string') return unsupported()
+  if (page === 'tags') {
+    const { group = '', cats = [], only = [], view = 'groups', bycat = true } = rest
+    if (filter && JSON.stringify(filter) !== '{"all":[]}') return unsupported()
+    if (!strings(cats) || !strings(only) || !only.every(v => ONLY.some(([k]) => k === v)) || typeof group !== 'string' ||
+      (view !== 'groups' && view !== 'tree') || typeof bycat !== 'boolean' || !tagSorts.some(([k]) => k === sort) ||
+      (desc != null && desc !== (sort !== 'name')) || Object.keys(rest).some(k => !['group','cats','only','view','bycat'].includes(k))) return unsupported()
+    return () => { Object.assign(look, { q, sort, group, cats, only, view, bycat, open: [] }); keepTags() }
+  }
+  if (page === 'performers') {
+    const { favorites = false, gender, limit, offset, ...f } = rest
+    const order = sort === 'my.rating' ? 'rating' : sort === 'created_at' ? 'added' : sort
+    if (!peopleSorts.some(([k]) => k === order) || (desc != null && desc !== !['name', 'age'].includes(order))) return unsupported()
+    let loved = favorites
+    if (filter) {
+      const conditions = (filter as { all?: { field: string; op: string; value: unknown }[] }).all
+      if (!Array.isArray(conditions) || Object.keys(filter).length !== 1) return unsupported()
+      for (const c of conditions) {
+        if (c.field === 'my.favorite' && c.op === 'eq' && c.value === true) loved = true
+        else {
+          const key = c.field === 'my.rating' ? 'rating' : c.field
+          if (!['age', 'height_cm', 'scenes', 'rating'].includes(key) || key in f) return unsupported()
+          if (c.op === 'between' && Array.isArray(c.value) && c.value.length === 2) f[key] = { from: c.value[0], to: c.value[1] }
+          else if (typeof c.value === 'number' && c.op === 'eq') f[key] = { from: c.value, to: c.value }
+          else if (typeof c.value === 'number' && c.op === 'gt') f[key] = { from: Math.floor(c.value) + 1 }
+          else if (typeof c.value === 'number' && c.op === 'lt') f[key] = { to: Math.ceil(c.value) - 1 }
+          else return unsupported()
+        }
+      }
+    }
+    if (typeof loved !== 'boolean' || (gender != null && !strings(gender))) return unsupported()
+    const who = gender?.[0] === 'NONE' ? [] : gender ?? null
+    await api.post('/performers/query', { q, sort: order, favorites: loved, gender, ...f, limit: 1 })
+    return () => { Object.assign(people, { q, sort: order, loved, who, f: f as Details }); keepPeople() }
+  }
+  if (Object.keys(rest).some(k => k !== 'limit' && k !== 'offset')) return unsupported()
+  const v = blank(sort)
+  v.q = q
+  if (typeof desc === 'boolean') v.desc = desc
+  if (typeof seed === 'number') v.seed = seed
+  if (row.editor) {
+    const editor = structuredClone(row.editor) as unknown as View
+    if (!Array.isArray(editor.sets) || !Number.isInteger(editor.cur) || !editor.sets[editor.cur] ||
+      editor.sets.some(s => !s.any || !s.r || !Array.isArray(s.chips) || s.chips.some(c => typeof c.name !== 'string' || typeof c.kind !== 'string'))) return unsupported()
+    v.sets = editor.sets
+    v.cur = editor.cur
+  } else if (filter && JSON.stringify(filter) !== '{"all":[]}') {
+    v.sets[0].saved = { name, filter: filter as Record<string, unknown> }
+  }
+  // Clients may have saved an older editor shape. Never silently broaden the saved query.
+  const sorted = (_: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value
+  if (row.editor && JSON.stringify(question(v).filter, sorted) !== JSON.stringify(filter, sorted)) return unsupported()
+  await api.post(page === 'markers' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 1 })
+  return () => app.applyFilter(v)
+}

@@ -375,16 +375,27 @@ async fn history(State(a): S, who: Who, Query(p): Query<Some20>) -> R<Json<Vec<S
 }
 
 #[derive(Serialize, ToSchema)]
-struct SavedFilter { id: i64, #[schema(example = "scenes")] page: String, name: String, /** What `/{page}/query` takes */ #[schema(value_type = Object)] query: Value }
+struct SavedFilter { id: i64, #[schema(example = "scenes")] page: String, name: String, /** What `/{page}/query` takes */ #[schema(value_type = Object)] query: Value,
+    /** Optional editable choices for the client that saved it */ #[schema(value_type = Option<Object>)] editor: Option<Value>,
+}
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"page": "scenes", "name": "Not watched yet", "query": {"filter": {"field": "my.plays", "op": "eq", "value": 0}, "sort": "date", "desc": true}}))]
-struct SaveFilter { page: String, name: String, #[schema(value_type = Object)] query: Value }
+struct SaveFilter {
+    /** Update this filter on this page, even if its name changes */ id: Option<i64>,
+    /** Refuse to replace another filter with the same name */ #[serde(default)] create_only: bool,
+    page: String, name: String,
+    /** Omit with an id to change only the name */ #[schema(value_type = Option<Object>)] query: Option<Value>,
+    /** Optional editable choices for the client that saved it */ #[schema(value_type = Option<Object>)] editor: Option<Value>,
+}
+fn saved_filter(r: &rusqlite::Row<'_>) -> rusqlite::Result<SavedFilter> {
+    Ok(SavedFilter { id: r.get(0)?, page: r.get(1)?, name: r.get(2)?, query: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(), editor: r.get::<_, Option<String>>(4)?.and_then(|s| serde_json::from_str(&s).ok()) })
+}
 /// My saved filters
 #[utoipa::path(get, path = "/me/filters", tag = "Me", responses((status = 200, body = Vec<SavedFilter>)))]
 async fn filters(State(a): S, who: Who) -> R<Json<Vec<SavedFilter>>> {
-    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT id,page,name,query FROM saved_filters WHERE person_id=?1 ORDER BY page,name COLLATE NOCASE")?
-        .query_map([who.id], |r| Ok(SavedFilter { id: r.get(0)?, page: r.get(1)?, name: r.get(2)?, query: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default() }))?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
+    blocking(move || a.db.read(|c| Ok(c.prepare_cached("SELECT id,page,name,query,editor FROM saved_filters WHERE person_id=?1 ORDER BY page,name COLLATE NOCASE")?
+        .query_map([who.id], saved_filter)?.collect::<rusqlite::Result<_>>()?))).await.map(Json)
 }
 /// Save a filter. One with the same name on the same page is replaced
 #[utoipa::path(post, path = "/me/filters", tag = "Me", request_body = SaveFilter, responses((status = 201, body = SavedFilter)))]
@@ -392,12 +403,35 @@ async fn save_filter(State(a): S, who: Who, Json(b): Json<SaveFilter>) -> R<(Sta
     let name = named(&b.name)?;
     if !["scenes", "performers", "studios", "tags", "markers"].contains(&b.page.as_str()) { return Err(Problem::field("page", "There is no such page")); }
     blocking(move || {
-        if b.page == "scenes" {
-            let q: SceneQuery = serde_json::from_value(b.query.clone()).map_err(|e| Problem::field("query", e.to_string()))?;
-            a.db.read(|c| scenes::ids(&a, c, &who, &q))?;
+        if let Some(query) = &b.query {
+            if !query.is_object() || b.editor.as_ref().is_some_and(|v| !v.is_object()) { return Err(Problem::field("query", "Expected an object").into()); }
+            if b.page == "scenes" || b.page == "markers" {
+                let q: SceneQuery = serde_json::from_value(query.clone()).map_err(|e| Problem::field("query", e.to_string()))?;
+                let ids = if b.page == "markers" { crate::moments::ids } else { scenes::ids };
+                a.db.read(|c| ids(&a, c, &who, &q))?;
+            } else if b.page == "performers" {
+                serde_json::from_value::<crate::performers::PeopleQuery>(query.clone()).map_err(|e| Problem::field("query", e.to_string()))?;
+            }
+        } else if b.id.is_none() || b.editor.is_some() {
+            return Err(Problem::field("query", "A filter needs a query").into());
         }
-        let id = a.db.write(|c| Ok(c.query_row("INSERT INTO saved_filters(person_id,page,name,query) VALUES(?1,?2,?3,?4) ON CONFLICT DO UPDATE SET query=excluded.query RETURNING id", params![who.id, b.page, name, b.query.to_string()], |r| r.get(0))?))?;
-        Ok((StatusCode::CREATED, Json(SavedFilter { id, page: b.page, name, query: b.query })))
+        let saved = a.db.write(|c| {
+            let query = b.query.as_ref().map(Value::to_string);
+            let editor = b.editor.as_ref().map(Value::to_string);
+            if b.id.is_some() || b.create_only {
+                let taken = c.prepare_cached("SELECT 1 FROM saved_filters WHERE person_id=?1 AND page=?2 AND name=?3 COLLATE NOCASE AND id IS NOT ?4")?
+                    .exists(params![who.id, b.page, name, b.id])?;
+                if taken { return Err(Problem::field("name", "You already have a filter with this name").into()); }
+            }
+            if let Some(id) = b.id {
+                return Ok(c.query_row("UPDATE saved_filters SET name=?4,query=coalesce(?5,query),editor=CASE WHEN ?5 IS NULL THEN editor ELSE ?6 END
+                    WHERE person_id=?1 AND page=?2 AND id=?3 RETURNING id,page,name,query,editor",
+                    params![who.id, b.page, id, name, query, editor], saved_filter).optional()?.ok_or_else(Problem::not_found)?);
+            }
+            Ok(c.query_row("INSERT INTO saved_filters(person_id,page,name,query,editor) VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET query=excluded.query,editor=excluded.editor RETURNING id,page,name,query,editor",
+                params![who.id, b.page, name, query, editor], saved_filter)?)
+        })?;
+        Ok((StatusCode::CREATED, Json(saved)))
     }).await
 }
 /// Remove a saved filter

@@ -1,4 +1,6 @@
 import { blank, tidy, type Chip, type View } from './filter'
+import { people, keep as keepPeople } from './people.svelte'
+import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, type Schemas } from './api'
 
 /** Choices for this device, as the mockup kept them: "on" and "off" in local storage, shared between tabs. */
@@ -49,7 +51,7 @@ class Shown {
     try { const v = JSON.parse(sessionStorage[KEPT_MOMENTS] ?? 'null'); if (v?.sets?.length) this.moments = { ...blank(), ...v } } catch { /* the same */ }
     this.read(); addEventListener('hashchange', () => this.read())
     document.addEventListener('visibilitychange', () => this.listen())
-    on.stranger = () => { this.me = null; this.listen(); if (this.status) this.status.signed_in = false }
+    on.stranger = () => { this.me = null; this.filterOwner(); this.listen(); if (this.status) this.status.signed_in = false }
   }
   read() { this.path = location.hash.replace(/^#\/?/, '').split('/'); this.panel = false
     // Opening one of its scenes and coming back is still the same look.
@@ -57,6 +59,7 @@ class Shown {
   }
   get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   get set() { return this.view.sets[this.view.cur] }
+  applyFilter(v: View) { if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
   changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
   /** A quick look at the scenes with just this. */
   look(c: Omit<Chip, 'not'>) {
@@ -80,12 +83,23 @@ class Shown {
       if (d.library != null) { newest = d.library; wait ||= window.setTimeout(() => { wait = 0; if (this.revision !== newest) this.revision = newest }, this.revision ? 1500 : 0) }
     }
   }
+  // The next person using this tab must not inherit searches, tag names or saved choices.
+  filterOwner() {
+    const owner = String(this.me?.id ?? '')
+    if (sessionStorage['alcova.filterOwner'] && sessionStorage['alcova.filterOwner'] !== owner) {
+      this.#before = null; this.scenes = blank(); this.moments = blank(); this.changed()
+      Object.assign(people, { q: '', sort: 'scenes', loved: false, who: null, f: {} }); keepPeople()
+      Object.assign(look, { q: '', sort: 'scenes', view: 'groups', group: '', cats: [], only: [], open: [], bycat: true }); keepTags()
+      store.all = null; store.done = null
+    }
+    sessionStorage['alcova.filterOwner'] = owner
+  }
   async enter() {
     try {
       this.trouble = ''
       this.status = await api.get<Schemas['Status']>('/status')
       this.me = this.status.signed_in && !this.status.needs_setup ? await api.get<Schemas['Me']>('/me') : null
-      this.listen(); this.count()
+      this.filterOwner(); this.listen(); this.count()
     } catch (e) { this.trouble = (e as Error).message }
   }
 }

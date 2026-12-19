@@ -10,7 +10,7 @@
   import MomentEditor from './MomentEditor.svelte'
   /** Every moment, filtered like the scenes: tags are the moments' own. */
   let { total = $bindable() }: { total: number | null } = $props()
-  const SORTS = [['created_at', 'Newest added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['random', 'Shuffled']]
+  const SORTS = [['created_at', 'Newest added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
   let items = $state.raw<Schemas['MomentCard'][]>([]), problem = $state(''), end: HTMLElement
   let turn = 0, busy = false, asked = ''
   async function more() {
@@ -38,7 +38,7 @@
     } catch (e) { if (me === turn) { problem = (e as Error).message; items = []; total = 0 } }
     finally { if (me === turn) busy = false }
   }
-  $effect(() => { const v = app.moments, sort = v.sort || 'created_at', q = JSON.stringify({ ...question(v), sort, desc: !['title', 'name'].includes(sort) }); void app.revision; untrack(() => { if (q !== asked) first(q) }) })
+  $effect(() => { const q = JSON.stringify(question(app.moments)); void app.revision; untrack(() => { if (q !== asked) first(q) }) })
   $effect(() => { const w = new IntersectionObserver(near, { rootMargin: '1200px' }); w.observe(end); addEventListener('scroll', near, { passive: true }); return () => { w.disconnect(); removeEventListener('scroll', near) } })
   // Changed in place; one removed leaves until Undo puts it back where it was.
   let editing = $state<Schemas['MomentCard'] | null>(null), gone = $state<{ was: Schemas['MomentEdit']; at: number } | null>(null)
@@ -53,7 +53,7 @@
     const g = gone; gone = null
     try { const r = await api.post<Schemas['MomentSaved']>('/moments', g.was); items = [...items.slice(0, Math.max(0, g.at)), r.moment, ...items.slice(Math.max(0, g.at))]; if (total != null) total++ } catch (e) { problem = (e as Error).message }
   }
-  const sort = (v: string) => { app.moments.sort = v; if (v === 'random') app.moments.seed = Math.floor(Math.random() * 1e9); app.changed() }
+  const sort = (v: string) => { app.moments.desc = undefined; app.moments.sort = v; if (v === 'random') app.moments.seed = Math.floor(Math.random() * 1e9); app.changed() }
 </script>
 <div class="head">
   <h1>Moments <span class="n">{total == null ? '' : num(total)}</span></h1>

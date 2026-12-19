@@ -440,6 +440,16 @@ async fn what_is_mine_stays_mine() {
     assert_eq!(one.ask("GET", "/scenes/1", None).await.json()["my"]["resume_at"], 0.0, "the end means start over");
     // Filters of one person can't be removed by another.
     let id = one.ask("POST", "/me/filters", Some(json!({"page": "scenes", "name": "a", "query": {}}))).await.json()["id"].as_i64().unwrap();
+    let rename = json!({"page":"scenes","id":id,"name":"Weekend","query":{},"editor":{"sets":[]}});
+    assert_eq!(two.ask("POST", "/me/filters", Some(rename.clone())).await.status, 404);
+    assert_eq!(one.ask("POST", "/me/filters", Some(rename)).await.json()["id"], id);
+    assert_eq!(one.ask("POST", "/me/filters", Some(json!({"page":"scenes","name":"weekend","create_only":true,"query":{}}))).await.status, 400);
+    let renamed = one.ask("POST", "/me/filters", Some(json!({"page":"scenes","id":id,"name":"Later"}))).await.json();
+    assert_eq!(renamed["editor"], json!({"sets":[]}));
+    assert_eq!(one.ask("GET", "/me/filters", None).await.json()[0], renamed);
+    for (page, query) in [("markers", json!({"filter":{"field":"moment.bad"}})), ("performers", json!({"age":"bad"}))] {
+        assert_eq!(one.ask("POST", "/me/filters", Some(json!({"page":page,"name":"Test","query":query}))).await.status, 400);
+    }
     assert_eq!(two.ask("DELETE", &format!("/me/filters/{id}"), None).await.status, 404);
     assert_eq!(one.ask("POST", "/me/filters", Some(json!({"page": "scenes", "name": "a", "query": {"filter": {"field": "nonsense"}}}))).await.status, 400);
 }

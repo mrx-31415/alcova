@@ -316,3 +316,27 @@ test('a moment is added on its scene, edited, found by its length, removed, put 
   await expect(marks.locator('.mk')).toHaveCount(0); await expect(page.getByRole('status')).toContainText('Moment removed')
   await context.close()
 })
+
+test('saved filters open imported scenes and keep each page separate', async ({ browser }) => {
+  const page = await browser.newPage({ storageState: 'test-results/signed-in.json' })
+  const side = page.locator('#side'), saved = side.getByRole('group', { name: 'Saved filters' })
+  const button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await page.goto('/')
+  await button('Saved filters').click(); await button('At the beach').click()
+  await expect(side.getByRole('button', { name: 'Remove At the beach' })).toBeVisible()
+  for (const [path, label] of [['performers', 'Only favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
+    await page.goto('/#/' + path)
+    const choice = side.getByLabel(label, { exact: true })
+    await choice.check()
+    await button('Save current filter').click(); await saved.getByLabel('Filter name').fill('My list'); await button('Save').click()
+    await expect(button('My list')).toBeVisible()
+    await expect(button('At the beach')).toHaveCount(0)
+    await choice.uncheck(); await button('My list').click()
+    await expect(choice).toBeChecked()
+    await button('Saved filters').click(); await button('Manage My list').click()
+    await button('Delete').click(); await button('Delete').click()
+    await expect(button('Saved filters')).toBeEnabled()
+    await expect(button('My list')).toHaveCount(0)
+  }
+  await page.close()
+})
