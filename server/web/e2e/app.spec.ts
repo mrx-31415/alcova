@@ -357,6 +357,16 @@ test('tags are shown in groups and as a tree, filtered, and each has a page', as
   await expect(page.locator('main h1:visible')).toContainText('15')
   await page.getByRole('button', { name: 'Tree' }).click()
   const tree = page.getByRole('tree', { name: 'Tags' })
+  const toggle = tree.getByRole('button', { name: 'Open Place' })
+  expect(await page.evaluate(() => Array.from(document.styleSheets).flatMap(s => Array.from(s.cssRules))
+    .filter((r): r is CSSStyleRule => r instanceof CSSStyleRule && r.selectorText === 'button.twist::before')
+    .map(r => r.style.borderTopStyle))).toEqual(['solid'])
+  // A theme extension may override the border color in a later rule.
+  await page.addStyleTag({ content: 'button.twist::before { border-color: gray }' })
+  expect(await toggle.evaluate(el => {
+    const s = getComputedStyle(el, '::before')
+    return [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth]
+  })).toEqual(['0px', '2px', '2px', '0px'])
   await expect(tree.getByRole('treeitem').filter({ hasText: 'Beach' })).toHaveCount(0)
   await tree.getByRole('button', { name: 'Open Place' }).click()
   await expect(tree.getByRole('treeitem').filter({ hasText: 'Beach' })).toBeVisible()

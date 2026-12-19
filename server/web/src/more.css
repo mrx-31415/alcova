@@ -73,7 +73,7 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;c
 .trow{display:flex;align-items:center;gap:6px;min-height:44px;padding-left:calc(var(--d) * 22px);border-radius:10px}.trow:hover{background:var(--bg2)}
 .trow.dim .tname{opacity:.55}
 .twist{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px}
-button.twist::before{content:'';width:7px;height:7px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
+button.twist::before{content:'';width:7px;height:7px;border-style:solid;border-color:var(--dim);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
 button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:var(--up)}
 .trow .tname{display:flex;align-items:baseline;gap:8px;min-width:0;padding:6px 4px}
 .trow .tname b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trow .tname small{color:var(--dim);font-size:13.5px;white-space:nowrap}
