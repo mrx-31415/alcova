@@ -119,7 +119,7 @@ The programs aren't signed, as that takes paid certificates. On Windows, choose 
 
 ## Take part
 
-[AGENTS.md](AGENTS.md) explains the code, the commands and the rules, for people and for coding agents. To know why something is
+Read the [shared workflow](AGENTS.md) and [development notes](docs/development.md) for the code map and commands. To know why something is
 the way it is, read the [decisions](docs/decisions.md), [what we measured](docs/findings.md), and the notes on
 [the database](docs/v1/database.md) and [the API](docs/v1/api.md). The [prototype](docs/prototype.md) is still here too.
 

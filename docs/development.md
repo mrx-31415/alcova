@@ -1,0 +1,65 @@
+# Developing Alcova
+
+See [AGENTS.md](../AGENTS.md) for the shared workflow and review rules. Paths below start at the repository root.
+
+## Where things are
+| | |
+|---|---|
+| `server/` | Version 1, the program `alcova`. **New work goes here** |
+| `server/src/` | `api.rs` requests · `auth.rs` who may do what · `index.rs` filters in memory · `scenes.rs` lists and details · `play.rs` playing (with `csrc/stream.c`) · `pictures.rs` · `scan.rs` what changed on disk · `work.rs` the queue, when to do what, and settings · `config.rs` the settings file, `config.toml`, which is where the settings are kept · `media.rs` reading a video and making its pictures (with `csrc/video.c`), in a helper process `alcova look` · `services.rs` asking StashDB and others, and their keys · `lookup.rs` what is certain, filling in and undoing · `news.rs` requests for new scenes and services · `icons.rs` icons of linked sites · `edit.rs` changing a scene by hand · `log.rs` the log kept in memory, and how long work took · `runs.rs` what each run did, for its page of results · `performers.rs` the list of performers, each one's page, and changing them · `people_find.rs` finding details for many performers at once · `tags.rs` the tags and their tree, and tidying them: merging and deleting keep all that is needed to undo them · `moments.rs` the list of moments, and their pictures and clips · `admin.rs` requests for libraries, scans, work and settings · `db.rs` · `stash.rs` the move from Stash · `system.rs` what differs between Linux, Mac and Windows · `serve.rs` start-up and the built-in web app |
+| `server/migrations/` | The database. Released steps never change: add a new one |
+| `server/web/src/` | One `.svelte` file per screen or part. `lib/state.svelte.ts` is what is shown, `lib/filter.ts` turns choices into a question, `lib/player.ts` the player, `lib/arrows.ts` remote controls |
+| `server/fixtures/` | The made-up library for tests. Every name is invented and every picture is drawn. `videos` is in the library, `more` isn't, for tests that add a folder. `box.py` is a made-up StashDB: **never ask a real one in a test** |
+| `docs/` | `decisions.md` what was decided and why, `v1/` database and API, `findings.md` measurements |
+| `src/`, `web/`, `sdk/`, `examples/`, `extension/` | The finished [prototype](prototype.md). A source of parts; not maintained, not tested on pull requests |
+| `experiments/10-look/` | The agreed design, as a working mockup. New screens follow it |
+
+## Commands
+```sh
+scripts/check.sh quick        # types, unit tests, server tests: a few seconds once built
+scripts/speed.py target/release/alcova DATA 20   # how fast, with a copy of a library of your own; about 20 minutes
+scripts/check.sh              # full CI suite, for reproducing failures locally
+(cd server/web && npm ci && npm run build) && cargo build --release -p alcova     # the web app is built into the program
+python3 server/fixtures/library.py target/release/alcova /tmp/lib                 # a library to play with
+target/release/alcova --data /tmp/lib/data serve                                  # prints the link to set it up
+scripts/dev.py DATA            # shows changes as they are saved, on port 8601: screens at once, the server in about 3 seconds.
+                               # Use the synthetic DATA above. Everyone on the network can open it.
+(cd server/web && ALCOVA=../../target/release/alcova npx playwright test --project=iphone)   # one kind of client
+```
+Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-dev.sh`), Python 3, and for the full check
+`cargo-llvm-cov` and `npx playwright install --with-deps`. `scripts/ci-setup.sh` installs all of it on an empty Ubuntu 26.04.
+
+## Focused checks
+
+- Rust example — `cargo test -p alcova the_index_agrees_with_sql_for_two_people`.
+- In `server/web`, run `npm run check` for component types or `npx vitest run src/lib/filter.test.ts`
+  for a single test file. Choose the file for the behavior you changed.
+- For browser tests, rebuild the embedded web app and binary with the build command above after changes.
+  From `server/web`, set `ALCOVA` to that binary and select one affected project and test title.
+  Keep the `fresh` dependency. It creates the signed-in fixture. Do not pass `--no-deps`.
+
+### Local WebKit on Linux
+
+The iPhone and tablet projects use WebKit. If it reports missing `libevent`, `libmanette` or `libhidapi`,
+check for the existing Alcova browser cache before reinstalling anything. In `server/web` run:
+
+```sh
+if [ -d "$HOME/.cache/alcova-playwright" ]; then
+  export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/alcova-playwright"
+fi
+ALCOVA=../../target/release/alcova npx playwright test --project=iphone -g 'saved filters'
+```
+
+This cache is optional and tied to the installed Playwright revisions. If absent or stale, use the standard
+setup above with the variable unset. The WebKit launcher sets its own library path. Point Playwright at the
+complete browser bundle. A missing shared library is a setup failure, so fix it before retrying browser tests.
+
+## Releases
+
+release-please keeps a pull request open with the next version and its changes. Before merging it, try every system:
+`gh workflow run check.yml --ref release-please--branches--main--components--alcova`. Merging makes the release
+with the programs for Linux (Intel/AMD and arm64), Windows and Mac (Apple chips) and the image `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
+built by `scripts/ffmpeg.sh`. `docker build -t alcova:try . && scripts/image-check.sh alcova:try` does the same here.
+`scripts/try.py PROGRAM` tries a program on any system. Windows, Mac and arm64 are only built and tried for a release: to do it
+for a branch, `gh workflow run check.yml --ref BRANCH`, with `-f only=mac` for one of them.
+While the repository is private, minutes are limited, and Windows counts twice and Mac ten times.
