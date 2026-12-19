@@ -1,0 +1,7 @@
+# A trial of plugins as WebAssembly components inside the server. Its own workspace: nothing here is built with Alcova.
+[workspace]
+members = ["host", "plugins/quick-rate", "plugins/misbehave"]
+resolver = "3"
+
+[profile.release]
+debug = false

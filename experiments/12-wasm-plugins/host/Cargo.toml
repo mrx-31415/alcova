@@ -1,0 +1,8 @@
+[package]
+name = "host"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "cache", "parallel-compilation"] }
+wasmtime-wasi = "51"

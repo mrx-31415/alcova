@@ -20,6 +20,7 @@ v0.32.1 unless noted.
 | 6 | Can people make scrapers by clicking? | Yes, on the few sites tried |
 | 7 | Can awkward files play without a graphics card? | Yes, except full-size 4K conversion |
 | 8 | Can plugins change the interface without slowing it? | Yes, even when they misbehave |
+| 13 | Can plugins run inside the server, without a process each? | Yes, as WebAssembly: 2 µs a call, each failure stays in the plugin |
 
 ## 1. Core: scanning, queue, browsing
 
@@ -217,3 +218,32 @@ are timed by a program on the same computer, 200 of each with random tags, words
   remembers files on a NAS for up to a minute. With 90 s in between it took 0.58 s.
 - Not measured: a NAS that has to read its folders from disk first, and reading a new file before its pictures are made.
 - Of 9 videos in H.264, HEVC and WMV3 all got exactly the fingerprint (phash) Stash had given them, so lookups by it keep working.
+
+## 13. Plugins inside the server
+[The trial](../experiments/12-wasm-plugins/README.md): wasmtime 51 with the component model, plugins built with Rust 1.100
+for `wasm32-wasip2`, on the same computer as section 12. The quick-rate example plugin, written again in Rust, and one
+that misbehaves on purpose.
+
+| | |
+|---|---|
+| Size of a plugin | 100–120 KB, one file for every system |
+| Compiling a plugin | 40–70 ms, once; loading it compiled again 0.3–0.4 ms |
+| A new instance and one call, which keeps every call apart | 25 µs |
+| One call to a kept instance, with a form back | 1.7 µs |
+| Added to the program: wasmtime, its compiler and WASI | 18 MB stripped (Alcova itself: 29 MB) |
+
+Each kind of misbehaviour stopped only that call, and quick-rate answered right after it every time:
+
+| The plugin… | What happened |
+|---|---|
+| Panics | Stopped at once (a trap), 0.7 ms |
+| Loops forever | Stopped when its second ran out, 1.0 s: one clock for all plugins, a number of ticks per call |
+| Asks for ever more memory | Refused past 64 MB, stopped after 19 ms |
+| Fetches from a site its manifest doesn't name | Told no by the server; nothing is sent |
+| Asks for another scene than the one it was given | Gets nothing, as if it didn't exist |
+
+Rust's own library expects a few WASI basics, so the host provides them, with no files, network, environment
+or arguments granted. Not tried: plugins in other languages (Go, JavaScript and Python can all build components,
+with larger files), calls that wait on the network inside a plugin, and running without the compiler (wasmtime's
+interpreter, smaller and slower).
+

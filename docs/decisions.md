@@ -36,7 +36,17 @@ What the tests and discussions settled, and why. Change them when there's a reas
     recognised by their other names. Men are left off unless the setting says otherwise.
 
 ## Plugins
-- Long-lived processes, not a program started per request, talking plain JSON lines.
+- **Two kinds, one set of rules (2026-12-19).** Most plugins are **WebAssembly components inside the server**:
+  one file for every system, written in any language that builds components, calls in microseconds, and
+  a sandbox: a plugin has only what the server hands it, and a failure, endless loop or memory hunger stops
+  that plugin's call alone ([trial](../experiments/12-wasm-plugins/README.md), [numbers](findings.md#13-plugins-inside-the-server)).
+  What needs native libraries, a graphics card or long work, such as recognising faces or picking covers with a
+  model, is a **process the server starts and watches**, as below. Both describe themselves with the same
+  manifest and interface as data, and both are limited the same way.
+- The interface between them is written in WIT, from which each language gets its own library. Native
+  libraries loaded into the server (a DLL or `.so`) were ruled out: Rust has no stable interface for them, one
+  crash takes the server down, every system needs its own build, and they can do anything the server can.
+- Processes are long-lived, not a program started per request, talking plain JSON lines.
 - **Replaceable parts are slots with one provider, chosen by the user.** Installing never takes over a
   slot, and the built-in way is always the fallback.
 - **Interface described as data** (badges, actions, forms, settings), drawn by each client. Meanings

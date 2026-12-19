@@ -1,6 +1,7 @@
 # The prototype, kept running until version 1 (server/) has taken over everything from it.
 [workspace]
 members = ["server"]
+exclude = ["experiments"]
 
 [package]
 name = "alcova-prototype"

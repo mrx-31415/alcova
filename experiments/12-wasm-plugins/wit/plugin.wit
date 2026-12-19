@@ -1,0 +1,39 @@
+// What Alcova offers a plugin, and what a plugin offers Alcova. The plugin can do nothing else:
+// no files, no network, no clock beyond what is imported here.
+package alcova:plugin@0.1.0;
+
+interface types {
+  record scene { id: s64, title: option<string>, duration: option<f64>, tags: list<string>, rating: option<u8> }
+  // Interface as data, drawn by each client: a question in a form.
+  variant kind { number(tuple<s32, s32, s32>), toggle(bool), choice(list<string>) }
+  record question { key: string, label: string, kind: kind }
+  variant answer { number(s32), toggle(bool), choice(string) }
+  enum tone { plain, good, bad }
+  // A change the server makes for the plugin, limited to the scene it was asked about, and undoable.
+  record edit { rating: option<u8>, add-tags: list<string> }
+  record outcome { message: string, tone: tone, form: list<question>, edit: option<edit> }
+  record action { id: string, label: string }
+}
+
+interface host {
+  use types.{scene};
+  // Only the scene the plugin was asked about, or one the person can see.
+  get-scene: func(id: s64) -> option<scene>;
+  // The plugin's own settings, as the person chose them.
+  setting: func(key: string) -> option<string>;
+  log: func(message: string);
+  // Only to the sites the manifest names and the person allowed.
+  fetch: func(url: string) -> result<string, string>;
+}
+
+interface guest {
+  use types.{action, outcome, answer};
+  actions: func() -> list<action>;
+  // Called first without answers; a form in the outcome asks for them.
+  act: func(action: string, scene: s64, answers: option<list<tuple<string, answer>>>) -> outcome;
+}
+
+world plugin {
+  import host;
+  export guest;
+}
