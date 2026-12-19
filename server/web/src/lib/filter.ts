@@ -1,7 +1,7 @@
 /** What is chosen in the filter panel, and the question to the server it becomes. */
-export type Kind = 'tags' | 'performers' | 'studio' | 'missing' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
+export type Kind = 'tags' | 'performers' | 'studio' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
 export type Chip = { kind: Kind; id: number | string; name: string; not: boolean }
-export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips'
+export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips' | 'mlen' | 'mat'
 export type Choice = { chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean }
 /** A result has to fit one of the sets completely. */
 export type View = { q: string; sort: string; sets: Choice[]; cur: number; seed: number }
@@ -9,9 +9,11 @@ export type Part = { text: string; not: boolean; flip?: () => void; drop: () => 
 
 export const none = (): Choice => ({ chips: [], any: {}, r: {}, height: 0, unplayed: false, fav: false })
 export const blank = (sort = 'date'): View => ({ q: '', sort, sets: [none()], cur: 0, seed: 7 })
-export const RANGES: Record<RangeKey, [string, string]> = { min: ['Length', ' min'], year: ['Year', ''], stars: ['My rating', '/10'], wage: ['Performer’s age', ''], wcm: ['Performer’s height', ' cm'], wcup: ['Performer’s cup', ''], whips: ['Performer’s hips', '″'] }
+export const RANGES: Record<RangeKey, [string, string]> = { mlen: ['Moment length', ' s'], mat: ['Moment starts at', ' min'], min: ['Length', ' min'], year: ['Year', ''], stars: ['My rating', '/10'], wage: ['Performer’s age', ''], wcm: ['Performer’s height', ' cm'], wcup: ['Performer’s cup', ''], whips: ['Performer’s hips', '″'] }
 /** Steps as the server counts them. Sizes that hold the same share one. */
 export const CUPS = ['AA', 'A', 'B', 'C', 'D', 'DD / E', 'DDD / F', 'G', 'H', 'I', 'J', 'K', 'L', 'M']
+/** What a moment has of its own. */
+export const MOMENT_HAS: Chip[] = [['end', 'An end'], ['title', 'A title']].map(([id, name]) => ({ kind: 'm.has', id, name, not: false }))
 export const LACKS: Chip[] = [['studio', 'Studio'], ['performers', 'Performers'], ['tags', 'Tags'], ['date', 'Date'], ['file', 'File']].map(([id, name]) => ({ kind: 'missing', id, name, not: false }))
 
 // A scene has one studio and a person one hair colour, so several of those always mean any of them.
@@ -23,7 +25,7 @@ const without = (s: Choice, kind: Kind) => s.chips.filter(c => c.kind === kind &
 /** Everything chosen in a set, as text with a way to take it away. */
 export function parts(s: Choice): Part[] {
   const out: Part[] = s.chips.map(c => ({
-    text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : '') + c.name, not: c.not,
+    text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
     flip: () => { c.not = !c.not }, drop: () => { s.chips = s.chips.filter(x => x !== c) },
   }))
   for (const k of Object.keys(RANGES) as RangeKey[]) {
@@ -54,6 +56,14 @@ export function node(s: Choice, skip?: Kind): Node {
   if (y2) is('date', 'lt', String(+y2 + 1))
   if (s1) is('my.rating', 'gte', +s1 * 10)
   if (s2) is('my.rating', 'lt', +s2 * 10 + 10)
+  // A moment's own. Their length is in seconds, where they start in minutes.
+  const [l1, l2] = r('mlen'), [a1, a2] = r('mat')
+  if (l1) is('moment.length', 'gte', +l1)
+  if (l2) is('moment.length', 'lte', +l2)
+  if (a1) is('moment.seconds', 'gte', +a1 * 60)
+  if (a2) is('moment.seconds', 'lt', +a2 * 60 + 60)
+  const own = (c: Chip) => ({ field: c.id === 'end' ? 'moment.length' : 'moment.title', op: 'is_null' })
+  s.chips.filter(c => c.kind === 'm.has').forEach(c => all.push(c.not ? own(c) : { not: own(c) }))
   if (s.height) is('height', 'gte', s.height)
   if (s.unplayed) is('my.plays', 'eq', 0)
   if (s.fav) is('my.favorite', 'eq', true)

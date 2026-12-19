@@ -15,6 +15,7 @@ mod index;
 mod lookup;
 mod measure;
 mod media;
+mod moments;
 mod news;
 mod phash;
 mod pictures;

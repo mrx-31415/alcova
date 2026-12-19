@@ -47,9 +47,9 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::performers::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
-    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::admin::events_route());
+    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();
     finish(&mut api);
     (router, api)
@@ -516,7 +516,7 @@ async fn media(State(a): S, Path(ticket): Path<String>, Query(at): Query<StartAt
     let body = tokio_util::io::ReaderStream::with_capacity(out, 1 << 16).chain(end);
     Ok(([(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "private, no-store")], Body::from_stream(body)).into_response())
 }
-async fn send(path: std::path::PathBuf, kind: Option<&'static str>, req: Request, cache: &'static str) -> R<Response> {
+pub(crate) async fn send(path: std::path::PathBuf, kind: Option<&'static str>, req: Request, cache: &'static str) -> R<Response> {
     let mut r = ServeFile::new(path).oneshot(req).await.unwrap_or_else(|e| match e {}).map(Body::new);
     if r.status() == StatusCode::NOT_FOUND { return Err(Problem::not_found()); }
     let h = r.headers_mut();

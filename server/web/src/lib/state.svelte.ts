@@ -5,11 +5,13 @@ import { api, on, type Schemas } from './api'
 const light = matchMedia('(prefers-color-scheme:light)'), root = document.documentElement
 class Device {
   mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true)
+  /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
+  clips = $state(true)
   dark = $state(true)
   constructor() { this.read(); addEventListener('storage', () => this.read()); light.onchange = () => this.read() }
   read() {
     const s = localStorage, yes = (k: string, first: boolean) => (s[k] == null ? first : s[k] === 'on')
-    this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true)
+    this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true); this.clips = yes('clips', !(matchMedia('(prefers-reduced-motion:reduce)').matches || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData))
     this.dark = this.mode === 'auto' ? !light.matches : this.mode !== 'light'
     root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
@@ -18,10 +20,15 @@ class Device {
 }
 export const device = new Device()
 
-const KEPT = 'alcova.scenes'
+const KEPT = 'alcova.scenes', KEPT_MOMENTS = 'alcova.moments'
 class Shown {
   /** The scenes page: kept for this tab, so a reload shows the same. */
-  view = $state<View>(blank())
+  scenes = $state<View>(blank())
+  /** The moments page has its own, kept the same way. */
+  moments = $state<View>(blank())
+  /** What the filters show and change: the moments' on their page, else the scenes'. */
+  get view() { return this.page === 'moments' ? this.moments : this.scenes }
+  set view(v: View) { if (this.page === 'moments') this.moments = v; else this.scenes = v }
   /** What was shown before a quick look from elsewhere, such as at scenes without a file. It comes back when that look is over. */
   #before: View | null = null
   /** The address after #/, in parts. */
@@ -38,27 +45,28 @@ class Shown {
   count() { if (this.me?.can_edit) this.#counting ||= window.setTimeout(async () => { try { this.fresh = (await api.get<Schemas['NewCount']>('/new-scenes/count')).scenes } catch { /* the next one counts again */ } finally { this.#counting = 0 } }, this.work ? 800 : 0) }
   #events: EventSource | null = null
   constructor() {
-    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.view = { ...blank(), ...view }; this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
+    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.scenes = { ...blank(), ...view }; this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
+    try { const v = JSON.parse(sessionStorage[KEPT_MOMENTS] ?? 'null'); if (v?.sets?.length) this.moments = { ...blank(), ...v } } catch { /* the same */ }
     this.read(); addEventListener('hashchange', () => this.read())
     document.addEventListener('visibilitychange', () => this.listen())
     on.stranger = () => { this.me = null; this.listen(); if (this.status) this.status.signed_in = false }
   }
   read() { this.path = location.hash.replace(/^#\/?/, '').split('/'); this.panel = false
     // Opening one of its scenes and coming back is still the same look.
-    if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.view = this.#before; this.#before = null; this.changed() }
+    if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.scenes = this.#before; this.#before = null; this.changed() }
   }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   get set() { return this.view.sets[this.view.cur] }
-  changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.view, before: this.#before }) }
+  changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
   /** A quick look at the scenes with just this. */
   look(c: Omit<Chip, 'not'>) {
-    const before = this.#before ?? $state.snapshot(this.view)
-    this.view = blank('created_at'); this.view.sets[0].chips = [{ ...c, not: false }]
+    const before = this.#before ?? $state.snapshot(this.scenes)
+    this.scenes = blank('created_at'); this.scenes.sets[0].chips = [{ ...c, not: false }]
     this.#before = before; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0)
   }
   /** Shows the scenes with just this. */
-  only(c: Omit<Chip, 'not'>) { this.#before = null; this.view = blank(); this.view.sets[0].chips = [{ ...c, not: false }]; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0) }
-  words(q: string) { this.#before = null; this.view = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
+  only(c: Omit<Chip, 'not'>, page: 'scenes' | 'moments' = 'scenes') { this.#before = null; const v = blank(); v.sets[0].chips = [{ ...c, not: false }]; this[page] = v; this.changed(); location.hash = '#/' + page; scrollTo(0, 0) }
+  words(q: string) { this.#before = null; this.scenes = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
   /** Hears about changes while this page is looked at. A hidden one would use up one of the few connections a browser allows. */
   listen() {
     if (!this.me || document.hidden) { this.#events?.close(); this.#events = null; return }

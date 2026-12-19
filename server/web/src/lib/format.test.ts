@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ago, bytes, day, found, lines, num, time, together, took } from './format'
+import { ago, bytes, clock, day, found, lines, num, place, time, together, took } from './format'
 import { isWay, nearest, type Box } from './arrows'
 it('says times and dates', () => {
   expect([time(65), time(3725), time(0), time(null), time(59.6)]).toEqual(['1:05', '1:02:05', '0:00', '', '1:00'])
@@ -22,4 +22,10 @@ it('says sizes and what a scan found', () => {
 })
 it('says how long something took', () => {
   expect([0, 134, 584, 994, 996, 18_500, 125_000].map(took)).toEqual(['0.01 s', '0.13 s', '0.58 s', '0.99 s', '1.0 s', '18.5 s', '2:05 minutes'])
+})
+
+it('places in a video, to a tenth of a second, and back', () => {
+  expect([clock(0), clock(62.54), clock(3661.96), clock(-3)]).toEqual(['0:00.0', '1:02.5', '1:01:02.0', '0:00.0'])
+  expect([place('62.5'), place(' 1:02.5 '), place('1:01:02'), place('1:2')]).toEqual([62.5, 62.5, 3662, 62])
+  expect([place(''), place('a'), place('1:2:3:4'), place('-1'), place('1::2')]).toEqual([null, null, null, null, null])
 })

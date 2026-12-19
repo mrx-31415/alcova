@@ -767,4 +767,13 @@ async fn tags_are_matched_with_a_services_own_and_linked() {
     t.ok("POST", &format!("/runs/{run}/undo"), json!({})).await;
     assert_eq!(t.n("SELECT count(*) FROM tags WHERE name IN ('made-up 3','gothic') AND category_id IS NULL"), 2);
     assert_eq!(t.n("SELECT count(*) FROM external_ids WHERE kind='tag' AND item IN (2,4,5)"), 0);
+    // A service whose tags have no categories is only linked to: it neither merges nor names.
+    t.sql("UPDATE service_tags SET category_id=NULL");
+    let tidy = t.ok("GET", "/tags/tidy", json!(null)).await;
+    let of = |k: &str| tidy["found"].as_array().unwrap().iter().filter(|x| x["kind"] == k).map(|x| (x["tags"].clone(), x["to"]["name"].clone())).collect::<Vec<_>>();
+    assert_eq!((of("theirs"), of("renamed")), (vec![], vec![]), "{tidy}");
+    assert!(of("also").contains(&(json!([5]), json!("Made-up 3"))) && of("also").contains(&(json!([6]), json!("Goth"))) && of("link").is_empty(), "{tidy}");
+    t.ok("POST", "/tags/link", json!({"links": [to(5, "x3")], "names": true})).await;
+    assert_eq!(t.n("SELECT count(*) FROM tags WHERE id=5 AND name='made-up 3'"), 1);
+    assert!(!t.ok("GET", "/tags/tidy", json!(null)).await["found"].as_array().unwrap().iter().any(|x| x["tags"] == json!([5]) && x["kind"] == "also"), "linked once");
 }

@@ -1,9 +1,12 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vitest/config'
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), {
+    // The explorer is the page /api, as the server has it; here it is built from its source instead.
+    name: 'api-page', configureServer: s => { s.middlewares.use((req, _res, next) => { if (req.url === '/api' || req.url === '/api/') req.url = '/api.html'; next() }) },
+  }],
   build: { target: 'es2022', rollupOptions: { input: ['index.html', 'api.html'] } },
   // The server compares the address with the page a request comes from, so it has to stay what the browser used.
-  server: { proxy: { '/api': { target: process.env.ALCOVA_SERVER ?? 'http://127.0.0.1:8600', changeOrigin: false } } },
+  server: { proxy: { '^/api/': { target: process.env.ALCOVA_SERVER ?? 'http://127.0.0.1:8600', changeOrigin: false } } },
   test: { include: ['src/**/*.test.ts'], coverage: { include: ['src/lib/{filter,format,toml}.ts'], thresholds: { lines: 95, functions: 95, branches: 85 } } },
 })

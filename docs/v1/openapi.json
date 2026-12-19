@@ -1279,6 +1279,345 @@
         ]
       }
     },
+    "/api/v1/moments": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Add a moment to a scene. Its picture and clip are made soon after",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MomentEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentSaved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moments/facets": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Count tags (the moments' own), performers and studios within a filter of moments",
+        "operationId": "facets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Facets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moments/query": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Find moments",
+        "description": "The same filters as `/scenes/query`, except that a condition on `tags` means the moment's own tags. Everything else, such as\nperformers, studio or a performer who fits, is about the scene it is in. Words are found in the scene and in the moment's title\nand tags. Sort by `created_at` (the default, newest first), `date` or `title` of the scene, `seconds`, `name` or `random`.",
+        "operationId": "query",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneQuery"
+              },
+              "example": {
+                "desc": true,
+                "filter": {
+                  "children": true,
+                  "field": "tags",
+                  "op": "any",
+                  "value": [
+                    3
+                  ]
+                },
+                "limit": 10,
+                "sort": "date"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moments/{id}": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "One moment",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentSaved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Change a moment: everything is sent, and the scene stays the same",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MomentEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentSaved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Remove a moment. The answer is what it was: sending that to `POST /moments` puts it back",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentEdit"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moments/{id}/clip": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "A few silent seconds from the moment, if they were made",
+        "operationId": "clip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The clip",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moments/{id}/picture": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "A picture of the moment, if one was made",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/names": {
       "post": {
         "tags": [
@@ -5974,6 +6313,151 @@
           }
         }
       },
+      "MomentCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "seconds",
+          "title",
+          "tags",
+          "scene"
+        ],
+        "properties": {
+          "end": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card",
+            "description": "The scene it is in"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "description": "Its tag first"
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, or else its tag's name"
+          }
+        }
+      },
+      "MomentEdit": {
+        "type": "object",
+        "description": "A moment as it is saved: also what a removed one was, to put it back.",
+        "required": [
+          "seconds"
+        ],
+        "properties": {
+          "end": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where it ends, if it has an end"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene it is in: needed to add one, and can't change"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "Where it starts, in seconds"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Its tag first, then any others"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty uses its tag's name"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "end": 80.0,
+          "scene": 12,
+          "seconds": 64.5,
+          "tags": [
+            3,
+            9
+          ],
+          "title": ""
+        }
+      },
+      "MomentPage": {
+        "type": "object",
+        "required": [
+          "total",
+          "offset",
+          "revision",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MomentCard"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "If this changes while scrolling, reload what is visible",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "MomentSaved": {
+        "type": "object",
+        "required": [
+          "moment",
+          "saved"
+        ],
+        "properties": {
+          "moment": {
+            "$ref": "#/components/schemas/MomentCard"
+          },
+          "saved": {
+            "$ref": "#/components/schemas/MomentEdit",
+            "description": "As it was saved, to change it"
+          }
+        }
+      },
       "More": {
         "type": "object",
         "description": "What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it.",
@@ -8919,7 +9403,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "description": "`same`: these look like one tag · `theirs`: the service has these as one tag · `maybe`: one is the other with a word\n    such as girl or sex · `alias`: another tag's other name is this one's name · `link`: the service has it, by its name or an\n    other name, and it isn't linked · `renamed`: linked, but named otherwise there · `unused` · `once`: one scene · `loop`:\n    above themselves · `loose`: nothing above or below · `uncategorized`. The tag to keep comes first"
+            "description": "`same`: these look like one tag · `theirs`: the service has these as one tag · `maybe`: one is the other with a word\n    such as girl or sex · `alias`: another tag's other name is this one's name · `link`: the service has it, by its name or an\n    other name, and it isn't linked · `renamed`: linked, but named otherwise there · `unused` · `once`: one scene · `loop`:\n    above themselves · `loose`: nothing above or below · `uncategorized` · `also`: a service without categories, such as\n    ThePornDB, has a tag of this name, and it isn't linked there. Those are only linked, never merged or renamed. The tag to keep comes first"
           },
           "tags": {
             "type": "array",
@@ -8932,7 +9416,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TheirTag",
-                "description": "For `theirs`, `link` and `renamed`: the tag on the service"
+                "description": "For `theirs`, `link`, `renamed` and `also`: the tag on the service"
               },
               {
                 "type": "null"

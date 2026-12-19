@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Schemas } from './lib/api'
-  import { blank, CUPS, isAny, LACKS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
+  import { blank, CUPS, isAny, LACKS, MOMENT_HAS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
@@ -13,11 +13,11 @@
   let turn = 0
   // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
   $effect(() => {
-    void app.revision
+    void app.revision; void app.page
     const ask = (skip?: 'tags' | 'performers' | 'studio') => JSON.stringify({ filter: node(set, skip), q: view.q, limit: 5000 })
     const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }, me = ++turn
     const made = new Map<string, Promise<Counts>>()
-    const get = (q: string) => made.get(q) ?? made.set(q, api.post<Counts>('/scenes/facets', JSON.parse(q))).get(q)!
+    const get = (q: string) => made.get(q) ?? made.set(q, api.post<Counts>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', JSON.parse(q))).get(q)!
     Promise.all([get(want.tags), get(want.performers), get(want.studio)]).then(([t, p, s]) => { if (me === turn) { tags = t.tags; performers = p.performers; studios = s.studios } }).catch(() => {})
   })
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
@@ -42,7 +42,11 @@
     </div>
   {/if}
 </div>
-<Chooser kind="tags" name="Tags" items={tags} />
+{#if app.page === 'moments'}
+  <Chooser kind="tags" name="Moment tags" items={tags} />
+  <section class="mown"><h4>The moment</h4>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></section>
+  <h3 class="sub1">The scene it is in</h3>
+{:else}<Chooser kind="tags" name="Tags" items={tags} />{/if}
 <Chooser kind="performers" name="Performers" items={performers} />
 <Chooser kind="studio" name="Studios" items={studios} />
 <section>

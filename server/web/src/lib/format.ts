@@ -7,6 +7,17 @@ export function time(s: number | null | undefined): string {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0')
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`
 }
+/** A place in a video to a tenth of a second: 1:02.5 */
+export function clock(s: number): string {
+  const t = Math.round(Math.max(0, s) * 10)
+  return `${time(Math.floor(t / 10))}.${t % 10}`
+}
+/** What someone typed as a place in a video: 62.5, 1:02.5 or 1:01:02. Null if it isn't one. */
+export function place(text: string): number | null {
+  const parts = text.trim().split(':')
+  if (parts.length > 3 || parts.some(p => !/^\d+(\.\d*)?$/.test(p))) return null
+  return parts.reduce((n, p) => n * 60 + Number(p), 0)
+}
 /** 2019-04-30 as 30 Apr 2019, and only as much as is known. */
 export function day(d: string | null | undefined): string {
   if (!d) return ''

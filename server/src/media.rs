@@ -141,11 +141,14 @@ fn write_preview(parts: mpsc::Receiver<(usize, Part)>, count: usize, dest: &Path
 pub enum Question { About { path: PathBuf }, Pictures(Wanted) }
 /// Where to put what. Anything left out isn't made.
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Wanted { pub path: PathBuf, pub duration: f64, pub threads: usize, pub phash: bool, pub sprites: Option<PathBuf>, pub preview: Option<PathBuf>, pub cover: Option<PathBuf> }
+pub struct Wanted { pub path: PathBuf, pub duration: f64, pub threads: usize, pub phash: bool, pub sprites: Option<PathBuf>, pub preview: Option<PathBuf>, pub cover: Option<PathBuf>, #[serde(default)] pub moments: Vec<MomentWanted> }
+/// A picture and a short clip from one moment, where they are wanted.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct MomentWanted { pub at: f64, pub picture: Option<PathBuf>, pub clip: Option<PathBuf> }
 #[derive(Serialize, Deserialize, Debug, Default, PartialEq)]
 pub struct About { pub duration: Option<f64>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64>, pub width: i64, pub height: i64, pub container: String, pub video: String, pub audio: Option<String>, pub oshash: Option<String> }
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
-pub enum Made { Phash(String), Sprites, Preview, Cover }
+pub enum Made { Phash(String), Sprites, Preview, Cover, /** The moment at this place in the list */ Moment(usize) }
 
 pub fn helper() -> Result<()> {
     system::step_back();
@@ -219,10 +222,38 @@ pub fn oshash(path: &Path) -> Result<String> {
 /// One pass over the file for everything: one reader per thread, which share the jumping around.
 fn pictures(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
     ensure!(w.duration > 0.0, "its length isn't known");
-    let first = match pass(w, true, say) { Ok(()) => return Ok(()), Err(e) => e };
-    // Some files can't be jumped around in. Reading them from the start is slow, and gives everything but the preview.
-    let slow = Wanted { threads: 1, preview: None, ..w.clone() };
-    pass(&slow, false, say).map_err(|_| first)
+    let main = Wanted { moments: vec![], ..w.clone() };
+    if main.phash || main.sprites.is_some() || main.preview.is_some() || main.cover.is_some() {
+        if let Err(first) = pass(&main, true, say) {
+            // Some files can't be jumped around in. Reading them from the start is slow, and gives everything but the preview.
+            let slow = Wanted { threads: 1, preview: None, ..main };
+            pass(&slow, false, say).map_err(|_| first)?;
+        }
+    }
+    if w.moments.is_empty() { Ok(()) } else { moments(w, say) }
+}
+const MOMENT_WIDTH: u32 = 640;
+const MOMENT_SECONDS: f64 = 6.0;
+/// A picture and a few seconds from each moment. One that can't be made doesn't stop the others.
+fn moments(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
+    let mut v = Video::open(&w.path, true)?;
+    let mut first = None;
+    for (i, m) in w.moments.iter().enumerate() {
+        let t = m.at.clamp(0.0, (w.duration - 0.5).max(0.0));
+        let one = |v: &mut Video| -> Result<()> {
+            v.at(t, false)?;
+            if let Some(dest) = &m.picture { let width = v.width.min(MOMENT_WIDTH).max(2) & !1; save_jpeg(&v.rgb(width, Video::other(width, v.width, v.height))?, dest, 85)?; }
+            if let Some(dest) = &m.clip {
+                let (tx, rx) = mpsc::channel();
+                tx.send((0, part(v, MOMENT_SECONDS.min(w.duration - t).max(0.5))?))?;
+                drop(tx);
+                write_preview(rx, 1, dest)?;
+            }
+            say(Made::Moment(i))
+        };
+        if let Err(e) = one(&mut v) { first.get_or_insert(e); }
+    }
+    first.map_or(Ok(()), Err)
 }
 fn pass(w: &Wanted, jumps: bool, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
     #[derive(Clone, Copy)]
@@ -347,10 +378,29 @@ mod tests {
         b.at(99.0, false).unwrap();
         assert_eq!(b.rgb(160, 90).unwrap().dimensions(), (160, 90));
         // A length that is far too long makes jumping fail, so it falls back, without a preview.
-        let w = Wanted { path: f, duration: 500.0, threads: 2, phash: true, sprites: Some(t.path().join("s.jpg")), preview: Some(t.path().join("p.mp4")), cover: Some(t.path().join("c.jpg")) };
+        let w = Wanted { path: f, duration: 500.0, threads: 2, phash: true, sprites: Some(t.path().join("s.jpg")), preview: Some(t.path().join("p.mp4")), cover: Some(t.path().join("c.jpg")), moments: vec![] };
         let made = Mutex::new(vec![]);
         pictures(&w, &|m| { made.lock().unwrap().push(m); Ok(()) }).unwrap();
         assert!(t.path().join("s.jpg").exists() && t.path().join("c.jpg").exists() && !t.path().join("p.mp4").exists(), "{made:?}");
+    }
+
+    /// A picture and a few seconds of each moment; one past the end is taken from the end, and one that can't be made
+    /// doesn't stop the others.
+    #[test]
+    fn moments_get_a_picture_and_a_clip() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("v.mp4");
+        ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=10:d=12", "-c:v", "libx264", f.to_str().unwrap()]);
+        let p = |n: &str| Some(t.path().join(n));
+        let moments = vec![MomentWanted { at: 3.0, picture: p("a.jpg"), clip: p("a.mp4") }, MomentWanted { at: 50.0, picture: p("b.jpg"), clip: None }, MomentWanted { at: 5.0, picture: p("nowhere/c.jpg"), clip: None }];
+        let w = Wanted { path: f, duration: 12.0, threads: 1, phash: false, sprites: None, preview: None, cover: None, moments };
+        let made = Mutex::new(vec![]);
+        assert!(pictures(&w, &|m| { made.lock().unwrap().push(m); Ok(()) }).is_err(), "the one it couldn't write");
+        assert_eq!(*made.lock().unwrap(), vec![Made::Moment(0), Made::Moment(1)]);
+        assert_eq!(image::open(t.path().join("a.jpg")).unwrap().width(), 320);
+        let clip = about(&t.path().join("a.mp4")).unwrap();
+        assert!((clip.duration.unwrap() - 6.0).abs() < 0.3 && clip.width == 640, "{clip:?}");
+        assert!(t.path().join("b.jpg").exists());
     }
 
     #[test]

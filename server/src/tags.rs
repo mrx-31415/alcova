@@ -371,8 +371,9 @@ pub struct Untidy {
     /** `same`: these look like one tag · `theirs`: the service has these as one tag · `maybe`: one is the other with a word
     such as girl or sex · `alias`: another tag's other name is this one's name · `link`: the service has it, by its name or an
     other name, and it isn't linked · `renamed`: linked, but named otherwise there · `unused` · `once`: one scene · `loop`:
-    above themselves · `loose`: nothing above or below · `uncategorized`. The tag to keep comes first */ pub kind: String,
-    pub tags: Vec<i64>, /** For `theirs`, `link` and `renamed`: the tag on the service */ pub to: Option<TheirTag>,
+    above themselves · `loose`: nothing above or below · `uncategorized` · `also`: a service without categories, such as
+    ThePornDB, has a tag of this name, and it isn't linked there. Those are only linked, never merged or renamed. The tag to keep comes first */ pub kind: String,
+    pub tags: Vec<i64>, /** For `theirs`, `link`, `renamed` and `also`: the tag on the service */ pub to: Option<TheirTag>,
 }
 /// A service's list of tags, as read.
 #[derive(Serialize, ToSchema)]
@@ -393,7 +394,8 @@ fn core(name: &str) -> Option<String> {
     let left: Vec<&String> = words.iter().filter(|w| !FILLER.contains(&w.as_str())).collect();
     (left.len() < words.len() && !left.is_empty()).then(|| key(&left.into_iter().cloned().collect::<String>()))
 }
-struct Known { endpoint: String, service: String, id: String, name: String, aliases: Vec<String>, category: Option<String>, description: Option<String> }
+/// A service's tag. Only services whose tags have categories, such as StashDB, shape names and merges; the others are only linked to.
+struct Known { shapes: bool, endpoint: String, service: String, id: String, name: String, aliases: Vec<String>, category: Option<String>, description: Option<String> }
 impl Known { fn theirs(&self) -> TheirTag { TheirTag { service: self.service.clone(), endpoint: self.endpoint.clone(), id: self.id.clone(), name: self.name.clone(), category: self.category.clone(), description: self.description.clone(), page: crate::services::tag_page(&self.endpoint, &self.id) } } }
 /// The tags of the services with a key, in their order.
 fn known(a: &App) -> Result<(Vec<Known>, Vec<Listed>)> {
@@ -403,8 +405,10 @@ fn known(a: &App) -> Result<(Vec<Known>, Vec<Listed>)> {
         let mut listed = vec![];
         for e in &ends {
             let l: Vec<Known> = c.prepare_cached("SELECT s.id,s.name,s.aliases,k.name,s.description FROM service_tags s LEFT JOIN tag_categories k ON k.id=s.category_id WHERE s.service=?1")?.query_map([e], |r| Ok(Known {
-                endpoint: e.clone(), service: crate::services::name(e).to_string(), id: r.get(0)?, name: r.get(1)?, aliases: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), category: r.get(3)?, description: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?;
+                shapes: false, endpoint: e.clone(), service: crate::services::name(e).to_string(), id: r.get(0)?, name: r.get(1)?, aliases: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), category: r.get(3)?, description: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?;
             let at = c.prepare_cached("SELECT at FROM service_lists WHERE service=?1 AND what='tags'")?.query_row([e], |r| r.get(0)).optional()?;
+            let shapes = l.iter().any(|k| k.category.is_some());
+            let l: Vec<Known> = l.into_iter().map(|k| Known { shapes, ..k }).collect();
             listed.push(Listed { service: crate::services::name(e).to_string(), tags: l.len() as u64, at });
             all.extend(l);
         }
@@ -423,14 +427,24 @@ async fn tidy(State(a): S, who: Who) -> R<Json<Tidy>> {
         let by: HashMap<i64, &TagCard> = all.iter().map(|t| (t.id, t)).collect();
         // Their tags by name first, then by other names: a name says more.
         let mut named: HashMap<String, usize> = HashMap::new();
-        for (i, t) in theirs.iter().enumerate() { named.entry(key(&t.name)).or_insert(i); }
+        for (i, t) in theirs.iter().enumerate().filter(|(_, t)| t.shapes) { named.entry(key(&t.name)).or_insert(i); }
         let mut aka: HashMap<String, usize> = HashMap::new();
-        for (i, t) in theirs.iter().enumerate() { for x in &t.aliases { aka.entry(key(x)).or_insert(i); } }
+        for (i, t) in theirs.iter().enumerate().filter(|(_, t)| t.shapes) { for x in &t.aliases { aka.entry(key(x)).or_insert(i); } }
         let at: HashMap<(&str, &str), usize> = theirs.iter().enumerate().map(|(i, t)| ((t.endpoint.as_str(), t.id.as_str()), i)).collect();
         let linked: Vec<(i64, String, String)> = a.db.read(|c| Ok(c.prepare("SELECT item,service,id FROM external_ids WHERE kind='tag'")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
         let mut link_of: HashMap<i64, usize> = HashMap::new();
-        for (t, e, id) in &linked { if let Some(i) = at.get(&(e.as_str(), id.as_str())) { link_of.entry(*t).or_insert(*i); } }
-        let linked_any: HashSet<i64> = linked.iter().filter(|(_, e, _)| theirs.iter().any(|k| &k.endpoint == e)).map(|x| x.0).collect();
+        for (t, e, id) in &linked { if let Some(i) = at.get(&(e.as_str(), id.as_str())).filter(|i| theirs[**i].shapes) { link_of.entry(*t).or_insert(*i); } }
+        let linked_any: HashSet<i64> = linked.iter().filter(|(_, e, _)| theirs.iter().any(|k| k.shapes && &k.endpoint == e)).map(|x| x.0).collect();
+        // Services that only link: a tag of the same name there, for tags not linked to it yet.
+        let mut plain: HashMap<(&str, String), usize> = HashMap::new();
+        for (i, t) in theirs.iter().enumerate().filter(|(_, t)| !t.shapes) { plain.entry((t.endpoint.as_str(), key(&t.name))).or_insert(i); }
+        let ends: Vec<&str> = { let mut v: Vec<&str> = theirs.iter().filter(|t| !t.shapes).map(|t| t.endpoint.as_str()).collect(); v.dedup(); v };
+        let on: HashSet<(i64, &str)> = linked.iter().map(|(t, e, _)| (*t, e.as_str())).collect();
+        let mut only_links = vec![];
+        for t in &all { for e in &ends {
+            if on.contains(&(t.id, *e)) { continue; }
+            if let Some(i) = std::iter::once(&t.name).chain(&t.aliases).find_map(|x| plain.get(&(*e, key(x)))) { only_links.push((t.id, *i)); }
+        } }
         // What each tag is there: what it is linked to, or else what has its name.
         let mut target: HashMap<i64, usize> = HashMap::new();
         let mut out = vec![];
@@ -470,6 +484,8 @@ async fn tidy(State(a): S, who: Who) -> R<Json<Tidy>> {
         for t in &all { for x in &t.aliases { if let Some(o) = names.get(&x.to_lowercase()).filter(|o| **o != t.id) { out.push(Untidy { kind: "alias".into(), tags: vec![t.id, *o], to: None }); } } }
         links.sort_by_key(|(t, _)| (std::cmp::Reverse(by[t].scenes), *t));
         out.extend(links.iter().map(|(t, i)| Untidy { kind: "link".into(), tags: vec![*t], to: Some(theirs[*i].theirs()) }));
+        only_links.sort_by_key(|(t, _)| (std::cmp::Reverse(by[t].scenes), *t));
+        out.extend(only_links.iter().map(|(t, i)| Untidy { kind: "also".into(), tags: vec![*t], to: Some(theirs[*i].theirs()) }));
         let mut renamed: Vec<(i64, usize)> = link_of.iter().filter(|(t, i)| by.get(t).is_some_and(|x| x.name != theirs[**i].name)).map(|(t, i)| (*t, *i)).collect();
         renamed.sort_by_key(|(t, _)| (std::cmp::Reverse(by[t].scenes), *t));
         out.extend(renamed.into_iter().map(|(t, i)| Untidy { kind: "renamed".into(), tags: vec![t], to: Some(theirs[i].theirs()) }));
@@ -514,8 +530,9 @@ fn link_one(r: &Run, l: &Link, names: bool) -> Result<()> {
     r.set("tag", l.tag, "services", json!(ids))?;
     if let Some(k) = cat { r.set("tag", l.tag, "category_id", json!(k))?; }
     let was: String = r.c.query_row("SELECT name FROM tags WHERE id=?1", [l.tag], |x| x.get(0))?;
-    // Another tag of that name keeps it: those are merged, not renamed.
-    if names && was != name && !r.c.prepare_cached("SELECT 1 FROM tags WHERE name=?1 COLLATE NOCASE AND id<>?2")?.exists(params![name, l.tag])? {
+    // Another tag of that name keeps it: those are merged, not renamed. A service without categories names nothing.
+    let shapes = r.c.prepare_cached("SELECT 1 FROM service_tags WHERE service=?1 AND category_id IS NOT NULL")?.exists([&l.endpoint])?;
+    if names && shapes && was != name && !r.c.prepare_cached("SELECT 1 FROM tags WHERE name=?1 COLLATE NOCASE AND id<>?2")?.exists(params![name, l.tag])? {
         let aka: Vec<Value> = lookup::get(r.c, "tag", l.tag, "aliases")?.as_array().cloned().unwrap_or_default();
         let mut aka: Vec<String> = aka.iter().filter_map(|x| x.as_str().map(String::from)).filter(|x| !x.eq_ignore_ascii_case(&name)).collect();
         if !was.eq_ignore_ascii_case(&name) { aka.push(was); }

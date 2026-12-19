@@ -441,6 +441,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a moment to a scene. Its picture and clip are made soon after */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count tags (the moments' own), performers and studios within a filter of moments */
+        post: operations["facets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find moments
+         * @description The same filters as `/scenes/query`, except that a condition on `tags` means the moment's own tags. Everything else, such as
+         *     performers, studio or a performer who fits, is about the scene it is in. Words are found in the scene and in the moment's title
+         *     and tags. Sort by `created_at` (the default, newest first), `date` or `title` of the scene, `seconds`, `name` or `random`.
+         */
+        post: operations["query"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One moment */
+        get: operations["one"];
+        /** Change a moment: everything is sent, and the scene stays the same */
+        put: operations["change"];
+        post?: never;
+        /** Remove a moment. The answer is what it was: sending that to `POST /moments` puts it back */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/{id}/clip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A few silent seconds from the moment, if they were made */
+        get: operations["clip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/{id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A picture of the moment, if one was made */
+        get: operations["picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/names": {
         parameters: {
             query?: never;
@@ -2107,6 +2216,69 @@ export interface components {
             seconds: number;
             title: string;
         };
+        MomentCard: {
+            /** Format: double */
+            end?: number | null;
+            /** Format: int64 */
+            id: number;
+            /** @description The scene it is in */
+            scene: components["schemas"]["Card"];
+            /** Format: double */
+            seconds: number;
+            /** @description Its tag first */
+            tags: components["schemas"]["Ref"][];
+            /** @description Its title, or else its tag's name */
+            title: string;
+        };
+        /**
+         * @description A moment as it is saved: also what a removed one was, to put it back.
+         * @example {
+         *       "end": 80,
+         *       "scene": 12,
+         *       "seconds": 64.5,
+         *       "tags": [
+         *         3,
+         *         9
+         *       ],
+         *       "title": ""
+         *     }
+         */
+        MomentEdit: {
+            /**
+             * Format: double
+             * @description Where it ends, if it has an end
+             */
+            end?: number | null;
+            /**
+             * Format: int64
+             * @description The scene it is in: needed to add one, and can't change
+             */
+            scene?: number | null;
+            /**
+             * Format: double
+             * @description Where it starts, in seconds
+             */
+            seconds: number;
+            /** @description Its tag first, then any others */
+            tags?: number[];
+            /** @description Empty uses its tag's name */
+            title?: string | null;
+        };
+        MomentPage: {
+            items: components["schemas"]["MomentCard"][];
+            offset: number;
+            /**
+             * Format: int64
+             * @description If this changes while scrolling, reload what is visible
+             */
+            revision: number;
+            total: number;
+        };
+        MomentSaved: {
+            moment: components["schemas"]["MomentCard"];
+            /** @description As it was saved, to change it */
+            saved: components["schemas"]["MomentEdit"];
+        };
         /** @description What a match knows beyond what is shown on its card. `here` is the same thing in this library, if it has it. */
         More: {
             code?: string | null;
@@ -3044,7 +3216,8 @@ export interface components {
              * @description `same`: these look like one tag · `theirs`: the service has these as one tag · `maybe`: one is the other with a word
              *         such as girl or sex · `alias`: another tag's other name is this one's name · `link`: the service has it, by its name or an
              *         other name, and it isn't linked · `renamed`: linked, but named otherwise there · `unused` · `once`: one scene · `loop`:
-             *         above themselves · `loose`: nothing above or below · `uncategorized`. The tag to keep comes first
+             *         above themselves · `loose`: nothing above or below · `uncategorized` · `also`: a service without categories, such as
+             *         ThePornDB, has a tag of this name, and it isn't linked there. Those are only linked, never merged or renamed. The tag to keep comes first
              */
             kind: string;
             tags: number[];
@@ -4135,6 +4308,273 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MomentEdit"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MomentSaved"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    facets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneQuery"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Facets"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    query: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "desc": true,
+                 *       "filter": {
+                 *         "children": true,
+                 *         "field": "tags",
+                 *         "op": "any",
+                 *         "value": [
+                 *           3
+                 *         ]
+                 *       },
+                 *       "limit": 10,
+                 *       "sort": "date"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SceneQuery"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MomentPage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MomentSaved"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MomentEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MomentSaved"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MomentEdit"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    clip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The clip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

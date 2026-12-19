@@ -311,7 +311,9 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let threads = match s.power { _ if playing(a) => cores / 4, Power::Low => cores / 4, Power::Half => cores / 2, Power::All => cores }.max(1);
     let new_cover = a.data.join("cache").join(format!("cover-{}.jpg", j.id));
     std::fs::create_dir_all(a.data.join("cache"))?;
-    let w = Wanted { path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
+    let moments = a.db.read(|c| crate::moments::lacking(a, c, j.item, &hash))?;
+    for f in moments.iter().flat_map(|m| [&m.picture, &m.clip]).flatten() { if let Some(d) = f.parent() { std::fs::create_dir_all(d)?; } }
+    let w = Wanted { moments, path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
     // What isn't made says why, so the log shows where a preview came from.
     let had = |on: bool, own: Option<PathBuf>, name: &str| {
         let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| p.starts_with(&a.data)) { "made before" } else if own.is_some() { "from Stash" } else { return };
@@ -320,7 +322,8 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     had(s.sprites, scenes::sprite_file(a, &hash), "timeline");
     had(s.previews, scenes::preview_file(a, &hash), "preview");
     if cover { step(a, j.id, "cover", None, Some("has one")); }
-    if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() { return Ok(()); }
+    if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() && w.moments.is_empty() { return Ok(()); }
+    let (wanted, made) = (w.moments.len(), std::sync::atomic::AtomicUsize::new(0));
     // They are made together in one pass over the file, so each says when it was ready, not how long it alone took.
     let start = Instant::now();
     let took = || Some(start.elapsed().as_secs_f64());
@@ -329,7 +332,10 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
         Made::Cover => { step(a, j.id, "cover", took(), None); save_cover(a, j.item, &new_cover)?; a.library_changed(&[j.item]) }
         Made::Sprites => { step(a, j.id, "timeline", took(), None); Ok(()) }
         Made::Preview => { step(a, j.id, "preview", took(), None); Ok(()) }
+        Made::Moment(_) => { made.fetch_add(1, std::sync::atomic::Ordering::Relaxed); Ok(()) }
     });
+    // One line for all of them: a scene can have dozens.
+    if wanted > 0 { step(a, j.id, "moments", took(), Some(&format!("{} of {wanted}", made.load(std::sync::atomic::Ordering::Relaxed)))); }
     let _ = std::fs::remove_file(&new_cover);
     result
 }
@@ -348,7 +354,8 @@ pub fn make_missing(a: &App) -> Result<usize> {
     let s = a.work.settings();
     let all: Vec<(i64, Option<String>, bool)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),s.cover IS NOT NULL AND EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash') FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL ORDER BY s.id DESC")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
-    let lacks: Vec<i64> = all.into_iter().filter(|(_, h, rest)| h.as_ref().is_some_and(|h| !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none())).map(|x| x.0).collect();
+    let lacks: Vec<i64> = all.into_iter().filter(|(i, h, rest)| h.as_ref().is_some_and(|h| !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none()
+        || a.db.read(|c| crate::moments::lacking(a, c, *i, h)).is_ok_and(|l| !l.is_empty()))).map(|x| x.0).collect();
     a.db.write(|c| lacks.iter().try_for_each(|i| add(c, &pictures(*i, 10)).map(drop)))?;
     a.work.changed();
     Ok(lacks.len())

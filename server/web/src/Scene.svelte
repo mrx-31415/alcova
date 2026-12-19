@@ -7,6 +7,7 @@
   import { app, device } from './lib/state.svelte'
   import Databases from './Databases.svelte'
   import Editor from './Editor.svelte'
+  import MomentEditor from './MomentEditor.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import SceneCard from './SceneCard.svelte'
@@ -34,6 +35,15 @@
   const edited = (e: Schemas['Edited']) => { editing = false; if (s && e.scene.id === s.id) s = { ...e.scene, my: s.my }; saved = e.run ?? null }
   async function unsave(run: number) { await api.post(`/runs/${run}/undo`, {}); saved = null; await again() }
   /** Reads it again after a change, without taking the page down meanwhile. */
+  // Adding a moment starts where the video is; the video waits meanwhile.
+  let marking = $state<{ id?: number; at: number } | null>(null), gone1 = $state<Schemas['MomentEdit'] | null>(null)
+  function mark(id?: number) { const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
+  async function marked(saved: Schemas['MomentSaved'] | null, removed?: Schemas['MomentEdit']) {
+    marking = null; gone1 = removed ?? null
+    await again()
+    if (s) view?.marks(s.moments_list)
+  }
+  async function putBack() { if (!gone1) return; const b = gone1; gone1 = null; await api.post('/moments', b); await again(); if (s) view?.marks(s.moments_list) }
   async function again() { const i = id; try { const x = await api.get<S>('/scenes/' + i); if (i === id && s) s = { ...x, my: s.my } } catch { /* what is shown stays */ } }
 
   /** Puts the player in the page, and tells the server what is watched. */
@@ -57,7 +67,7 @@
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
     if (x.missing) p.fail('The file is missing from disk.')
-    else { stop = play(v, x.id, p.fail, h => (v.dataset.how = h)); if (device.sfw) hush(v); p.start() }
+    else { stop = play(v, x.id, p.fail, h => (v.dataset.how = h)); if (device.sfw) hush(v); p.start(); const t = Number(app.path[2]); if (t > 0) p.seek(t) }
     return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); stop(); p.box.remove(); view = null; void saved } }
   }
   function hush(v: HTMLVideoElement) { if (!v.muted) { v.muted = true; v.dataset.hushed = '1' } }
@@ -99,7 +109,11 @@
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">
-      {#if s.moments_list.length}<section class="marks"><h2>Moments <span class="n">{s.moments_list.length}</span></h2><div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<button class="mk" class:now={i === now} onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic">{#if s.sprites}<span class="cut9" style={frame(m.seconds)}></span>{/if}<span class="len">{time(m.seconds)}</span></span><span class="what">{m.title}</span></button>{/each}</div></section>{/if}
+      {#if s.moments_list.length || app.me?.can_edit}<section class="marks"><div class="mhead"><h2>Moments <span class="n">{s.moments_list.length || ''}</span></h2>{#if app.me?.can_edit}<button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button>{/if}</div>
+        {#if s.moments_list.length}<div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic">{#if s.sprites}<span class="cut9" style={frame(m.seconds)}></span>{/if}<span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
+        {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section>{/if}
+      {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
+      {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
       {#if s.details}<section><h2>About</h2><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}
       <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
       {#if groups.length}<section class="tagged"><h2>Tags <span class="n">{groups.reduce((n, g) => n + g[1].reduce((m, c) => m + c[1].length, 0), 0)}</span></h2>{#each groups as [name, cats] (name)}<div class="tg"><h3>{name}</h3><div class="cats">{#each cats as [c, tags] (c)}<div class="cat">{#if c}<span class="cn">{c}</span>{/if}{#each tags as t (t.id)}<button class="ft" onclick={() => app.only({ kind: 'tags', id: t.id, name: t.name })}>{t.name}</button>{/each}</div>{/each}</div></div>{/each}</section>{/if}

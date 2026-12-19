@@ -4,7 +4,7 @@ import { el, icon } from './dom'
 import { time } from './format'
 type Mark = { seconds: number; title: string }
 type Sheet = { url: string; w: number; h: number } | null
-export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; onmoment(f: (i: number) => void): void; fail(why: string): void; start(): void; close(): void }
+export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; /** Moments changed */ marks(l: Mark[]): void; onmoment(f: (i: number) => void): void; fail(why: string): void; start(): void; close(): void }
 export function player({title,duration,ratio,markers,sprite,back}: { title: string; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void }): Player {
   const video=el('video',{playsinline:true,preload:'auto','aria-label':title}),btn=(n,label,f,cls)=>el('button',{class:cls||null,'aria-label':label,title:label,onclick:e=>{e.stopPropagation();f();wake()}},icon(n))
   const toggle=()=>video.paused?video.play().catch(()=>{}):video.pause(),len=()=>duration||(isFinite(video.duration)?video.duration:0)||0
@@ -12,7 +12,9 @@ export function player({title,duration,ratio,markers,sprite,back}: { title: stri
   const full=()=>{if(document.fullscreenElement)document.exitFullscreen();else if(box.requestFullscreen)box.requestFullscreen().then(()=>{if(ratio>1)screen.orientation?.lock?.('landscape').catch(()=>{})}).catch(()=>{});else video.webkitEnterFullscreen?.()}
   const pp=btn('pause','Play or pause (space)',toggle),big=btn('play','Play',toggle,'big'),mute=btn('sound','Sound (m)',()=>{video.muted=!video.muted}),vol=el('input',{type:'range',min:0,max:1,step:.05,'aria-label':'Volume',oninput:e=>{video.volume=+e.target.value;video.muted=!+e.target.value}})
   const now=el('span',{class:'t'},'0:00'),done=el('i',{class:'done'}),have=el('i',{class:'have'}),knob=el('i',{class:'knob'}),tip=el('div',{class:'tip',hidden:true}),shot=el('span',{class:'shot'}),word=el('span',{class:'word'})
-  const ticks=markers.map(m=>{const t=el('i',{class:'tick2'});t.style.left=100*m.seconds/(duration||1)+'%';return t}),line=el('div',{class:'line',role:'slider',tabindex:0,'aria-label':'Position','aria-valuemin':0,'aria-valuemax':Math.round(duration||0)},el('b',{},have,done,...ticks),knob)
+  const tick=(m:Mark)=>{const t=el('i',{class:'tick2'});t.style.left=100*m.seconds/(duration||1)+'%';return t}
+  let ticks=markers.map(tick)
+  const line=el('div',{class:'line',role:'slider',tabindex:0,'aria-label':'Position','aria-valuemin':0,'aria-valuemax':Math.round(duration||0)},el('b',{},have,done,...ticks),knob)
   tip.append(shot,word);const wait=el('span',{class:'wait',hidden:true}),msg=el('p',{class:'oops',hidden:true}),jump=el('span',{class:'jump',hidden:true})
   const bar=el('div',{class:'ctl'},el('div',{class:'track'},tip,line),el('div',{class:'btns'},pp,btn('less','Back 10 seconds',()=>skip(-10)),btn('more','Forward 10 seconds',()=>skip(10)),el('span',{class:'time'},now,' / '+time(duration)),el('span',{class:'gap'}),mute,vol,btn('full','Full screen (f)',full)))
   const box=el('div',{class:'player show'},video,el('div',{class:'shade'}),btn('back','Back',back,'pback'),btn(document.documentElement.hasAttribute('data-sfw')?'hide':'show','SFW mode (Alt S)',()=>dispatchEvent(new Event('sfw')),'psfw sfwb'),wait,jump,big,msg,bar);box.style.setProperty('--ratio',Math.max(.56,Math.min(ratio,2.4)))
@@ -39,6 +41,6 @@ export function player({title,duration,ratio,markers,sprite,back}: { title: stri
   const step=d=>{const t=video.currentTime,m=d>0?markers.find(m=>m.seconds>t+1):markers.filter(m=>m.seconds<t-3).at(-1);if(m)seek(m.seconds)}
   const keys=e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;const onButton=e.target.closest('button,a'),k={' ':toggle,k:toggle,ArrowLeft:()=>skip(-10),ArrowRight:()=>skip(10),j:()=>skip(-10),l:()=>skip(10),f:full,m:()=>video.muted=!video.muted,n:()=>step(1),p:()=>step(-1)}[e.key];if(!k||e.key===' '&&onButton)return;e.preventDefault();k();wake()}
   addEventListener('keydown',keys);sound();paint()
-  return{box,video,seek,onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
+  return{box,video,seek,marks:l=>{ticks.forEach(t=>t.remove());markers.splice(0,markers.length,...l);ticks=markers.map(tick);(line.firstChild as HTMLElement).append(...ticks);moment=-2;paint()},onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
     start:()=>{const p=()=>video.play().catch(e=>{if(e.name==='NotAllowedError')state()});video.addEventListener('loadedmetadata',p,{once:true});wait.hidden=false;state();big.hidden=true},close:()=>{gone=true;clearTimeout(idle);removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
 }

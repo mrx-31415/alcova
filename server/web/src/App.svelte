@@ -3,6 +3,7 @@
   import { picked } from './lib/people.svelte'
   import { picked as tagsPicked } from './lib/tags.svelte'
   import Performer from './Performer.svelte'
+  import Moments from './Moments.svelte'
   import Performers from './Performers.svelte'
   import Tag from './Tag.svelte'
   import Tags from './Tags.svelte'
@@ -25,13 +26,13 @@
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.
   const listed = $derived(app.page === 'performers' ? 'performers' : app.page === 'tags' && !app.path[1] ? 'tags' : 'scenes')
   const n = $derived(listed === 'tags' ? tagsPicked() : listed === 'performers' ? picked() : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
-  let peopleTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null)
-  function filter() { if (app.page === 'tag' || (app.page === 'tags' && app.path[1])) { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/tags'; return } if (listed !== 'scenes' || app.page === 'scenes') app.panel = !app.panel; else { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/scenes' } }
+  let peopleTotal = $state<number | null>(null), momentsTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null)
+  function filter() { if (app.page === 'tag' || (app.page === 'tags' && app.path[1])) { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/tags'; return } if (listed !== 'scenes' || app.page === 'scenes' || app.page === 'moments') app.panel = !app.panel; else { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/scenes' } }
   app.enter()
   history.scrollRestoration = 'manual'
-  $effect(() => { root.dataset.page = app.page === 'tags' && app.path[1] ? 'tidy' : app.page; root.classList.toggle('open', app.panel && (app.page === 'scenes' || listed !== 'scenes')) })
+  $effect(() => { root.dataset.page = app.page === 'tags' && app.path[1] ? 'tidy' : app.page; root.classList.toggle('open', app.panel && (app.page === 'scenes' || app.page === 'moments' || listed !== 'scenes')) })
   $effect(() => { q = app.view.q })
-  const type = () => { clearTimeout(wait); wait = window.setTimeout(() => { if (app.page === 'scenes') { app.view.q = q.trim(); app.changed() } else app.words(q.trim()) }, 160) }
+  const type = () => { clearTimeout(wait); wait = window.setTimeout(() => { if (app.page === 'scenes' || app.page === 'moments') { app.view.q = q.trim(); app.changed() } else app.words(q.trim()) }, 160) }
   const sfw = () => device.set('sfw', !device.sfw)
   // The list stays behind the other pages, and comes back where it was.
   let y = 0
@@ -55,17 +56,17 @@
 {:else}
   <header id="bar">
     <a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>
-    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>More</span></button></nav>
+    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>More</span></button></nav>
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
-    <label class="search"><Icon name="search" /><input id="q" type="search" placeholder="Search scenes" aria-label="Search scenes" autocomplete="off" bind:value={q} oninput={type} /></label>
+    <label class="search"><Icon name="search" /><input id="q" type="search" placeholder={app.page === "moments" ? "Search moments" : "Search scenes"} aria-label={app.page === "moments" ? "Search moments" : "Search scenes"} autocomplete="off" bind:value={q} oninput={type} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
     <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
-    <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else}<Panel {total} />{/if}</aside>
+    <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} />{:else}<Panel {total} />{/if}</aside>
     <main id="main">
       <div use:list hidden={app.page !== 'scenes'}><Scenes bind:total /></div>
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performers'}<Performers bind:total={peopleTotal} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tags'}<Tags bind:total={tagsTotal} />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performers'}<Performers bind:total={peopleTotal} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'moments'}<Moments bind:total={momentsTotal} />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tags'}<Tags bind:total={tagsTotal} />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -82,6 +83,7 @@
     {#if app.me?.can_edit}<a href="#/new" onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
     <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
     <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
+    <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
     <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
     {#if app.me?.can_edit}<a href="#/changes" onclick={shut}><Icon name="check" /><span>Changes</span></a>{/if}
     <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>

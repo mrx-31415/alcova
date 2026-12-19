@@ -287,3 +287,21 @@ test('tags are shown in groups and as a tree, filtered, and each has a page', as
   const all = Number(await page.locator('.head .n').last().innerText())
   await page.getByLabel('With the tags below it').uncheck(); await expect(page.locator('.head .n').last()).not.toHaveText(String(all))
 })
+
+test('moments are listed and filtered by their own tags, and open their scene at that time', async ({ page }) => {
+  const n = page.locator('#main .head h1 .n:visible')
+  await page.goto('/#/moments'); await expect(page.locator('#main .card:visible').first()).toBeVisible()
+  await expect(n).toHaveText('150')
+  await filters(page); await page.locator('#side').getByRole('button', { name: /^Bicycle/ }).click()
+  await expect(page.locator('#side h2 .n')).toHaveText('50'); await noSideScroll(page); await closeFilters(page)
+  // Stash's picture of it, and a cover for those that have none yet.
+  const one = page.locator('.mark1[data-id="41"]')
+  await one.scrollIntoViewIfNeeded()
+  await expect(one.locator('img')).toHaveJSProperty('complete', true)
+  expect(await one.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+  await expect(one).toContainText('Bicycle'); await expect(one.locator('.len')).toHaveText('0:10')
+  await one.locator('a.cover').click(); await expect(page).toHaveURL(/#\/scene\/4\/10$/)
+  await page.goBack(); await expect(n).toHaveText('50')
+  // The scenes keep their own filters.
+  await page.goto('/#/scenes'); await expect(total(page)).toHaveText('150')
+})

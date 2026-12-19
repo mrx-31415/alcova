@@ -183,3 +183,19 @@ Tags that may mean the same are found by rules: the same name in other letters o
 with a word such as girl or sex added. A language model was considered and left out for now: the services' other names do most
 of it, rules are instant and never wrong in a hidden way, and a model would be a large download on every system.
 Body shapes follow FFIT, and height groups StashDB's Height category, by gender.
+
+## Moments have their own page, filtered like scenes (2026-12-19)
+A filter on tags means the moment's own tags; everything else (performers, studio, a performer who fits) is about the
+scene it is in, so the scene panel is reused as it is. Each moment shows a picture and plays a few silent seconds while in
+view, at most four loading at once, off with reduced motion or when saving data. Stash's files in `generated/markers` are
+used where present; Alcova makes the missing ones in the same pass as a scene's other pictures, into
+`cache/moments`, and clips only when previews are made. Scenes and moments keep separate filters.
+
+## Services without tag categories are only linked to (2026-12-19)
+ThePornDB's tags have no categories, other names or tree. Only services whose tags have categories, such as StashDB and
+FansDB, decide names, merges and categories when tidying. The others get their own group of links, so what is found there
+lands on the right tags, and linking to them never renames a tag.
+
+## A file Stash made that this program may not read is missing (2026-12-19)
+Stash's files can be on a share where only root may read them. The list of them made at start skips those, by their
+permission bits (opening each over a network disk took minutes), and logs how many. They are made again like missing ones.

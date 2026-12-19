@@ -18,6 +18,12 @@ describe('a set as a question', () => {
     const s = make(s => (s.r = { min: ['10', '20'], year: ['2019', '2020'], stars: ['7', '9'] }))
     expect(node(s).all).toEqual([['duration', 'gte', 600], ['duration', 'lt', 1260], ['date', 'gte', '2019'], ['date', 'lt', '2021'], ['my.rating', 'gte', 70], ['my.rating', 'lt', 100]].map(([field, op, value]) => ({ field, op, value })))
   })
+  it('asks about a moment of its own: its length, where it starts, and what it has', () => {
+    const s = make(s => { s.r = { mlen: ['5', '30'], mat: ['2', '3'] }; s.chips = [{ kind: 'm.has', id: 'end', name: 'An end', not: false }, { kind: 'm.has', id: 'title', name: 'A title', not: true }] })
+    expect(node(s).all).toEqual([{ field: 'moment.length', op: 'gte', value: 5 }, { field: 'moment.length', op: 'lte', value: 30 }, { field: 'moment.seconds', op: 'gte', value: 120 }, { field: 'moment.seconds', op: 'lt', value: 240 },
+      { not: { field: 'moment.length', op: 'is_null' } }, { field: 'moment.title', op: 'is_null' }])
+    expect(parts(s).map(p => p.text)).toEqual(['Moment with an end', 'Moment with a title', 'Moment length 5 to 30 s', 'Moment starts at 2 to 3 min'])
+  })
   it('asks for one performer who fits everything', () => {
     const s = make(s => { s.r = { wage: ['', '29'], wcup: ['0', ''] }; s.chips = [{ kind: 'w.type', id: 'Natural', name: 'Natural', not: false }, { kind: 'w.butt', id: 'Small', name: 'Small', not: true }] })
     expect(node(s).all).toEqual([{ performer: { in: { type: ['Natural'] }, out: { butt: ['Small'] }, age: [null, 29], cup: [0, null] } }])

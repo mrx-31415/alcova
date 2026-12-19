@@ -172,9 +172,26 @@ pub fn oshash(c: &Connection, scene: i64) -> Result<Option<String>> {
 /// The names of everything Stash has made, listed once in the background.
 pub fn list_made(a: &App) {
     let Some(g) = &a.config.stash_generated else { return };
-    let all = ["screenshots", "vtt"].iter().filter_map(|f| std::fs::read_dir(g.join(f)).ok()).flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.ends_with(".mp4") || n.ends_with("_sprite.jpg")).collect();
+    let started = std::time::Instant::now();
+    let (mut all, mut locked) = (std::collections::HashSet::new(), 0);
+    // A file this program may not read is as good as missing: it is made again instead.
+    let mut take = |e: std::fs::DirEntry, wanted: &dyn Fn(&str) -> bool, prefix: &str| {
+        let Ok(n) = e.file_name().into_string() else { return };
+        if !wanted(&n) { return; }
+        if e.metadata().is_ok_and(|m| crate::system::readable(&m)) { all.insert(format!("{prefix}{n}")); } else { locked += 1; }
+    };
+    for f in ["screenshots", "vtt"] { for e in std::fs::read_dir(g.join(f)).into_iter().flatten().flatten() { take(e, &|n| n.ends_with(".mp4") || n.ends_with("_sprite.jpg"), ""); } }
+    // Moments are in a folder for each scene.
+    for d in std::fs::read_dir(g.join("markers")).into_iter().flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()) {
+        for e in std::fs::read_dir(g.join("markers").join(&d)).into_iter().flatten().flatten() { take(e, &|n| n.ends_with(".jpg") || n.ends_with(".mp4"), &format!("markers/{d}/")); }
+    }
+    let took = started.elapsed().as_secs_f64();
+    if locked > 0 { tracing::warn!("Stash's files: {} found, {locked} that this program may not read, which are made again ({took:.1} s)", all.len()); }
+    else { tracing::info!("Stash's files: {} found ({took:.1} s)", all.len()); }
     let _ = a.made.set(all);
 }
+/// Whether a file Stash made is there, and may be read.
+pub fn usable(p: &std::path::Path) -> bool { std::fs::metadata(p).is_ok_and(|m| m.is_file() && crate::system::readable(&m)) }
 /// Keeps the words a scene is found by up to date.
 pub const WORDS: &str = "INSERT INTO scenes_fts(rowid,title,performers,studio,path,details) SELECT s.id,coalesce(s.title,''),
         coalesce((SELECT group_concat(p.name,' ') FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id),''),
@@ -193,7 +210,7 @@ fn from_stash(a: &App, hash: &str, folder: &str, end: &str) -> Option<PathBuf> {
     let path = a.config.stash_generated.as_ref()?.join(folder).join(&name);
     // Asking a network disk about every card in a list is slow, so what is known to be there isn't asked again.
     let known = a.made.get().is_some_and(|m| m.contains(&name));
-    (known || path.is_file()).then_some(path)
+    (known || usable(&path)).then_some(path)
 }
 fn our_own(a: &App, what: &str, hash: &str, end: &str) -> Option<PathBuf> { if hash.len() < 2 || !hash.is_ascii() { return None; } Some(crate::work::made_file(a, what, hash, end)).filter(|p| p.is_file()) }
 pub fn preview_file(a: &App, hash: &str) -> Option<PathBuf> { our_own(a, "previews", hash, "mp4").or_else(|| from_stash(a, hash, "screenshots", ".mp4")) }

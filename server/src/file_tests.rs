@@ -217,6 +217,16 @@ async fn a_new_library_from_its_folder() {
     assert_eq!(post("/scenes/query", json!({"q": two[0]})).await.json()["total"], 1);
     assert_eq!((file["height"].as_i64(), t.n("SELECT count(*) FROM fingerprints WHERE type='phash'"), t.n("SELECT count(*) FROM fingerprints WHERE type='oshash'")), (Some(1080), 3, 4));
     assert_eq!(post(&format!("/scenes/{walk}/playback"), json!({})).await.json()["how"], "direct");
+    // A moment marked afterwards gets its picture and clip from what makes the missing pictures.
+    t.a.db.write(|c| Ok(c.execute("INSERT INTO markers(id,scene_id,seconds,created_at) VALUES(70,?1,5.5,0)", [walk])?)).unwrap();
+    t.a.names_changed().unwrap();
+    assert_eq!(me.ask("GET", "/moments/70/clip", None).await.status, 404);
+    assert_eq!(post("/scenes/make-pictures", json!({})).await.json()["scenes"], 1);
+    finish().await;
+    assert!(image::load_from_memory(&me.ask("GET", "/moments/70/picture", None).await.body).is_ok());
+    assert_eq!(me.ask("GET", "/moments/70/clip", None).await.status, 200);
+    let jobs = me.ask("GET", "/jobs", None).await.json();
+    assert!(jobs["recent"].as_array().unwrap().iter().flat_map(|j| j["parts"].as_array().unwrap()).any(|p| p["name"] == "moments" && p["note"] == "1 of 1"), "{jobs}");
 
     // What didn't work is listed with a reason people understand, and can be tried again or forgotten.
     let failed = |j: Value| { let mut v: Vec<(String, String)> = j["failed"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap().into(), f["error"].as_str().unwrap().into())).collect(); v.sort(); v };

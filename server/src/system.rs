@@ -10,6 +10,17 @@ pub fn c_path(p: &Path) -> Result<CString> { Ok(CString::new(std::os::unix::ffi:
 pub fn c_path(p: &Path) -> Result<CString> { Ok(CString::new(p.to_str().ok_or_else(|| anyhow::anyhow!("the file's name isn't valid text"))?)?) }
 
 /// Nobody else on this computer may read it. On Windows that follows from the folder it is in, such as someone's own.
+/// Whether this program may read a file, from what its folder listing says: asking each file over a network disk is slow.
+/// A file readable by a group this program may not be in counts as readable.
+#[cfg(unix)]
+pub fn readable(m: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: neither can fail, nor touches memory.
+    let me = unsafe { libc::geteuid() };
+    me == 0 || m.mode() & 0o044 != 0 || m.uid() == me && m.mode() & 0o400 != 0
+}
+#[cfg(windows)]
+pub fn readable(_: &std::fs::Metadata) -> bool { true }
 #[cfg(unix)]
 pub fn only_for_me(dir: &Path) -> Result<()> { Ok(std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?) }
 #[cfg(windows)]

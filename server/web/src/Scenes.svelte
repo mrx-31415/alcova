@@ -41,7 +41,7 @@
     finally { if (me === turn) busy = false }
     again()
   }
-  $effect(() => { const q = JSON.stringify(question(app.view)); untrack(() => { if (q !== asked) first(q) }) })
+  $effect(() => { const q = JSON.stringify(question(app.scenes)); untrack(() => { if (q !== asked) first(q) }) })
   // New files show up by themselves, but never push away what someone is looking at: further down it waits until they are back at the top.
   async function again() {
     const now = app.revision
@@ -55,7 +55,7 @@
   }
   $effect(() => { void app.revision; void app.page; untrack(again) })
   $effect(() => { addEventListener('scroll', again, { passive: true }); return () => removeEventListener('scroll', again) })
-  const empty = $derived(total === 0 && !problem && !app.view.q && !chosen(app.view).length)
+  const empty = $derived(total === 0 && !problem && !app.scenes.q && !chosen(app.scenes).length)
   // An observer alone isn't enough: with fast scrolling the end can leave and come back between two looks, and it then says nothing.
   $effect(() => { const w = new IntersectionObserver(near, { rootMargin: '1200px' }); w.observe(end); addEventListener('scroll', near, { passive: true }); return () => { w.disconnect(); removeEventListener('scroll', near) } })
   // What was watched or rated on a scene's own page shows when coming back.
@@ -87,9 +87,9 @@
 </script>
 <div class="head">
   <h1>Scenes <span class="n">{total == null ? '' : num(total)}</span></h1>
-  <div class="chips">{#each chosen(app.view) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips set={s} />{/each}</div>
+  <div class="chips">{#each chosen(app.scenes) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips set={s} />{/each}</div>
   {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
-  <label class="sel"><span>Sort</span><Icon name="sort" /><select value={app.view.sort} onchange={e => { app.view.sort = e.currentTarget.value; if (app.view.sort === 'random') app.view.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  <label class="sel"><span>Sort</span><Icon name="sort" /><select value={app.scenes.sort} onchange={e => { app.scenes.sort = e.currentTarget.value; if (app.scenes.sort === 'random') app.scenes.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
 </div>
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
 {:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}

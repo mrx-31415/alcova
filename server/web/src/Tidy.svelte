@@ -29,6 +29,7 @@
     loop: ['Above themselves', 'These are part of a loop in the tree. Open one and take away a tag above it.'],
     loose: ['Not in the tree', 'Nothing is above or below them. Put them under a tag to find them in the tree.'],
     uncategorized: ['Without a category', 'Give them a category to group them on the Tags page.'],
+    also: ['Also on sites without categories', 'Sites such as ThePornDB only get a link, so what is found there lands on these tags. Names and places stay as they are.'],
   })
   const of = (k: string) => found.filter(f => f.kind === k)
   const flip = (k: string, id: number) => { const l = sel[k] ?? []; sel[k] = l.includes(id) ? l.filter(i => i !== id) : [...l, id] }
@@ -60,7 +61,7 @@
 {#if got && store.all}
   {#if !found.length}<p class="mock">Nothing to tidy. Every tag has a place.</p>{/if}
   {#each Object.entries(KINDS) as [k, [title, hint]] (k)}{@const gs = of(k)}{#if gs.length}
-    {@const pairs = k === 'same' || k === 'alias' || k === 'theirs' || k === 'maybe'}{@const rows = k === 'link' || k === 'renamed'}
+    {@const pairs = k === 'same' || k === 'alias' || k === 'theirs' || k === 'maybe'}{@const rows = k === 'link' || k === 'renamed' || k === 'also'}
     <section class="tidy1" aria-label={title}><h2>{title} <span class="n">{num(pairs || rows ? gs.length : gs[0].tags.length)}</span></h2><p class="hint2">{hint}</p>
       {#if pairs}
         {@const on = sel[k] ?? []}
@@ -72,7 +73,8 @@
         <div class="tidyrows">{#each many.includes(k) ? gs : gs.slice(0, 30) as g (g.tags[0])}<label class="tidyrow tick"><input type="checkbox" checked={on.includes(g.tags[0])} onchange={() => flip(k, g.tags[0])} /><a class="chip1" href="#/tag/{g.tags[0]}">{name(g.tags[0])}<i>{num(m.get(g.tags[0])?.scenes ?? 0)}</i></a><span class="or">→</span>{#if g.to?.page}<a class="theirs1 ext1" href={g.to.page} target="_blank" rel="noreferrer" title={g.to.description ?? undefined}>{g.to.name}</a>{:else}<b class="theirs1">{g.to?.name}</b>{/if}{#if g.to?.category}<span class="or">{g.to.category}</span>{/if}</label>{/each}</div>
         {#if gs.length > 30 && !many.includes(k)}<button class="every" onclick={() => (many = [...many, k])}>Show all {num(gs.length)}</button>{/if}
         <div class="row2"><button class="do" onclick={() => (sel[k] = on.length === gs.length ? [] : gs.map(g => g.tags[0]))}>{on.length === gs.length ? 'Choose none' : 'Choose all'}</button>
-          {#if on.length}{#if k === 'link'}<label class="tick"><input type="checkbox" bind:checked={names} />Also take {service}'s names</label><button class="do main" disabled={busy} onclick={() => link(gs.filter(g => on.includes(g.tags[0])), names)}>Link {num(on.length)}</button>
+          {#if on.length}{#if k === 'also'}<button class="do main" disabled={busy} onclick={() => link(gs.filter(g => on.includes(g.tags[0])), false)}>Link {num(on.length)}</button>
+            {:else if k === 'link'}<label class="tick"><input type="checkbox" bind:checked={names} />Also take {service}'s names</label><button class="do main" disabled={busy} onclick={() => link(gs.filter(g => on.includes(g.tags[0])), names)}>Link {num(on.length)}</button>
             {:else}<button class="do main" disabled={busy} onclick={() => link(gs.filter(g => on.includes(g.tags[0])), true)}>Use {service}'s {on.length === 1 ? 'name' : 'names'}</button>{/if}{/if}</div>
       {:else}{@const ids = gs[0].tags}{@const on = sel[k] ?? []}
         <div class="pchips" role="group" aria-label={title}>{#each many.includes(k) ? ids : ids.slice(0, 60) as id (id)}{#if k === 'loop'}<a class="chip1" href="#/tag/{id}">{name(id)}</a>{:else}<button aria-pressed={on.includes(id)} onclick={() => flip(k, id)}>{name(id)}<i>{num(m.get(id)?.scenes ?? 0)}</i></button>{/if}{/each}
