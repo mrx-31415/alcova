@@ -7,17 +7,18 @@ const can = (codec: string) => !!Source?.isTypeSupported(`video/mp4; codecs="${c
 
 /** Plays a scene with the least work for the server. Returns a function that stops it. */
 export function play(v: HTMLVideoElement, id: number, failed: (why: string) => void, how: (h: string) => void): () => void {
-  let stopped = false, stop = () => {}
+  let stopped = false, stop = () => {}, restore: (() => void) | undefined
   const start = async (hevc: boolean, ac3: boolean, direct: boolean, at = 0) => {
     const p: Plan = await api.post(`/scenes/${id}/playback`, { hevc, ac3, direct })
     if (stopped) return
     how(p.how)
     if (p.how === 'direct') {
       v.onerror = () => {
-        const unable = v.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, t = v.currentTime
+        const unable = v.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, t = v.currentTime, playing = !v.paused
         console.warn('playing the file failed:', v.error?.message)
         v.onerror = null
-        v.addEventListener('loadedmetadata', () => { if (t) v.currentTime = t; v.play().catch(() => {}) }, { once: true })
+        restore = () => { if (t) v.currentTime = t; if (playing && v.paused) v.play().catch(() => {}) }
+        v.addEventListener('loadedmetadata', restore, { once: true })
         // Firefox sometimes fails to read large files after a jump. Handing it the same video in
         // pieces avoids that. Convert only if the device can't play it after all.
         start(hevc && !unable, ac3 && !unable, false, t).catch(e => failed(e.message))
@@ -27,7 +28,7 @@ export function play(v: HTMLVideoElement, id: number, failed: (why: string) => v
   }
   start(can('hvc1.1.6.L153.B0'), can('ac-3'), true).catch(e => failed(e.message))
   // Dropping the source stops the download; removing the element alone may not.
-  return () => { stopped = true; v.onerror = null; stop(); v.removeAttribute('src'); v.load() }
+  return () => { stopped = true; if (restore) v.removeEventListener('loadedmetadata', restore); v.onerror = null; stop(); v.removeAttribute('src'); v.load() }
 }
 
 function feed(v: HTMLVideoElement, p: Plan, at: number, failed: (why: string) => void): () => void {
@@ -76,12 +77,13 @@ function feed(v: HTMLVideoElement, p: Plan, at: number, failed: (why: string) =>
   }
   const seeking = () => { if (buffered(v.currentTime) < 0 && Math.abs(v.currentTime - asked) > .01) from(v.currentTime) }
   const progress = () => wake()
-  ms.addEventListener('sourceopen', () => {
+  const opened = () => {
     try { sb = ms.addSourceBuffer(p.mime); if (p.duration) ms.duration = p.duration } catch (e) { return failed((e as Error).message) }
     v.addEventListener('seeking', seeking); v.addEventListener('timeupdate', progress)
     from(at)
-  }, { once: true })
+  }
+  ms.addEventListener('sourceopen', opened, { once: true })
   v.disableRemotePlayback = true
   v.src = url
-  return () => { run?.abort(); wake(); v.removeEventListener('seeking', seeking); v.removeEventListener('timeupdate', progress); URL.revokeObjectURL(url) }
+  return () => { ms.removeEventListener('sourceopen', opened); run?.abort(); wake(); v.removeEventListener('seeking', seeking); v.removeEventListener('timeupdate', progress); URL.revokeObjectURL(url) }
 }

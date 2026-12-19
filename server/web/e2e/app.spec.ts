@@ -52,11 +52,105 @@ test('a scene plays, or says why not; Back returns to the same place', async ({ 
   await noSideScroll(page)
   const plays = await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))
   // The browsers that test tools bring along can't all play H.264. Then it has to say so, and not just stay black.
-  if (plays) await expect.poll(() => page.locator('.player video').evaluate((v: HTMLVideoElement) => { v.muted = true; v.play().catch(() => {}); return v.currentTime }), { timeout: 15_000 }).toBeGreaterThan(0.5)
-  else await expect(page.locator('.player .oops')).toContainText("Couldn't play this", { timeout: 15_000 })
+  if (plays) {
+    const v = page.locator('.player video')
+    await v.evaluate((video: HTMLVideoElement) => { video.muted = true })
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(() => v.evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5)
+  } else await expect(page.locator('.player .oops')).toContainText("Couldn't play this", { timeout: 15_000 })
   await page.goBack()
   await expect(page.locator('.facts2')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(y - 5)
+})
+
+test('a timed scene opens paused and leaving sends no play report', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      if (this.matches('.player video')) this.dataset.playRequested = 'true'
+      return play.call(this)
+    }
+  })
+  await open(page)
+  const id = 21 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(info.project.name)
+  const reports: unknown[] = []
+  page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/me/plays')) reports.push(r.postDataJSON()) })
+
+  // Leave while the playback plan is still pending, before the video can load metadata.
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route(`**/scenes/${id}/playback`, async route => { await pending; await route.continue() }, { times: 1 })
+  const plan = page.waitForRequest(`**/scenes/${id}/playback`)
+  await page.goto(`/#/scene/${id}/12`)
+  await plan
+  const play = page.getByRole('button', { name: 'Play', exact: true }), video = page.locator('.player video')
+  await expect(play).toBeVisible()
+  await page.goto('/#/scenes')
+  await expect(video).toHaveCount(0)
+  release()
+
+  await page.goto(`/#/scene/${id}/12`)
+  const h264 = await video.evaluate((v: HTMLVideoElement) => !!v.canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))
+  if (h264) {
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(12)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(play).toBeVisible()
+  }
+  expect(await video.getAttribute('data-play-requested')).toBeNull()
+  await page.goto('/#/scenes')
+  await expect(video).toHaveCount(0)
+  expect(reports).toEqual([])
+
+  if (!h264) return
+  await page.goto(`/#/scene/${id}/12`)
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(12)
+  await play.click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(13.5)
+  const report = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/me/plays'))
+  await page.goto('/#/scenes')
+  const sent = await report
+  expect(sent.ok()).toBe(true)
+  const played = sent.request().postDataJSON()
+  expect(played).toMatchObject({ scene: id, started: true })
+  expect(played.position).toBeGreaterThan(13.5)
+  const scene = await page.request.get(`/api/v1/scenes/${id}`)
+  expect((await scene.json()).my.resume_at).toBeCloseTo(played.position)
+})
+
+test('scene autoplay is remembered and a denied attempt leaves Play usable', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const setting = page.getByRole('switch', { name: 'Play scenes automatically' })
+  await expect(setting).toHaveAttribute('aria-checked', 'false')
+  await setting.click()
+  await page.reload()
+  await expect(setting).toHaveAttribute('aria-checked', 'true')
+
+  const h264 = await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))
+  if (!h264) return
+  await page.goto('/#/settings/sfw')
+  await page.getByRole('switch', { name: 'SFW mode', exact: true }).click()
+  await page.goto('/#/scene/6')
+  const video = page.locator('.player video')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.5)
+  await expect(video).toHaveJSProperty('muted', true)
+  expect(await video.evaluate(v => getComputedStyle(v).filter)).toContain('blur')
+
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      if (this.matches('.player video') && !this.dataset.denied) {
+        this.dataset.denied = 'true'
+        return Promise.reject(new DOMException('Autoplay denied', 'NotAllowedError'))
+      }
+      return play.call(this)
+    }
+  })
+  await page.reload()
+  await expect(video).toHaveAttribute('data-denied', 'true')
+  await expect(video).toHaveJSProperty('paused', true)
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0.5)
 })
 
 test('ratings and favourites are kept', async ({ page }, info) => {
@@ -301,6 +395,13 @@ test('moments are listed and filtered by their own tags, and open their scene at
   expect(await one.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
   await expect(one).toContainText('Bicycle'); await expect(one.locator('.len')).toHaveText('0:10')
   await one.locator('a.cover').click(); await expect(page).toHaveURL(/#\/scene\/4\/10$/)
+  const video = page.locator('.player video')
+  if (await video.evaluate((v: HTMLVideoElement) => !!v.canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))) {
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(10)
+    await expect(video).toHaveJSProperty('paused', true)
+    await page.locator('.mkgo').first().click()
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => [v.paused, v.currentTime < 10])).toEqual([false, true])
+  }
   await page.goBack(); await expect(n).toHaveText('50')
   // The scenes keep their own filters.
   await page.goto('/#/scenes'); await expect(total(page)).toHaveText('150')

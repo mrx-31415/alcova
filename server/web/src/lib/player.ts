@@ -4,11 +4,20 @@ import { el, icon } from './dom'
 import { time } from './format'
 type Mark = { seconds: number; title: string }
 type Sheet = { url: string; w: number; h: number } | null
-export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; /** Moments changed */ marks(l: Mark[]): void; onmoment(f: (i: number) => void): void; fail(why: string): void; start(): void; close(): void }
-export function player({title,duration,ratio,markers,sprite,back}: { title: string; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void }): Player {
-  const video=el('video',{playsinline:true,preload:'auto','aria-label':title}),btn=(n,label,f,cls)=>el('button',{class:cls||null,'aria-label':label,title:label,onclick:e=>{e.stopPropagation();f();wake()}},icon(n))
-  const toggle=()=>video.paused?video.play().catch(()=>{}):video.pause(),len=()=>duration||(isFinite(video.duration)?video.duration:0)||0
-  const seek=t=>{video.currentTime=Math.max(0,Math.min(t,Math.max(0,len()-.2)));video.play().catch(()=>{});paint()},skip=d=>{video.currentTime=Math.max(0,Math.min(video.currentTime+d,Math.max(0,len()-.2)));paint()}
+export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; /** Moments changed */ marks(l: Mark[]): void; onmoment(f: (i: number) => void): void; fail(why: string): void; start(at: number, autoplay: boolean): void; close(): void }
+export function player({title,poster,duration,ratio,markers,sprite,back}: { title: string; poster: string | null; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void }): Player {
+  const video=el('video',{playsinline:true,preload:'auto',poster,'aria-label':title}),btn=(n,label,f,cls)=>el('button',{class:cls||null,'aria-label':label,title:label,onclick:e=>{e.stopPropagation();f();wake()}},icon(n))
+  let initialPosition = 0, playOnMetadata = false
+  const len=()=>duration||(isFinite(video.duration)?video.duration:0)||0
+  const play = () => {
+    playOnMetadata = !video.hasAttribute('src')
+    if (!playOnMetadata) video.play().catch(() => { if (!gone) state() })
+  }
+  const toggle=()=>video.paused?play():video.pause()
+  const position=t=>{video.currentTime=Math.max(0,Math.min(t,Math.max(0,len()-.2)));paint()}
+  const seek=t=>{if(video.readyState)position(t);else initialPosition=t;play()}
+  const skip=d=>position(video.currentTime+d)
+  const metadata = () => { if (initialPosition > 0) position(initialPosition); if (playOnMetadata && video.paused) play() }
   const full=()=>{if(document.fullscreenElement)document.exitFullscreen();else if(box.requestFullscreen)box.requestFullscreen().then(()=>{if(ratio>1)screen.orientation?.lock?.('landscape').catch(()=>{})}).catch(()=>{});else video.webkitEnterFullscreen?.()}
   const pp=btn('pause','Play or pause (space)',toggle),big=btn('play','Play',toggle,'big'),mute=btn('sound','Sound (m)',()=>{video.muted=!video.muted}),vol=el('input',{type:'range',min:0,max:1,step:.05,'aria-label':'Volume',oninput:e=>{video.volume=+e.target.value;video.muted=!+e.target.value}})
   const now=el('span',{class:'t'},'0:00'),done=el('i',{class:'done'}),have=el('i',{class:'have'}),knob=el('i',{class:'knob'}),tip=el('div',{class:'tip',hidden:true}),shot=el('span',{class:'shot'}),word=el('span',{class:'word'})
@@ -40,7 +49,7 @@ export function player({title,duration,ratio,markers,sprite,back}: { title: stri
   video.onplay=video.onpause=state;video.onvolumechange=sound;video.ontimeupdate=video.onprogress=paint;video.onended=state;let slow=0;video.onwaiting=video.onseeking=()=>{clearTimeout(slow);slow=setTimeout(()=>wait.hidden=false,350)};video.onplaying=video.onseeked=video.oncanplay=()=>{clearTimeout(slow);wait.hidden=true}
   const step=d=>{const t=video.currentTime,m=d>0?markers.find(m=>m.seconds>t+1):markers.filter(m=>m.seconds<t-3).at(-1);if(m)seek(m.seconds)}
   const keys=e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;const onButton=e.target.closest('button,a'),k={' ':toggle,k:toggle,ArrowLeft:()=>skip(-10),ArrowRight:()=>skip(10),j:()=>skip(-10),l:()=>skip(10),f:full,m:()=>video.muted=!video.muted,n:()=>step(1),p:()=>step(-1)}[e.key];if(!k||e.key===' '&&onButton)return;e.preventDefault();k();wake()}
-  addEventListener('keydown',keys);sound();paint()
+  addEventListener('keydown',keys);state();sound();paint()
   return{box,video,seek,marks:l=>{ticks.forEach(t=>t.remove());markers.splice(0,markers.length,...l);ticks=markers.map(tick);(line.firstChild as HTMLElement).append(...ticks);moment=-2;paint()},onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
-    start:()=>{const p=()=>video.play().catch(e=>{if(e.name==='NotAllowedError')state()});video.addEventListener('loadedmetadata',p,{once:true});wait.hidden=false;state();big.hidden=true},close:()=>{gone=true;clearTimeout(idle);removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
+    start:(at,auto)=>{initialPosition=at;playOnMetadata=auto;video.addEventListener('loadedmetadata',metadata,{once:true})},close:()=>{gone=true;video.removeEventListener('loadedmetadata',metadata);clearTimeout(idle);clearTimeout(slow);clearTimeout(hide);removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
 }

@@ -6,14 +6,14 @@ import { api, on, type Schemas } from './api'
 /** Choices for this device, as the mockup kept them: "on" and "off" in local storage, shared between tabs. */
 const light = matchMedia('(prefers-color-scheme:light)'), root = document.documentElement
 class Device {
-  mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true)
+  mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true); autoplay = $state(false)
   /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
   clips = $state(true)
   dark = $state(true)
   constructor() { this.read(); addEventListener('storage', () => this.read()); light.onchange = () => this.read() }
   read() {
     const s = localStorage, yes = (k: string, first: boolean) => (s[k] == null ? first : s[k] === 'on')
-    this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true); this.clips = yes('clips', !(matchMedia('(prefers-reduced-motion:reduce)').matches || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData))
+    this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true); this.autoplay = yes('autoplay', false); this.clips = yes('clips', !(matchMedia('(prefers-reduced-motion:reduce)').matches || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData))
     this.dark = this.mode === 'auto' ? !light.matches : this.mode !== 'light'
     root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)

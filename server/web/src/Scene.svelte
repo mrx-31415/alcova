@@ -1,6 +1,6 @@
 <script lang="ts">
   import Rating from './Rating.svelte'
-  import { api, type Schemas } from './lib/api'
+  import { api, picture, type Schemas } from './lib/api'
   import { player, type Player } from './lib/player'
   import { play } from './lib/stream'
   import { day, lines, num, time, together } from './lib/format'
@@ -48,7 +48,7 @@
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
-    const f = x.file, p = player({ title: x.title, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back })
+    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back })
     const v = p.video
     box.append(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()
@@ -67,7 +67,11 @@
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
     if (x.missing) p.fail('The file is missing from disk.')
-    else { stop = play(v, x.id, p.fail, h => (v.dataset.how = h)); if (device.sfw) hush(v); p.start(); const t = Number(app.path[2]); if (t > 0) p.seek(t) }
+    else {
+      if (device.sfw) hush(v)
+      p.start(Number(app.path[2]), device.autoplay)
+      stop = play(v, x.id, p.fail, h => (v.dataset.how = h))
+    }
     return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); stop(); p.box.remove(); view = null; void saved } }
   }
   function hush(v: HTMLVideoElement) { if (!v.muted) { v.muted = true; v.dataset.hushed = '1' } }

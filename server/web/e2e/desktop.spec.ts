@@ -31,7 +31,8 @@ test('video no browser plays is converted, also after jumping', async ({ page, b
     await page.goto(`/#/scene/${id}`)
     const v = page.locator('.player video')
     await expect(v).toHaveAttribute('data-how', how)
-    await expect.poll(() => v.evaluate((v: HTMLVideoElement) => { v.muted = true; v.play().catch(() => {}); return v.currentTime }), { timeout: 20_000 }).toBeGreaterThan(0.5)
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(() => v.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 }).toBeGreaterThan(0.5)
     await v.evaluate((v: HTMLVideoElement) => { v.currentTime = 15 })
     await expect.poll(() => v.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 }).toBeGreaterThan(15.5)
   }
@@ -41,7 +42,9 @@ test('what was watched is remembered', async ({ page, browserName }) => {
   test.skip(browserName !== 'firefox', 'the Chromium that comes with the test tool has no H.264')
   await open(page); await page.goto('/#/scene/1')
   const v = page.locator('.player video')
-  await expect.poll(() => v.evaluate((v: HTMLVideoElement) => { v.muted = true; v.play().catch(() => {}); return v.currentTime }), { timeout: 15_000 }).toBeGreaterThan(3.5)
+  const play = page.getByRole('button', { name: 'Play', exact: true })
+  await play.click()
+  await expect.poll(() => v.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 }).toBeGreaterThan(3.5)
   await v.evaluate((v: HTMLVideoElement) => { v.currentTime = 14 }); await page.waitForTimeout(1500)
   await page.goBack()
   await expect.poll(async () => (await (await page.request.get('/api/v1/scenes/1')).json()).my).toMatchObject({ plays: 1 })
@@ -49,6 +52,7 @@ test('what was watched is remembered', async ({ page, browserName }) => {
   const on = page.getByRole('button', { name: /Go on from 0:1\d/ })
   await expect(on).toBeVisible()
   // A short look from the start doesn't lose the place.
+  await play.click()
   await expect.poll(() => v.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(1.5)
   await page.goto('/#/settings/look'); await page.waitForTimeout(500); await page.goto('/#/scene/1')
   await expect(on).toBeVisible()
