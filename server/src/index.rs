@@ -255,6 +255,13 @@ impl Data {
     }
 }
 
+fn operation<'a>(o: &'a Map<String, Value>, default: &'a str) -> Result<&'a str> {
+    match o.get("op") {
+        Some(op) => op.as_str().ok_or_else(|| anyhow!("a condition's \"op\" must be text")),
+        None => Ok(default),
+    }
+}
+
 /// One question: the data, the person asking, and the database for the few things that aren't in memory.
 struct Ask<'a> { d: &'a Data, c: &'a Connection, who: &'a Viewer }
 impl Ask<'_> {
@@ -319,7 +326,7 @@ impl Ask<'_> {
         let (d, n) = (self.d, self.n());
         if let Some(k) = o.keys().find(|k| !["field", "op", "value", "children"].contains(&k.as_str())) { bail!("unknown key {k:?} in a condition"); }
         let field = o.get("field").and_then(Value::as_str).ok_or_else(|| anyhow!("a condition needs a \"field\""))?;
-        let op = o.get("op").and_then(Value::as_str).unwrap_or("eq");
+        let op = operation(o, "eq")?;
         let value = o.get("value").unwrap_or(&Value::Null);
         let children = o.get("children").and_then(Value::as_bool).unwrap_or(false);
         let ids = || -> Result<Vec<i64>> {
@@ -347,6 +354,7 @@ impl Ask<'_> {
             "services" => {
                 ensure!(op == "any", "services supports \"any\" and \"is_null\", not {op:?}");
                 let a = value.as_array().ok_or_else(|| anyhow!("services needs a list"))?;
+                ensure!(a.iter().all(Value::is_string), "services needs a list of addresses");
                 return Ok(self.from_sets(a.iter().filter_map(|s| d.services.get(s.as_str()?))));
             }
             "details" => {
@@ -372,7 +380,7 @@ impl Ask<'_> {
         let number = |v: &Value| match v {
             Value::Bool(b) => Ok(*b as i64 as f64),
             Value::Number(x) => Ok(x.as_f64().unwrap()),
-            Value::String(s) if field == "date" => Ok(day(s)),
+            Value::String(s) if field == "date" && s.chars().take(10).any(|c| c.is_ascii_digit()) => Ok(day(s)),
             _ => Err(anyhow!("{field} can't be compared with {v}")),
         };
         // Comparisons with NaN are false, so a scene without a value never fits.
@@ -428,9 +436,11 @@ impl Ask<'_> {
             return Ok(out);
         }
         let field = o.get("field").and_then(Value::as_str).unwrap_or("");
+        if field != "tags" && !field.starts_with("moment.") { return Ok(self.moments_of(&self.eval(v, depth)?)); }
+        if let Some(k) = o.keys().find(|k| !["field", "op", "value", "children"].contains(&k.as_str())) { bail!("unknown key {k:?} in a condition"); }
         // The moment's own: where it is in the scene, how long it lasts, its title.
         if let Some(own) = field.strip_prefix("moment.") {
-            let op = o.get("op").and_then(Value::as_str).unwrap_or("eq");
+            let op = operation(o, "eq")?;
             let value = o.get("value").unwrap_or(&Value::Null);
             if own == "title" {
                 return match op {
@@ -451,8 +461,7 @@ impl Ask<'_> {
             let x = num(value)?;
             return Ok(match op { "eq" => test(&|v| v == x), "gt" => test(&|v| v > x), "gte" => test(&|v| v >= x), "lt" => test(&|v| v < x), "lte" => test(&|v| v <= x), op => bail!("{field} supports eq, gt, gte, lt, lte, between and is_null, not {op:?}") });
         }
-        if field != "tags" { return Ok(self.moments_of(&self.eval(v, depth)?)); }
-        match o.get("op").and_then(Value::as_str).unwrap_or("any") {
+        match operation(o, "any")? {
             "is_null" => Ok(Bits::filter(m.len(), |i| m[i].tags.is_empty())),
             "any" => {
                 let ids = o.get("value").and_then(Value::as_array).ok_or_else(|| anyhow!("tags needs a list of ids"))?.iter().map(|v| v.as_i64().ok_or_else(|| anyhow!("tags needs ids, not {v}"))).collect::<Result<Vec<_>>>()?;

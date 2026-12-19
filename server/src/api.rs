@@ -462,7 +462,10 @@ async fn count_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Jso
 #[utoipa::path(get, path = "/scenes/{id}", tag = "Scenes", params(("id" = i64, Path)), responses((status = 200, body = Scene)))]
 async fn scene(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Scene>> { blocking(move || found(scenes::one(&a, &who, id)?)).await.map(Json) }
 
-/// What scenes can be filtered and sorted by
+/// Scene fields and their supported filter operations
+///
+/// Moments use the same fields, with `tags` referring to the moment's tags. The moments endpoints
+/// also accept `moment.seconds`, `moment.length`, `moment.created_at` and `moment.title`.
 #[utoipa::path(get, path = "/fields", tag = "Scenes", responses((status = 200, body = Vec<Field>)))]
 async fn fields(_: Who) -> Json<Vec<Field>> { Json(scenes::fields()) }
 

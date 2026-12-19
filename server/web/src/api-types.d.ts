@@ -67,7 +67,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What scenes can be filtered and sorted by */
+        /**
+         * Scene fields and their supported filter operations
+         * @description Moments use the same fields, with `tags` referring to the moment's tags. The moments endpoints
+         *     also accept `moment.seconds`, `moment.length`, `moment.created_at` and `moment.title`.
+         */
         get: operations["fields"];
         put?: never;
         post?: never;
@@ -1708,7 +1712,7 @@ export interface components {
         };
         Field: {
             field: string;
-            /** @description `number`, `date`, `text`, `yesno`, or what the ids are of */
+            /** @description Operand kind: `number`, `date`, `time`, `text`, `text list`, `yesno`, `picture`, or what the ids are of */
             kind: string;
             label: string;
             ops: string[];

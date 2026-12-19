@@ -141,7 +141,8 @@
         "tags": [
           "Scenes"
         ],
-        "summary": "What scenes can be filtered and sorted by",
+        "summary": "Scene fields and their supported filter operations",
+        "description": "Moments use the same fields, with `tags` referring to the moment's tags. The moments endpoints\nalso accept `moment.seconds`, `moment.length`, `moment.created_at` and `moment.title`.",
         "operationId": "fields",
         "responses": {
           "200": {
@@ -4999,7 +5000,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`number`, `date`, `text`, `yesno`, or what the ids are of"
+            "description": "Operand kind: `number`, `date`, `time`, `text`, `text list`, `yesno`, `picture`, or what the ids are of"
           },
           "label": {
             "type": "string"

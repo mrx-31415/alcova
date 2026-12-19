@@ -68,7 +68,7 @@ pub struct Service { /** Its address */ pub service: String, pub id: String, #[s
 #[derive(Serialize, ToSchema)]
 pub struct File { pub path: String, pub size: i64, pub width: Option<i64>, pub height: Option<i64>, pub video_codec: Option<String>, pub audio_codec: Option<String>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64> }
 #[derive(Serialize, ToSchema)]
-pub struct Field { pub field: &'static str, pub label: &'static str, /** `number`, `date`, `text`, `yesno`, or what the ids are of */ pub kind: &'static str, pub ops: Vec<&'static str>, pub sortable: bool }
+pub struct Field { pub field: &'static str, pub label: &'static str, /** Operand kind: `number`, `date`, `time`, `text`, `text list`, `yesno`, `picture`, or what the ids are of */ pub kind: &'static str, pub ops: Vec<&'static str>, pub sortable: bool }
 
 pub fn fields() -> Vec<Field> {
     [("title", "Title", "text", true), ("date", "Release date", "date", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
@@ -76,6 +76,8 @@ pub fn fields() -> Vec<Field> {
      ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
+            _ if field == "details" => vec!["contains", "is_null"],
+            _ if field == "path" => vec!["contains", "eq"],
             "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "text list" => vec!["any", "is_null"],
             _ if field == "age_at_scene" => vec!["eq", "gt", "gte", "lt", "lte", "between"], _ => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null"],
         } }).collect()

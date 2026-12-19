@@ -62,8 +62,19 @@ A query is a tree, and also what a saved filter stores:
 - The interface makes sets joined by "or", each with everything in it required: `{"any": [{"all": […]}, {"all": […]}]}`.
   Any other tree is allowed here, also ones the interface can't show.
 - On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
-- `GET /fields` lists every field with its kind, its operations and a label, so a client can build its filter
-  screen from it. Fields that plugins add will appear there too.
+- `GET /fields` lists scene fields, their operand kinds, supported operations and whether they can be
+  sorted. Moments accept the same fields and use their own tags for `tags`. The table below lists the
+  additional moment fields. Performers have a separate query interface.
+- For `contains` and text `eq`, send a string. `details` supports `contains` and `is_null`.
+  `path` supports `contains` and `eq` on the path relative to the library root. Use `file.is_null`
+  (field `file`, operation `is_null`) to find missing or unattached files.
+- For `any`, send a list of integer database IDs for `id`, `tags`, `performers` and `studio`,
+  or a list of service addresses for `services`. Tag and studio conditions can include descendants
+  with `"children": true`. `is_null` takes no operand.
+- For comparisons, send JSON numbers for `number` and Unix seconds for `time`. For `date`, send a
+  string such as `"2024-05-01"` or `"2024"`, or its numeric form `20240501` or `20240000`.
+  Missing month and day parts compare as zero. For `yesno`, send `true` or `false` (equivalent
+  to `1` or `0`). `between` takes two inclusive bounds as an array.
 - A page says `total` and the library's `revision`. If that changes while scrolling, reload what is visible.
 
 ## Personal
@@ -104,7 +115,7 @@ Built. For whoever may edit; services for administrators only.
 | `POST /moments/query`, `POST /moments/facets` | Moments, filtered like scenes: `tags` means the moment's own, everything else the scene it is in. Sorted newest first, by the scene's date or title, by name or shuffled |
 | `GET /moments/{id}/picture`, `GET /moments/{id}/clip` | A moment's picture and a few silent seconds: Alcova's own, or for whole seconds Stash's in `generated/markers`. The missing ones are made with the scene's pictures, clips only when previews are made |
 | `GET /moments/{id}`, `POST /moments`, `PUT /moments/{id}`, `DELETE /moments/{id}` | One moment, as shown and as saved. Adding and changing send it whole: start, optional end, title, tags with the main one first. Its picture and clip are made again where it now is. Removing answers with what it was, which `POST /moments` puts back |
-| Moment filters | Beside the scene's fields, `moment.seconds` (where it starts), `moment.length` (end minus start; none without an end), `moment.created_at` and `moment.title` (`contains`, `is_null`) |
+| Moment filters | `moment.seconds` (start in seconds), `moment.length` (end minus start in seconds, absent without an end) and `moment.created_at` (Unix seconds) take numeric comparisons or `is_null`. `moment.title` takes `contains` or `is_null`. |
 | `POST /performers/{id}/look-up` | Asks each database with a key about a performer: by the entry they are linked to, by their name, or by other words or a link to their page. Each answer is a match, whose photo `/matches/{id}/picture` loads; saving with `match` ties them to it and can take its photo (`photo_from_match`) |
 | `PATCH /performers/{id}`, `PUT /performers/{id}/picture` | Change a performer by hand (only what is sent), or give them a new photo sent as the picture itself. Each is a run that `/runs/{id}/undo` puts back |
 | `GET /runs`, `GET /runs/{id}` | Recent runs, and what one did scene by scene: changed (each field before and after, and where it came from), suggestions, nothing found, undone. Undo one scene with `/runs/{id}/undo` |

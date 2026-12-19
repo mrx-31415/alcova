@@ -350,6 +350,142 @@ fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
 }
 
 #[tokio::test]
+async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    a.db.write(|c| Ok(c.execute_batch("
+        UPDATE scenes SET title='Paper kite', details='A paper kite', date='2020', updated_at=12, organized=1 WHERE id IN (2,5);
+        UPDATE scenes SET cover=NULL WHERE id=2;
+        UPDATE files SET height=720, duration=12, missing_since=1 WHERE id IN (2,5);
+        DELETE FROM scene_performers;
+        INSERT INTO scene_performers VALUES(2,1),(5,1);
+        INSERT OR IGNORE INTO scene_tags VALUES(2,7),(5,7);
+        INSERT OR REPLACE INTO ratings VALUES(2,'scene',2,50),(2,'scene',5,50);
+        INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
+        INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
+        INSERT INTO external_ids(kind,item,service,id) VALUES('scene',2,'https://one.example','x'),('scene',5,'https://one.example','y');
+        INSERT INTO markers(id,scene_id,seconds,end_seconds,title,tag_id,created_at)
+        VALUES(900,2,12,24,'Kite flies',7,12),(901,5,12,24,'Kite flies',7,12),(902,2,5,NULL,NULL,NULL,8);
+    ")?)).unwrap();
+    a.names_changed().unwrap();
+    let two = Client::signed_in(&a, "Two").await;
+    let catalog = two.ask("GET", "/fields", None).await;
+    assert_eq!(catalog.status, StatusCode::OK);
+    let catalog = catalog.json();
+    let mut fields = catalog.as_array().unwrap().clone();
+    for (field, ops) in [("details", json!(["contains", "is_null"])), ("path", json!(["contains", "eq"]))] {
+        assert_eq!(fields.iter().find(|f| f["field"] == field).unwrap()["ops"], ops);
+    }
+    for field in ["moment.seconds", "moment.length", "moment.created_at"] {
+        fields.push(json!({"field": field, "ops": ["eq", "gt", "gte", "lt", "lte", "between", "is_null"]}));
+    }
+    fields.push(json!({"field": "moment.title", "ops": ["contains", "is_null"]}));
+
+    for spec in fields {
+        let field = spec["field"].as_str().unwrap();
+        for moments in [false, true] {
+            if field.starts_with("moment.") && !moments { continue; }
+            let path = if moments { "/moments/query" } else { "/scenes/query" };
+            let (expr, value) = match field {
+                "title" => ("s.title", json!("PAPER KITE")),
+                "details" => ("s.details", json!("PAPER")),
+                "path" => ("iif(d.path='', '', d.path||'/')||f.name", json!("2X.MP4")),
+                "cover" => ("s.cover", Value::Null),
+                "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
+                "date" => ("CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)", json!("2020")),
+                "organized" => ("s.organized", json!(true)),
+                "created_at" => ("s.created_at", json!(12)),
+                "updated_at" => ("s.updated_at", json!(12)),
+                "duration" => ("f.duration", json!(12)),
+                "height" => ("f.height", json!(720)),
+                "size" => ("f.size", json!(2)),
+                "moments" => ("(SELECT count(*) FROM markers WHERE scene_id=s.id)", json!(2)),
+                "id" => ("s.id", json!([2,5])),
+                "tags" if moments => ("m.tag_id", json!([7])),
+                "tags" => ("(SELECT tag_id FROM scene_tags WHERE scene_id=s.id ORDER BY tag_id=7 DESC LIMIT 1)", json!([7])),
+                "performers" => ("(SELECT performer_id FROM scene_performers WHERE scene_id=s.id)", json!([1])),
+                "studio" => ("s.studio_id", json!([1,11])),
+                "services" => ("(SELECT service FROM external_ids WHERE kind='scene' AND item=s.id)", json!(["https://one.example"])),
+                "age_at_scene" => ("(SELECT CAST(substr(s.date,1,4) AS INT)-1981-1 FROM scene_performers WHERE scene_id=s.id)", json!(38)),
+                "my.rating" => ("(SELECT rating FROM ratings WHERE person_id=2 AND kind='scene' AND item=s.id)", json!(50)),
+                "my.favorite" => ("EXISTS(SELECT 1 FROM favorites WHERE person_id=2 AND kind='scene' AND item=s.id)", json!(true)),
+                "my.plays" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(1)),
+                "my.last_played" => ("(SELECT max(at) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(12)),
+                "my.o" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='o')", json!(1)),
+                "my.resume" => ("(SELECT resume_at FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(20)),
+                "moment.seconds" => ("m.seconds", json!(12)),
+                "moment.length" => ("m.end_seconds-m.seconds", json!(12)),
+                "moment.created_at" => ("m.created_at", json!(12)),
+                "moment.title" => ("nullif(m.title,'')", json!("KITE")),
+                _ => panic!("missing SQL case for {field}"),
+            };
+            for op in spec["ops"].as_array().unwrap().iter().map(|op| op.as_str().unwrap()) {
+                let v = if op == "between" { json!([value, value]) } else { value.clone() };
+                let filter = json!({"field": field, "op": op, "value": v});
+                let text = spec["kind"] == "text" || field == "moment.title";
+                let scalar = match field {
+                    "date" => json!(20200000),
+                    "organized" | "my.favorite" => json!(1),
+                    _ => value.clone(),
+                };
+                let cmp = match op {
+                    "any" => "v IN (SELECT value FROM json_each(?1))",
+                    "contains" => "instr(lower(v),lower(json_extract(?1,'$')))>0",
+                    "eq" if text => "lower(v)=lower(json_extract(?1,'$'))",
+                    "eq" => "v=json_extract(?1,'$')",
+                    "gt" => "v>json_extract(?1,'$')",
+                    "gte" => "v>=json_extract(?1,'$')",
+                    "lt" => "v<json_extract(?1,'$')",
+                    "lte" => "v<=json_extract(?1,'$')",
+                    "between" => "v BETWEEN json_extract(?1,'$') AND json_extract(?1,'$')",
+                    "is_null" => "v IS NULL AND ?1 IS NOT NULL",
+                    _ => panic!("missing SQL operation for {filter}"),
+                };
+                let (join, id) = if moments { ("JOIN markers m ON m.scene_id=s.id", "m.id") } else { ("", "s.id") };
+                let want = a.db.read(|c| {
+                    let mut q = c.prepare(&format!("SELECT id FROM (
+                        SELECT {id} AS id,{expr} AS v FROM scenes s {join} JOIN files f ON f.id=s.file_id
+                        JOIN folders d ON d.id=f.folder_id WHERE d.root_id=1
+                    ) WHERE {cmp} ORDER BY id"))?;
+                    Ok(q.query_map([scalar.to_string()], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+                }).unwrap();
+                let answer = two.ask("POST", path, Some(json!({"filter": filter}))).await;
+                let page = answer.json();
+                assert_eq!(answer.status, StatusCode::OK, "{path} {filter}: {page}");
+                let mut got: Vec<_> = page["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect();
+                got.sort();
+                assert_eq!(got, want, "{path} {filter}");
+                assert_eq!(page["total"], json!(want.len()), "{path} {filter}");
+                if op != "is_null" {
+                    let bad = json!({"field": field, "op": op, "value": {}});
+                    assert_eq!(two.ask("POST", path, Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{path} {bad}");
+                }
+            }
+            for op in [json!("unknown"), json!(42)] {
+                let bad = json!({"field": field, "op": op, "value": value});
+                assert_eq!(two.ask("POST", path, Some(json!({"filter": {"not": bad}}))).await.status, StatusCode::BAD_REQUEST, "{path} {bad}");
+            }
+        }
+    }
+    for bad in [
+        json!({"field": "details", "op": "eq", "value": "A paper kite"}),
+        json!({"field": "path", "op": "is_null"}),
+        json!({"field": "services", "op": "any", "value": ["https://one.example", 1]}),
+        json!({"field": "date", "op": "eq", "value": "unknown"}),
+    ] {
+        for path in ["/scenes/query", "/moments/query"] {
+            assert_eq!(two.ask("POST", path, Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{path} {bad}");
+        }
+    }
+    for bad in [
+        json!({"field": "tags", "op": "any", "value": [7], "child": true}),
+        json!({"field": "moment.title", "op": "contains", "value": "kite", "unknown": true}),
+    ] {
+        assert_eq!(two.ask("POST", "/moments/query", Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
+#[tokio::test]
 async fn every_endpoint_is_in_this_list() {
     let d: Value = serde_json::from_str(&serve::description()).unwrap();
     let mut have: Vec<String> = d["paths"].as_object().unwrap().iter().flat_map(|(p, o)| o.as_object().unwrap().keys().map(move |m| format!("{m} {}", p.strip_prefix("/api/v1").unwrap()))).collect();
