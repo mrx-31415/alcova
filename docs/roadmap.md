@@ -8,9 +8,10 @@ Proposed against main at `75f87dd`, 19 December 2026. This is a sequence of outc
 
 Make a local library easy to browse, play and repair before taking responsibility for another application's data.
 Someone moving from Stash should be able to verify what came across, recover from mistakes and keep using Stash
-while evaluating Alcova. Alcova should also work as a companion to a Stash someone keeps, sending changes such as
-a tag cleanup back ([H7](https://github.com/mrx-31415/alcova/issues/23)). Keep import read-only until H7 settles ownership,
-conflicts and recovery.
+while evaluating Alcova. The way in is a connection: connect to Stash for a complete first copy ([H8](https://github.com/mrx-31415/alcova/issues/86)),
+keep the two in sync while both are in use ([H9](https://github.com/mrx-31415/alcova/issues/87)), send changes made in Alcova back ([H7](https://github.com/mrx-31415/alcova/issues/23)), and move
+for good when ready ([H10](https://github.com/mrx-31415/alcova/issues/88)). Sending back starts off and begins with a dry run. When both sides changed the
+same field, nothing is overwritten: the person chooses. Nothing writes to Stash until H7 is settled.
 
 | Order | What a user should be able to do | Evidence to advance |
 |---|---|---|
@@ -55,7 +56,7 @@ technical prerequisites. An empty dependency list alone does not promote later w
 
 | If the question is… | Start here | Defer until there is evidence |
 |---|---|---|
-| Can Alcova replace Stash? | H1 restore, H2 fidelity, H3 setup | H7 write-back cannot compensate for a lossy import. |
+| Can Alcova replace Stash? | H1 restore, H2 fidelity, H8 complete copy, H3 setup | H7 sending back waits for H9 sync; neither can make up for an incomplete copy. |
 | Why does browsing feel slow? | P1 timings, P3 Back navigation | P2 prefetch may compete with the stream a user actually wants. |
 | What should all filters share? | F inventory, F1 contract, F2 editor, G5 common controls | Identical field lists would conflate people, scenes and moments. |
 | What belongs in core? | Keep access, playback, review, undo and rendering in core. Trial replaceable ranking in X4 and heavy detection in X5. | X6 is parked until plugins ship. Appreciation (U5) and watched parts (U6) exist to feed recommendations, but stay opt-in and never required. |
@@ -69,7 +70,8 @@ technical prerequisites. An empty dependency list alone does not promote later w
   `Run.svelte` sends uncertain results to individual scenes. Test the handoff from bulk runs before adding another inbox.
 - `Work.svelte` already refreshes on work events. Aim for useful progress where totals are known and honest states elsewhere.
 - Main has saved filters and a Stash migration. The draft [Stash import wizard](https://github.com/mrx-31415/alcova/pull/77) includes
-  folder mapping, import counts and progress. Recheck after it lands. Do not start a parallel importer.
+  folder mapping, import counts and progress, but copies far less than the migration and runs in one request.
+  H8 turns it into the connection's first copy, sharing the migration's mapping. Do not start a parallel importer.
 - The CI workflow already runs `scripts/check.sh` before automatic merge. The server line floor is 97%.
   The web configuration requires 100% of each of filter, format, arrows and TOML, as the root instructions say (D). Neither coverage nor a green automatic merge prevents manual bypass.
 - Releases already publish an image to GHCR. Docker Hub is a distribution choice. A version notice can work in a
@@ -177,11 +179,14 @@ path and codec slices. They share the advanced editor. Avoid parallel edits to t
 |---|---|---|---|---|---|---|---|
 | [H1](https://github.com/mrx-31415/alcova/issues/17) | Rehearse a complete restore | Document | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [H2](https://github.com/mrx-31415/alcova/issues/18) | Audit Stash migration fidelity | Document | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
-| [H3](https://github.com/mrx-31415/alcova/issues/19) | Guide first setup through to a usable library | Gated | [H1](https://github.com/mrx-31415/alcova/issues/17), [H2](https://github.com/mrx-31415/alcova/issues/18) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [H3](https://github.com/mrx-31415/alcova/issues/19) | Guide first setup through to a usable library | Gated | [H8](https://github.com/mrx-31415/alcova/issues/86) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [H4](https://github.com/mrx-31415/alcova/issues/20) | Write the first user guide | Document | [E](https://github.com/mrx-31415/alcova/issues/5) | `gpt-6.2-sol` | low | Sonnet 5.5 | medium |
 | [H5](https://github.com/mrx-31415/alcova/issues/21) | Define an opt-in version notice | Experiment | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [H6](https://github.com/mrx-31415/alcova/issues/22) | Plan a Docker Hub mirror of release images | Experiment | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
-| [H7](https://github.com/mrx-31415/alcova/issues/23) | Evaluate safe Stash write-back | Decision | [H2](https://github.com/mrx-31415/alcova/issues/18) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [H7](https://github.com/mrx-31415/alcova/issues/23) | Send changes back to a connected Stash safely | Decision | [H9](https://github.com/mrx-31415/alcova/issues/87) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [H8](https://github.com/mrx-31415/alcova/issues/86) | Connect to Stash with a complete first copy | Build | — | `gpt-6.2-sol` | high | Sonnet 5.5 | high |
+| [H9](https://github.com/mrx-31415/alcova/issues/87) | Keep Alcova in sync with a connected Stash | Build | [H8](https://github.com/mrx-31415/alcova/issues/86) | `gpt-6.2-sol` | high | Sonnet 5.5 | high |
+| [H10](https://github.com/mrx-31415/alcova/issues/88) | Move for good from Stash | Build | [H8](https://github.com/mrx-31415/alcova/issues/86) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 
 ## Speed and layout
 
@@ -229,7 +234,7 @@ native confinement still need design review before any installation feature can 
 ## Decisions reserved for the maintainer
 
 - Choose an enforceable merge policy or accept documented manual checks while the repository plan limits rules.
-- Settle the active Stash wizard branch before H3. Confirm a Docker Hub namespace and audience before mirroring.
-- Decide on writes to Stash (H7) and on keeping watched parts (U6) separately.
+- Confirm a Docker Hub namespace and audience before mirroring.
+- Approve H7's dry-run report before anything writes to Stash. Decide on keeping watched parts (U6) separately.
 - Select a plugin trust model before distribution. Decide on native client ownership after the device trials.
 - Use the F inventory to prioritize remaining metadata, operator and entity gaps. Record unsupported cases explicitly.
