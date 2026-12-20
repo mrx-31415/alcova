@@ -15,6 +15,7 @@
   import Changes from './Changes.svelte'
   import { chosen, parts } from './lib/filter'
   import { app, device } from './lib/state.svelte'
+  import { forget, listen as warmLinks } from './lib/pages'
   import Door from './Door.svelte'
   import Find from './Find.svelte'
   import Icon from './Icon.svelte'
@@ -25,6 +26,10 @@
   import Scenes from './Scenes.svelte'
   import ReviewTour from './ReviewTour.svelte'
   import Settings from './Settings.svelte'
+  // A page starts loading when its link is pressed, a few hundred milliseconds before it opens.
+  warmLinks()
+  // When the library changes, by a scan or someone else, pages are asked again.
+  $effect(() => { void app.revision; forget() })
   const root = document.documentElement
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.

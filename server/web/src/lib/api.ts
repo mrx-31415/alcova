@@ -5,7 +5,7 @@ export class Problem extends Error {
   constructor(public status: number, public code: string, message: string, public field: string | null) { super(message) }
 }
 /** Called when the server no longer knows who this is. */
-export const on = { stranger: () => {} }
+export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {} }
 async function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let r: Response
   // A file goes as it is, such as a photo; anything else as JSON.
@@ -13,7 +13,8 @@ async function ask<T>(method: string, path: string, body?: unknown, keepalive = 
   try { r = await fetch('/api/v1' + path, { method, keepalive, headers: body === undefined ? {} : { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) }) }
   catch { throw new Problem(0, 'offline', "The server can't be reached", null) }
   const text = await r.text(), data = text ? (() => { try { return JSON.parse(text) } catch { return null } })() : null
-  if (r.ok) return data as T
+  // Questions with a body, such as a search, change nothing.
+  if (r.ok) { if (method !== 'GET' && !/\/(query|facets)$/.test(path)) on.changed(); return data as T }
   const e = data?.error
   if (e?.code === 'sign_in') on.stranger()
   throw new Problem(r.status, e?.code ?? 'unknown', e?.message ?? `${r.status} ${r.statusText}`, e?.field ?? null)

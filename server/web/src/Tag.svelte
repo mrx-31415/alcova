@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
+  import { ask, known, scenesOf } from './lib/pages'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import { load, store } from './lib/tags.svelte'
@@ -12,9 +13,9 @@
   let { id }: { id: number } = $props()
   let t = $state<Schemas['Tag'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), below = $state(true), editing = $state(false), end = $state<HTMLElement>(), busy = false
   const query = () => ({ filter: { field: 'tags', op: 'any', value: [id], children: below }, sort: 'date', desc: true })
-  async function read() { try { t = await api.get<Schemas['Tag']>('/tags/' + id); wrong = '' } catch (e) { wrong = (e as Error).message } }
+  async function read() { t ??= known<Schemas['Tag']>('/tags/' + id) ?? null; try { t = await ask<Schemas['Tag']>('/tags/' + id); wrong = '' } catch (e) { wrong = (e as Error).message } }
   $effect(() => { void id; untrack(() => { read(); load().catch(() => {}) }) })
-  $effect(() => { void below; const me = id; api.post<Schemas['Page']>('/scenes/query', { ...query(), limit: 60 }).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
+  $effect(() => { const me = id, q = scenesOf('tags', me, below), had = known<Schemas['Page']>('/scenes/query', q); if (had && !untrack(() => scenes.length)) { scenes = had.items; total = had.total } ask<Schemas['Page']>('/scenes/query', q).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
   async function more() {
     if (busy || scenes.length >= total) return
     busy = true

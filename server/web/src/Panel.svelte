@@ -12,15 +12,21 @@
   type Counts = Schemas['Facets']
   let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([])
   const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length)), many = $derived(view.sets.length > 1)
-  let turn = 0
+  let turn = 0, counted = ''
   // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
   $effect(() => {
-    void app.revision; void app.page
+    const page = app.page, revision = app.revision
     const ask = (skip?: 'tags' | 'performers' | 'studio') => JSON.stringify({ filter: node(set, skip), q: view.q, limit: 5000 })
-    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }, me = ++turn
+    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }
+    // Counting is the heaviest question: only while the counts can be seen, and only again when something changed.
+    if (page !== 'scenes' && page !== 'moments') return
+    const key = JSON.stringify([page, revision, want])
+    if (key === counted) return
+    counted = key
+    const me = ++turn
     const made = new Map<string, Promise<Counts>>()
     const get = (q: string) => made.get(q) ?? made.set(q, api.post<Counts>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', JSON.parse(q))).get(q)!
-    Promise.all([get(want.tags), get(want.performers), get(want.studio)]).then(([t, p, s]) => { if (me === turn) { tags = t.tags; performers = p.performers; studios = s.studios } }).catch(() => {})
+    Promise.all([get(want.tags), get(want.performers), get(want.studio)]).then(([t, p, s]) => { if (me === turn) { tags = t.tags; performers = p.performers; studios = s.studios } }).catch(() => { if (me === turn) counted = '' })
   })
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
 </script>

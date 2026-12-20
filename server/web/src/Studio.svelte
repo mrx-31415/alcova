@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
+  import { ask, known, scenesOf } from './lib/pages'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
@@ -16,7 +17,9 @@
   const query = () => ({ filter: of(id, below), sort: 'date', desc: true })
   async function read() {
     try {
-      const me = id, got = await api.get<Schemas['Studio']>('/studios/' + id)
+      const me = id
+      s ??= known<Schemas['Studio']>('/studios/' + id) ?? null
+      const got = await ask<Schemas['Studio']>('/studios/' + id)
       if (me !== id) return
       s = got; wrong = ''
       const f = await api.post<Schemas['Facets']>('/scenes/facets', { filter: of(id), limit: 6 })
@@ -25,7 +28,7 @@
     } catch (e) { wrong = (e as Error).message }
   }
   $effect(() => { void id; untrack(read) })
-  $effect(() => { void below; const me = id; api.post<Schemas['Page']>('/scenes/query', { ...query(), limit: 60 }).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
+  $effect(() => { const me = id, q = scenesOf('studio', me, below), had = known<Schemas['Page']>('/scenes/query', q); if (had && !untrack(() => scenes.length)) { scenes = had.items; total = had.total } ask<Schemas['Page']>('/scenes/query', q).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
   async function more() {
     if (busy || scenes.length >= total) return
     busy = true

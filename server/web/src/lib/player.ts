@@ -4,7 +4,7 @@ import { el, icon } from './dom'
 import { time } from './format'
 type Mark = { seconds: number; title: string }
 type Sheet = { url: string; w: number; h: number } | null
-export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; /** Moments changed */ marks(l: Mark[]): void; onmoment(f: (i: number) => void): void; fail(why: string): void; start(at: number, autoplay: boolean): void; close(): void }
+export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; /** The sheet of small pictures, when it is here */ sprite(s: Sheet): void; /** Moments changed */ marks(l: Mark[]): void; onmoment(f: (i: number) => void): void; fail(why: string): void; start(at: number, autoplay: boolean): void; close(): void }
 export function player({title,poster,duration,ratio,markers,sprite,back}: { title: string; poster: string | null; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void }): Player {
   const video=el('video',{playsinline:true,preload:'auto',poster,'aria-label':title}),btn=(n,label,f,cls)=>el('button',{class:cls||null,'aria-label':label,title:label,onclick:e=>{e.stopPropagation();f();wake()}},icon(n))
   let initialPosition = 0, playOnMetadata = false
@@ -27,7 +27,8 @@ export function player({title,poster,duration,ratio,markers,sprite,back}: { titl
   tip.append(shot,word);const wait=el('span',{class:'wait',hidden:true}),msg=el('p',{class:'oops',hidden:true}),jump=el('span',{class:'jump',hidden:true})
   const bar=el('div',{class:'ctl'},el('div',{class:'track'},tip,line),el('div',{class:'btns'},pp,btn('less','Back 10 seconds',()=>skip(-10)),btn('more','Forward 10 seconds',()=>skip(10)),el('span',{class:'time'},now,' / '+time(duration)),el('span',{class:'gap'}),mute,vol,btn('full','Full screen (f)',full)))
   const box=el('div',{class:'player show'},video,el('div',{class:'shade'}),btn('back','Back',back,'pback'),btn(document.documentElement.hasAttribute('data-sfw')?'hide':'show','SFW mode (Alt S)',()=>dispatchEvent(new Event('sfw')),'psfw sfwb'),wait,jump,big,msg,bar);box.style.setProperty('--ratio',Math.max(.56,Math.min(ratio,2.4)))
-  if(sprite){const k=176/sprite.w;shot.style.cssText=`width:176px;height:${sprite.h*k}px;background-image:url(${sprite.url});background-size:${900}% ${900}%`}else shot.hidden=true
+  // The sheet of small pictures can come after the player: the page doesn't wait for it.
+  const useSprite=(x:Sheet)=>{sprite=x;if(x){const k=176/x.w;shot.style.cssText=`width:176px;height:${x.h*k}px;background-image:url(${x.url});background-size:${900}% ${900}%`;shot.hidden=false}else shot.hidden=true};useSprite(sprite)
   const name=t=>{let r='';for(const m of markers)if(m.seconds<=t+.5)r=m.title;return r}
   let drag=null,idle=0,moment=-2,tell=()=>{},gone=false
   const paint=()=>{const d=len(),t=drag??video.currentTime;if(!d)return;done.style.width=knob.style.left=100*t/d+'%';now.textContent=time(t);line.setAttribute('aria-valuenow',Math.round(t));line.setAttribute('aria-valuetext',time(t));let e=0;for(let i=0;i<video.buffered.length;i++)if(video.buffered.start(i)<=video.currentTime+.5)e=Math.max(e,video.buffered.end(i));have.style.width=100*Math.min(1,e/d)+'%'
@@ -50,6 +51,6 @@ export function player({title,poster,duration,ratio,markers,sprite,back}: { titl
   const step=d=>{const t=video.currentTime,m=d>0?markers.find(m=>m.seconds>t+1):markers.filter(m=>m.seconds<t-3).at(-1);if(m)seek(m.seconds)}
   const keys=e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;const onButton=e.target.closest('button,a'),k={' ':toggle,k:toggle,ArrowLeft:()=>skip(-10),ArrowRight:()=>skip(10),j:()=>skip(-10),l:()=>skip(10),f:full,m:()=>video.muted=!video.muted,n:()=>step(1),p:()=>step(-1)}[e.key];if(!k||e.key===' '&&onButton)return;e.preventDefault();k();wake()}
   addEventListener('keydown',keys);state();sound();paint()
-  return{box,video,seek,marks:l=>{ticks.forEach(t=>t.remove());markers.splice(0,markers.length,...l);ticks=markers.map(tick);(line.firstChild as HTMLElement).append(...ticks);moment=-2;paint()},onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
+  return{box,video,seek,sprite:useSprite,marks:l=>{ticks.forEach(t=>t.remove());markers.splice(0,markers.length,...l);ticks=markers.map(tick);(line.firstChild as HTMLElement).append(...ticks);moment=-2;paint()},onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
     start:(at,auto)=>{initialPosition=at;playOnMetadata=auto;video.addEventListener('loadedmetadata',metadata,{once:true})},close:()=>{gone=true;video.removeEventListener('loadedmetadata',metadata);clearTimeout(idle);clearTimeout(slow);clearTimeout(hide);removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
 }
