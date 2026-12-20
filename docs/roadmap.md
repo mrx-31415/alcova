@@ -8,8 +8,9 @@ Proposed against main at `75f87dd`, 19 December 2026. This is a sequence of outc
 
 Make a local library easy to browse, play and repair before taking responsibility for another application's data.
 Someone moving from Stash should be able to verify what came across, recover from mistakes and keep using Stash
-while evaluating Alcova. A two-way companion would add a second product promise. Keep import read-only pending
-a decision on ownership, conflicts and recovery.
+while evaluating Alcova. Alcova should also work as a companion to a Stash someone keeps, sending changes such as
+a tag cleanup back ([H7](https://github.com/mrx-31415/alcova/issues/23)). Keep import read-only until H7 settles ownership,
+conflicts and recovery.
 
 | Order | What a user should be able to do | Evidence to advance |
 |---|---|---|
@@ -38,6 +39,13 @@ Done on main as of 20 December 2026. The tables below keep the original plan, so
 | [H2](https://github.com/mrx-31415/alcova/issues/18) | [`cb7b99b`](https://github.com/mrx-31415/alcova/commit/cb7b99b) |
 | [U3](https://github.com/mrx-31415/alcova/issues/31) | [`b592670`](https://github.com/mrx-31415/alcova/commit/b592670) |
 
+## How the issues are written
+
+Each issue starts with what changes for the person using Alcova, when it is done, how to review it on the test
+address and what is out of scope. Technical pointers for the agent come last. Labels give the type, the status
+(`status: ready`, `waiting`, `in progress`, `parked`), the area and `next` for what to take first. Filtering is the
+current priority, starting with [F2](https://github.com/mrx-31415/alcova/issues/47).
+
 ## Where to start
 
 Start A and B for immediate playback and browsing improvements. Start F and F1 independently. The [filter plan](filtering.md) explains the diagnostic workflow.
@@ -50,7 +58,7 @@ technical prerequisites. An empty dependency list alone does not promote later w
 | Can Alcova replace Stash? | H1 restore, H2 fidelity, H3 setup | H7 write-back cannot compensate for a lossy import. |
 | Why does browsing feel slow? | P1 timings, P3 Back navigation | P2 prefetch may compete with the stream a user actually wants. |
 | What should all filters share? | F inventory, F1 contract, F2 editor, G5 common controls | Identical field lists would conflate people, scenes and moments. |
-| What belongs in core? | Keep access, playback, review, undo and rendering in core. Trial replaceable ranking in X4 and heavy detection in X5. | Keep X6 external services optional. Do not make private history a required plugin input. |
+| What belongs in core? | Keep access, playback, review, undo and rendering in core. Trial replaceable ranking in X4 and heavy detection in X5. | X6 is parked until plugins ship. Appreciation (U5) and watched parts (U6) exist to feed recommendations, but stay opt-in and never required. |
 | How can agents work consistently? | Use the root instructions, E for review and X2 for plugin-specific guidance. | Add local instructions only for a distinct build, test or permission boundary. |
 
 ## Findings that change the plan
@@ -195,7 +203,7 @@ path and codec slices. They share the advanced editor. Avoid parallel edits to t
 | [U4](https://github.com/mrx-31415/alcova/issues/32) | Add a quick moment from the player | Build | [A](https://github.com/mrx-31415/alcova/issues/1) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [U5](https://github.com/mrx-31415/alcova/issues/33) | Add a private appreciation action | Build | [H2](https://github.com/mrx-31415/alcova/issues/18) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [U6](https://github.com/mrx-31415/alcova/issues/34) | Evaluate private playback intervals | Decision | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
-| [U7](https://github.com/mrx-31415/alcova/issues/35) | Add a built-in theme preset | Build | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [U7](https://github.com/mrx-31415/alcova/issues/35) | Add ready-made themes | Build | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [U8](https://github.com/mrx-31415/alcova/issues/36) | Validate a custom theme format | Experiment | [U7](https://github.com/mrx-31415/alcova/issues/35) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 
 ## Plugins and clients
@@ -213,15 +221,15 @@ native confinement still need design review before any installation feature can 
 | [X3](https://github.com/mrx-31415/alcova/issues/39) | Design safe plugin discovery and updates | Experiment | [X1](https://github.com/mrx-31415/alcova/issues/37) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [X4](https://github.com/mrx-31415/alcova/issues/40) | Test Curator as a recommendation provider | Experiment | [X1](https://github.com/mrx-31415/alcova/issues/37) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [X5](https://github.com/mrx-31415/alcova/issues/41) | Test AutoSeek as a supervised worker | Experiment | [X1](https://github.com/mrx-31415/alcova/issues/37) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
-| [X6](https://github.com/mrx-31415/alcova/issues/42) | Scope an optional release discovery integration | Experiment | [X1](https://github.com/mrx-31415/alcova/issues/37) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [X6](https://github.com/mrx-31415/alcova/issues/42) | Scope an optional release discovery integration (parked) | Experiment | [X1](https://github.com/mrx-31415/alcova/issues/37) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [X7](https://github.com/mrx-31415/alcova/issues/43) | Revalidate point-and-click scraper authoring | Experiment | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
-| [X8](https://github.com/mrx-31415/alcova/issues/44) | Define the Android phone client | Experiment | [P1](https://github.com/mrx-31415/alcova/issues/24) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
-| [X9](https://github.com/mrx-31415/alcova/issues/45) | Define the Android TV client | Experiment | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [X8](https://github.com/mrx-31415/alcova/issues/44) | Start the Android phone app | Experiment | [P1](https://github.com/mrx-31415/alcova/issues/24) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [X9](https://github.com/mrx-31415/alcova/issues/45) | Start the Android TV app | Experiment | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 
 ## Decisions reserved for the maintainer
 
 - Choose an enforceable merge policy or accept documented manual checks while the repository plan limits rules.
 - Settle the active Stash wizard branch before H3. Confirm a Docker Hub namespace and audience before mirroring.
-- Decide on external writes to Stash and retention of precise viewing history separately.
+- Decide on writes to Stash (H7) and on keeping watched parts (U6) separately.
 - Select a plugin trust model before distribution. Decide on native client ownership after the device trials.
 - Use the F inventory to prioritize remaining metadata, operator and entity gaps. Record unsupported cases explicitly.
