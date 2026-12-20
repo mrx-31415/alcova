@@ -172,6 +172,21 @@ test('studios are listed, and each has a page with the studios below it, and can
   await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText('37')
 })
 
+test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
+  await expect(page.locator('main h1:visible')).toHaveText('Library health')
+  const card = (name: string) => page.getByRole('button', { name: new RegExp(name) })
+  await expect(card('No studio')).toBeVisible(); await noSideScroll(page)
+  // Other clients change the library meanwhile, so the count is read from the card.
+  const studio = (await card('No studio').locator('.hl-n').textContent())!
+  await card('No studio').click()
+  await expect(total(page)).toHaveText(studio); await expect(page.locator('#side')).toContainText('Missing: Studio')
+  await page.goBack(); await expect(card('Not linked to a database')).toBeVisible()
+  const linked = (await card('Not linked to a database').locator('.hl-n').textContent())!
+  await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
+})
+
 test('searching everything finds other names too, and Back closes it', async ({ page }) => {
   await open(page)
   const find = () => (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
