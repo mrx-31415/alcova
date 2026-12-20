@@ -293,7 +293,9 @@ async fn private_libraries_stay_private() {
     // Also an administrator only sees what they were let into.
     let key = |scope: &str, person: i64| { let k = format!("alc_{scope}{person}"); t.a.db.write(|c| Ok(c.execute("INSERT INTO api_keys(person_id,name,hash,scope,created_at) VALUES(?1,'k',?2,?3,0)", (person, crate::auth::hash(&k), scope))?)).unwrap(); Client { key: Some(k), ..Client::new(&t.a) } };
     let two = key("admin", 2);
-    assert_eq!(two.ask("GET", "/jobs", None).await.json()["failed"][0]["name"], "A file in another library");
+    let jobs = two.ask("GET", "/jobs", None).await.json();
+    assert_eq!(jobs["failed"], json!([]));
+    assert_eq!(jobs["failed_total"], 0);
     assert_eq!(two.ask("GET", "/libraries", None).await.json().as_array().unwrap().len(), 1);
     for (m, at, b) in [("PATCH", format!("/libraries/{id}"), json!({"everyone": true})), ("POST", format!("/libraries/{id}/folders"), json!({"path": "/"})), ("DELETE", format!("/libraries/{id}"), json!({})), ("DELETE", "/folders/2".into(), json!({}))] { assert_eq!(two.ask(m, &at, Some(b)).await.status, 404, "{m} {at}"); }
     let (here, nowhere) = (two.ask("POST", "/scans", Some(json!({"path": p}))).await, two.ask("POST", "/scans", Some(json!({"path": "/nowhere"}))).await);
