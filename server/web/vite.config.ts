@@ -8,5 +8,11 @@ export default defineConfig({
   build: { target: 'es2022', rollupOptions: { input: ['index.html', 'api.html'] } },
   // The server compares the address with the page a request comes from, so it has to stay what the browser used.
   server: { proxy: { '^/api/': { target: process.env.ALCOVA_SERVER ?? 'http://127.0.0.1:8600', changeOrigin: false } } },
-  test: { include: ['src/**/*.test.ts'], coverage: { include: ['src/lib/{filter,format,toml}.ts'], thresholds: { lines: 95, functions: 95, branches: 85 } } },
+  test: {
+    include: ['src/**/*.test.ts'],
+    coverage: {
+      include: ['src/lib/{filter,format,arrows,toml,conditions}.ts'],
+      thresholds: { lines: 95, functions: 95, branches: 85, perFile: { 100: true } },
+    },
+  },
 })

@@ -1,0 +1,99 @@
+<script module lang="ts">
+  import { api } from './lib/api'
+  import type { Field } from './lib/conditions'
+  // The fields are the same for everyone and don't change while the page is open.
+  let asked: Promise<Field[]> | null = null
+  const load = () => (asked ??= api.get<Field[]>('/fields').catch(e => { asked = null; throw e }))
+</script>
+<script lang="ts">
+  import { find, input, look, make, ready, step, unit, ways } from './lib/conditions'
+  import { question, type View } from './lib/filter'
+  import { num } from './lib/format'
+  import { app } from './lib/state.svelte'
+  import Icon from './Icon.svelte'
+
+  let fields = $state<Field[]>([]), failed = $state(false), open = $state(false), typed = $state('')
+  let field = $state<Field | null>(null), w = $state(0), vals = $state<unknown[]>(['', '']), count = $state<number | null>(null)
+  const way = $derived(field ? ways(field)[w] : null), ok = $derived(!!field && !!way && ready(field, way, vals))
+  const found = $derived(find(fields, typed))
+
+  function start() { open = true; failed = false; load().then(f => (fields = f)).catch(() => (failed = true)) }
+  function close() { open = false; field = null; typed = ''; vals = ['', '']; w = 0 }
+  function pick(f: Field) { field = f; w = 0; vals = ['', ''] }
+  function add() {
+    if (!field || !way || !ok) return
+    const s = app.set
+    s.conds = [...(s.conds ?? []), make(field, way, vals)]
+    app.changed(); close()
+  }
+
+  // How many would be left, asked a moment after the typing stops.
+  let turn = 0
+  $effect(() => {
+    const me = ++turn
+    if (!field || !way || !ok) { count = null; return }
+    const v = $state.snapshot(app.view) as View
+    v.sets[v.cur].conds = [...(v.sets[v.cur].conds ?? []), make(field, way, vals)]
+    const t = setTimeout(() => api.post<{ total: number }>(app.page === 'moments' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 0 })
+      .then(r => { if (me === turn) count = r.total }).catch(() => { if (me === turn) count = null }), 250)
+    return () => clearTimeout(t)
+  })
+  const focus = (el: HTMLElement) => { el.focus() }
+  const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close() } }
+</script>
+
+<section class="cnd" aria-label="Add a condition">
+  {#if !open}
+    <button class="cnd-add" onclick={start}><Icon name="plus" />Add a condition</button>
+  {:else if !field}
+    <h4>Add a condition</h4>
+    <input type="search" placeholder="Find a field, like length or codec" aria-label="Find a field" bind:value={typed} use:focus
+      onkeydown={e => { keys(e); if (e.key === 'Enter' && found.length) { e.preventDefault(); pick(found[0][1][0]) } }} />
+    <div class="cnd-list">
+      {#if failed}<p class="none">The fields couldn't be loaded. <button class="addor" onclick={start}>Try again</button></p>
+      {:else}
+        {#each found as [g, list] (g)}
+          <h5>{g}</h5>
+          {#each list as f (f.field)}<button onclick={() => pick(f)}>{look(f).name}{#if unit(f)}<small>{unit(f)}</small>{/if}</button>{/each}
+        {:else}{#if fields.length}<p class="none">No field by that name</p>{/if}{/each}
+      {/if}
+    </div>
+    <button class="addor" onclick={close}>Cancel</button>
+  {:else}
+    <h4 class="cnd-head"><button aria-label="Another field" onclick={() => (field = null)}><Icon name="back" /></button>{look(field).name}{#if unit(field)}<small>in {unit(field)}</small>{/if}</h4>
+    <div class="two cnd-how" class:alone={!way?.needs}>
+      <select aria-label="How" bind:value={w} use:focus onkeydown={keys}>{#each ways(field) as x, i (i)}<option value={i}>{x.label}</option>{/each}</select>
+      {#if way && way.needs}
+        {#each Array(way.needs) as _, i (i)}
+          <input type={input(field)} step={input(field) === 'number' ? step(field) : undefined} inputmode={input(field) === 'number' ? 'decimal' : undefined}
+            placeholder={way.needs === 2 ? (i ? 'To' : 'From') : 'Value'} aria-label={way.needs === 2 ? (i ? 'To' : 'From') : 'Value'} bind:value={vals[i]}
+            onkeydown={e => { keys(e); if (e.key === 'Enter') { e.preventDefault(); add() } }} />
+        {/each}
+      {/if}
+    </div>
+    <p class="hint2" aria-live="polite">{!ok ? (way?.needs === 2 ? 'Type both ends' : 'Type a value') : count == null ? 'Counting…' : `${num(count)} would match`}</p>
+    <div class="cnd-do"><button class="addor" onclick={close}>Cancel</button><button class="cnd-ok" disabled={!ok} onclick={add}>Add</button></div>
+  {/if}
+</section>
+
+<style>
+  .cnd { display: grid; gap: 8px; }
+  .cnd h4 { margin-bottom: 0; }
+  .cnd-add { display: flex; align-items: center; gap: 8px; height: 40px; color: var(--accent); font-weight: 600; }
+  .cnd-add :global(svg) { width: 18px; height: 18px; }
+  .cnd-list { display: grid; max-height: 320px; overflow-y: auto; margin: 0 -8px; }
+  .cnd-list h5 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 10px 8px 2px; font-weight: 650; }
+  .cnd-list button { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding: 0 8px; border-radius: 9px; text-align: left; }
+  .cnd-list button:hover, .cnd-list button:focus-visible { background: var(--up); }
+  .cnd-list small, .cnd-head small { color: var(--dim); font-size: 13px; font-weight: 450; }
+  .cnd-head { display: flex; align-items: center; gap: 6px; }
+  .cnd-head button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; margin-left: -6px; }
+  .cnd-head button:hover { background: var(--up); }
+  .cnd-head :global(svg) { width: 18px; height: 18px; }
+  .cnd-how { grid-template-columns: 1fr; }
+  .cnd-how:not(.alone):has(input + input) { grid-template-columns: 1fr 1fr; }
+  .cnd-how:not(.alone):has(input + input) select { grid-column: 1 / -1; }
+  .cnd-do { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+  .cnd-ok { height: 40px; padding: 0 22px; border-radius: 12px; background: var(--accent); color: var(--on); font-weight: 650; }
+  .cnd-ok:disabled { opacity: .45; cursor: default; }
+</style>

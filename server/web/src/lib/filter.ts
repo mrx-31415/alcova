@@ -2,7 +2,10 @@
 export type Kind = 'tags' | 'performers' | 'studio' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
 export type Chip = { kind: Kind; id: number | string; name: string; not: boolean }
 export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips' | 'mlen' | 'mat'
-export type Choice = { saved?: { name: string; filter: Node }; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean }
+/** A condition on any field, with the text its chip shows. */
+/** `invert` is part of what the condition says, such as a cover being there; `not` is turning the chip around. */
+export type Cond = { field: string; op: string; value?: unknown; text: string; invert?: boolean; not?: boolean }
+export type Choice = { saved?: { name: string; filter: Node }; conds?: Cond[]; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean }
 /** A result has to fit one of the sets completely. */
 export type View = { q: string; sort: string; desc?: boolean; sets: Choice[]; cur: number; seed: number }
 export type Part = { text: string; not: boolean; flip?: () => void; drop: () => void }
@@ -36,6 +39,7 @@ export function parts(s: Choice): Part[] {
   if (s.height) out.push({ text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, drop: () => { s.height = 0 } })
   if (s.unplayed) out.push({ text: 'Not watched yet', not: false, drop: () => { s.unplayed = false } })
   if (s.fav) out.push({ text: 'Favourites', not: false, drop: () => { s.fav = false } })
+  for (const c of s.conds ?? []) out.push({ text: c.text, not: !!c.not, flip: () => { c.not = !c.not }, drop: () => { s.conds = s.conds!.filter(x => x !== c) } })
   return out
 }
 
@@ -81,6 +85,7 @@ export function node(s: Choice, skip?: Kind): Node {
   }
   for (const [k, name] of [['wage', 'age'], ['wcm', 'cm'], ['wcup', 'cup'], ['whips', 'hips']] as const) if (r(k).some(v => v !== '')) w[name] = r(k).map(v => (v === '' ? null : +v))
   if (Object.keys(w).length) all.push({ performer: w })
+  for (const c of s.conds ?? []) { const one = { field: c.field, op: c.op, ...('value' in c ? { value: c.value } : {}) }; all.push(!c.invert !== !c.not ? { not: one } : one) }
   return { all }
 }
 export const chosen = (v: View) => v.sets.filter(s => parts(s).length)

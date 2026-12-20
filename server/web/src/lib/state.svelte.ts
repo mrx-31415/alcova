@@ -57,7 +57,7 @@ class Shown {
     // Opening one of its scenes and coming back is still the same look.
     if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.scenes = this.#before; this.#before = null; this.changed() }
   }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'health', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   get set() { return this.view.sets[this.view.cur] }
   applyFilter(v: View) { if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
   changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
@@ -67,6 +67,8 @@ class Shown {
     this.scenes = blank('created_at'); this.scenes.sets[0].chips = [{ ...c, not: false }]
     this.#before = before; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0)
   }
+  /** Shows the scenes this view finds. */
+  show(v: View) { this.#before = null; this.scenes = v; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0) }
   /** Shows the scenes with just this. */
   only(c: Omit<Chip, 'not'>, page: 'scenes' | 'moments' = 'scenes') { this.#before = null; const v = blank(); v.sets[0].chips = [{ ...c, not: false }]; this[page] = v; this.changed(); location.hash = '#/' + page; scrollTo(0, 0) }
   words(q: string) { this.#before = null; this.scenes = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }

@@ -67,7 +67,8 @@ export async function prepare(row: Saved) {
   if (row.editor) {
     const editor = structuredClone(row.editor) as unknown as View
     if (!Array.isArray(editor.sets) || !Number.isInteger(editor.cur) || !editor.sets[editor.cur] ||
-      editor.sets.some(s => !s.any || !s.r || !Array.isArray(s.chips) || s.chips.some(c => typeof c.name !== 'string' || typeof c.kind !== 'string'))) return unsupported()
+      editor.sets.some(s => !s.any || !s.r || !Array.isArray(s.chips) || s.chips.some(c => typeof c.name !== 'string' || typeof c.kind !== 'string') ||
+      (s.conds != null && (!Array.isArray(s.conds) || s.conds.some(c => typeof c?.field !== 'string' || typeof c.op !== 'string' || typeof c.text !== 'string'))))) return unsupported()
     v.sets = editor.sets
     v.cur = editor.cur
   } else if (filter && JSON.stringify(filter) !== '{"all":[]}') {

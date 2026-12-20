@@ -10,6 +10,7 @@ describe('highlight', () => {
   it('keeps text as text, and what it doesn\'t know plain', () => {
     expect(highlight('  a.b = [\'x # y\', "<b>"]')).toBe('  <span class="t-key">a.b</span> = [<span class="t-str">\'x # y\'</span>, <span class="t-str">"&lt;b&gt;"</span>]')
     expect(highlight('what is this & more')).toBe('what is this &amp; more')
+    expect(highlight('42')).toBe('<span class="t-num">42</span>')
     expect(highlight('[[many]] # one')).toBe('<span class="t-sec">[[many]]</span> <span class="t-com"># one</span>')
     expect(highlight('k = "open')).toBe('<span class="t-key">k</span> = <span class="t-str">"open</span>')
   })

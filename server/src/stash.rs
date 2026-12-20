@@ -399,7 +399,7 @@ mod tests {
          INSERT INTO scene_markers_tags VALUES(1,1),(1,1);
          INSERT INTO scenes_view_dates VALUES(1,'2024-05-01T10:00:00Z'),(1,'2024-05-01T10:00:00Z');
          INSERT INTO scenes_o_dates VALUES(1,'2024-05-01T10:00:00Z');
-        INSERT INTO saved_filters VALUES(1,'F','SCENES','{\"sort\":\"date\"}','{}',NULL),(2,'F','SCENES','{\"sort\":\"date\"}','',NULL),(3,'G','GROUPS','{}','{}',NULL);
+        INSERT INTO saved_filters VALUES(1,'F','SCENES','{\"sort\":\"date\"}','{}',NULL),(2,'F','SCENES','{\"sort\":\"date\"}','',NULL),(3,'G','GROUPS','{}','{}',NULL),(4,'W','SCENES','{}','[{\"title\":{\"modifier\":\"EQUALS\",\"value\":\"a\"}}]',NULL);
          INSERT INTO groups VALUES(1,'G');";
 
     fn small(dir: &Path) -> Options {
@@ -467,6 +467,7 @@ mod tests {
         assert_eq!(std::fs::read(picture(&data.join("pictures"), &hash)).unwrap(), b"folder");
         assert_eq!((r.left_behind["tags"].len(), r.left_behind["pictures missing in Stash"].len(), r.left_behind["measurements kept as text only"].len()), (1, 1, 1));
         assert!(r.left_behind["saved filters"][0].starts_with("G: there is no page"), "{:?}", r.left_behind);
+        assert_eq!(r.left_behind["saved filters"][1], "W: its conditions have an unexpected shape");
         assert_eq!(r.archived.get("groups"), Some(&1));
         assert!(run(&o, &data, &|_| ()).is_err(), "a second move into the same place");
     }

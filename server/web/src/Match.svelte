@@ -17,6 +17,7 @@
     {#if left.length}<small>Leaves out {together(left.map(p => p.name))}</small>{/if}
     {#if m.other_tags}<small>{m.other_tags === 1 ? "1 tag you don't have is" : `${m.other_tags} tags you don't have are`} left out</small>{/if}</div>
   <button class="do" disabled={unclear.some(p => !who[p.id])} onclick={() => use({ ...who })}>{label}</button>
-  {#each unclear as p (p.id)}<div class="whois" role="group" aria-label="Who is {p.name}?"><span>Who is <b>{p.name}</b>?{#if p.birthdate || p.country} <small>{[p.birthdate && `Born ${day(p.birthdate)}`, p.country && land(p.country)].filter(Boolean).join(', ')}</small>{/if}</span>
-    <div class="sug">{#each [...p.here.map(h => [String(h.id), h.name]), ['new', 'Someone new'], ['no', 'Leave out']] as [v, t] (v)}<button aria-pressed={who[p.id] === v} onclick={() => (who[p.id] = v)}>{t}{#if p.here.some(h => String(h.id) === v)}<i>in your library</i>{/if}</button>{/each}</div></div>{/each}
+  {#each unclear as p (p.id)}<div class="whois" role="group" aria-label="Is {p.name} someone you have?"><span>The site lists <b>{p.name}</b>{#if p.birthdate || p.country} <small>({[p.birthdate && `born ${day(p.birthdate)}`, p.country && land(p.country)].filter(Boolean).join(', ')})</small>{/if}. Is that someone you already have?</span>
+    <div class="sug">{#each [...p.here.map(h => [String(h.id), `Yes, ${h.name}`]), ['new', `No, add ${p.name} as new`], ['no', 'Don’t add to this scene']] as [v, t] (v)}<button aria-pressed={who[p.id] === v} onclick={() => (who[p.id] = v)}>{t}</button>{/each}</div></div>{/each}
+  {#if unclear.some(p => !who[p.id])}<small class="whois-wait">Answer {unclear.length === 1 ? 'this' : 'these'} to use this match.</small>{/if}
 </div>

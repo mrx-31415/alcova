@@ -92,7 +92,7 @@
   {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
   <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={app.scenes.sort} onchange={e => { app.scenes.desc = undefined; app.scenes.sort = e.currentTarget.value; if (app.scenes.sort === 'random') app.scenes.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
   {#if app.scenes.sort !== 'random'}
-    <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { app.scenes.desc = !descending; app.changed() }}>{descending ? '↓' : '↑'}</button>
+    <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { app.scenes.desc = !descending; app.changed() }}><Icon name={descending ? 'down' : 'up'} /></button>
   {/if}
 </div>
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>

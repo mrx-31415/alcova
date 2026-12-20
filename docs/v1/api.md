@@ -167,7 +167,7 @@ Built. Administrators only, except asking for a scan (a key that may edit is eno
 |---|---|
 | `/jobs/claim` | For workers on other computers |
 | `/plugins`, `/slots/{name}`, `/badges` | As in the prototype, plus what a plugin asks to be allowed |
-| `/backups` | Make, list, download |
+| `/backups` | Planned. See [stopped-server backup and restore](../backup-restore.md) for the current procedure. |
 
 ## What a plugin's key allows
 `library:read`, `library:edit`, `personal:read`, `media:read`, `jobs`, and `network` with named hosts. The
