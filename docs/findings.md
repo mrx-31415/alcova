@@ -249,37 +249,14 @@ interpreter, smaller and slower).
 
 ## 14. Filter placement
 
-Keep the current wide sidebar and bottom phone trigger for now. Collapsing the sidebar
-adds a column at 1280 pixels, but reopening it costs an extra click. Moving the phone
-trigger saved no taps. Test each change separately with people before adopting it.
+Open [the mock](../server/web/filter-options.html) at `/filter-options.html` through Vite. Its twelve fictional scenes use Alcova’s grid, filter sheet, chips, phone dock and sort control. Search and combine the local filters to see how much of the grid remains visible.
 
-Serve [the standalone mock](../server/web/filter-options.html) with
-`python3 -m http.server 8912 --bind 127.0.0.1 --directory server/web`
-and open `http://127.0.0.1:8912/filter-options.html`. The same 12 synthetic scenes
-and six favourites are used throughout. The mock isolates the controls from loading
-and the rest of the app navigation.
+At 320 and 390 pixels, choose Bottom or Top. Tap Filter, Favourites, Close, then Filter, Clear, Close. Both placements take six taps. Six scenes remain after choosing Favourites and two when combined with 4K. In Chromium and WebKit, browser Back and Escape closed the sheet, the trigger regained focus and the active chip remained visible. The top trigger takes space from search. The bottom trigger shares the dock with navigation.
 
-On a phone, choose Bottom or Top. Tap Filter, Favourites, Done, then Filter, Clear,
-Done. Check that the summary stays visible and that focus returns to Filter.
-Repeat using browser Back and Escape to dismiss the sheet. All 20 Chromium
-runs stayed on the page and restored focus. Each placement took six taps.
-Median elapsed milliseconds for the last three scripted Done runs at each size
-include Playwright overhead and cannot predict human speed.
+![Bottom and top triggers at 320 and 390 pixels](experiments/filter-phones.png)
 
-| Viewport | Bottom | Top |
-| --- | ---: | ---: |
-| 320 × 640 | 324 | 351 |
-| 390 × 800 | 323 | 319 |
+At 1280 pixels, choose Favourites and collapse the sidebar. The grid widens from 942 to 1232 pixels and gains a fourth column. The chip still removes the filter in one click. Adding another condition requires reopening the sidebar.
 
-![Bottom then top trigger at 320 pixels, followed by the same pair at 390 pixels](experiments/filter-phones.png)
+![Wide sidebar open and collapsed with the same filter](experiments/filter-desktop.png)
 
-At 1280 × 800 check Favourites, collapse the sidebar, expand it and clear.
-The grid grew from 962 to 1252 pixels and four to five columns. The summary
-remained visible with the sidebar closed. Clearing then required two clicks
-instead of one.
-
-![The same six favourites with the wide sidebar open and collapsed](experiments/filter-desktop.png)
-
-On a physical phone repeat the task one-handed with each trigger, alternating
-which goes first. Record grip changes, mis-taps, time and hardware Back behavior.
-These remain unverified. Browser history alone cannot measure reach.
+Keep the current positions pending physical testing. Repeat each task one-handed, alternating trigger order. Measure elapsed time, grip changes, mis-taps and hardware Back. Scripted clicks cannot establish reach or human speed. Decide wide collapse separately from phone placement.

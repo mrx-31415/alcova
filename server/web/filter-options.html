@@ -1,103 +1,165 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-page="scenes">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Filter placement · Alcova experiment</title>
+<title>Alcova · Filter placement</title>
+<link rel="stylesheet" href="/src/app.css">
+<link rel="stylesheet" href="/src/more.css">
 <style>
-  * { box-sizing: border-box }
-  body { margin: 0; font: 16px system-ui; background: #14171c; color: #f5f2ea }
-  header, footer, section, label { display: flex; align-items: center; gap: 12px }
-  header, footer, section { padding: 14px; justify-content: space-between }
-  section { background: #272c35; font-size: 14px }
-  button, select { font: inherit; background: #393f49; color: inherit; border: 0; border-radius: 12px; min-height: 44px; padding: 0 14px; cursor: pointer }
-  button[aria-expanded=true], #done { background: #fdbe8a; color: #27170a }
-  main { display: flex }
-  aside { flex: 0 0 290px; padding: 20px }
-  article { flex: 1; padding: 14px }
-  #grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(200px,100%),1fr)); gap: 12px }
-  .card { padding: 12px; border-radius: 14px; aspect-ratio: 1.6; background: linear-gradient(140deg,#485362,#283341); font-weight: 600 }
-  .card:nth-child(odd) { background: linear-gradient(140deg,#725247,#403432) }
-  #active { margin: 0 0 16px; color: #fdbe8a }
-  dialog { color: inherit; background: #272c35; border: 0; border-radius: 22px 22px 0 0; padding: 20px; inset: auto 0 0; width: 100%; max-width: none; margin: 0 }
-  dialog::backdrop { background: #0009 }
-  input { width: 22px; height: 22px; accent-color: #fdbe8a }
-  label { min-height: 48px }
-  .phone, [hidden] { display: none }
-  @media (max-width: 760px) {
-    aside, #collapse { display: none }
-    .phone:not([hidden]) { display: flex }
-    #grid { grid-template-columns: repeat(2,1fr) }
-    footer { position: fixed; bottom: 0; width: 100%; background: #21262e; justify-content: center }
-    main { padding-bottom: 80px }
-    header { min-height: 72px }
-  }
+  .trial { display:flex; align-items:center; justify-content:space-between; padding:6px 16px; background:var(--bg2); color:var(--dim); font-size:14px }
+  .trial button, .trial select { background:var(--up); color:var(--ink); padding:8px 12px; border:0; border-radius:12px }
+  #side .tick { justify-content:space-between }
+  .tick span { flex:1 }
+  .tick small { color:var(--dim) }
+  .tick:has(:checked) { color:var(--accent) }
+  .pic { background-image:url('/example-stills.webp'); background-size:340% 404% }
+  .chip { padding-right:10px }
+  @media(max-width:760px) { #bar #filter span { display:none } #dock > * { font-size:11px } }
+  .phone, .wide { display:none }
+  @media(max-width:360px) { #bar:has(#filter:not([hidden])) .logo b { display:none } }
+  @media(min-width:1080px) { .wide { display:block } }
+  @media(max-width:760px) { .phone { display:block } #bar #filter:not([hidden]) { display:flex } }
 </style>
-<section>Experiment <label class="phone">Trigger <select id="placement"><option>Bottom</option><option>Top</option></select></label></section>
-<header>
-  <strong>Scenes</strong>
-  <button id="collapse" aria-controls="sidebar" aria-expanded="true">Collapse sidebar</button>
-  <button id="top" class="phone" aria-haspopup="dialog" hidden>Filter</button>
+<div class="trial">
+  <span>Filter placement</span>
+  <label class="phone">Trigger <select id="placement"><option>Bottom</option><option>Top</option></select></label>
+  <button class="wide" id="collapse" aria-controls="side" aria-expanded="true">Collapse sidebar</button>
+</div>
+<header id="bar">
+  <a class="logo" href="/#/scenes" aria-label="Back to Alcova"><svg viewBox="0 0 24 24"><path class="arch" d="M4 22V11a8 8 0 0 1 16 0v11z"/><path class="inner" d="M8.5 22V11.5a3.5 3.5 0 0 1 7 0V22z"/></svg><b>Alcova</b></a>
+  <nav class="pages"><a href="filter-options.html" aria-current="page">Scenes</a><a href="/#/performers">Performers</a><a class="wide1" href="/#/moments">Moments</a><a class="wide1" href="/#/tags">Tags</a></nav>
+  <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search scenes" aria-label="Search scenes"></label>
+  <button id="filter" class="icon" aria-label="Filter" aria-controls="side"><svg><use href="#i-filter"/></svg><span>Filter</span><i id="count" hidden></i></button>
 </header>
-<main>
-  <aside id="sidebar"><strong>Filter</strong></aside>
-  <article><p id="active" aria-live="polite"></p><div id="grid"></div></article>
-</main>
-<footer class="phone"><button id="bottom" aria-haspopup="dialog">Filter</button></footer>
-<dialog aria-labelledby="heading">
-  <strong id="heading">Filter</strong>
-  <button id="done">Done</button>
-</dialog>
-<template>
-  <label><input type="checkbox"> Favourites</label>
-  <button class="clear">Clear</button>
-</template>
-<script>
+<div id="frame">
+  <aside id="side" aria-label="Filters">
+    <div class="top">
+      <div class="bar"><h2>Filter <span class="n"></span></h2><button id="clear">Clear</button><button class="x" aria-label="Close filters">✕</button></div>
+      <div class="picked"><div class="chips"></div></div>
+    </div>
+    <div id="options"></div>
+  </aside>
+  <main id="main">
+    <div class="head">
+      <h1>Scenes <span class="n" aria-live="polite"></span></h1>
+      <div class="chips"></div>
+      <label class="sel"><span>Sort</span><svg><use href="#i-sort"/></svg>
+        <select aria-label="Sort"><option>Release date</option><option>Title</option><option>Duration</option></select>
+      </label>
+    </div>
+    <div class="grid"></div>
+    <p class="end" hidden>No scenes match. Try removing a filter.</p>
+  </main>
+</div>
+<div id="veil"></div>
+<nav id="dock">
+  <a href="filter-options.html" aria-current="page"><svg><use href="#i-scenes"/></svg>Scenes</a>
+  <a href="/#/performers"><svg><use href="#i-people"/></svg>Performers</a>
+  <button id="search"><svg><use href="#i-search"/></svg>Search</button>
+  <button id="dfilter" aria-label="Filter" aria-controls="side"><svg><use href="#i-filter"/></svg>Filter<i id="dcount" hidden></i></button>
+  <a href="/#/settings"><svg><use href="#i-menu"/></svg>Settings</a>
+</nav>
+<script type="module">
   const get = selector => document.querySelector(selector)
-  const sheet = get('dialog'), sidebar = get('aside'), collapse = get('#collapse')
-  const topButton = get('#top'), bottomButton = get('#bottom')
-  sidebar.append(get('template').content.cloneNode(true))
-  sheet.insertBefore(get('template').content.cloneNode(true), get('#done'))
-  const cards = Array.from({ length: 12 }, (_, i) => {
-    const card = document.createElement('div')
-    card.className = 'card'
-    card.textContent = 'Scene ' + (i + 1)
-    get('#grid').append(card)
-    return card
-  })
-  function update(on) {
-    for (const input of document.querySelectorAll('input')) input.checked = on
-    cards.forEach((card, i) => card.hidden = on && i % 2 === 1)
-    get('#active').textContent = on ? 'Favourites · 6 scenes' : 'All 12 scenes'
+  const icons = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html')
+  document.body.prepend(icons.querySelector('svg[hidden]'))
+  const titles = ['Crossing Shibuya','After the Rain','Cabin Lights','The Quiet Ferry','At the Breakwater','Alpine Circuit',
+    'Two in Amalfi','Blue Hour','Summit Team','Pacific Drive','The Last Clue','Red Horizon']
+  const people = ['Mina Hayashi','Alice Hart','Leo West','Sasha Bloom','Jon Bell']
+  const studios = ['East Star','North Star','West Star']
+  const scenes = titles.map((title,i) => ({
+    title, i, studio: studios[i % 3], person: people[Math.floor(i/2) % 5], minutes: 12 + i * 7 % 33,
+    tags: [0,1,7,10].includes(i) ? 'City' : [3,4,6,9].includes(i) ? 'Coast' : 'Adventure'
+  }))
+  const groups = {
+    Watching: { Favourites: s => s.i % 2 === 0, 'Not watched yet': s => s.i % 3 !== 1 },
+    Tags: Object.fromEntries(['Coast','City','Adventure'].map(name => [name, s => s.tags === name])),
+    Studios: Object.fromEntries(studios.map(name => [name, s => s.studio === name])),
+    Quality: { '4K': s => s.i % 3 === 0 || s.i === 5 }
   }
-  for (const input of document.querySelectorAll('input')) input.onchange = () => update(input.checked)
-  for (const button of document.querySelectorAll('.clear')) button.onclick = () => update(false)
-  update(false)
-  collapse.onclick = () => {
-    sidebar.hidden = !sidebar.hidden
-    collapse.textContent = sidebar.hidden ? 'Expand sidebar' : 'Collapse sidebar'
-    collapse.setAttribute('aria-expanded', String(!sidebar.hidden))
+  const filters = Object.assign({}, ...Object.values(groups))
+  const selected = new Set()
+  const sort = get('.sel select'), search = get('#q')
+  for (const [group, options] of Object.entries(groups)) {
+    const section = document.createElement('section')
+    section.innerHTML = '<h4>' + group + '</h4>' + Object.keys(options).map(name =>
+      `<label class="tick"><input type="checkbox" value="${name}"><span>${name}</span><small></small></label>`).join('')
+    get('#options').append(section)
   }
-  get('#placement').onchange = e => {
-    topButton.hidden = e.target.value !== 'Top'
-    get('footer').hidden = !topButton.hidden
-  }
-  function showSheet() {
-    sheet.showModal()
-    sheet.querySelector('input').focus()
-  }
-  topButton.onclick = bottomButton.onclick = () => {
-    history.pushState({ sheet: true }, '', '#filter')
-    showSheet()
-  }
-  get('#done').onclick = () => history.back()
-  sheet.oncancel = e => { e.preventDefault(); history.back() }
-  window.onpopstate = e => {
-    if (e.state?.sheet) showSheet()
-    else {
-      sheet.close()
-      ;(topButton.hidden ? bottomButton : topButton).focus()
+  function update() {
+    const query = search.value.toLowerCase().trim()
+    const rows = scenes.filter(s => [s.title,s.studio,s.person].some(t => t.toLowerCase().includes(query)))
+    const matches = rows.filter(s => [...selected].every(name => filters[name](s)))
+    if (sort.value === 'Title') matches.sort((a,b) => a.title.localeCompare(b.title))
+    if (sort.value === 'Duration') matches.sort((a,b) => b.minutes - a.minutes)
+    for (const input of document.querySelectorAll('.tick input')) {
+      input.checked = selected.has(input.value)
+      input.parentElement.querySelector('small').textContent = matches.filter(filters[input.value]).length
     }
+    for (const n of document.querySelectorAll('.n')) n.textContent = matches.length
+    for (const n of document.querySelectorAll('#dcount, #count')) {
+      n.hidden = !selected.size
+      n.textContent = selected.size
+    }
+    for (const chips of document.querySelectorAll('.chips')) {
+      chips.innerHTML = [...selected].map(name =>
+        `<span class="chip"><button data-toggle="${name}" aria-label="Remove ${name}">${name}　×</button></span>`).join('')
+    }
+    get('.end').hidden = matches.length > 0
+    get('.grid').innerHTML = matches.map(s =>
+      `<article class="card">
+        <span class="cover"><span class="pic" style="background-position:${3 + s.i%3*47}% ${0.6 + Math.floor(s.i/3)*32.9}%">
+          <span class="len">${filters['4K'](s) ? '4K　' : ''}${s.minutes}:24</span>
+        </span></span>
+        <div class="text">
+          <p class="from"><button data-toggle="${s.studio}">${s.studio}</button><time>${24-s.i} Aug 2025</time></p>
+          <h3>${s.title}</h3><p class="who">${s.person}</p>
+        </div>
+      </article>`).join('')
   }
-  if (history.state?.sheet) showSheet()
+  function toggle(name) {
+    if (selected.has(name)) selected.delete(name)
+    else selected.add(name)
+    update()
+  }
+  get('#options').onchange = e => toggle(e.target.value)
+  get('#frame').onclick = e => {
+    const button = e.target.closest('[data-toggle]')
+    if (button) toggle(button.dataset.toggle)
+  }
+  get('#clear').onclick = () => { selected.clear(); search.value = ''; update() }
+  sort.onchange = search.oninput = update
+  get('#search').onclick = () => search.focus()
+  const wide = matchMedia('(min-width:1080px)'), phone = matchMedia('(max-width:760px)')
+  const side = get('#side'), collapse = get('#collapse')
+  let collapsed = false
+  function layout() {
+    if (wide.matches && history.state?.filter) history.back()
+    const bottom = phone.matches && get('#placement').value === 'Bottom'
+    search.placeholder = phone.matches ? "Search" : "Search scenes"
+    get('#filter').hidden = wide.matches || bottom
+    get('#dfilter').hidden = !bottom
+    side.hidden = wide.matches && collapsed
+    collapse.textContent = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+    collapse.setAttribute('aria-expanded', String(!collapsed))
+  }
+  collapse.onclick = () => { collapsed = !collapsed; layout() }
+  get('#placement').onchange = wide.onchange = phone.onchange = layout
+  function sheet(open) {
+    document.documentElement.classList.toggle('open',open)
+    for (const el of document.querySelectorAll('.trial,#bar,#main,#dock')) el.inert = open
+    if (open) get('.x').focus({preventScroll:true})
+    else if (!wide.matches) get(get('#dfilter').hidden ? '#filter' : '#dfilter').focus({preventScroll:true})
+  }
+  get('#filter').onclick = get('#dfilter').onclick = () => {
+    history.pushState({filter:true}, '', '#filter')
+    sheet(true)
+  }
+  get('.x').onclick = get('#veil').onclick = () => history.back()
+  window.onkeydown = e => { if (e.key === 'Escape' && history.state?.filter) history.back() }
+  window.onpopstate = () => sheet(!!history.state?.filter)
+  layout()
+  update()
+  if (history.state?.filter) sheet(true)
 </script>
 </html>
