@@ -250,7 +250,7 @@ interpreter, smaller and slower).
 
 ## 16. Library health hub experiment (#15)
 
-Open `server/web/health-options.html` using a local static server. The page uses synthetic data and simulates merge and undo in memory; its Alcova links identify existing destinations and do not implement those screens. Select Pending, Empty and View only to inspect the states. No global counts are shown.
+Open `server/web/health-options.html` using a local static server. The page uses synthetic data and simulates merge and undo in memory; its Alcova links identify existing destinations and do not implement those screens. Select Pending or Empty and an Editor, Administrator or Viewer role to inspect the states. No global counts are shown.
 
 | Current action | Audience and destination | Data and reversibility |
 | --- | --- | --- |
@@ -264,4 +264,4 @@ A simulated path is warning → Review tags → Preview merge → Merge → Undo
 
 Recommendation: retain current navigation until an editor comparison demonstrates a task is easier. Product decisions remain: whether a hub deserves a permanent entry point, where a missing-file review should live for editors, and whether to expose administrator destinations to non-admins as explanatory text. Never infer hidden library counts for the hub.
 
-Focused Playwright check: Chromium at 1280 and 375 pixels completed the simulated merge, undo and return, checked empty and view-only states and found no horizontal overflow. It used a loopback static server; production routes and other browsers were not exercised.
+Focused Playwright check: Chromium at 1280 and 375 pixels completed the simulated merge, undo and return, checked empty and viewer states and found no horizontal overflow. It used a loopback static server; production routes and other browsers were not exercised.
