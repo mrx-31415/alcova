@@ -247,3 +247,21 @@ or arguments granted. Not tried: plugins in other languages (Go, JavaScript and 
 with larger files), calls that wait on the network inside a plugin, and running without the compiler (wasmtime's
 interpreter, smaller and slower).
 
+
+## 16. Library health hub experiment (#15)
+
+Open `server/web/health-options.html` using a local static server. The page uses synthetic data and simulates merge and undo in memory; its Alcova links identify existing destinations and do not implement those screens. Select Pending, Empty and View only to inspect the states. No global counts are shown.
+
+| Current action | Audience and destination | Data and reversibility |
+| --- | --- | --- |
+| Tag cleanup | Editor: Tags → Tidy (`#/tags/tidy`) | Merge, move, category, delete or link tags; Tidy says changes can be undone, immediately or in Changes. |
+| Unmatched review | Editor: New scenes (`#/new`), Nothing found; Changes (`#/changes`) also lists runs | Retry, choose or leave results; applying metadata changes library details and runs provide undo. |
+| Change review and undo | Editor: Changes → a run (`#/changes/{id}`) | Undo an eligible run or item; Run shows its outcome. |
+| Missing files | Scene cards show missing; Settings → Libraries (`#/settings/libraries`) is administrator-only | Show uses the missing-file filter. Remove forgets missing scenes including ratings and history; it is destructive. |
+| Providers | Administrator: Settings → Metadata (`#/settings/metadata`) | Configure providers and lookup behavior; separate from repair. |
+
+A simulated path is warning → Review tags → Preview merge → Merge → Undo → Back to health. The hub puts tag cleanup, unmatched review and changes together; today tag cleanup starts under Tags, while Changes is in More and unmatched review is in New scenes. This is a navigation hypothesis, not a usability study: no independent editor has timed or attempted the tasks. The preview does not prove server authorization or actual undo. Existing editor routes are gated by `can_edit` in App; provider and Libraries settings are gated by administrator in Settings. An editor can review unmatched scenes, merge and find Changes without the settings pages, but adding a missing provider key requires an administrator. Missing-file removal is also administrator-only.
+
+Recommendation: retain current navigation until an editor comparison demonstrates a task is easier. Product decisions remain: whether a hub deserves a permanent entry point, where a missing-file review should live for editors, and whether to expose administrator destinations to non-admins as explanatory text. Never infer hidden library counts for the hub.
+
+Focused Playwright check: Chromium at 1280 and 375 pixels completed the simulated merge, undo and return, checked empty and view-only states and found no horizontal overflow. It used a loopback static server; production routes and other browsers were not exercised.

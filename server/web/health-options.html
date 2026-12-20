@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Library health experiment</title>
+<style>body{font:16px system-ui;max-width:54rem;margin:auto;padding:1rem;color:#222}a,button{color:#174c89}button,select{font:inherit;padding:.5rem}section{border:1px solid #ccc;border-radius:.5rem;padding:1rem;margin:1rem 0}nav{display:flex;gap:1rem;flex-wrap:wrap}.muted{color:#555}[hidden]{display:none}</style>
+<h1>Library health <small>— experiment</small></h1><p>Synthetic preview. No library changes are made.</p>
+<label>Example state <select id="state"><option value="pending">Pending</option><option value="empty">Empty</option><option value="limited">View only</option></select></label>
+<main id="hub"><section><h2>Clean up tags</h2><p id="tag-status">Some tags may mean the same thing.</p><button id="open">Review tags</button> <a href="/#/tags/tidy">Open Tidy in Alcova</a></section>
+<section><h2>Review unmatched scenes</h2><p id="unmatched">Some lookups found nothing.</p><a href="/#/new">Open New scenes</a></section>
+<section><h2>Changes and undo</h2><p>Review earlier changes and undo them.</p><a href="/#/changes">Open Changes</a></section>
+<section><h2>Missing files</h2><p>File details stay when a file is missing. Library settings and removal require an administrator.</p><a href="/#/scenes">Browse scenes</a></section>
+<section><h2>Provider configuration</h2><p>Adding keys and changing metadata settings require an administrator.</p><a href="/#/settings/metadata">Open Metadata settings</a> · <a href="/#/settings/libraries">Open Libraries settings</a></section></main>
+<section id="preview" hidden><h2>Preview merge</h2><p>Merge the synthetic tag “Blue sky” into “Sky blue”. Scene tags will use the remaining tag.</p><button id="merge">Merge</button> <button class="back">Back to health</button></section>
+<section id="done" hidden aria-live="polite"><h2>Merge complete</h2><p id="result">The tags were merged.</p><button id="undo">Undo</button> <button class="back">Back to health</button></section>
+<script>
+const hub=document.querySelector('#hub'), preview=document.querySelector('#preview'), done=document.querySelector('#done'), state=document.querySelector('#state');
+function show(el){for(const x of [hub,preview,done])x.hidden=x!==el}
+document.querySelector('#open').onclick=()=>show(preview); document.querySelector('#merge').onclick=()=>{document.querySelector('#result').textContent='The tags were merged.';document.querySelector('#undo').hidden=false;show(done)};document.querySelector('#undo').onclick=()=>{document.querySelector('#result').textContent='Put back as it was.';document.querySelector('#undo').hidden=true};document.querySelectorAll('.back').forEach(x=>x.onclick=()=>show(hub));
+state.onchange=()=>{show(hub);const empty=state.value==='empty', limited=state.value==='limited';document.querySelector('#tag-status').textContent=limited?'Editing requires permission.':empty?'Nothing to tidy.':'Some tags may mean the same thing.';document.querySelector('#unmatched').textContent=limited?'Review requires edit permission.':empty?'Nothing awaits review.':'Some lookups found nothing.';document.querySelector('#open').disabled=empty||limited;document.querySelectorAll('a[href="/#/tags/tidy"],a[href="/#/new"],a[href="/#/changes"],a[href^="/#/settings/"]').forEach(a=>{a.hidden=limited})};
+</script></html>
