@@ -24,6 +24,18 @@ describe('a set as a question', () => {
       { not: { field: 'moment.length', op: 'is_null' } }, { field: 'moment.title', op: 'is_null' }])
     expect(parts(s).map(p => p.text)).toEqual(['Moment with an end', 'Moment with a title', 'Moment length 5 to 30 s', 'Moment starts at 2 to 3 min'])
   })
+  it('asks about any field, and a condition turns around and goes like a chip', () => {
+    const s = make(s => (s.conds = [{ field: 'title', op: 'contains', value: 'rain', text: 'Title contains “rain”' }, { field: 'cover', op: 'is_null', text: 'Cover is there', invert: true }]))
+    expect(node(s).all).toEqual([{ field: 'title', op: 'contains', value: 'rain' }, { not: { field: 'cover', op: 'is_null' } }])
+    const [title, cover] = parts(s)
+    expect([title.text, cover.not]).toEqual(['Title contains “rain”', false])
+    title.flip!()
+    expect((node(s).all as unknown[])[0]).toEqual({ not: { field: 'title', op: 'contains', value: 'rain' } })
+    cover.flip!()
+    expect((node(s).all as unknown[])[1]).toEqual({ field: 'cover', op: 'is_null' })
+    cover.drop()
+    expect(s.conds).toHaveLength(1)
+  })
   it('asks for one performer who fits everything', () => {
     const s = make(s => { s.r = { wage: ['', '29'], wcup: ['0', ''] }; s.chips = [{ kind: 'w.type', id: 'Natural', name: 'Natural', not: false }, { kind: 'w.butt', id: 'Small', name: 'Small', not: true }] })
     expect(node(s).all).toEqual([{ performer: { in: { type: ['Natural'] }, out: { butt: ['Small'] }, age: [null, 29], cup: [0, null] } }])
