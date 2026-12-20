@@ -323,24 +323,31 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: /New scenes/ }).click()
   await expect(page.getByRole('heading', { name: 'New scenes' })).toBeVisible()
   await expect(page.locator('.npart', { hasText: 'Not looked up yet' }).locator('.nw')).toHaveCount(1)
-  const one = page.locator('.nw', { hasText: file })
+  // The queue shows one scene at a time: choose this client's file in the list first.
+  const item = page.locator('.rq-list li', { hasText: file }), one = page.getByRole('region', { name: new RegExp('^Review ' + file) })
+  const choose = async () => { await item.getByRole('button').click(); await expect(one).toBeVisible() }
+  await choose()
   // By its own label: while other clients change the list, a row of theirs may briefly mention this file too.
   const words = page.getByRole('textbox', { name: 'Other words for ' + file })
   await words.fill('golden kites'); await one.getByRole('button', { name: 'Search' }).click()
-  const at = await one.locator('a.nfile').getAttribute('href'), match = one.locator('.cand').filter({ hasNotText: 'part two' })
-  await expect(one.locator('.cand')).toHaveCount(2); await expect(match).toContainText('Adds Gwen Alder, with details')
-  await noSideScroll(page)
+  const at = await one.locator('a.nfile').getAttribute('href'), picks = one.getByRole('group', { name: 'Possible matches' }).getByRole('button')
+  await expect(picks).toHaveCount(2); await expect(item).toContainText('2 possible matches')
+  await picks.filter({ hasNotText: 'part two' }).click()
+  const match = one.locator('.cand')
+  await expect(match).toContainText('Adds Gwen Alder, with details')
+  await expect(one.locator('.rq-cmp')).toContainText('Length'); await noSideScroll(page)
   // Adele Birch is another name of someone here, which isn't certain enough.
   await expect(match.getByRole('button', { name: 'Use this' })).toBeDisabled()
   await match.getByRole('button', { name: /Ada Birch/ }).click(); await match.getByRole('button', { name: 'Use this' }).click()
   const done = page.locator('.npart', { hasText: 'Filled in' }).locator('.nw').filter({ has: page.locator(`a[href="${at}"]`) })
-  await expect(done).toContainText('Chosen by you')
+  await expect(done).toContainText('Chosen by you'); await expect(item).toHaveCount(0)
   await done.getByRole('button', { name: 'Undo' }).click()
-  await expect(one.locator('.cand')).toHaveCount(2)
-  await one.getByRole('checkbox').click(); await expect(page.locator('#bulk')).toContainText('1 selected'); await noSideScroll(page)
+  await choose(); await expect(picks).toHaveCount(2)
+  await one.getByRole('button', { name: 'Not this one' }).click(); await expect(picks.filter({ hasText: 'part two' })).toHaveAttribute('aria-pressed', 'true')
+  await item.getByRole('checkbox').click(); await expect(page.locator('#bulk')).toContainText('1 selected'); await noSideScroll(page)
   await page.getByRole('button', { name: 'Stop selecting' }).click(); await expect(page.locator('#bulk')).toHaveCount(0)
   // As it was, so this can run again.
-  await words.fill('zzzzz'); await one.getByRole('button', { name: 'Search' }).click(); await expect(one).toContainText('Nothing found for those words')
+  await choose(); await words.fill('zzzzz'); await one.getByRole('button', { name: 'Search' }).click(); await expect(one).toContainText('Nothing found for those words')
 })
 
 test('a scene can be edited, and nothing changes until it is saved', async ({ page }) => {
