@@ -11,7 +11,7 @@
   let { id }: { id: number } = $props()
   type Card = Schemas['Card']
   let s = $state<Schemas['Studio'] | null>(null), wrong = $state(''), scenes = $state<Card[]>([]), total = $state(0), below = $state(true), end = $state<HTMLElement>(), busy = false
-  let people = $state<Schemas['Facet'][]>([]), tags = $state<Schemas['Facet'][]>([]), stills = $state<Record<number, string[]>>({})
+  let people = $state<Schemas['Facet'][]>([]), faces = $state<Record<number, string | null>>({})
   const of = (i: number, children = true) => ({ field: 'studio', op: 'any', value: [i], children })
   const query = () => ({ filter: of(id, below), sort: 'date', desc: true })
   async function read() {
@@ -19,10 +19,9 @@
       const me = id, got = await api.get<Schemas['Studio']>('/studios/' + id)
       if (me !== id) return
       s = got; wrong = ''
-      const f = await api.post<Schemas['Facets']>('/scenes/facets', { filter: of(id), limit: 8 })
-      if (me === id) { people = f.performers; tags = f.tags }
-      // A few stills for each studio below it, newest first.
-      for (const c of got.children.slice(0, 12)) api.post<Schemas['Page']>('/scenes/query', { filter: of(c.id), sort: 'date', desc: true, limit: 3 }).then(r => { if (me === id) stills[c.id] = r.items.flatMap(x => (x.cover ? [x.cover] : [])) }).catch(() => {})
+      const f = await api.post<Schemas['Facets']>('/scenes/facets', { filter: of(id), limit: 6 })
+      if (me === id) people = f.performers
+      for (const p of f.performers) api.get<Schemas['Performer']>('/performers/' + p.id).then(x => { if (me === id) faces[p.id] = x.picture ?? null }).catch(() => {})
     } catch (e) { wrong = (e as Error).message }
   }
   $effect(() => { void id; untrack(read) })
@@ -36,7 +35,7 @@
   const back = $derived(scenes.slice(0, 3).flatMap(x => (x.cover ? [x.cover] : [])))
   const is = (n: number, one: string) => `${num(n)} ${n === 1 ? one : one + 's'}`
 </script>
-<div class="head"><a class="back" href="#/scenes"><Icon name="back" />Scenes</a></div>
+<div class="head"><a class="back" href="#/studios"><Icon name="back" />Studios</a></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if s}
   <section class="sth">
@@ -47,19 +46,14 @@
         {#if s.path.length}<nav class="crumbs" aria-label="Above it">{#each s.path as p (p.id)}<a href="#/studio/{p.id}">{p.name}</a><span>›</span>{/each}</nav>{/if}
         <h1>{s.name}</h1>
         {#if s.aliases.length}<p class="aka">Also {s.aliases.join(', ')}</p>{/if}
-        <p class="tfacts"><span>{is(s.scenes, 'scene')}</span>{#if s.children.length}<span>{num(s.own)} of its own</span><span>{is(s.children.length, 'studio')} below it</span>{/if}</p>
+        <p class="tfacts"><span>{is(s.scenes, 'scene')}</span>{#if s.children.length}<span>{num(s.own)} of its own</span>{/if}</p>
+        {#if s.children.length}<nav class="sth-below" aria-label="Studios below it"><span>Below it</span>{#each s.children as c (c.id)}<a class="chip1" href="#/studio/{c.id}">{c.name}<i>{num(c.scenes)}</i></a>{/each}</nav>{/if}
         {#if s.details}<p class="about1">{s.details}</p>{/if}
       </div>
     </div>
   </section>
-  {#if s.children.length}<section class="sts" aria-label="Studios below it"><h2>Below it <span class="n">{num(s.children.length)}</span></h2>
-    <div class="sts-grid">{#each s.children as c (c.id)}{@const p = stills[c.id] ?? []}<a class="stile" href="#/studio/{c.id}">
-      <span class="sts-pics" class:one={p.length < 3}>{#each p.length < 3 ? p.slice(0, 1) : p as h, i (i)}<span><Picture hash={h} sizes="(max-width:760px) 45vw, 200px" /></span>{/each}</span>
-      <b>{c.name}</b><small>{is(c.scenes, 'scene')}</small></a>{/each}</div></section>{/if}
-  {#if people.length || tags.length}<div class="sts-known">
-    {#if people.length}<div><h3>Often in its scenes</h3><div class="pchips">{#each people as p (p.id)}<a class="chip1" href="#/performer/{p.id}">{p.name}<i>{num(p.count)}</i></a>{/each}</div></div>{/if}
-    {#if tags.length}<div><h3>Often tagged</h3><div class="pchips">{#each tags as t (t.id)}<a class="chip1" href="#/tag/{t.id}">{t.name}<i>{num(t.count)}</i></a>{/each}</div></div>{/if}
-  </div>{/if}
+  {#if people.length}<section class="sth-with" aria-label="Most often in its scenes"><h2>Most often in its scenes</h2>
+    <div class="sth-people">{#each people as p (p.id)}<a href="#/performer/{p.id}"><span class="sth-face"><Photo name={p.name} hash={faces[p.id]} sizes="140px" /></span><b>{p.name}</b><small>{is(p.count, 'scene')}</small></a>{/each}</div></section>{/if}
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span>
     {#if s.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the studios below it</label>{/if}
     <button class="do" onclick={() => app.only({ kind: 'studio', id: s!.id, name: s!.name })}>Filter scenes</button></div>
@@ -75,18 +69,17 @@
   .sth-in .photo { flex: none; width: 110px; }
   .sth-id { min-width: 0; }
   .sth h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.05; overflow-wrap: anywhere; }
-  .sts { margin-bottom: 22px; }
-  .sts h2 { margin-bottom: 10px; }
-  .sts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
-  .stile { display: grid; gap: 4px; padding: 8px 8px 12px; border-radius: 16px; background: var(--up); }
-  .stile b { padding: 4px 4px 0; overflow-wrap: anywhere; }
-  .stile small { padding: 0 4px; color: var(--dim); }
-  .sts-pics { display: grid; grid-template-columns: repeat(3, 1fr); aspect-ratio: 3 / 1; gap: 3px; overflow: hidden; border-radius: 11px; background: var(--line); }
-  .sts-pics.one { grid-template-columns: 1fr; }
-  .sts-pics > span { min-width: 0; overflow: hidden; }
-  .sts-pics :global(img) { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .sts-known { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-bottom: 22px; }
-  .sts-known h3 { margin-bottom: 8px; }
-  .sts-known i { font-style: normal; color: var(--dim); margin-left: 6px; font-size: .9em; }
-  @media (max-width: 760px) { .sth-in { padding: 26px 16px 18px; } .sth-in .photo { width: 72px; } .sts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+  .sth-below { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; }
+  .sth-below > span { color: var(--dim); font-size: 14px; margin-right: 2px; }
+  .sth-below i { font-style: normal; color: var(--dim); margin-left: 6px; font-size: .9em; }
+  .sth-with { margin-bottom: 22px; }
+  .sth-with h2 { margin-bottom: 10px; }
+  .sth-people { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; max-width: 900px; }
+  .sth-people a { display: grid; gap: 2px; min-width: 0; }
+  .sth-people b { margin-top: 6px; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sth-people small { color: var(--dim); font-size: 13px; }
+  .sth-people a:hover b { color: var(--accent); }
+  .sth-face { display: block; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: var(--up); }
+  .sth-face :global(img) { width: 100%; height: 100%; object-fit: cover; display: block; }
+  @media (max-width: 760px) { .sth-in { padding: 26px 16px 18px; } .sth-in .photo { width: 72px; } .sth-people { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 30%; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; } .sth-people a { scroll-snap-align: start; } }
 </style>

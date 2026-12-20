@@ -152,17 +152,21 @@ test('a studio counts what is below it', async ({ page }) => {
   await expect(page.locator('#side h2 .n')).toHaveText('74') // 37 of its own, 37 of the studio below it: scene 9 has none
 })
 
-test('a studio has a page with the studios below it, and can still filter the list', async ({ page }) => {
+test('studios are listed, and each has a page with the studios below it, and can still filter the list', async ({ page }) => {
   await open(page)
-  await (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
-  await page.locator('#fq').fill('blue harbour'); await page.locator('#found').getByRole('button', { name: /^Blue Harbour/ }).click()
+  await page.goto('/#/studios')
+  const cards = page.locator('.stl-card')
+  await page.getByLabel('Find a studio').fill('harbour'); await expect(cards).toHaveCount(2); await expect(cards.filter({ hasText: 'Harbour Nights' })).toContainText('in Blue Harbour')
+  await page.getByLabel('Only those at the top').check(); await expect(cards).toHaveCount(1); await noSideScroll(page)
+  await cards.getByText('Blue Harbour').click()
   await expect(page.locator('main h1:visible')).toHaveText('Blue Harbour')
   await expect(page.locator('.sth .tfacts')).toContainText('74 scenes'); await expect(page.locator('.sth .tfacts')).toContainText('37 of its own')
   const n = page.locator('main .head:visible .n').last()
   await expect(n).toHaveText('74'); await page.getByLabel('With the studios below it').uncheck(); await expect(n).toHaveText('37')
   await noSideScroll(page)
-  const below = page.getByRole('region', { name: 'Studios below it' }).getByRole('link', { name: /Harbour Nights/ })
-  await expect(below).toContainText('37 scenes'); await below.click()
+  await expect(page.getByRole('region', { name: 'Most often in its scenes' }).getByRole('link')).not.toHaveCount(0)
+  const below = page.getByRole('navigation', { name: 'Studios below it' }).getByRole('link', { name: /Harbour Nights/ })
+  await expect(below).toContainText('37'); await below.click()
   await expect(page.locator('main h1:visible')).toHaveText('Harbour Nights'); await expect(page.getByRole('navigation', { name: 'Above it' })).toContainText('Blue Harbour')
   await page.getByRole('button', { name: 'Filter scenes' }).click()
   await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText('37')
