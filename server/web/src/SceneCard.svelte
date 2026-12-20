@@ -1,3 +1,7 @@
+<script module lang="ts">
+  let stopPreview: (() => void) | undefined
+</script>
+
 <script lang="ts">
   import type { Schemas } from './lib/api'
   import { day, time } from './lib/format'
@@ -6,19 +10,42 @@
   let { scene: s }: { scene: Schemas['Card'] } = $props()
   const hovers = matchMedia('(hover:hover)').matches
   let wait = 0, playing = $state(false)
-  const enter = () => { if (s.has_preview && hovers && device.previews && !device.sfw) wait = window.setTimeout(() => (playing = true), 130) }
-  const leave = () => { clearTimeout(wait); playing = false }
+  const allowed = $derived(s.has_preview && !s.missing && device.previews && !device.sfw)
+  function leave() {
+    clearTimeout(wait)
+    playing = false
+    if (stopPreview === leave) stopPreview = undefined
+  }
+  function start() {
+    if (!allowed) return
+    stopPreview?.()
+    stopPreview = leave
+    playing = true
+  }
+  const enter = () => { if (hovers && allowed) wait = window.setTimeout(start, 130) }
+  $effect(() => { if (!allowed) leave() })
+  $effect(() => leave)
+
   /** A muted preview that lets go of its download when it ends. */
   function preview(v: HTMLVideoElement) {
+    const observer = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) leave() })
+    observer.observe(v)
+    window.addEventListener('blur', leave)
+    window.addEventListener('hashchange', leave)
     v.muted = true; v.src = `/api/v1/scenes/${s.id}/preview`; v.play().catch(() => {})
-    return { destroy() { v.pause(); v.removeAttribute('src'); v.load() } }
+    return { destroy() {
+      observer.disconnect()
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('hashchange', leave)
+      v.pause(); v.removeAttribute('src'); v.load()
+    } }
   }
 </script>
 <article class="card" data-id={s.id}>
   <a class="cover" href="#/scene/{s.id}" aria-label={s.title} onmouseenter={enter} onmouseleave={leave}>
     <span class="pic">
       {#if s.cover}<Picture hash={s.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
-      {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline></video>{/if}
+      {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline muted onerror={leave}></video>{/if}
       {#if s.missing}<span class="gonefile">File missing</span>{/if}
       <span class="len">{(s.height ?? 0) >= 2000 ? '4K  ' : ''}{time(s.duration)}</span>
       {#if s.my.resume_at && s.duration}<span class="done"><i style:width="{(100 * s.my.resume_at) / s.duration}%"></i></span>{/if}
@@ -27,6 +54,15 @@
   <div class="text">
     <p class="from">{#if s.studio}<button onclick={() => app.only({ kind: 'studio', ...s.studio! })}>{s.studio.name}</button>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
     <h3>{s.title}</h3>
+    {#if !hovers && allowed}
+      <button class="preview" type="button" aria-pressed={playing} onclick={() => playing ? leave() : start()} onblur={leave}>Preview</button>
+    {/if}
     <p class="who">{#each s.performers.slice(0, 4) as p, i (p.id)}{i ? ', ' : ''}<button onclick={() => app.only({ kind: 'performers', ...p })}>{p.name}</button>{/each}{s.performers.length > 4 ? ` +${s.performers.length - 4}` : ''}</p>
   </div>
 </article>
+
+<style>
+  .pic video { pointer-events: none; }
+  .preview { min-height: 44px; padding: 0 12px; border: 1px solid currentColor; border-radius: var(--r); }
+  .preview[aria-pressed=true] { color: var(--accent); }
+</style>

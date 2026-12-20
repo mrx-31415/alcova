@@ -17,6 +17,6 @@ export default defineConfig({
       ['tablet', devices['iPad (gen 7)']],
       // A television: large, seen from afar, and only arrow keys.
       ['tv', { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, hasTouch: false, userAgent: 'Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' }],
-    ] as const).map(([name, use]) => ({ name, testMatch: name === 'tv' ? ['app.spec.ts', 'tv.spec.ts'] : ['app.spec.ts', ...(name.startsWith('desktop') ? ['desktop.spec.ts'] : [])], dependencies: ['fresh'], use: { ...use, storageState: 'test-results/signed-in.json' } })),
+    ] as const).map(([name, use]) => ({ name, testMatch: name === 'tv' ? ['app.spec.ts', 'tv.spec.ts'] : ['app.spec.ts', ...(['android-phone', 'iphone', 'tablet'].includes(name) ? ['touch-preview.spec.ts'] : []), ...(name.startsWith('desktop') ? ['desktop.spec.ts'] : [])], dependencies: ['fresh'], use: { ...use, storageState: 'test-results/signed-in.json' } })),
   ],
 })
