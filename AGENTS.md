@@ -24,7 +24,8 @@ See [development notes](docs/development.md) for the file map, commands, WebKit 
 
 ## Test requirements
 - **Coverage only goes up.** `scripts/coverage-floor` is the least share of the server's lines that tests must reach; raise it
-  when it grows. `lib/filter.ts`, `lib/format.ts` and `lib/arrows.ts` stay fully covered.
+  when it grows. Web coverage keeps its aggregate floors and requires 100% in each of `lib/filter.ts`,
+  `lib/format.ts`, `lib/arrows.ts` and `lib/toml.ts`.
 - **Every request** is in `CALLS` in `server/src/tests.rs`. That list checks that strangers get nothing, and that nobody sees
   anything from a library that isn't theirs.
 - **The API description is generated.** After changing a request or type:
