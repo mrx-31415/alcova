@@ -77,3 +77,13 @@ describe('sets joined by or', () => {
     const one = blank(); tidy(one); expect(one.sets.length).toBe(1)
   })
 })
+
+it('uses field defaults until the direction is overridden', () => {
+  for (const [sort, desc] of [['title', false], ['date', true]] as const) {
+    const v = blank(sort)
+    v.q = 'seaside'
+    expect(question(v)).toMatchObject({ sort, desc, q: 'seaside' })
+    v.desc = !desc
+    expect(question(v)).toMatchObject({ sort, desc: !desc, q: 'seaside' })
+  }
+})

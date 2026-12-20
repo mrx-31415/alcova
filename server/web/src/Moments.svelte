@@ -10,7 +10,8 @@
   import MomentEditor from './MomentEditor.svelte'
   /** Every moment, filtered like the scenes: tags are the moments' own. */
   let { total = $bindable() }: { total: number | null } = $props()
-  const SORTS = [['created_at', 'Newest added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
+  const SORTS = [['created_at', 'Date added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
+  let descending = $derived(question(app.moments).desc)
   let items = $state.raw<Schemas['MomentCard'][]>([]), problem = $state(''), end: HTMLElement
   let turn = 0, busy = false, asked = ''
   async function more() {
@@ -59,7 +60,10 @@
   <h1>Moments <span class="n">{total == null ? '' : num(total)}</span></h1>
   <div class="chips">{#each chosen(app.moments) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips set={s} />{/each}</div>
   <button class="plays" aria-label="Play previews" title={device.clips ? 'Show pictures only' : 'Play the moments in view'} aria-pressed={device.clips} disabled={device.sfw} onclick={() => device.set('clips', !device.clips)}><Icon name={device.clips ? 'pause' : 'play'} /><span>Previews</span></button>
-  <label class="sel"><span>Sort</span><Icon name="sort" /><select value={app.moments.sort || 'created_at'} onchange={e => sort(e.currentTarget.value)}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={app.moments.sort || 'created_at'} onchange={e => sort(e.currentTarget.value)}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  {#if app.moments.sort !== 'random'}
+    <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { app.moments.desc = !descending; app.changed() }}>{descending ? '↓' : '↑'}</button>
+  {/if}
 </div>
 {#if gone}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone = null)}><Icon name="close" /></button></div>{/if}
 <div class="box">
