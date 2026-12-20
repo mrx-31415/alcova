@@ -83,7 +83,7 @@
     </span>
   </a>
   <div class="text">
-    <p class="from">{#if s.studio}<button onclick={() => app.only({ kind: 'studio', ...s.studio! })}>{s.studio.name}</button>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
+    <p class="from">{#if s.studio}<a href="#/studio/{s.studio.id}">{s.studio.name}</a>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
     <h3>{s.title}</h3>
     <p class="who">{#each s.performers.slice(0, 4) as p, i (p.id)}{i ? ', ' : ''}<button onclick={() => app.only({ kind: 'performers', ...p })}>{p.name}</button>{/each}{s.performers.length > 4 ? ` +${s.performers.length - 4}` : ''}</p>
   </div>

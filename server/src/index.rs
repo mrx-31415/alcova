@@ -44,6 +44,8 @@ const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f
 /// Slots in ascending order, then those without a value.
 struct Order { sorted: Vec<u32>, empty: Vec<u32> }
 pub struct Name { pub id: i64, pub name: String, pub picture: Option<String>, parent: Option<i64>, /** The name and other names, lower case. */ said: Vec<String>, also: Vec<String> }
+/// A studio with those above it, top first, and those right below it: id, name, picture and scenes seen.
+pub struct StudioTree { pub id: i64, pub name: String, pub picture: Option<String>, pub above: Vec<(i64, String)>, pub below: Vec<(i64, String, Option<String>, u64)>, pub scenes: u64, pub own: u64 }
 /// What scenes can be filtered by about the people in them.
 #[derive(Default)]
 struct Person { born: Option<String>, cm: f64, cup: f64, hips: f64, facts: HashMap<&'static str, String> }
@@ -605,6 +607,29 @@ impl Index {
             "tags" => { let mut all = RoaringBitmap::new(); for t in Data::family(&d.tag_children, &[id], true) { if let Some(s) = d.tags.get(&t) { all |= s; } } all.iter().filter(|s| seen.has(*s)).count() as u64 }
             _ => { let f = Data::family(&d.studio_children, &[id], true); seen.slots().filter(|s| f.contains(&d.studio[*s as usize])).count() as u64 }
         }
+    }
+    /// A studio, those above it and those right below it, with how many scenes this person sees in each, counting what is
+    /// below them too. Someone who sees none of its scenes, and doesn't see every library, gets nothing.
+    pub fn studio(&self, c: &Connection, who: &Viewer, id: i64) -> Result<Option<StudioTree>> {
+        let d = self.data();
+        let by: HashMap<i64, &Name> = d.names["studio"].iter().map(|n| (n.id, n)).collect();
+        let Some(me) = by.get(&id) else { return Ok(None) };
+        let seen = Ask { d: &d, c, who }.visible();
+        let scenes = Self::uses(&d, &seen, "studio", id);
+        if who.libraries.is_some() && scenes == 0 { return Ok(None); }
+        let own = seen.slots().filter(|s| d.studio[*s as usize] == id).count() as u64;
+        let (mut above, mut at, mut been) = (vec![], me.parent, HashSet::from([id]));
+        while let Some(p) = at.filter(|p| been.insert(*p)) {
+            let Some(n) = by.get(&p) else { break };
+            if who.libraries.is_some() && Self::uses(&d, &seen, "studio", p) == 0 { break; }
+            above.push((p, n.name.clone()));
+            at = n.parent;
+        }
+        above.reverse();
+        let mut below: Vec<(i64, String, Option<String>, u64)> = d.studio_children.get(&id).into_iter().flatten().filter_map(|i| { let n = by.get(i)?; Some((*i, n.name.clone(), n.picture.clone(), Self::uses(&d, &seen, "studio", *i))) })
+            .filter(|x| x.3 > 0 || who.libraries.is_none()).collect();
+        below.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+        Ok(Some(StudioTree { id, name: me.name.clone(), picture: me.picture.clone(), above, below, scenes, own }))
     }
     /// Names that contain the text: the same name first, then those that start with it, then words that do.
     pub fn find(&self, c: &Connection, who: &Viewer, text: &str, limit: usize) -> Result<[Vec<Hit>; 3]> {
