@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+import { find, input, look, make, ready, step, unit, ways, type Field } from './conditions'
+
+const f = (field: string, kind: string, ops: string[]): Field => ({ field, label: field + ' label', kind, ops, sortable: true })
+const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
+const FIELDS = [f('title', 'text', ['contains', 'eq', 'is_null']), f('duration', 'number', NUM), f('size', 'number', NUM), f('date', 'date', NUM),
+  f('created_at', 'time', NUM), f('cover', 'picture', ['is_null']), f('organized', 'yesno', NUM), f('services', 'text list', ['any', 'is_null']),
+  f('tags', 'tags', ['any', 'is_null']), f('path', 'text', ['contains', 'eq']), f('mystery', 'number', ['eq'])]
+const by = (name: string) => FIELDS.find(x => x.field === name)!
+const way = (name: string, label: string) => ways(by(name)).find(w => w.label === label)!
+
+describe('finding a field', () => {
+  it('groups what fits every word, and leaves out what has a list of its own', () => {
+    expect(find(FIELDS, '').map(([g, l]) => [g, l.map(x => x.field)])).toEqual([
+      ['The scene', ['title', 'date', 'created_at', 'cover', 'organized']], ['The file', ['duration', 'size', 'path']], ['Links', ['services']], ['Other', ['mystery']]])
+    expect(find(FIELDS, 'Length')[0][1].map(x => x.field)).toEqual(['duration'])
+    expect(find(FIELDS, 'stashdb')[0][1].map(x => x.field)).toEqual(['services'])
+    expect(find(FIELDS, 'file big')[0][1].map(x => x.field)).toEqual(['size'])
+    expect(find(FIELDS, 'nothing like it')).toEqual([])
+  })
+  it('names a field it doesn’t know by what the server calls it', () => {
+    expect(look(by('mystery'))).toEqual({ name: 'mystery label', group: 'Other' })
+    expect([unit(by('mystery')), step(by('mystery')), unit(by('size')), step(by('size'))]).toEqual(['', 1, 'GB', 0.1])
+  })
+})
+
+describe('ways to compare', () => {
+  it('offers only what the server can answer', () => {
+    expect(ways(by('path')).map(w => w.label)).toEqual(['contains', 'is exactly'])
+    expect(ways(by('mystery')).map(w => w.label)).toEqual(['exactly'])
+    expect(ways(by('title')).map(w => w.label)).toEqual(['contains', 'is exactly', 'is empty', 'is not empty'])
+    expect(ways(by('date')).map(w => w.label)).toEqual(['on or after', 'on or before', 'between', 'on', 'is not known', 'is known'])
+    expect(ways(by('organized')).map(w => w.label)).toEqual(['yes', 'no'])
+    expect(ways(by('cover')).map(w => w.label)).toEqual(['is there', 'is missing'])
+    expect(ways(by('services')).map(w => w.label)).toEqual(['yes', 'no'])
+    expect([input(by('date')), input(by('created_at')), input(by('title')), input(by('size'))]).toEqual(['date', 'date', 'text', 'number'])
+  })
+  it('tells half typed from ready', () => {
+    expect(ready(by('duration'), way('duration', 'at least'), [''])).toBe(false)
+    expect(ready(by('duration'), way('duration', 'at least'), ['x'])).toBe(false)
+    expect(ready(by('duration'), way('duration', 'at least'), ['20'])).toBe(true)
+    expect(ready(by('duration'), way('duration', 'at least'), [20])).toBe(true)
+    expect(ready(by('duration'), way('duration', 'at least'), [null])).toBe(false)
+    expect(ready(by('duration'), way('duration', 'between'), ['20'])).toBe(false)
+    expect(ready(by('date'), way('date', 'on'), ['2024-5'])).toBe(false)
+    expect(ready(by('date'), way('date', 'on'), ['2024-05-01'])).toBe(true)
+    expect(ready(by('title'), way('title', 'contains'), ['  '])).toBe(false)
+    expect(ready(by('title'), way('title', 'contains'), ['rain'])).toBe(true)
+    expect(ready(by('cover'), way('cover', 'is missing'), [])).toBe(true)
+  })
+})
+
+describe('the condition', () => {
+  it('counts in the server’s units and says it in people’s', () => {
+    expect(make(by('duration'), way('duration', 'at most'), [50])).toEqual({ field: 'duration', op: 'lte', value: 3000, text: 'Length at most 50 min' })
+    expect(make(by('duration'), way('duration', 'at least'), ['20'])).toEqual({ field: 'duration', op: 'gte', value: 1200, text: 'Length at least 20 min' })
+    expect(make(by('size'), way('size', 'between'), ['1', '2'])).toEqual({ field: 'size', op: 'between', value: [1024 ** 3, 2 * 1024 ** 3], text: 'File size 1 to 2 GB' })
+    expect(make(by('mystery'), way('mystery', 'exactly'), ['5'])).toEqual({ field: 'mystery', op: 'eq', value: 5, text: 'mystery label exactly 5' })
+    expect(make(by('title'), way('title', 'contains'), [' rain '])).toEqual({ field: 'title', op: 'contains', value: 'rain', text: 'Title contains “rain”' })
+    expect(make(by('date'), way('date', 'on or before'), ['2024-05-01'])).toEqual({ field: 'date', op: 'lte', value: '2024-05-01', text: 'Release date on or before 2024-05-01' })
+  })
+  it('needs no value for yes, no, there and missing', () => {
+    expect(make(by('cover'), way('cover', 'is there'), [])).toEqual({ field: 'cover', op: 'is_null', text: 'Cover is there', invert: true })
+    expect(make(by('organized'), way('organized', 'no'), [])).toEqual({ field: 'organized', op: 'eq', value: false, text: 'Organized: no' })
+    expect(make(by('services'), way('services', 'no'), [])).toEqual({ field: 'services', op: 'is_null', text: 'Linked to a service: no' })
+  })
+  it('takes in the whole of the last day of a time', () => {
+    const start = new Date('2024-05-01T00:00:00').getTime() / 1000
+    expect(make(by('created_at'), way('created_at', 'on or before'), ['2024-05-01']).value).toBe(start + 86399)
+    expect(make(by('created_at'), way('created_at', 'on or after'), ['2024-05-01']).value).toBe(start)
+    expect(make(by('created_at'), way('created_at', 'on'), ['2024-05-01'])).toEqual({ field: 'created_at', op: 'between', value: [start, start + 86399], text: 'Added on 2024-05-01' })
+  })
+})

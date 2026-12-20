@@ -1,0 +1,105 @@
+/** Conditions on any field the server knows, as people would put them. */
+import type { Cond } from './filter'
+
+export type Field = { field: string; label: string; kind: string; ops: string[]; sortable: boolean }
+type Look = { name: string; group: string; also?: string; unit?: string; scale?: number; step?: number }
+/** How a condition is put: what is sent, and how many values it needs. */
+export type Way = { op: string; label: string; not?: boolean; value?: unknown; needs: 0 | 1 | 2 }
+
+export const GROUPS = ['The scene', 'The file', 'Watching', 'People', 'Links', 'Other']
+const LOOK: Record<string, Look> = {
+  title: { name: 'Title', group: 'The scene', also: 'name' },
+  date: { name: 'Release date', group: 'The scene', also: 'year released when' },
+  details: { name: 'Details', group: 'The scene', also: 'description text about' },
+  cover: { name: 'Cover', group: 'The scene', also: 'picture image thumbnail' },
+  moments: { name: 'Number of moments', group: 'The scene', also: 'markers count' },
+  organized: { name: 'Organized', group: 'The scene', also: 'done finished' },
+  created_at: { name: 'Added', group: 'The scene', also: 'new imported when' },
+  updated_at: { name: 'Changed', group: 'The scene', also: 'edited modified when' },
+  duration: { name: 'Length', group: 'The file', also: 'duration time minutes long short', unit: 'min', scale: 60 },
+  height: { name: 'Resolution', group: 'The file', also: 'quality lines height 4k 1080p 720p', unit: 'p' },
+  size: { name: 'File size', group: 'The file', also: 'bytes big large small', unit: 'GB', scale: 1024 ** 3, step: 0.1 },
+  path: { name: 'Path', group: 'The file', also: 'folder file name location where' },
+  file: { name: 'The file itself', group: 'The file', also: 'missing gone deleted' },
+  'my.rating': { name: 'My rating', group: 'Watching', also: 'stars score', unit: 'of 10', scale: 10 },
+  'my.favorite': { name: 'Favourite', group: 'Watching', also: 'liked heart' },
+  'my.plays': { name: 'Times watched', group: 'Watching', also: 'plays views played count' },
+  'my.last_played': { name: 'Last watched', group: 'Watching', also: 'played recently when' },
+  'my.o': { name: 'O count', group: 'Watching' },
+  'my.resume': { name: 'Where I stopped', group: 'Watching', also: 'resume position', unit: 'min', scale: 60 },
+  age_at_scene: { name: 'Age of someone in it', group: 'People', also: 'performer old young years' },
+  services: { name: 'Linked to a service', group: 'Links', also: 'stashdb stash id metadata known' },
+}
+
+export const look = (f: Field): Look => LOOK[f.field] ?? { name: f.label, group: 'Other' }
+// Tags, performers and studios have lists of their own in the panel.
+export const usable = (f: Field) => !['tags', 'performers', 'studios', 'scenes'].includes(f.kind)
+
+/** The fields that fit what was typed, by group. Every word has to be found in the name or what it is also called. */
+export function find(fields: Field[], typed: string): [string, Field[]][] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+  const fits = (f: Field) => { const l = look(f), hay = `${l.name} ${l.also ?? ''} ${f.label} ${f.field}`.toLowerCase(); return words.every(w => hay.includes(w)) }
+  const shown = fields.filter(f => usable(f) && fits(f))
+  return GROUPS.map(g => [g, shown.filter(f => look(f).group === g)] as [string, Field[]]).filter(([, l]) => l.length)
+}
+
+/** The ways this field can be compared, only those the server can answer. */
+export function ways(f: Field): Way[] {
+  const has = (op: string) => f.ops.includes(op), out: Way[] = []
+  const add = (w: Way) => { if (has(w.op)) out.push(w) }
+  const when = f.kind === 'date' || f.kind === 'time'
+  switch (f.kind) {
+    case 'yesno': add({ op: 'eq', label: 'yes', value: true, needs: 0 }); add({ op: 'eq', label: 'no', value: false, needs: 0 }); break
+    case 'picture': add({ op: 'is_null', label: 'is there', not: true, needs: 0 }); add({ op: 'is_null', label: 'is missing', needs: 0 }); break
+    case 'text list': add({ op: 'is_null', label: 'yes', not: true, needs: 0 }); add({ op: 'is_null', label: 'no', needs: 0 }); break
+    case 'text':
+      add({ op: 'contains', label: 'contains', needs: 1 }); add({ op: 'eq', label: 'is exactly', needs: 1 })
+      add({ op: 'is_null', label: 'is empty', needs: 0 }); add({ op: 'is_null', label: 'is not empty', not: true, needs: 0 }); break
+    default:
+      add({ op: 'gte', label: when ? 'on or after' : 'at least', needs: 1 }); add({ op: 'lte', label: when ? 'on or before' : 'at most', needs: 1 })
+      add({ op: 'between', label: 'between', needs: 2 }); add({ op: 'eq', label: when ? 'on' : 'exactly', needs: 1 })
+      add({ op: 'is_null', label: 'is not known', needs: 0 }); add({ op: 'is_null', label: 'is known', not: true, needs: 0 })
+  }
+  return out
+}
+
+export const unit = (f: Field) => look(f).unit ?? ''
+export const step = (f: Field) => look(f).step ?? 1
+/** What kind of box a value is typed in. */
+export const input = (f: Field) => (f.kind === 'date' || f.kind === 'time' ? 'date' : f.kind === 'text' ? 'text' : 'number')
+
+/** Whether what was typed is enough. Half typed is not the same as finding nothing. */
+// A number box gives a number, or null when it is empty.
+const strings = (typed: unknown[]) => typed.map(t => (t == null ? '' : String(t)))
+export function ready(f: Field, w: Way, typed: unknown[]) {
+  const some = strings(typed).slice(0, w.needs)
+  if (some.length < w.needs) return false
+  if (input(f) === 'number') return some.every(t => t.trim() !== '' && Number.isFinite(+t))
+  if (input(f) === 'date') return some.every(t => /^\d{4}-\d{2}-\d{2}$/.test(t))
+  return some.every(t => t.trim() !== '')
+}
+
+const DAY = 86400
+/** A typed value as the server counts it. The end of a time range takes in the whole day. */
+function value(f: Field, t: string, end: boolean): unknown {
+  if (f.kind === 'date') return t
+  if (f.kind === 'time') return Math.floor(new Date(t + 'T00:00:00').getTime() / 1000) + (end ? DAY - 1 : 0)
+  if (input(f) === 'number') return +t * (look(f).scale ?? 1)
+  return t.trim()
+}
+
+/** The condition, with the text its chip shows. */
+export function make(f: Field, w: Way, given: unknown[]): Cond {
+  const typed = strings(given)
+  const name = look(f).name, u = unit(f) ? ' ' + unit(f) : ''
+  const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
+  let v: unknown, text: string
+  if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.kind === 'text list' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
+  else {
+    // "On" a day of a time is the whole of that day.
+    if (f.kind === 'time' && w.op === 'eq') return { field: f.field, op: 'between', value: [value(f, typed[0], false), value(f, typed[0], true)], text: `${name} on ${typed[0]}` }
+    v = value(f, typed[0], w.op === 'lte'); text = `${name} ${w.label} ${shown(typed[0])}`
+  }
+  return { field: f.field, op: w.op, ...(v === undefined ? {} : { value: v }), text, ...(w.not ? { invert: true } : {}) }
+}
