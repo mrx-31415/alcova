@@ -1,7 +1,7 @@
 # Stash filter coverage in Alcova
 
-Audit for [#31](https://github.com/mrx-31415/alcova/issues/31) against Stash
-`2179973363b91c67f7168366a50d6e06ebbbd107` and Alcova main `e6f302e`.
+Audit for [#6](https://github.com/mrx-31415/alcova/issues/6) against Stash
+`2179973363b91c67f7168366a50d6e06ebbbd107` and the Alcova implementation before [#46](https://github.com/mrx-31415/alcova/issues/46). The operator notes below include the #46 fix.
 The [pinned schema](https://github.com/stashapp/stash/blob/2179973363b91c67f7168366a50d6e06ebbbd107/graphql/schema/types/filters.graphql)
 defines the input inventory. The [pinned list models](https://github.com/stashapp/stash/tree/2179973363b91c67f7168366a50d6e06ebbbd107/ui/v2.5/src/models/list-filter)
 define the criterion and sort choices. The [pinned SQLite handlers](https://github.com/stashapp/stash/tree/2179973363b91c67f7168366a50d6e06ebbbd107/pkg/sqlite)
@@ -16,6 +16,22 @@ and [saved-filter application](../../server/web/src/lib/saved.ts) are separate e
 **Missing operator**, **missing UI**, **missing query**, and **missing data** identify different gaps.
 **Out of scope** means an unsupported entity or legacy feature, with no parity work proposed here.
 In the import column, **none** means the translator rejects the key. **Emits** describes the output of the translator. Application can still fail.
+
+## What to review first
+
+The next product step is the advanced filter editor in [#47](https://github.com/mrx-31415/alcova/issues/47).
+Keep the existing quick filters. Make working fields discoverable in a typed condition picker.
+Then check that these diagnostics preserve their meaning when saved and reopened.
+
+| Question you want to ask | What must be clear in the interface |
+| --- | --- |
+| Which files in a folder have no known codec? | An unknown codec, an unavailable file and an alternate file mean different things. Start with the played file. |
+| Which organized scenes are still missing metadata? | Combine the organized flag with missing-value checks and show the actual conditions applied. |
+| Why does a performer filter return this scene? | With a single performer group, one person must satisfy all conditions. Different people cannot supply separate matches. |
+| Why does a saved filter show no matches? | Distinguish zero matches from an invalid condition or failed request. Preserve an imported condition that the editor cannot change. |
+
+Review the proposed [gap order](#gap-order-and-measurement) against the investigations you do most.
+Use the inventory and fixture requests below when a particular operator or compatibility claim needs checking.
 
 ## Operand semantics
 
@@ -42,9 +58,9 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `id` | API | Partial. `scenes.id`, API list membership only, missing numeric operators and UI. | none |
 | `title` | UI | Partial. `scenes.title`; API eq/contains/NULL, title in search. Missing direct criterion and regex. Sort can use path for NULL title. | Emits `title`; negative null and LIKE semantics differ. |
 | `code`, `director` | UI | Stored on scenes, missing query/UI. | none |
-| `details` | UI | Partial. Stored; FTS and API contains/NULL. `fields()` advertises eq and evaluator rejects it. | Emits `details`; eq fails preflight. |
+| `details` | UI | Partial. Stored; FTS and API contains/NULL. Equality is unsupported and has been removed from the advertised operators by #46. | Emits `details`; eq fails preflight. |
 | `oshash`, `checksum`, `phash`, `phash_distance` | UI for oshash, checksum and distance; legacy phash API | `fingerprints` (checksum is MD5 in Stash); missing query/UI. | none |
-| `path` | UI | Partial. API played-file path eq/contains; FTS includes file words. Missing direct criterion, alternate files, and working path NULL operator despite advertisement. | Emits `path`, subject to these differences. |
+| `path` | UI | Partial. API played-file path eq/contains; FTS includes file words. Missing direct criterion, alternate files, and a path NULL predicate. #46 removed that unsupported operator from the catalog. | Emits `path`, subject to these differences. |
 | `file_count` | UI | `scene_files`; missing count query/UI. | none |
 | `rating100`, `o_counter`, `play_count`, `last_played_at`, `resume_time` | UI | Partial. `ratings/history/progress` are per caller. API `my.rating/my.o/my.plays/my.last_played/my.resume`. UI rating range and zero plays. Last-played and resume defaults/units differ from a Stash translation. | Emits all except `resume_time`. Timestamp strings require conversion. |
 | `organized` | UI | Exact for explicit booleans. Stored; API `organized eq`; missing UI. | Emits `organized eq`. |
@@ -234,7 +250,7 @@ SELECT DISTINCT st.id FROM studios st JOIN scenes s ON s.studio_id=st.id WHERE s
 | Duplicate | Give a file linked to scene 2 the same typed oshash value as file 1 in the disposable oracle. Duplicate grouping by `(type,value)` across distinct visible scene IDs returns `[1,2]`. Repeated join rows, two links within one scene, or two missing fingerprints must never produce a duplicate pair. A hidden scene must not make a visible scene appear in the duplicate results. |
 | Stale provider link | Scene 1 has a fixture provider link updated on 2024-01-01. The API `services any ["https://example.com/graphql"]` returns `[1]`. SQL `external_ids` filtered by kind, endpoint and `updated_at < 1706745600` also returns item `[1]`. Absent IDs are different from stale and have no timestamp to compare. |
 | Failed lookup | Fixture scene 20 is new, and 21–26 are looked up with no result. Those rows model a completed empty result. Add a synthetic error note to scene 21 to model a failed attempt and ask the diagnostic oracle for that note; it returns `[21]`, while endpoint absence still includes 20 and the looked-up rows. A null link alone cannot identify attempted, empty, errored or stale lookups. The app has separate lookup/run surfaces and no scene filter for these distinctions. |
-| Advertised operators | POST `details eq` with text or `path is_null` to `/scenes/query`. Both return 400 on the audited server. A rejected request has no result IDs. |
+| Advertised operators | POST `details eq` with text or `path is_null` to `/scenes/query`. Both return 400. After #46, neither operation appears in the field catalog. A rejected request has no result IDs. |
 | Saved membership | GET `/me/filters` contains `At the beach`, with scene tag 2, `children: true`, date and descending order. POST its query to `/scenes/query` and compare against distinct scene IDs linked to tag 2 (a leaf in this fixture). Saved membership is owner-specific. |
 
 For a repeatable alternate-file, duplicate and failed-lookup SQL oracle against a fresh fixture, stop the
@@ -288,13 +304,13 @@ It uses different data and a different release.
 
 | Order | Diagnostic value and cost evidence | Existing issues |
 | --- | --- | --- |
-| 1 | Correct the field/operator contract and expose metadata gaps. Existing indexed scene checks are the cheapest measured starting point. Control work can use those predicates, while details and count predicates need separate budget checks. | [#71](https://github.com/mrx-31415/alcova/issues/71), [#72](https://github.com/mrx-31415/alcova/issues/72), [#73](https://github.com/mrx-31415/alcova/issues/73), [#74](https://github.com/mrx-31415/alcova/issues/74), [#77](https://github.com/mrx-31415/alcova/issues/77) |
-| 2 | Expose played-file properties and exact match/missing diagnostics. A played file is already joined into the index; alternate-file correlation and visible duplicate groups add different work and need measured budgets. | [#34](https://github.com/mrx-31415/alcova/issues/34), [#35](https://github.com/mrx-31415/alcova/issues/35), [#75](https://github.com/mrx-31415/alcova/issues/75), [#76](https://github.com/mrx-31415/alcova/issues/76), [#82](https://github.com/mrx-31415/alcova/issues/82) |
-| 3 | Distinguish stale links, failed or empty lookups and private watch state. Endpoint membership has a baseline; provenance/state joins and per-user history work need separate measurements. | [#83](https://github.com/mrx-31415/alcova/issues/83), [#84](https://github.com/mrx-31415/alcova/issues/84) |
-| 4 | Expand correlated performer and moment scope and tag hierarchy predicates. The existing correlation and card timings give entry points. Nested fan-out, deeper hierarchy and facets require synthetic scale tests. | [#78](https://github.com/mrx-31415/alcova/issues/78), [#79](https://github.com/mrx-31415/alcova/issues/79), [#80](https://github.com/mrx-31415/alcova/issues/80), [#81](https://github.com/mrx-31415/alcova/issues/81) |
-| 5 | Broaden saved imports as destination predicates become executable, and evaluate bounded regex separately from literal text. Retain the browsing budget and compare ID sets with independent SQL. | [#85](https://github.com/mrx-31415/alcova/issues/85), [#86](https://github.com/mrx-31415/alcova/issues/86), [#87](https://github.com/mrx-31415/alcova/issues/87) |
+| 1 | The field/operator contract is fixed by #46. Start with exposing metadata gaps and existing predicates. Existing indexed scene checks are the cheapest measured starting point. Control work can use those predicates, while details and count predicates need separate budget checks. | [#46](https://github.com/mrx-31415/alcova/issues/46), [#47](https://github.com/mrx-31415/alcova/issues/47), [#48](https://github.com/mrx-31415/alcova/issues/48), [#49](https://github.com/mrx-31415/alcova/issues/49), [#52](https://github.com/mrx-31415/alcova/issues/52) |
+| 2 | Expose played-file properties and exact match/missing diagnostics. A played file is already joined into the index; alternate-file correlation and visible duplicate groups add different work and need measured budgets. | [#9](https://github.com/mrx-31415/alcova/issues/9), [#10](https://github.com/mrx-31415/alcova/issues/10), [#50](https://github.com/mrx-31415/alcova/issues/50), [#51](https://github.com/mrx-31415/alcova/issues/51), [#57](https://github.com/mrx-31415/alcova/issues/57) |
+| 3 | Distinguish stale links, failed or empty lookups and private watch state. Endpoint membership has a baseline; provenance/state joins and per-user history work need separate measurements. | [#58](https://github.com/mrx-31415/alcova/issues/58), [#59](https://github.com/mrx-31415/alcova/issues/59) |
+| 4 | Expand correlated performer and moment scope and tag hierarchy predicates. The existing correlation and card timings give entry points. Nested fan-out, deeper hierarchy and facets require synthetic scale tests. | [#53](https://github.com/mrx-31415/alcova/issues/53), [#54](https://github.com/mrx-31415/alcova/issues/54), [#55](https://github.com/mrx-31415/alcova/issues/55), [#56](https://github.com/mrx-31415/alcova/issues/56) |
+| 5 | Broaden saved imports as destination predicates become executable, and evaluate bounded regex separately from literal text. Retain the browsing budget and compare ID sets with independent SQL. | [#60](https://github.com/mrx-31415/alcova/issues/60), [#61](https://github.com/mrx-31415/alcova/issues/61), [#62](https://github.com/mrx-31415/alcova/issues/62) |
 
-Studio membership work can use scene facets before deciding on a page in [#38](https://github.com/mrx-31415/alcova/issues/38). Entities without storage remain outside this sequence. The listed gaps map to existing issues.
+Studio membership work can use scene facets before deciding on a page in [#13](https://github.com/mrx-31415/alcova/issues/13). Entities without storage remain outside this sequence. The listed gaps map to existing issues.
 
 ## Verification limits
 
