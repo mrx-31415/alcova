@@ -6,6 +6,7 @@
   import Moments from './Moments.svelte'
   import Performers from './Performers.svelte'
   import Tag from './Tag.svelte'
+  import Studio from './Studio.svelte'
   import Tags from './Tags.svelte'
   import TagsPanel from './TagsPanel.svelte'
   import Tidy from './Tidy.svelte'
@@ -68,7 +69,7 @@
     <main id="main">
       <ReviewTour />
       <div use:list hidden={app.page !== 'scenes'}><Scenes bind:total /></div>
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performers'}<Performers bind:total={peopleTotal} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'moments'}<Moments bind:total={momentsTotal} />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tags'}<Tags bind:total={tagsTotal} />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performers'}<Performers bind:total={peopleTotal} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'moments'}<Moments bind:total={momentsTotal} />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tags'}<Tags bind:total={tagsTotal} />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

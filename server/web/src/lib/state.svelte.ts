@@ -57,7 +57,7 @@ class Shown {
     // Opening one of its scenes and coming back is still the same look.
     if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.scenes = this.#before; this.#before = null; this.changed() }
   }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'studio', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   get set() { return this.view.sets[this.view.cur] }
   applyFilter(v: View) { if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
   changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }

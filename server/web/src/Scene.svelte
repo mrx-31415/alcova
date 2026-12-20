@@ -105,7 +105,7 @@
   <div class="scene">
     <div class="stage" use:stage={s}></div>
     <div class="facts2">
-      <p class="from">{#if s.studio}<button onclick={() => app.only({ kind: 'studio', ...s!.studio! })}>{s.studio.name}</button>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
+      <p class="from">{#if s.studio}<a href="#/studio/{s.studio.id}">{s.studio.name}</a>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
       <h1>{s.title}</h1>
       <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
       <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>

@@ -1273,6 +1273,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studios/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One studio: where it is among the others, and how many scenes it and those below it have */
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tags": {
         parameters: {
             query?: never;
@@ -3114,6 +3131,39 @@ export interface components {
             sign_in: boolean;
             signed_in: boolean;
             version: string;
+        };
+        Studio: {
+            aliases: string[];
+            /** @description Right below it, most scenes first */
+            children: components["schemas"]["SubStudio"][];
+            details?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Only its own
+             */
+            own: number;
+            /** @description From the top down to the one right above it */
+            path: components["schemas"]["Named"][];
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description Scenes you can see, with those of the studios below it
+             */
+            scenes: number;
+        };
+        SubStudio: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            picture?: string | null;
+            /**
+             * Format: int64
+             * @description With those below it
+             */
+            scenes: number;
         };
         Tag: components["schemas"]["TagCard"] & {
             can_edit: boolean;
@@ -6230,6 +6280,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Studio"];
                 };
             };
             /** @description It didn't work. `code` says why */
