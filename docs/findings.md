@@ -247,3 +247,39 @@ or arguments granted. Not tried: plugins in other languages (Go, JavaScript and 
 with larger files), calls that wait on the network inside a plugin, and running without the compiler (wasmtime's
 interpreter, smaller and slower).
 
+## 14. Filter placement
+
+Keep the current wide sidebar and bottom phone trigger for now. Collapsing the sidebar
+adds a column at 1280 pixels, but reopening it costs an extra click. Moving the phone
+trigger saved no taps. Test each change separately with people before adopting it.
+
+Serve [the standalone mock](../server/web/filter-options.html) with
+`python3 -m http.server 8912 --bind 127.0.0.1 --directory server/web`
+and open `http://127.0.0.1:8912/filter-options.html`. The same 12 synthetic scenes
+and six favourites are used throughout. The mock isolates the controls from loading
+and the rest of the app navigation.
+
+On a phone, choose Bottom or Top. Tap Filter, Favourites, Done, then Filter, Clear,
+Done. Check that the summary stays visible and that focus returns to Filter.
+Repeat using browser Back and Escape to dismiss the sheet. All 20 Chromium
+runs stayed on the page and restored focus. Each placement took six taps.
+Median elapsed milliseconds for the last three scripted Done runs at each size
+include Playwright overhead and cannot predict human speed.
+
+| Viewport | Bottom | Top |
+| --- | ---: | ---: |
+| 320 × 640 | 324 | 351 |
+| 390 × 800 | 323 | 319 |
+
+![Bottom then top trigger at 320 pixels, followed by the same pair at 390 pixels](experiments/filter-phones.png)
+
+At 1280 × 800 check Favourites, collapse the sidebar, expand it and clear.
+The grid grew from 962 to 1252 pixels and four to five columns. The summary
+remained visible with the sidebar closed. Clearing then required two clicks
+instead of one.
+
+![The same six favourites with the wide sidebar open and collapsed](experiments/filter-desktop.png)
+
+On a physical phone repeat the task one-handed with each trigger, alternating
+which goes first. Record grip changes, mis-taps, time and hardware Back behavior.
+These remain unverified. Browser history alone cannot measure reach.

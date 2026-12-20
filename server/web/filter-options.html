@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filter placement · Alcova experiment</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; font: 16px system-ui; background: #14171c; color: #f5f2ea }
+  header, footer, section, label { display: flex; align-items: center; gap: 12px }
+  header, footer, section { padding: 14px; justify-content: space-between }
+  section { background: #272c35; font-size: 14px }
+  button, select { font: inherit; background: #393f49; color: inherit; border: 0; border-radius: 12px; min-height: 44px; padding: 0 14px; cursor: pointer }
+  button[aria-expanded=true], #done { background: #fdbe8a; color: #27170a }
+  main { display: flex }
+  aside { flex: 0 0 290px; padding: 20px }
+  article { flex: 1; padding: 14px }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(200px,100%),1fr)); gap: 12px }
+  .card { padding: 12px; border-radius: 14px; aspect-ratio: 1.6; background: linear-gradient(140deg,#485362,#283341); font-weight: 600 }
+  .card:nth-child(odd) { background: linear-gradient(140deg,#725247,#403432) }
+  #active { margin: 0 0 16px; color: #fdbe8a }
+  dialog { color: inherit; background: #272c35; border: 0; border-radius: 22px 22px 0 0; padding: 20px; inset: auto 0 0; width: 100%; max-width: none; margin: 0 }
+  dialog::backdrop { background: #0009 }
+  input { width: 22px; height: 22px; accent-color: #fdbe8a }
+  label { min-height: 48px }
+  .phone, [hidden] { display: none }
+  @media (max-width: 760px) {
+    aside, #collapse { display: none }
+    .phone:not([hidden]) { display: flex }
+    #grid { grid-template-columns: repeat(2,1fr) }
+    footer { position: fixed; bottom: 0; width: 100%; background: #21262e; justify-content: center }
+    main { padding-bottom: 80px }
+    header { min-height: 72px }
+  }
+</style>
+<section>Experiment <label class="phone">Trigger <select id="placement"><option>Bottom</option><option>Top</option></select></label></section>
+<header>
+  <strong>Scenes</strong>
+  <button id="collapse" aria-controls="sidebar" aria-expanded="true">Collapse sidebar</button>
+  <button id="top" class="phone" aria-haspopup="dialog" hidden>Filter</button>
+</header>
+<main>
+  <aside id="sidebar"><strong>Filter</strong></aside>
+  <article><p id="active" aria-live="polite"></p><div id="grid"></div></article>
+</main>
+<footer class="phone"><button id="bottom" aria-haspopup="dialog">Filter</button></footer>
+<dialog aria-labelledby="heading">
+  <strong id="heading">Filter</strong>
+  <button id="done">Done</button>
+</dialog>
+<template>
+  <label><input type="checkbox"> Favourites</label>
+  <button class="clear">Clear</button>
+</template>
+<script>
+  const get = selector => document.querySelector(selector)
+  const sheet = get('dialog'), sidebar = get('aside'), collapse = get('#collapse')
+  const topButton = get('#top'), bottomButton = get('#bottom')
+  sidebar.append(get('template').content.cloneNode(true))
+  sheet.insertBefore(get('template').content.cloneNode(true), get('#done'))
+  const cards = Array.from({ length: 12 }, (_, i) => {
+    const card = document.createElement('div')
+    card.className = 'card'
+    card.textContent = 'Scene ' + (i + 1)
+    get('#grid').append(card)
+    return card
+  })
+  function update(on) {
+    for (const input of document.querySelectorAll('input')) input.checked = on
+    cards.forEach((card, i) => card.hidden = on && i % 2 === 1)
+    get('#active').textContent = on ? 'Favourites · 6 scenes' : 'All 12 scenes'
+  }
+  for (const input of document.querySelectorAll('input')) input.onchange = () => update(input.checked)
+  for (const button of document.querySelectorAll('.clear')) button.onclick = () => update(false)
+  update(false)
+  collapse.onclick = () => {
+    sidebar.hidden = !sidebar.hidden
+    collapse.textContent = sidebar.hidden ? 'Expand sidebar' : 'Collapse sidebar'
+    collapse.setAttribute('aria-expanded', String(!sidebar.hidden))
+  }
+  get('#placement').onchange = e => {
+    topButton.hidden = e.target.value !== 'Top'
+    get('footer').hidden = !topButton.hidden
+  }
+  function showSheet() {
+    sheet.showModal()
+    sheet.querySelector('input').focus()
+  }
+  topButton.onclick = bottomButton.onclick = () => {
+    history.pushState({ sheet: true }, '', '#filter')
+    showSheet()
+  }
+  get('#done').onclick = () => history.back()
+  sheet.oncancel = e => { e.preventDefault(); history.back() }
+  window.onpopstate = e => {
+    if (e.state?.sheet) showSheet()
+    else {
+      sheet.close()
+      ;(topButton.hidden ? bottomButton : topButton).focus()
+    }
+  }
+  if (history.state?.sheet) showSheet()
+</script>
+</html>
