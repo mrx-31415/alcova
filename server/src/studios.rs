@@ -5,12 +5,40 @@ use crate::problem::{Json, Path, R};
 use crate::tags::Named;
 use crate::App;
 use axum::extract::State;
+use rusqlite::OptionalExtension;
 use serde::Serialize;
 use std::sync::Arc;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(one)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(list)).routes(routes!(one)) }
+
+#[derive(Serialize, ToSchema)]
+pub struct StudioCard {
+    pub id: i64, pub name: String, pub picture: Option<String>, /** The one right above it, if you see it */ pub parent: Option<i64>,
+    /** Scenes you can see, with those of the studios below it */ pub scenes: u64, /** Only its own */ pub own: u64, /** Studios right below it */ pub below: usize,
+    /** Covers of up to three of its newest scenes */ pub covers: Vec<String>,
+}
+/// Every studio you see scenes of, most scenes first. The list is sent whole: a library has a few thousand at most
+#[utoipa::path(get, path = "/studios", tag = "Studios", responses((status = 200, body = Vec<StudioCard>)))]
+async fn list(State(a): S, who: Who) -> R<Json<Vec<StudioCard>>> {
+    blocking(move || {
+        let mut l = a.db.read(|c| {
+            let rows = a.index.studios(c, &who.viewer)?;
+            let ids: std::collections::HashSet<i64> = rows.iter().map(|r| r.id).collect();
+            let mut q = c.prepare_cached("SELECT cover FROM scenes WHERE id=?1 AND cover IS NOT NULL")?;
+            let mut out = vec![];
+            for r in rows {
+                let mut covers = vec![];
+                for s in &r.newest { if let Some(h) = q.query_row([s], |x| x.get::<_, String>(0)).optional()? { covers.push(h); } }
+                out.push(StudioCard { id: r.id, name: r.name, picture: r.picture, parent: r.parent.filter(|p| ids.contains(p)), scenes: r.scenes, own: r.own, below: r.below, covers });
+            }
+            Ok(out)
+        })?;
+        l.sort_by(|a, b| b.scenes.cmp(&a.scenes).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        Ok(Json(l))
+    }).await
+}
 
 #[derive(Serialize, ToSchema)]
 pub struct SubStudio { pub id: i64, pub name: String, pub picture: Option<String>, /** With those below it */ pub scenes: u64 }
