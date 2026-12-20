@@ -424,14 +424,11 @@ test('performer sort reversal keeps the filter and can be reopened', async ({ pa
   await sort.selectOption('name')
   await expect(names.first()).toHaveText('Ada Birch')
   await direction.press('Enter')
-  await expect(names).toHaveText(['Edda Frost', 'Dora Vale', 'Cleo Marsh', 'Bea Linden', 'Ada Birch'])
-  await sort.selectOption('age')
-  await expect(direction).toHaveAccessibleName('Sort direction: ascending')
-  await direction.press('Enter')
-  await expect(names.first()).toHaveText('Edda Frost')
+  const reversed = ['Edda Frost', 'Dora Vale', 'Cleo Marsh', 'Bea Linden', 'Ada Birch']
+  await expect(names).toHaveText(reversed)
   await filters(page)
   const saved = page.locator('#side').getByRole('group', { name: 'Saved filters' })
-  const title = 'Older performers ' + info.project.name
+  const title = 'Reverse names ' + info.project.name + ' ' + info.retry
   await saved.getByRole('button', { name: 'Save current filter' }).click()
   await saved.getByLabel('Filter name').fill(title)
   await saved.getByRole('button', { name: 'Save', exact: true }).click()
@@ -439,12 +436,14 @@ test('performer sort reversal keeps the filter and can be reopened', async ({ pa
   await closeFilters(page)
   await page.reload()
   await expect(direction).toHaveAccessibleName('Sort direction: descending')
-  await sort.selectOption('name')
+  await sort.selectOption('age')
+  await expect(direction).toHaveAccessibleName('Sort direction: ascending')
   await filters(page)
   await saved.getByRole('button', { name: 'Saved filters' }).click()
   await saved.getByRole('button', { name: title, exact: true }).click()
   await expect(direction).toHaveAccessibleName('Sort direction: descending')
-  await expect(names).toHaveText(['Edda Frost', 'Bea Linden', 'Ada Birch', 'Cleo Marsh', 'Dora Vale'])
+  await expect(sort).toHaveValue('name')
+  await expect(names).toHaveText(reversed)
 })
 
 test('performers are filtered by anything about them', async ({ page }) => {
