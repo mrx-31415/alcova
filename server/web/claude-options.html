@@ -18,7 +18,7 @@
   .x-why summary { cursor: pointer; color: var(--ink); font-weight: 600; }
   .x-why ul { list-style: disc; padding-left: 20px; margin-top: 6px; } .x-why li { margin: 3px 0; }
   .x-wrap { max-width: 1240px; margin: 0 auto; padding: 8px 20px 120px; }
-  .pic.x-st { background: var(--up) url('/example-stills.webp') var(--x) var(--y) / 300% 400%; }
+  .pic.x-st { aspect-ratio: 2; background: var(--up) url('/example-stills.webp') var(--x) var(--y) / 300% 400%; }
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--up); font-weight: 600; white-space: nowrap; }
   .btn.main { background: var(--accent); color: var(--on); }
   .btn.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--line); }
@@ -90,9 +90,11 @@
   .actives .x-add svg { width: 16px; height: 16px; }
   .actives .clear { color: var(--dim); font-size: 14px; padding: 0 8px; text-decoration: underline; }
   .chip.no-x { padding: 0 12px; }
-  .pop { position: absolute; z-index: 25; width: min(360px, calc(100vw - 32px)); background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 14px 40px #0009; }
+  .pop { position: fixed; z-index: 37; width: min(360px, calc(100vw - 32px)); background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 14px 40px #0009; }
   .pop input, .pop select { height: 40px; border-radius: 10px; border: 0; background: var(--up); padding: 0 10px; width: 100%; }
   .pop .fields { display: grid; margin-top: 8px; max-height: 260px; overflow: auto; }
+  .pop .fields h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 10px 10px 2px; }
+  .pop-bg { position: fixed; inset: 0; z-index: 36; }
   .pop .fields button { text-align: left; padding: 8px 10px; border-radius: 8px; display: flex; justify-content: space-between; }
   .pop .fields button:hover, .pop .fields button:focus-visible { background: var(--up); }
   .pop .fields small { color: var(--dim); }
@@ -107,6 +109,16 @@
   .x-grip { width: 40px; height: 5px; background: var(--up); border-radius: 3px; margin: 8px auto 0; }
 
   /* Studios */
+  .x-hero { position: relative; overflow: hidden; border-radius: 18px; margin: 14px 0 18px; border: 1px solid var(--line); }
+  .x-hero .bgimg { position: absolute; inset: -40px; aspect-ratio: auto; filter: blur(28px) saturate(1.3); opacity: .55; }
+  .x-hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg2) 20%, #14242a99 70%, #14242a55); }
+  .x-hero > .x-in { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: start; padding: 22px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; color: var(--dim); font-size: 14px; }
+  .stats b { color: var(--ink); font-size: 18px; margin-right: 4px; font-variant-numeric: tabular-nums; }
+  .faces { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .face { display: grid; justify-items: center; gap: 4px; width: 64px; font-size: 12px; color: var(--dim); text-align: center; line-height: 1.2; }
+  .face i { width: 52px; height: 52px; border-radius: 50%; background-image: url('/example-stills.webp'); background-size: 480px 320px; box-shadow: 0 0 0 2px var(--bg2), 0 0 0 3.5px var(--line); }
+  .row-h { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 10px; } .row-h h2 { font-size: 20px; font-weight: 680; }
   .shead { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: center; background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin: 14px 0 18px; }
   .logo-s { width: 64px; height: 64px; border-radius: 14px; display: grid; place-items: center; font-weight: 800; font-size: 26px; background: linear-gradient(135deg, var(--accent), #6fd1c4); color: var(--on); }
   .crumb { color: var(--dim); font-size: 14px; display: flex; gap: 6px; flex-wrap: wrap; }
@@ -116,12 +128,15 @@
   .subs button { height: 30px; padding: 0 10px; border-radius: 8px; background: var(--up); font-size: 13.5px; font-weight: 600; }
   .tog { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; }
   .tog input { width: 18px; height: 18px; accent-color: var(--accent); }
-  .stiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
-  .stile { background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; text-align: left; }
-  .stile .mosaic { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; aspect-ratio: 2; }
+  .stiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+  .stile { display: flex; flex-direction: column; justify-content: flex-start; background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; text-align: left; }
+  .stile .mosaic { position: relative; display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; aspect-ratio: 3; }
+  .stile .mosaic.one { display: block; }
+  .stile .mosaic.one .pic { width: 100%; }
+  .stile .mosaic .logo-s { position: absolute; left: 12px; bottom: -22px; width: 52px; height: 52px; font-size: 20px; box-shadow: 0 0 0 4px var(--bg2); }
   .stile .mosaic .pic { border-radius: 0; aspect-ratio: auto; height: 100%; }
   .stile .mosaic .pic:first-child { grid-row: span 2; }
-  .stile .t { padding: 10px 14px 12px; }
+  .stile .x-t { padding: 30px 14px 14px; display: block; }
   .stile b { font-size: 17px; }
   .stile .kids { margin-top: 4px; }
 
@@ -132,6 +147,9 @@
   .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; }
   .chk { display: grid; grid-template-columns: 56px 1fr auto; gap: 14px; align-items: center; background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; text-align: left; width: 100%; }
   .chk:hover { border-color: var(--dim); }
+  .modes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--dim); font-size: 14px; margin-bottom: 12px; }
+  .modes .seg { margin: 0; }
+  .auto-note { color: var(--dim); font-size: 14px; padding: 6px 4px 10px; }
   .chk .num { font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; text-align: center; }
   .chk.urgent .num { color: var(--accent); }
   .chk b { display: block; font-weight: 620; }
@@ -158,6 +176,10 @@
     .shead { grid-template-columns: auto 1fr; padding: 12px; gap: 12px; }
     .shead .x-r { grid-column: 1 / -1; }
     .logo-s { width: 48px; height: 48px; font-size: 20px; }
+    .x-hero > .x-in { grid-template-columns: auto 1fr; padding: 14px; gap: 12px; }
+    .x-hero .x-r { grid-column: 1 / -1; }
+    .pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; border-radius: 18px 18px 0 0; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+    .pop-bg { background: #0009; }
     .shead h1 { font-size: 24px; }
   }
   @media (min-width: 761px) { .phone-only { display: none !important; } }
@@ -197,6 +219,8 @@ const SCENES = [
   { t: 'The Last Clue', s: 'Harbor Films', y: 2022, len: '16:24', who: 'Mina Hayashi', tags: ['City', 'Cosy'], k: 'HD', fav: 0, seen: 0, i: 10, file: 'other/clue.mp4' },
   { t: 'Red Horizon', s: 'West Star', y: 2021, len: '23:24', who: 'Mina Hayashi', tags: ['Adventure'], k: '4K', fav: 0, seen: 1, i: 11, file: 'films/west/horizon.mp4' },
 ]
+SCENES.forEach((s, n) => Object.assign(s, { plays: s.seen ? 1 + n % 4 : 0, rating: [5, 4, 0, 3, 0, 5, 4, 0, 2, 0, 3, 4][n],
+  codec: n % 3 ? 'H.264' : 'HEVC', stashdb: n % 4 !== 0, gb: +(0.4 + (n * 37 % 30) / 10).toFixed(1), tagn: s.tags.length, whon: 1 + n % 3 }))
 const card = s => `<article class="card"><a class="cover" href="#${location.hash.slice(1)}">${still(s.i)}<span class="len">${s.k === '4K' ? '4K  ' : ''}${s.len}</span></span></a>
   <div class="text" style="padding:8px 2px"><div class="from"><button>${esc(s.s)}</button><span>${s.y}</span></div><h3>${esc(s.t)}</h3><div class="who">${esc(s.who)}</div></div></article>`
 
@@ -212,16 +236,17 @@ const WHY = {
   review: ['What I changed', [
     'One queue, one decision at a time, with the list beside it on wide screens and as a strip on phones. No mode switch.',
     'It shows <b>why</b> a match was suggested: each field side by side, marked same, close or different. Duration and the picture fingerprint usually decide it.',
-    'Strong matches can be accepted together, so the queue only holds the ones that need you.',
+    'Certain matches (same file, or same pictures and length) are filled in by the lookup itself. They only wait here when new files are set to ask first; then one button accepts them all. Switch the setting above the list to see both.',
     'Each decision moves to the next scene and offers Undo. Keys: <kbd>Enter</kbd> use, <kbd>N</kbd> not this one, <kbd>S</kbd> set aside, <kbd>←</kbd><kbd>→</kbd> other candidates.',
     'The same screen would show "Needs your choice" from Stash sync (#87): two values, pick one.']],
-  filters: ['What I changed', [
-    'Active filters are always visible as chips above the results, also when the sidebar is closed and on phones. The sidebar is for adding, the chips are for seeing and removing.',
-    'Tap a choice once to include it, twice to leave it out (crossed out), a third time to clear it. Counts show what each would give; choices that give nothing are dimmed.',
-    '<b>+ Condition</b> is where the advanced editor (F2 #47) lives: search for any field, then set it. Try Duration.',
-    'On phones the Filter button sits next to Sort at the top, with a count. It opens a sheet whose button says how many scenes you will get.',
-    'The sidebar can be searched, which matters once there are hundreds of tags.']],
+  filters: ['What is new here', [
+    'The sidebar is today\'s panel, kept simple: tags, studios and performers with counts, include and leave out. That part is not new.',
+    'New is <b>+ Condition</b>: one searchable list of every field Alcova knows, grouped (the scene, the file, watching, links). Search by any word: <i>length</i> finds Duration, <i>codec</i> finds Video codec, <i>stash</i> finds the StashDB link.',
+    'Each field gets the control that fits it: a number with more or less than, text that has or lacks, a choice of values, or has / has none. It shows how many scenes would match before you add it.',
+    'A condition becomes a chip like any other filter, so saved filters, Clear and the phone sheet work the same. This is the start of F2 (#47): filtering on almost everything without a panel that grows forever.',
+    'On phones it opens as a sheet from the bottom.']],
   studios: ['What I changed', [
+    'The header borrows the studio\'s own pictures, and shows what you would ask first: how many scenes, how many hours, which years, and who appears most.',
     'No separate studio page: picking a studio filters Scenes and puts a studio header on top. Same URL shape, same Back, same filters.',
     'The header shows where the studio sits: its parent as a link, its own studios as chips, and a switch for including them.',
     'A Studios list exists for browsing, as tiles with their latest scenes. Picking one leads into the same filtered Scenes.',
@@ -239,17 +264,19 @@ const QUEUE = [
   { file: 'After the rain.mp4', i: 0, len: '24:12', kind: 'ask', state: 'Two possible matches', cands: [
     { t: 'After the Rain', y: 2021, s: 'Harbor Films', len: '24:10', who: 'Mina Hayashi', i: 1, fp: 'Very close', score: 'ok' },
     { t: 'After the Rain', y: 2024, s: 'Windowlight Studio', len: '42:36', who: 'Alice Hart', i: 2, fp: 'Different', score: 'no' }] },
-  { file: 'ferry_final_v2.mp4', i: 3, len: '33:24', kind: 'strong', state: 'Strong match', cands: [
+  { file: 'ferry_final_v2.mp4', i: 3, len: '33:24', kind: 'strong', state: 'Certain: the same file', cands: [
     { t: 'The Quiet Ferry', y: 2024, s: 'East Star', len: '33:24', who: 'Leo West', i: 3, fp: 'Same', score: 'ok' }] },
   { file: 'IMG_4471.mp4', i: 4, len: '40:24', kind: 'none', state: 'No match found', cands: [] },
-  { file: 'summit-team.mkv', i: 8, len: '35:24', kind: 'strong', state: 'Strong match', cands: [
+  { file: 'summit-team.mkv', i: 8, len: '35:24', kind: 'strong', state: 'Certain: same pictures and length', cands: [
     { t: 'Summit Team', y: 2023, s: 'West Star', len: '35:22', who: 'Jon Bell', i: 8, fp: 'Same', score: 'ok' }] },
   { file: 'jazz night.mp4', i: 7, len: '28:24', kind: 'bad', state: 'Lookup failed', cands: [] },
 ]
-const rv = { at: 0, pick: 0, done: {} }
-const open = () => QUEUE.filter((q, n) => !rv.done[n])
+const rv = { at: 0, pick: 0, done: {}, mode: 'auto' }
+// With "fill in what is certain" the lookup has already used those, so they never wait here.
+const shows = n => rv.mode === 'ask' || QUEUE[n].kind !== 'strong'
+const open = () => QUEUE.filter((q, n) => shows(n) && !rv.done[n])
 function nextOpen(from) {
-  for (let k = 1; k <= QUEUE.length; k++) { const n = (from + k) % QUEUE.length; if (!rv.done[n]) return n }
+  for (let k = 1; k <= QUEUE.length; k++) { const n = (from + k) % QUEUE.length; if (shows(n) && !rv.done[n]) return n }
   return -1
 }
 function decide(n, what) {
@@ -265,8 +292,9 @@ function cmpRow(label, mine, theirs, mark) {
 }
 function renderReview() {
   const left = open().length
-  const strong = QUEUE.map((q, n) => [q, n]).filter(([q, n]) => q.kind === 'strong' && !rv.done[n])
-  const list = QUEUE.map((q, n) => `<button class="qi ${rv.done[n] ? 'done' : ''}" data-n="${n}" ${n === rv.at ? 'aria-current="true"' : ''}>
+  const strong = QUEUE.map((q, n) => [q, n]).filter(([q, n]) => q.kind === 'strong' && !rv.done[n] && rv.mode === 'ask')
+  const auto = QUEUE.filter(q => q.kind === 'strong').length
+  const list = QUEUE.map((q, n) => !shows(n) ? '' : `<button class="qi ${rv.done[n] ? 'done' : ''}" data-n="${n}" ${n === rv.at ? 'aria-current="true"' : ''}>
     ${still(q.i)}<span><b>${esc(q.file)}</b><span class="state ${rv.done[n] ? '' : 'k-' + q.kind}">${rv.done[n] ? esc(rv.done[n]) : q.state}</span></span></button>`).join('')
   let main
   if (rv.at < 0) main = `<div class="cmp empty"><b>All reviewed</b>Nothing else needs you. New lookups will show up here.</div>`
@@ -300,10 +328,18 @@ function renderReview() {
     }
   }
   app.innerHTML = `<div class="rv"><div><div class="x-top"><h1>To review <span class="n">${left}</span></h1></div>
-      ${strong.length ? `<button class="btn" id="xbulk" style="width:100%;margin-bottom:10px">${ic('check')}Use ${strong.length} strong matches</button>` : ''}
+      <div class="modes">New files<div class="x-cands" role="group" aria-label="New files" style="margin:0">
+        <button aria-pressed="${rv.mode === 'auto'}" data-mode="auto">Fill in what is certain</button><button aria-pressed="${rv.mode === 'ask'}" data-mode="ask">Ask first</button></div></div>
+      ${rv.mode === 'auto' ? `<p class="auto-note">${auto} certain matches were filled in by the lookup. Undo them under Changes.</p>` : ''}
+      ${strong.length ? `<button class="btn" id="xbulk" style="width:100%;margin-bottom:10px">${ic('check')}Use ${strong.length} certain matches</button>` : ''}
       <div class="q">${list}</div></div>
-    <div style="padding-top:70px" class="pad">${main}</div></div>`
+    <div style="padding-top:${rv.mode === 'auto' ? 158 : 112}px" class="pad">${main}</div></div>`
   if (matchMedia('(max-width:760px)').matches) app.querySelector('.pad').style.paddingTop = '12px'
+  app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    rv.mode = b.dataset.mode
+    if (rv.at < 0 || !shows(rv.at)) { rv.at = shows(0) && !rv.done[0] ? 0 : nextOpen(0); rv.pick = 0 }
+    renderReview()
+  })
   app.querySelectorAll('.qi').forEach(b => b.onclick = () => { rv.at = +b.dataset.n; rv.pick = 0; renderReview() })
   app.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { rv.pick = +b.dataset.pick; renderReview() })
   app.querySelectorAll('[data-do]').forEach(b => b.onclick = () => {
@@ -333,12 +369,27 @@ document.addEventListener('keydown', e => {
 
 /* ---------- Filters ---------- */
 const FIELDS = [
-  { name: 'Duration', kind: 'min', note: 'minutes' }, { name: 'Release year', kind: 'year', note: 'year' },
-  { name: 'Title', kind: 'text', note: 'text' }, { name: 'Path', kind: 'text', note: 'text' },
-  { name: 'Resolution', kind: 'soon', note: 'F5' }, { name: 'Video codec', kind: 'soon', note: 'G4' },
-  { name: 'Play count', kind: 'soon', note: 'F14' }, { name: 'Number of performers', kind: 'soon', note: 'F7' },
-  { name: 'StashDB link', kind: 'soon', note: 'F13' }, { name: 'Missing fingerprint', kind: 'soon', note: 'F12' },
+  ['The scene', [
+    { name: 'Title', kind: 'text', get: s => s.t, also: 'name' },
+    { name: 'Duration', kind: 'num', unit: 'min', get: s => mins(s.len), also: 'length time minutes' },
+    { name: 'Release year', kind: 'num', get: s => s.y, also: 'date released' },
+    { name: 'Rating', kind: 'num', unit: 'stars', get: s => s.rating, also: 'stars score' },
+    { name: 'Number of tags', kind: 'num', get: s => s.tagn, also: 'count' },
+    { name: 'Number of performers', kind: 'num', get: s => s.whon, also: 'count people' }]],
+  ['The file', [
+    { name: 'Path', kind: 'text', get: s => s.file, also: 'folder file name' },
+    { name: 'Resolution', kind: 'pick', opts: ['4K', 'HD'], get: s => s.k, also: 'quality 4k hd' },
+    { name: 'Video codec', kind: 'pick', opts: ['H.264', 'HEVC'], get: s => s.codec, also: 'format hevc h264' },
+    { name: 'File size', kind: 'num', unit: 'GB', get: s => s.gb, also: 'bytes big' }]],
+  ['Watching', [
+    { name: 'Play count', kind: 'num', get: s => s.plays, also: 'plays watched views' },
+    { name: 'Favourite', kind: 'yes', get: s => s.fav, also: 'liked heart' }]],
+  ['Links', [
+    { name: 'StashDB link', kind: 'yes', get: s => s.stashdb, also: 'stash id metadata' },
+    { name: 'Moments', kind: 'soon', also: 'markers', note: 'F11' },
+    { name: 'Fingerprint', kind: 'soon', also: 'phash oshash duplicate', note: 'F12' }]],
 ]
+const FIELD = Object.fromEntries(FIELDS.flatMap(([, l]) => l.map(f => [f.name, f])))
 const fs = { pick: {}, conds: [], side: true, q: '', sheet: false, pop: null }
 const GROUPS = () => [
   ['Watching', [['fav', 'Favourites', s => s.fav], ['seen', 'Watched', s => s.seen]]],
@@ -349,10 +400,18 @@ const GROUPS = () => [
 ]
 const allOpts = () => Object.fromEntries(GROUPS().flatMap(([, o]) => o.map(x => [x[0], x])))
 function condTest(c, s) {
-  if (c.f === 'Duration') return c.op === '>' ? mins(s.len) > c.v : mins(s.len) < c.v
-  if (c.f === 'Release year') return c.op === '>' ? s.y > c.v : s.y < c.v
-  const hay = (c.f === 'Title' ? s.t : s.file).toLowerCase()
-  return c.op === 'has' ? hay.includes(String(c.v).toLowerCase()) : !hay.includes(String(c.v).toLowerCase())
+  const v = FIELD[c.f].get(s)
+  switch (c.op) {
+    case '>': return v > c.v
+    case '<': return v < c.v
+    case '=': return v == c.v
+    case 'has': return String(v).toLowerCase().includes(String(c.v).toLowerCase())
+    case 'lacks': return !String(v).toLowerCase().includes(String(c.v).toLowerCase())
+    case 'is': return v === c.v
+    case 'isnt': return v !== c.v
+    case 'yes': return !!v
+    case 'no': return !v
+  }
 }
 function matches(s, pick = fs.pick) {
   const o = allOpts()
@@ -366,8 +425,14 @@ function matches(s, pick = fs.pick) {
   }
   return fs.conds.every(c => condTest(c, s))
 }
-const condText = c => c.f === 'Duration' ? `${c.op === '>' ? 'Longer' : 'Shorter'} than ${c.v} min`
-  : c.f === 'Release year' ? `${c.op === '>' ? 'After' : 'Before'} ${c.v}` : `${c.f} ${c.op === 'has' ? 'has' : 'lacks'} “${c.v}”`
+const OPS = { num: [['>', 'more than'], ['<', 'less than'], ['=', 'exactly']], text: [['has', 'has'], ['lacks', 'does not have']],
+  pick: [['is', 'is'], ['isnt', 'is not']], yes: [['yes', 'has one'], ['no', 'has none']] }
+function condText(c) {
+  const f = FIELD[c.f], op = Object.fromEntries(OPS[f.kind])[c.op]
+  if (f.kind === 'yes') return c.op === 'yes' ? f.name : `No ${f.name.toLowerCase().replace('stashdb', 'StashDB')}`
+  if (f.kind === 'text') return `${f.name} ${op} “${c.v}”`
+  return `${f.name} ${op} ${c.v}${f.unit ? ' ' + f.unit : ''}`
+}
 function sideHtml() {
   const q = fs.q.toLowerCase()
   return `<label class="find">${ic('search')}<input id="fq" placeholder="Find a filter" value="${esc(fs.q)}"></label>
@@ -398,7 +463,7 @@ function renderFilters() {
     ${res.length ? `<div class="grid">${res.map(card).join('')}</div>` : `<div class="empty"><b>No scenes match</b>Remove a filter above, or <button class="clear" id="clr2" style="text-decoration:underline">clear them all</button>.</div>`}</div></div>
     ${fs.sheet ? `<div class="sheet-bg" id="sbg"></div><div class="sheet" role="dialog" aria-label="Filter"><div class="x-grip"></div><header><h2>Filter</h2>${n ? '<button class="btn ghost" id="sclr">Clear</button>' : ''}</header>
       <div class="body">${sideHtml()}</div><footer><button class="btn main" id="sdone">Show ${res.length} scene${res.length === 1 ? '' : 's'}</button></footer></div>` : ''}`
-  if (fs.pop) renderPop()
+  if (fs.pop) renderPop(); else document.querySelectorAll('.pop, .pop-bg').forEach(e => e.remove())
   const keepFocus = document.activeElement?.id
   app.querySelectorAll('.opt').forEach(b => b.onclick = () => {
     const k = b.dataset.k, v = fs.pick[k] ?? 0
@@ -415,32 +480,46 @@ function renderFilters() {
   on('xside', () => { fs.side = !fs.side; renderFilters() })
   on('openSheet', () => { fs.sheet = true; renderFilters() })
   on('sbg', () => { fs.sheet = false; renderFilters() }); on('sdone', () => { fs.sheet = false; renderFilters() })
-  on('addc', () => { fs.pop = { step: 'field', q: '' }; renderFilters(); document.querySelector('.pop input')?.focus() })
+  on('addc', () => { fs.pop = { step: 'field', q: '' }; renderPop() })
   if (keepFocus === 'xside' || keepFocus === 'openSheet') document.getElementById(keepFocus)?.focus()
 }
 function renderPop() {
-  const host = app.querySelector('.actives'), p = fs.pop
-  const el = document.createElement('div'); el.className = 'pop'; el.style.top = '40px'; el.style.left = '0'
+  document.querySelectorAll('.pop, .pop-bg').forEach(e => e.remove())
+  const p = fs.pop, at = document.getElementById('addc').getBoundingClientRect()
+  const bg = document.createElement('div'); bg.className = 'pop-bg'; bg.onclick = () => { fs.pop = null; renderFilters() }
+  const el = document.createElement('div'); el.className = 'pop'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Add a condition')
+  el.style.top = at.bottom + 6 + 'px'; el.style.left = Math.max(8, Math.min(at.left, innerWidth - 376)) + 'px'
+  document.body.append(bg, el)
+  const close = () => { fs.pop = null; renderFilters() }
   if (p.step === 'field') {
-    const list = FIELDS.filter(f => f.name.toLowerCase().includes(p.q.toLowerCase()))
-    el.innerHTML = `<input placeholder="Search fields" value="${esc(p.q)}" aria-label="Search fields"><div class="fields">${list.map(f =>
-      `<button data-f="${f.name}" ${f.kind === 'soon' ? 'disabled style="opacity:.5"' : ''}>${f.name}<small>${f.kind === 'soon' ? 'later · ' + f.note : f.note}</small></button>`).join('')}</div>`
-    host.append(el)
-    const i = el.querySelector('input'); i.oninput = () => { p.q = i.value; renderFilters(); const n = document.querySelector('.pop input'); n.focus(); n.setSelectionRange(99, 99) }
-    i.onkeydown = e => { if (e.key === 'Escape') { fs.pop = null; renderFilters() } if (e.key === 'Enter') el.querySelector('[data-f]:not([disabled])')?.click() }
-    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const f = FIELDS.find(x => x.name === b.dataset.f); fs.pop = { step: 'value', f, op: f.kind === 'text' ? 'has' : '>', v: f.kind === 'min' ? 20 : f.kind === 'year' ? 2023 : '' }; renderFilters() })
+    const q = p.q.toLowerCase().trim()
+    const groups = FIELDS.map(([g, l]) => [g, l.filter(f => !q || (f.name + ' ' + f.also).toLowerCase().includes(q))]).filter(([, l]) => l.length)
+    el.innerHTML = `<input placeholder="Search every field" value="${esc(p.q)}" aria-label="Search every field"><div class="fields">${groups.map(([g, l]) => `<h4>${g}</h4>` + l.map(f =>
+      `<button data-f="${f.name}" ${f.kind === 'soon' ? 'disabled style="opacity:.5"' : ''}>${f.name}<small>${f.kind === 'soon' ? 'later · ' + f.note : { num: 'number', text: 'text', pick: 'choice', yes: 'has or not' }[f.kind]}</small></button>`).join('')).join('') || '<p class="x-hint" style="padding:10px">No field by that name.</p>'}</div>`
+    const i = el.querySelector('input'); i.focus(); i.setSelectionRange(99, 99)
+    i.oninput = () => { p.q = i.value; renderPop() }
+    i.onkeydown = e => { if (e.key === 'Escape') close(); if (e.key === 'Enter') el.querySelector('[data-f]:not([disabled])')?.click() }
+    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
+      const f = FIELD[b.dataset.f]
+      fs.pop = { step: 'value', f, op: OPS[f.kind][0][0], v: f.kind === 'num' ? Math.round(Math.max(...SCENES.map(f.get)) / 2) : f.kind === 'pick' ? f.opts[0] : '' }
+      renderPop()
+    })
   } else {
-    const f = p.f, ops = f.kind === 'text' ? [['has', 'has'], ['lacks', 'does not have']] : f.kind === 'min' ? [['>', 'longer than'], ['<', 'shorter than']] : [['>', 'after'], ['<', 'before']]
-    el.innerHTML = `<b>${f.name}</b><div class="x-row2"><select>${ops.map(([v, l]) => `<option value="${v}" ${v === p.op ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <input ${f.kind === 'text' ? '' : 'type="number" inputmode="numeric"'} value="${esc(p.v)}" aria-label="Value"></div>
-      <p class="x-hint" id="pc"></p><div style="display:flex;gap:8px"><button class="btn ghost" id="pcancel">Cancel</button><button class="btn main" style="flex:1" id="padd">Add</button></div>`
-    host.append(el)
-    const sel = el.querySelector('select'), inp = el.querySelector('input')
-    const count = () => { const c = { f: f.name, op: sel.value, v: f.kind === 'text' ? inp.value : +inp.value }; el.querySelector('#pc').textContent = `${SCENES.filter(s => matches(s) && condTest(c, s)).length} scenes would match`; return c }
-    sel.onchange = inp.oninput = count; count(); inp.focus(); inp.select()
-    el.querySelector('#pcancel').onclick = () => { fs.pop = null; renderFilters() }
-    el.querySelector('#padd').onclick = () => { fs.conds.push(count()); fs.pop = null; renderFilters() }
-    inp.onkeydown = e => { if (e.key === 'Enter') el.querySelector('#padd').click(); if (e.key === 'Escape') el.querySelector('#pcancel').click() }
+    const f = p.f, ops = OPS[f.kind]
+    const value = f.kind === 'yes' ? '' : f.kind === 'pick' ? `<select id="pv" aria-label="Value">${f.opts.map(o => `<option ${o === p.v ? 'selected' : ''}>${o}</option>`).join('')}</select>`
+      : `<input id="pv" ${f.kind === 'num' ? 'type="number" inputmode="decimal"' : 'placeholder="Some text"'} value="${esc(p.v)}" aria-label="Value">`
+    el.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><button class="btn ghost" id="pback" aria-label="Other field" style="min-height:34px;padding:0 8px">${ic('back')}</button><b>${f.name}</b>${f.unit ? `<span class="muted">in ${f.unit}</span>` : ''}</div>
+      <div class="x-row2" ${f.kind === 'yes' ? 'style="grid-template-columns:1fr"' : ''}><select id="pop" aria-label="How">${ops.map(([v, l]) => `<option value="${v}" ${v === p.op ? 'selected' : ''}>${l}</option>`).join('')}</select>${value}</div>
+      <p class="x-hint" id="pc" style="padding:0 0 10px"></p><div style="display:flex;gap:8px"><button class="btn ghost" id="pcancel">Cancel</button><button class="btn main" style="flex:1" id="padd">Add</button></div>`
+    const op = el.querySelector('#pop'), inp = el.querySelector('#pv')
+    const cond = () => { p.op = op.value; if (inp) p.v = f.kind === 'num' ? +inp.value : inp.value; return { f: f.name, op: p.op, v: p.v } }
+    const count = () => { const c = cond(), n = SCENES.filter(s => matches(s) && condTest(c, s)).length; el.querySelector('#pc').textContent = `${n} scene${n === 1 ? '' : 's'} would match`; el.querySelector('#padd').textContent = `Add · ${n}` }
+    op.onchange = count; if (inp) { inp.oninput = inp.onchange = count; inp.focus(); inp.select?.() } else op.focus()
+    count()
+    el.querySelector('#pback').onclick = () => { fs.pop = { step: 'field', q: '' }; renderPop() }
+    el.querySelector('#pcancel').onclick = close
+    el.querySelector('#padd').onclick = () => { fs.conds.push(cond()); fs.pop = null; renderFilters() }
+    el.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') el.querySelector('#padd').click(); if (e.key === 'Escape') close() }
   }
 }
 
@@ -452,26 +531,46 @@ const STUDIOS = {
 }
 const st = { at: null, subs: true }
 const inStudio = (name, subs) => SCENES.filter(s => s.s === name || (subs && STUDIOS[name].kids.includes(s.s)))
+// Where each made-up performer's face sits in the sheet of stills, as a share of one still.
+const FACES = { 'Mina Hayashi': [1, .52, .38], 'Alice Hart': [2, .58, .36], 'Leo West': [3, .52, .32], 'Sasha Bloom': [6, .66, .45], 'Jon Bell': [8, .74, .42] }
+const face = name => {
+  const [i, fx, fy] = FACES[name] ?? [10, .5, .4], cw = 160, ch = 80
+  return `<i style="background-position:${-((i % 3) * cw + fx * cw - 26)}px ${-(Math.floor(i / 3) * ch + fy * ch - 26)}px"></i>`
+}
+const initials = n => n.split(' ').map(w => w[0]).join('')
+function studioStats(sc) {
+  const minutes = sc.reduce((a, s) => a + mins(s.len), 0), years = sc.map(s => s.y)
+  const who = Object.entries(sc.reduce((a, s) => (a[s.who] = (a[s.who] ?? 0) + 1, a), {})).sort((a, b) => b[1] - a[1])
+  const tags = Object.entries(sc.flatMap(s => s.tags).reduce((a, t) => (a[t] = (a[t] ?? 0) + 1, a), {})).sort((a, b) => b[1] - a[1])
+  return { hours: (minutes / 60).toFixed(1), from: Math.min(...years), to: Math.max(...years), who, tags }
+}
 function renderStudios() {
   if (!st.at) {
     const tops = Object.entries(STUDIOS).filter(([, v]) => !v.parent)
-    app.innerHTML = `<div class="fhead"><h1>Studios <span class="n">${Object.keys(STUDIOS).length}</span></h1></div><div class="stiles">${tops.map(([name, v]) => {
-      const sc = inStudio(name, true)
-      return `<button class="stile" data-s="${name}"><span class="mosaic">${sc.slice(0, 3).map(s => still(s.i)).join('')}</span>
-        <span class="t" style="display:block"><b>${name}</b> <span class="muted">${sc.length} scenes</span>
-        ${v.kids.length ? `<span class="kids muted" style="display:block;font-size:14px">${v.kids.join(' · ')}</span>` : ''}</span></button>`
+    app.innerHTML = `<div class="fhead"><h1>Studios <span class="n">${tops.length}</span></h1><span class="sp" style="flex:1"></span>
+      <label class="sel">Sort<select><option>Most scenes</option><option>Name</option><option>Recently added</option></select></label></div>
+      <div class="stiles">${tops.map(([name, v]) => {
+      const sc = inStudio(name, true), x = studioStats(sc)
+      return `<button class="stile" data-s="${name}"><span class="mosaic ${sc.length < 3 ? 'one' : ''}">${sc.length < 3 ? `<span class="pic x-st" style="--x:0%;--y:0%;background-size:300% auto;background-position:${(sc[0].i % 3) * 50}% ${(6 * Math.floor(sc[0].i / 3) + 1) * 5}%"></span>` : sc.slice(0, 3).map(s => still(s.i)).join('')}<span class="logo-s" aria-hidden="true">${initials(name)}</span></span>
+        <span class="x-t"><b>${name}</b><span class="muted" style="display:block;font-size:14px">${sc.length} scenes · ${x.hours} h · ${x.from === x.to ? x.from : x.from + '–' + x.to}</span>
+        ${v.kids.length ? `<span class="muted" style="display:block;font-size:14px;margin-top:2px">With ${v.kids.join(', ')}</span>` : ''}</span></button>`
     }).join('')}</div>`
-    app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { st.at = b.dataset.s; renderStudios() })
+    app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { st.at = b.dataset.s; renderStudios(); scrollTo(0, 0) })
     return
   }
-  const v = STUDIOS[st.at], sc = inStudio(st.at, st.subs)
-  app.innerHTML = `<div class="fhead"><button class="btn ghost" id="sback">${ic('back')}Studios</button><h1 style="font-size:24px">Scenes <span class="n">${sc.length}</span></h1></div>
-    <section class="shead"><div class="logo-s" aria-hidden="true">${st.at.split(' ').map(w => w[0]).join('')}</div>
+  const v = STUDIOS[st.at], sc = inStudio(st.at, st.subs), x = studioStats(sc)
+  app.innerHTML = `<div class="fhead"><button class="btn ghost" id="sback">${ic('back')}Studios</button></div>
+    <section class="x-hero">${still(sc[0]?.i ?? 0, 'bgimg')}<div class="x-in">
+      <div class="logo-s" aria-hidden="true">${initials(st.at)}</div>
       <div><div class="crumb">${v.parent ? `<button data-s="${v.parent}">${v.parent}</button> ›` : 'Studio'}</div><h1>${st.at}</h1>
-        ${v.kids.length ? `<div class="subs"><span class="muted" style="font-size:14px">Includes</span>${v.kids.map(k => `<button data-s="${k}">${k} <span class="muted">${SCENES.filter(s => s.s === k).length}</span></button>`).join('')}</div>` : ''}
-        ${v.about ? `<p class="muted" style="margin-top:6px;font-size:14px">${v.about}</p>` : ''}</div>
-      <div class="x-r">${v.kids.length ? `<label class="tog"><input type="checkbox" id="subs" ${st.subs ? 'checked' : ''}>Include its studios</label>` : ''}</div></section>
-    <div class="actives"><span class="chip"><button>${st.at}</button><button aria-label="Remove" id="srm">${ic('close')}</button></span><button class="x-add">${ic('plus')}Condition</button></div>
+        <div class="stats"><span><b>${sc.length}</b>scenes</span><span><b>${x.hours}</b>hours</span><span><b>${x.who.length}</b>performers</span><span><b>${x.from === x.to ? x.from : x.from + '–' + x.to}</b></span></div>
+        ${v.about ? `<p class="muted" style="margin-top:8px;font-size:14px">${v.about}</p>` : ''}
+        <p class="muted" style="margin-top:4px;font-size:14px">Often tagged ${x.tags.slice(0, 3).map(([t]) => t).join(', ')}</p>
+        ${v.kids.length ? `<div class="subs"><span class="muted" style="font-size:14px">Its studios</span>${v.kids.map(k => `<button data-s="${k}">${k} <span class="muted">${SCENES.filter(s => s.s === k).length}</span></button>`).join('')}</div>` : ''}
+        <div class="faces">${x.who.slice(0, 6).map(([n, c]) => `<span class="face">${face(n)}${esc(n)}<span>${c} scene${c > 1 ? 's' : ''}</span></span>`).join('')}</div></div>
+      <div class="x-r">${v.kids.length ? `<label class="tog"><input type="checkbox" id="subs" ${st.subs ? 'checked' : ''}>Include its studios</label>` : ''}</div></div></section>
+    <div class="actives"><span class="chip"><button>${st.at}${v.kids.length && st.subs ? ' and its studios' : ''}</button><button aria-label="Remove" id="srm">${ic('close')}</button></span></div>
+    <div class="row-h"><h2>Scenes</h2><span class="n">${sc.length}</span></div>
     <div class="grid">${sc.map(card).join('')}</div>`
   app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { st.at = b.dataset.s; renderStudios(); scrollTo(0, 0) })
   document.getElementById('sback').onclick = document.getElementById('srm').onclick = () => { st.at = null; renderStudios() }
@@ -504,10 +603,10 @@ function renderHealth() {
   if (hh.open) {
     const c = hh.open
     app.innerHTML = `<div class="fhead"><button class="btn ghost" id="hback">${ic('back')}Library health</button><h1>Scenes <span class="n">${c.n}</span></h1></div>
-      <div class="actives"><span class="chip"><button>${esc(c.chip)}</button><button aria-label="Remove">${ic('close')}</button></span><button class="x-add">${ic('plus')}Condition</button></div>
+      <div class="actives"><span class="chip"><button>${esc(c.chip)}</button><button aria-label="Remove" id="hrm">${ic('close')}</button></span></div>
       <p class="x-hint" style="margin:0 0 14px">This is Scenes with a ready-made filter. Narrow it further or save it like any other filter.</p>
       <div class="grid">${SCENES.slice(0, 6).map(card).join('')}</div>`
-    document.getElementById('hback').onclick = () => { hh.open = null; renderHealth() }
+    document.getElementById('hback').onclick = document.getElementById('hrm').onclick = () => { hh.open = null; renderHealth() }
     return
   }
   const sec = CHECKS.map(([g, list]) => {
