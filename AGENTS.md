@@ -5,6 +5,7 @@ Work in `server/` (Rust, SQLite) and `server/web/` (Svelte). The root apps, SDK 
 Add a migration instead of editing released ones. Follow `experiments/10-look/` for new screens.
 Use `server/fixtures/` and its fake services. Never query real services in tests.
 See [development notes](docs/development.md) for the file map, commands, WebKit setup and releases.
+Walk the [maintainer tour](docs/maintainer-tour.md) to review a synthetic library.
 
 ## One issue per thread
 
