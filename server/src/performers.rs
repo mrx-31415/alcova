@@ -156,7 +156,7 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
         all.sort_by(|(x, xh), (y, yh)| {
             let o = match sort {
                 "name" => x.name.to_lowercase().cmp(&y.name.to_lowercase()),
-                "age" => return last(x.age, y.age),
+                "age" => return last(x.age, y.age).then(x.id.cmp(&y.id)),
                 "height" => return last(*xh, *yh).then(y.scenes.cmp(&x.scenes)),
                 "added" => added(x).cmp(&added(y)),
                 "rating" => return last(x.my.rating, y.my.rating).then(y.scenes.cmp(&x.scenes)),
