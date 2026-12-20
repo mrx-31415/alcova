@@ -250,7 +250,7 @@ interpreter, smaller and slower).
 
 ## 15. Studio navigation experiment
 
-Serve `server/web` locally with Vite and open `studio-options.html`. The preview uses the app's styles and scene-card layout with a fictional parent, two subsidiaries, twelve scenes, and four performers. Choose **Direct filter** or **Studio hierarchy**, search for Star, and find East Star. Browse a scene's performer and use Back. Switch options to repeat. The studio page, descriptions and related counts are mock data; no library or external service is contacted.
+Serve `server/web` locally with Vite and open `studio-options.html`. The preview uses the app's styles and scene-card layout with a fictional parent, two subsidiaries, twelve scenes, and four performers. Start on East Star’s filtered grid. Switch between **Direct filter** and **Studio hierarchy** without changing studios. Follow the links to its parent North Star and sibling West Star. Try **Search studios** with Star. Browse a scene's performer and use Back. Switch options to repeat. The studio page, descriptions and related counts are mock data; no library or external service is contacted.
 
 From the search results, direct filtering takes one click to East Star's scene list. Choosing North Star in the hierarchy takes two clicks to East Star, where its scenes are already visible; **See all scenes** adds a third click to the filtered list. Search can also open East Star directly in either option. The mock's Back retraces its pages, but does not restore the search dialog. The hierarchy makes the parent and sibling discoverable while the filter reaches scenes sooner. Counts here include visible descendants; they are illustrative, not permission-tested.
 
