@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Alcova · Another take on four screens</title>
+<link rel="stylesheet" href="/src/app.css">
+<style>
+  /* Everything here is a preview with made-up scenes; nothing talks to the server. */
+  body { min-height: 100dvh; }
+  .lab { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px max(16px, env(safe-area-inset-left)); background: var(--glass); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+  .lab .tag { color: var(--dim); font-size: 13px; margin-right: auto; }
+  .lab nav { display: flex; gap: 4px; overflow-x: auto; }
+  .lab nav a { padding: 8px 14px; border-radius: 20px; color: var(--dim); font-weight: 600; white-space: nowrap; }
+  .lab nav a[aria-current] { background: var(--up); color: var(--ink); }
+  .x-why { margin: 16px auto 0; max-width: 1240px; padding: 0 20px; }
+  .x-why details { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; color: var(--dim); }
+  .x-why summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+  .x-why ul { list-style: disc; padding-left: 20px; margin-top: 6px; } .x-why li { margin: 3px 0; }
+  .x-wrap { max-width: 1240px; margin: 0 auto; padding: 8px 20px 120px; }
+  .pic.x-st { background: var(--up) url('/example-stills.webp') var(--x) var(--y) / 300% 400%; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--up); font-weight: 600; white-space: nowrap; }
+  .btn.main { background: var(--accent); color: var(--on); }
+  .btn.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--line); }
+  .btn svg { width: 18px; height: 18px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  kbd { font: 600 11.5px/1 Archivo, sans-serif; padding: 3px 6px; border-radius: 5px; background: var(--bg); color: var(--dim); box-shadow: inset 0 -1px 0 var(--line); margin-left: 4px; }
+  .muted { color: var(--dim); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 40; display: flex; gap: 14px; align-items: center;
+    background: var(--ink); color: var(--bg); padding: 10px 10px 10px 16px; border-radius: 14px; font-weight: 600; box-shadow: 0 8px 30px #0008; }
+  .toast button { color: var(--bg); background: #0001; padding: 6px 12px; border-radius: 9px; text-decoration: underline; }
+
+  /* Review */
+  .rv { display: grid; grid-template-columns: 330px 1fr; gap: 20px; align-items: start; }
+  .rv .x-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 18px; }
+  .rv .x-top h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  .q { display: grid; gap: 6px; position: sticky; top: 76px; }
+  .qi { display: grid; grid-template-columns: 88px 1fr; gap: 10px; align-items: center; padding: 6px; border-radius: 12px; text-align: left; }
+  .qi .pic { border-radius: 8px; }
+  .qi b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qi[aria-current] { background: var(--up); }
+  .qi.done { opacity: .5; }
+  .state { font-size: 12.5px; font-weight: 600; color: var(--dim); }
+  .state.k-strong { color: #8fdfb0; } .state.k-ask { color: var(--accent); } .state.k-bad { color: #ffb4a0; }
+  .cmp { background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  .cmp h2 { font-size: 21px; font-weight: 650; overflow-wrap: anywhere; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; }
+  .pair .cap { font-size: 13px; color: var(--dim); font-weight: 600; margin-bottom: 6px; }
+  .x-cands { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .x-cands button { padding: 6px 12px; border-radius: 9px; background: var(--up); font-size: 14px; font-weight: 600; }
+  .x-cands button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+  table.f { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  table.f th { text-align: left; color: var(--dim); font-weight: 550; width: 22%; }
+  table.f td, table.f th { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  table.f td:last-child { width: 34px; text-align: center; }
+  .ok { color: #8fdfb0; } .near { color: #f3d58a; } .x-no { color: #ffb4a0; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; position: sticky; bottom: 0; background: var(--bg2); padding: 10px 0 max(10px, env(safe-area-inset-bottom)); margin-bottom: -18px; z-index: 2; }
+  .search-again { display: flex; gap: 8px; margin-top: 12px; }
+  .search-again input { flex: 1; height: 44px; border-radius: 12px; border: 0; background: var(--up); padding: 0 12px; }
+  .empty { text-align: center; padding: 60px 20px; color: var(--dim); }
+  .empty b { display: block; color: var(--ink); font-size: 20px; margin-bottom: 6px; }
+
+  /* Filters */
+  .x-fl { display: grid; grid-template-columns: 270px 1fr; gap: 24px; align-items: start; }
+  .x-fl.closed { grid-template-columns: 1fr; }
+  .x-fl.closed .side { display: none; }
+  .side { position: sticky; top: 76px; max-height: calc(100dvh - 92px); overflow: auto; padding-right: 4px; }
+  .find { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 12px; background: var(--up); color: var(--dim); margin-bottom: 14px; }
+  .find input { flex: 1; border: 0; background: none; outline: 0; color: var(--ink); }
+  .find svg { width: 17px; height: 17px; }
+  .grp { margin-bottom: 16px; }
+  .grp h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 650; margin-bottom: 4px; }
+  .opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 8px; border-radius: 9px; }
+  .opt:hover { background: var(--up); }
+  .opt .box { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1.5px var(--dim); display: grid; place-items: center; flex: none; }
+  .opt .box svg { width: 14px; height: 14px; stroke-width: 3; }
+  .opt[data-v="1"] .box { background: var(--accent); color: var(--on); box-shadow: none; }
+  .opt[data-v="-1"] .box { background: #ffb4a0; color: #3b1206; box-shadow: none; }
+  .opt[data-v="-1"] .lbl { text-decoration: line-through; color: var(--dim); }
+  .opt .lbl { flex: 1; text-align: left; }
+  .opt .c { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .opt.zero { opacity: .4; }
+  .x-hint { font-size: 12.5px; color: var(--dim); margin: -2px 0 12px; }
+  .fhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 12px; }
+  .fhead h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  .fhead .sp { flex: 1; }
+  .badge { background: var(--accent); color: var(--on); border-radius: 10px; min-width: 20px; padding: 0 6px; text-align: center; font-size: 13px; line-height: 20px; font-weight: 700; }
+  .actives { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; min-height: 34px; }
+  .actives .x-add { height: 34px; padding: 0 12px; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--dim); font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+  .actives .x-add svg { width: 16px; height: 16px; }
+  .actives .clear { color: var(--dim); font-size: 14px; padding: 0 8px; text-decoration: underline; }
+  .chip.no-x { padding: 0 12px; }
+  .pop { position: absolute; z-index: 25; width: min(360px, calc(100vw - 32px)); background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 14px 40px #0009; }
+  .pop input, .pop select { height: 40px; border-radius: 10px; border: 0; background: var(--up); padding: 0 10px; width: 100%; }
+  .pop .fields { display: grid; margin-top: 8px; max-height: 260px; overflow: auto; }
+  .pop .fields button { text-align: left; padding: 8px 10px; border-radius: 8px; display: flex; justify-content: space-between; }
+  .pop .fields button:hover, .pop .fields button:focus-visible { background: var(--up); }
+  .pop .fields small { color: var(--dim); }
+  .pop .x-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+  .sheet-bg { position: fixed; inset: 0; background: #0009; z-index: 35; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 36; max-height: 82dvh; display: flex; flex-direction: column; background: var(--bg2); border-radius: 20px 20px 0 0; }
+  .sheet header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+  .sheet header h2 { font-size: 20px; flex: 1; }
+  .sheet .body { overflow: auto; padding: 0 16px 8px; }
+  .sheet footer { display: flex; gap: 8px; padding: 10px 16px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .sheet footer .btn.main { flex: 1; }
+  .x-grip { width: 40px; height: 5px; background: var(--up); border-radius: 3px; margin: 8px auto 0; }
+
+  /* Studios */
+  .shead { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: center; background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin: 14px 0 18px; }
+  .logo-s { width: 64px; height: 64px; border-radius: 14px; display: grid; place-items: center; font-weight: 800; font-size: 26px; background: linear-gradient(135deg, var(--accent), #6fd1c4); color: var(--on); }
+  .crumb { color: var(--dim); font-size: 14px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .crumb button { color: var(--dim); text-decoration: underline; }
+  .shead h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .subs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+  .subs button { height: 30px; padding: 0 10px; border-radius: 8px; background: var(--up); font-size: 13.5px; font-weight: 600; }
+  .tog { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; }
+  .tog input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .stiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+  .stile { background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; text-align: left; }
+  .stile .mosaic { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; aspect-ratio: 2; }
+  .stile .mosaic .pic { border-radius: 0; aspect-ratio: auto; height: 100%; }
+  .stile .mosaic .pic:first-child { grid-row: span 2; }
+  .stile .t { padding: 10px 14px 12px; }
+  .stile b { font-size: 17px; }
+  .stile .kids { margin-top: 4px; }
+
+  /* Health */
+  .hh { margin: 14px 0 6px; } .hh h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+  .hsec { margin-top: 22px; }
+  .hsec > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin-bottom: 8px; }
+  .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; }
+  .chk { display: grid; grid-template-columns: 56px 1fr auto; gap: 14px; align-items: center; background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; text-align: left; width: 100%; }
+  .chk:hover { border-color: var(--dim); }
+  .chk .num { font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; text-align: center; }
+  .chk.urgent .num { color: var(--accent); }
+  .chk b { display: block; font-weight: 620; }
+  .chk .x-go { color: var(--dim); }
+  .fine { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--dim); margin-top: 22px; }
+  .fine span { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 9px; background: var(--bg2); font-size: 14px; }
+  .fine svg { width: 16px; height: 16px; color: #8fdfb0; stroke-width: 2.6; }
+  .admin { font-size: 11.5px; font-weight: 700; color: var(--dim); box-shadow: inset 0 0 0 1px var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
+
+  @media (max-width: 760px) {
+    .x-wrap { padding: 4px 12px 120px; }
+    .rv { grid-template-columns: 1fr; }
+    .rv .q { position: static; grid-auto-flow: column; grid-auto-columns: 200px; overflow-x: auto; padding-bottom: 4px; }
+    .qi { grid-template-columns: 64px 1fr; }
+    .pair { gap: 8px; }
+    .cmp { padding: 12px; border-radius: 14px; }
+    .acts { position: sticky; bottom: 0; background: var(--bg2); padding: 10px 0 max(10px, env(safe-area-inset-bottom)); margin-bottom: -12px; }
+    .acts .btn { flex: 1; padding: 0 10px; }
+    kbd { display: none; }
+    .x-fl { grid-template-columns: 1fr; }
+    .x-fl .side { display: none; }
+    .actives { flex-wrap: nowrap; overflow-x: auto; margin-inline: -12px; padding-inline: 12px; }
+    .actives > * { flex: none; }
+    .shead { grid-template-columns: auto 1fr; padding: 12px; gap: 12px; }
+    .shead .x-r { grid-column: 1 / -1; }
+    .logo-s { width: 48px; height: 48px; font-size: 20px; }
+    .shead h1 { font-size: 24px; }
+  }
+  @media (min-width: 761px) { .phone-only { display: none !important; } }
+  @media (max-width: 760px) { .wide-only { display: none !important; } }
+</style>
+<body>
+<div class="lab">
+  <span class="tag">Another take · made-up scenes · nothing is saved</span>
+  <nav id="tabs">
+    <a href="#review">Review</a><a href="#filters">Filters</a><a href="#studios">Studios</a><a href="#health">Health</a>
+  </nav>
+</div>
+<div class="x-why" id="why"></div>
+<div class="x-wrap" id="app"></div>
+<div id="toast"></div>
+
+<script type="module">
+const icons = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html').querySelector('svg')
+if (icons) document.body.prepend(icons)
+const ic = n => `<svg><use href="#i-${n}"/></svg>`
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const still = (i, cls = '') => `<span class="pic x-st ${cls}" style="--x:${(i % 3) * 50}%;--y:${Math.floor(i / 3) * 100 / 3}%"></span>`
+const app = document.getElementById('app')
+const mins = l => +l.split(':')[0]
+
+const SCENES = [
+  { t: 'Crossing Shibuya', s: 'East Star', y: 2025, len: '12:24', who: 'Mina Hayashi', tags: ['City'], k: '4K', fav: 1, seen: 0, i: 0, file: 'films/east/crossing.mp4' },
+  { t: 'After the Rain', s: 'North Star', y: 2025, len: '19:24', who: 'Mina Hayashi', tags: ['City'], k: 'HD', fav: 1, seen: 1, i: 1, file: 'films/north/rain.mp4' },
+  { t: 'Cabin Lights', s: 'West Star', y: 2025, len: '26:24', who: 'Alice Hart', tags: ['Cosy'], k: 'HD', fav: 0, seen: 0, i: 2, file: 'films/west/cabin.mkv' },
+  { t: 'The Quiet Ferry', s: 'East Star', y: 2024, len: '33:24', who: 'Leo West', tags: ['Coast'], k: '4K', fav: 0, seen: 1, i: 3, file: 'films/east/ferry.mp4' },
+  { t: 'At the Breakwater', s: 'North Star', y: 2024, len: '40:24', who: 'Leo West', tags: ['Coast'], k: 'HD', fav: 1, seen: 0, i: 4, file: 'films/north/breakwater.mp4' },
+  { t: 'Alpine Circuit', s: 'West Star', y: 2024, len: '14:24', who: 'Leo West', tags: ['Adventure'], k: '4K', fav: 0, seen: 0, i: 5, file: 'films/west/alpine.mp4' },
+  { t: 'Two in Amalfi', s: 'East Star', y: 2023, len: '21:24', who: 'Sasha Bloom', tags: ['Coast', 'Cosy'], k: '4K', fav: 1, seen: 1, i: 6, file: 'films/east/amalfi.mkv' },
+  { t: 'Blue Hour', s: 'North Star', y: 2023, len: '28:24', who: 'Sasha Bloom', tags: ['City'], k: 'HD', fav: 0, seen: 0, i: 7, file: 'films/north/bluehour.mp4' },
+  { t: 'Summit Team', s: 'West Star', y: 2023, len: '35:24', who: 'Jon Bell', tags: ['Adventure'], k: 'HD', fav: 0, seen: 1, i: 8, file: 'films/west/summit.mp4' },
+  { t: 'Pacific Drive', s: 'Harbor Films', y: 2022, len: '42:24', who: 'Jon Bell', tags: ['Coast'], k: '4K', fav: 1, seen: 0, i: 9, file: 'other/pacific.mp4' },
+  { t: 'The Last Clue', s: 'Harbor Films', y: 2022, len: '16:24', who: 'Mina Hayashi', tags: ['City', 'Cosy'], k: 'HD', fav: 0, seen: 0, i: 10, file: 'other/clue.mp4' },
+  { t: 'Red Horizon', s: 'West Star', y: 2021, len: '23:24', who: 'Mina Hayashi', tags: ['Adventure'], k: '4K', fav: 0, seen: 1, i: 11, file: 'films/west/horizon.mp4' },
+]
+const card = s => `<article class="card"><a class="cover" href="#${location.hash.slice(1)}">${still(s.i)}<span class="len">${s.k === '4K' ? '4K  ' : ''}${s.len}</span></span></a>
+  <div class="text" style="padding:8px 2px"><div class="from"><button>${esc(s.s)}</button><span>${s.y}</span></div><h3>${esc(s.t)}</h3><div class="who">${esc(s.who)}</div></div></article>`
+
+let toastTimer
+function toast(text, undo) {
+  const el = document.getElementById('toast')
+  el.innerHTML = `<div class="toast" role="status">${esc(text)}${undo ? '<button>Undo</button>' : ''}</div>`
+  if (undo) el.querySelector('button').onclick = () => { undo(); el.innerHTML = '' }
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.innerHTML = '', 5000)
+}
+
+const WHY = {
+  review: ['What I changed', [
+    'One queue, one decision at a time, with the list beside it on wide screens and as a strip on phones. No mode switch.',
+    'It shows <b>why</b> a match was suggested: each field side by side, marked same, close or different. Duration and the picture fingerprint usually decide it.',
+    'Strong matches can be accepted together, so the queue only holds the ones that need you.',
+    'Each decision moves to the next scene and offers Undo. Keys: <kbd>Enter</kbd> use, <kbd>N</kbd> not this one, <kbd>S</kbd> set aside, <kbd>←</kbd><kbd>→</kbd> other candidates.',
+    'The same screen would show "Needs your choice" from Stash sync (#87): two values, pick one.']],
+  filters: ['What I changed', [
+    'Active filters are always visible as chips above the results, also when the sidebar is closed and on phones. The sidebar is for adding, the chips are for seeing and removing.',
+    'Tap a choice once to include it, twice to leave it out (crossed out), a third time to clear it. Counts show what each would give; choices that give nothing are dimmed.',
+    '<b>+ Condition</b> is where the advanced editor (F2 #47) lives: search for any field, then set it. Try Duration.',
+    'On phones the Filter button sits next to Sort at the top, with a count. It opens a sheet whose button says how many scenes you will get.',
+    'The sidebar can be searched, which matters once there are hundreds of tags.']],
+  studios: ['What I changed', [
+    'No separate studio page: picking a studio filters Scenes and puts a studio header on top. Same URL shape, same Back, same filters.',
+    'The header shows where the studio sits: its parent as a link, its own studios as chips, and a switch for including them.',
+    'A Studios list exists for browsing, as tiles with their latest scenes. Picking one leads into the same filtered Scenes.',
+    'Choose a studio in the list, then try the parent link and the sub-studio chips.']],
+  health: ['What I changed', [
+    'Library health is a list of ready-made filters with a count. Every card opens Scenes, Tags or Tidy with that filter already set, so there is nothing new to learn and the filter can be refined or saved.',
+    'Sorted by what needs a person: decisions first, then missing details, then files.',
+    'Checks with nothing to report collapse into one line, so a healthy library looks calm.',
+    'Admin-only checks are marked, and hidden for people who cannot act on them.',
+    'No score: a percentage invites chasing numbers that may not matter to you.']],
+}
+
+/* ---------- Review ---------- */
+const QUEUE = [
+  { file: 'After the rain.mp4', i: 0, len: '24:12', kind: 'ask', state: 'Two possible matches', cands: [
+    { t: 'After the Rain', y: 2021, s: 'Harbor Films', len: '24:10', who: 'Mina Hayashi', i: 1, fp: 'Very close', score: 'ok' },
+    { t: 'After the Rain', y: 2024, s: 'Windowlight Studio', len: '42:36', who: 'Alice Hart', i: 2, fp: 'Different', score: 'no' }] },
+  { file: 'ferry_final_v2.mp4', i: 3, len: '33:24', kind: 'strong', state: 'Strong match', cands: [
+    { t: 'The Quiet Ferry', y: 2024, s: 'East Star', len: '33:24', who: 'Leo West', i: 3, fp: 'Same', score: 'ok' }] },
+  { file: 'IMG_4471.mp4', i: 4, len: '40:24', kind: 'none', state: 'No match found', cands: [] },
+  { file: 'summit-team.mkv', i: 8, len: '35:24', kind: 'strong', state: 'Strong match', cands: [
+    { t: 'Summit Team', y: 2023, s: 'West Star', len: '35:22', who: 'Jon Bell', i: 8, fp: 'Same', score: 'ok' }] },
+  { file: 'jazz night.mp4', i: 7, len: '28:24', kind: 'bad', state: 'Lookup failed', cands: [] },
+]
+const rv = { at: 0, pick: 0, done: {} }
+const open = () => QUEUE.filter((q, n) => !rv.done[n])
+function nextOpen(from) {
+  for (let k = 1; k <= QUEUE.length; k++) { const n = (from + k) % QUEUE.length; if (!rv.done[n]) return n }
+  return -1
+}
+function decide(n, what) {
+  rv.done[n] = what
+  const back = { at: n, pick: rv.pick }
+  rv.at = nextOpen(n); rv.pick = 0
+  renderReview()
+  toast(`${QUEUE[n].file}: ${what}`, () => { delete rv.done[back.at]; rv.at = back.at; rv.pick = back.pick; renderReview() })
+}
+function cmpRow(label, mine, theirs, mark) {
+  const m = { ok: ['ok', 'check', 'Same'], near: ['near', 'minus', 'Close'], no: ['x-no', 'close', 'Different'], '': ['muted', '', ''] }[mark]
+  return `<tr><th>${label}</th><td>${mine ?? '<span class="muted">—</span>'}</td><td>${theirs}</td><td class="${m[0]}" title="${m[2]}">${m[1] ? ic(m[1]) : ''}</td></tr>`
+}
+function renderReview() {
+  const left = open().length
+  const strong = QUEUE.map((q, n) => [q, n]).filter(([q, n]) => q.kind === 'strong' && !rv.done[n])
+  const list = QUEUE.map((q, n) => `<button class="qi ${rv.done[n] ? 'done' : ''}" data-n="${n}" ${n === rv.at ? 'aria-current="true"' : ''}>
+    ${still(q.i)}<span><b>${esc(q.file)}</b><span class="state ${rv.done[n] ? '' : 'k-' + q.kind}">${rv.done[n] ? esc(rv.done[n]) : q.state}</span></span></button>`).join('')
+  let main
+  if (rv.at < 0) main = `<div class="cmp empty"><b>All reviewed</b>Nothing else needs you. New lookups will show up here.</div>`
+  else {
+    const q = QUEUE[rv.at], c = q.cands[rv.pick]
+    if (!c) main = `<section class="cmp"><h2>${esc(q.file)}</h2><div class="state k-${q.kind}" style="margin-top:4px">${q.state}</div>
+      <div class="pair"><div><div class="cap">Your file · ${q.len}</div>${still(q.i)}</div>
+      <div><div class="cap">${q.kind === 'bad' ? 'What happened' : 'Searched for'}</div><p class="muted">${q.kind === 'bad'
+        ? 'The metadata service did not answer within 20 seconds. Nothing was changed.' : 'The file name and its fingerprint. Neither found anything.'}</p></div></div>
+      <div class="search-again"><input aria-label="Search with other words" placeholder="Search with other words" value="${q.kind === 'none' ? '' : 'jazz night'}"><button class="btn main">${ic('search')}${q.kind === 'bad' ? 'Try again' : 'Search'}</button></div>
+      <div class="acts"><button class="btn" data-do="Set aside">Set aside<kbd>S</kbd></button><button class="btn ghost" data-do="Kept as it is">Keep as it is</button></div></section>`
+    else {
+      const d = Math.abs((mins(q.len) * 60 + +q.len.split(':')[1]) - (mins(c.len) * 60 + +c.len.split(':')[1]))
+      const dur = d === 0 ? 'ok' : d < 10 ? 'near' : 'no'
+      const name = q.file.replace(/\.\w+$/, '').replace(/[_-]/g, ' ')
+      const title = name.toLowerCase() === c.t.toLowerCase() ? 'ok' : c.t.toLowerCase().split(' ').some(w => w.length > 3 && name.toLowerCase().includes(w)) ? 'near' : 'no'
+      main = `<section class="cmp"><h2>${esc(q.file)}</h2><div class="state k-${q.kind}" style="margin-top:4px">${q.state}</div>
+        ${q.cands.length > 1 ? `<div class="x-cands" role="group" aria-label="Candidates">${q.cands.map((x, k) => `<button aria-pressed="${k === rv.pick}" data-pick="${k}">${esc(x.t)} (${x.y})</button>`).join('')}</div>` : ''}
+        <div class="pair"><div><div class="cap">Your file</div>${still(q.i)}</div><div><div class="cap">${esc(c.s)}</div>${still(c.i)}</div></div>
+        <table class="f"><tbody>
+          ${cmpRow('Title', esc(name), esc(c.t), title)}
+          ${cmpRow('Duration', q.len, c.len + (dur === 'near' ? ` <span class="muted">(${d} s apart)</span>` : dur === 'no' ? ` <span class="muted">(${Math.round(d / 60)} min apart)</span>` : ''), dur)}
+          ${cmpRow('Picture', 'Fingerprint', c.fp, c.score)}
+          ${cmpRow('Studio', null, esc(c.s), '')}
+          ${cmpRow('Date', null, c.y, '')}
+          ${cmpRow('Performers', null, esc(c.who), '')}
+        </tbody></table>
+        <div class="acts"><button class="btn main" data-do="Matched">Use this match<kbd>Enter</kbd></button>
+          <button class="btn" data-do="Not ${esc(c.t)}" data-not="1">Not this one<kbd>N</kbd></button>
+          <button class="btn ghost" data-do="Set aside">Set aside<kbd>S</kbd></button></div></section>`
+    }
+  }
+  app.innerHTML = `<div class="rv"><div><div class="x-top"><h1>To review <span class="n">${left}</span></h1></div>
+      ${strong.length ? `<button class="btn" id="xbulk" style="width:100%;margin-bottom:10px">${ic('check')}Use ${strong.length} strong matches</button>` : ''}
+      <div class="q">${list}</div></div>
+    <div style="padding-top:70px" class="pad">${main}</div></div>`
+  if (matchMedia('(max-width:760px)').matches) app.querySelector('.pad').style.paddingTop = '12px'
+  app.querySelectorAll('.qi').forEach(b => b.onclick = () => { rv.at = +b.dataset.n; rv.pick = 0; renderReview() })
+  app.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { rv.pick = +b.dataset.pick; renderReview() })
+  app.querySelectorAll('[data-do]').forEach(b => b.onclick = () => {
+    const q = QUEUE[rv.at]
+    if (b.dataset.not && rv.pick + 1 < q.cands.length) { rv.pick++; renderReview(); return }
+    decide(rv.at, b.dataset.do)
+  })
+  const bulk = document.getElementById('xbulk')
+  if (bulk) bulk.onclick = () => {
+    const ns = strong.map(([, n]) => n); ns.forEach(n => rv.done[n] = 'Matched')
+    if (ns.includes(rv.at)) rv.at = nextOpen(rv.at)
+    renderReview(); toast(`${ns.length} scenes matched`, () => { ns.forEach(n => delete rv.done[n]); renderReview() })
+  }
+}
+document.addEventListener('keydown', e => {
+  if (location.hash !== '#review' && location.hash !== '') return
+  if (e.target.closest('input,select,textarea') || rv.at < 0) return
+  const q = QUEUE[rv.at], k = e.key.toLowerCase()
+  if (k === 'enter' && q.cands.length) decide(rv.at, 'Matched')
+  else if (k === 's') decide(rv.at, 'Set aside')
+  else if (k === 'n' && q.cands.length) { if (rv.pick + 1 < q.cands.length) { rv.pick++; renderReview() } else decide(rv.at, 'No match') }
+  else if (k === 'arrowright' && rv.pick + 1 < q.cands.length) { rv.pick++; renderReview() }
+  else if (k === 'arrowleft' && rv.pick > 0) { rv.pick--; renderReview() }
+  else return
+  e.preventDefault()
+})
+
+/* ---------- Filters ---------- */
+const FIELDS = [
+  { name: 'Duration', kind: 'min', note: 'minutes' }, { name: 'Release year', kind: 'year', note: 'year' },
+  { name: 'Title', kind: 'text', note: 'text' }, { name: 'Path', kind: 'text', note: 'text' },
+  { name: 'Resolution', kind: 'soon', note: 'F5' }, { name: 'Video codec', kind: 'soon', note: 'G4' },
+  { name: 'Play count', kind: 'soon', note: 'F14' }, { name: 'Number of performers', kind: 'soon', note: 'F7' },
+  { name: 'StashDB link', kind: 'soon', note: 'F13' }, { name: 'Missing fingerprint', kind: 'soon', note: 'F12' },
+]
+const fs = { pick: {}, conds: [], side: true, q: '', sheet: false, pop: null }
+const GROUPS = () => [
+  ['Watching', [['fav', 'Favourites', s => s.fav], ['seen', 'Watched', s => s.seen]]],
+  ['Tags', [...new Set(SCENES.flatMap(s => s.tags))].sort().map(t => ['tag:' + t, t, s => s.tags.includes(t)])],
+  ['Studios', [...new Set(SCENES.map(s => s.s))].sort().map(t => ['studio:' + t, t, s => s.s === t])],
+  ['Performers', [...new Set(SCENES.map(s => s.who))].sort().map(t => ['who:' + t, t, s => s.who === t])],
+  ['Quality', [['4k', '4K', s => s.k === '4K']]],
+]
+const allOpts = () => Object.fromEntries(GROUPS().flatMap(([, o]) => o.map(x => [x[0], x])))
+function condTest(c, s) {
+  if (c.f === 'Duration') return c.op === '>' ? mins(s.len) > c.v : mins(s.len) < c.v
+  if (c.f === 'Release year') return c.op === '>' ? s.y > c.v : s.y < c.v
+  const hay = (c.f === 'Title' ? s.t : s.file).toLowerCase()
+  return c.op === 'has' ? hay.includes(String(c.v).toLowerCase()) : !hay.includes(String(c.v).toLowerCase())
+}
+function matches(s, pick = fs.pick) {
+  const o = allOpts()
+  // Choices in one group widen the search; groups narrow it, as people expect from shop filters.
+  const by = {}
+  for (const [k, v] of Object.entries(pick)) { const g = k.split(':')[0]; (by[g] ??= []).push([o[k][2], v]) }
+  for (const list of Object.values(by)) {
+    const yes = list.filter(x => x[1] === 1), no = list.filter(x => x[1] === -1)
+    if (no.some(([f]) => f(s))) return false
+    if (yes.length && !yes.some(([f]) => f(s))) return false
+  }
+  return fs.conds.every(c => condTest(c, s))
+}
+const condText = c => c.f === 'Duration' ? `${c.op === '>' ? 'Longer' : 'Shorter'} than ${c.v} min`
+  : c.f === 'Release year' ? `${c.op === '>' ? 'After' : 'Before'} ${c.v}` : `${c.f} ${c.op === 'has' ? 'has' : 'lacks'} “${c.v}”`
+function sideHtml() {
+  const q = fs.q.toLowerCase()
+  return `<label class="find">${ic('search')}<input id="fq" placeholder="Find a filter" value="${esc(fs.q)}"></label>
+    <p class="x-hint">Tap once to include, twice to leave out.</p>` +
+    GROUPS().map(([g, opts]) => {
+      const shown = opts.filter(o => !q || o[1].toLowerCase().includes(q))
+      if (!shown.length) return ''
+      return `<div class="grp"><h3>${g}</h3>${shown.map(([k, label, f]) => {
+        const v = fs.pick[k] ?? 0
+        const n = SCENES.filter(s => matches(s, { ...fs.pick, [k]: 1 }) ).length
+        return `<button class="opt ${v === 0 && !n ? 'zero' : ''}" data-k="${k}" data-v="${v}" aria-pressed="${v ? 'true' : 'false'}">
+          <span class="box">${v === 1 ? ic('check') : v === -1 ? ic('minus') : ''}</span><span class="lbl">${esc(label)}</span><span class="c">${v === -1 ? '' : n}</span></button>`
+      }).join('')}</div>`
+    }).join('')
+}
+function renderFilters() {
+  const res = SCENES.filter(s => matches(s))
+  const o = allOpts(), n = Object.keys(fs.pick).length + fs.conds.length
+  const chips = Object.entries(fs.pick).map(([k, v]) => `<span class="chip ${v === -1 ? 'not' : ''}"><button data-flip="${k}" title="Switch include and leave out">${v === -1 ? 'Not ' : ''}${esc(o[k][1])}</button><button data-rm="${k}" aria-label="Remove">${ic('close')}</button></span>`)
+    .concat(fs.conds.map((c, i) => `<span class="chip"><button>${esc(condText(c))}</button><button data-rc="${i}" aria-label="Remove">${ic('close')}</button></span>`)).join('')
+  app.innerHTML = `<div class="x-fl ${fs.side ? '' : 'closed'}"><aside class="side">${sideHtml()}</aside>
+    <div><div class="fhead"><button class="btn wide-only" id="xside" aria-expanded="${fs.side}" title="Show or hide filters">${ic('filter')}${n ? `<span class="badge">${n}</span>` : ''}</button>
+      <h1>Scenes <span class="n">${res.length}</span></h1><span class="sp"></span>
+      <button class="btn phone-only" id="openSheet">${ic('filter')}Filter${n ? `<span class="badge">${n}</span>` : ''}</button>
+      <label class="sel wide-only">Sort<select><option>Release date</option><option>Title</option><option>Duration</option></select></label>
+      <button class="btn phone-only" aria-label="Sort">${ic('sort')}</button></div>
+    <div class="actives" style="position:relative">${chips}<button class="x-add" id="addc">${ic('plus')}Condition</button>${n ? '<button class="clear" id="clr">Clear all</button>' : ''}</div>
+    ${res.length ? `<div class="grid">${res.map(card).join('')}</div>` : `<div class="empty"><b>No scenes match</b>Remove a filter above, or <button class="clear" id="clr2" style="text-decoration:underline">clear them all</button>.</div>`}</div></div>
+    ${fs.sheet ? `<div class="sheet-bg" id="sbg"></div><div class="sheet" role="dialog" aria-label="Filter"><div class="x-grip"></div><header><h2>Filter</h2>${n ? '<button class="btn ghost" id="sclr">Clear</button>' : ''}</header>
+      <div class="body">${sideHtml()}</div><footer><button class="btn main" id="sdone">Show ${res.length} scene${res.length === 1 ? '' : 's'}</button></footer></div>` : ''}`
+  if (fs.pop) renderPop()
+  const keepFocus = document.activeElement?.id
+  app.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    const k = b.dataset.k, v = fs.pick[k] ?? 0
+    if (v === 0) fs.pick[k] = 1; else if (v === 1) fs.pick[k] = -1; else delete fs.pick[k]
+    renderFilters()
+  })
+  app.querySelectorAll('#fq').forEach(i => i.oninput = () => { fs.q = i.value; renderFilters(); const f = app.querySelector(fs.sheet ? '.sheet #fq' : '#fq'); f.focus(); f.setSelectionRange(f.value.length, f.value.length) })
+  app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { delete fs.pick[b.dataset.rm]; renderFilters() })
+  app.querySelectorAll('[data-flip]').forEach(b => b.onclick = () => { fs.pick[b.dataset.flip] *= -1; renderFilters() })
+  app.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { fs.conds.splice(+b.dataset.rc, 1); renderFilters() })
+  const on = (id, f) => { const e = document.getElementById(id); if (e) e.onclick = f }
+  const clear = () => { const was = [{ ...fs.pick }, [...fs.conds]]; fs.pick = {}; fs.conds = []; renderFilters(); toast('Filters cleared', () => { [fs.pick, fs.conds] = was; renderFilters() }) }
+  on('clr', clear); on('clr2', clear); on('sclr', () => { fs.pick = {}; fs.conds = []; renderFilters() })
+  on('xside', () => { fs.side = !fs.side; renderFilters() })
+  on('openSheet', () => { fs.sheet = true; renderFilters() })
+  on('sbg', () => { fs.sheet = false; renderFilters() }); on('sdone', () => { fs.sheet = false; renderFilters() })
+  on('addc', () => { fs.pop = { step: 'field', q: '' }; renderFilters(); document.querySelector('.pop input')?.focus() })
+  if (keepFocus === 'xside' || keepFocus === 'openSheet') document.getElementById(keepFocus)?.focus()
+}
+function renderPop() {
+  const host = app.querySelector('.actives'), p = fs.pop
+  const el = document.createElement('div'); el.className = 'pop'; el.style.top = '40px'; el.style.left = '0'
+  if (p.step === 'field') {
+    const list = FIELDS.filter(f => f.name.toLowerCase().includes(p.q.toLowerCase()))
+    el.innerHTML = `<input placeholder="Search fields" value="${esc(p.q)}" aria-label="Search fields"><div class="fields">${list.map(f =>
+      `<button data-f="${f.name}" ${f.kind === 'soon' ? 'disabled style="opacity:.5"' : ''}>${f.name}<small>${f.kind === 'soon' ? 'later · ' + f.note : f.note}</small></button>`).join('')}</div>`
+    host.append(el)
+    const i = el.querySelector('input'); i.oninput = () => { p.q = i.value; renderFilters(); const n = document.querySelector('.pop input'); n.focus(); n.setSelectionRange(99, 99) }
+    i.onkeydown = e => { if (e.key === 'Escape') { fs.pop = null; renderFilters() } if (e.key === 'Enter') el.querySelector('[data-f]:not([disabled])')?.click() }
+    el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const f = FIELDS.find(x => x.name === b.dataset.f); fs.pop = { step: 'value', f, op: f.kind === 'text' ? 'has' : '>', v: f.kind === 'min' ? 20 : f.kind === 'year' ? 2023 : '' }; renderFilters() })
+  } else {
+    const f = p.f, ops = f.kind === 'text' ? [['has', 'has'], ['lacks', 'does not have']] : f.kind === 'min' ? [['>', 'longer than'], ['<', 'shorter than']] : [['>', 'after'], ['<', 'before']]
+    el.innerHTML = `<b>${f.name}</b><div class="x-row2"><select>${ops.map(([v, l]) => `<option value="${v}" ${v === p.op ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input ${f.kind === 'text' ? '' : 'type="number" inputmode="numeric"'} value="${esc(p.v)}" aria-label="Value"></div>
+      <p class="x-hint" id="pc"></p><div style="display:flex;gap:8px"><button class="btn ghost" id="pcancel">Cancel</button><button class="btn main" style="flex:1" id="padd">Add</button></div>`
+    host.append(el)
+    const sel = el.querySelector('select'), inp = el.querySelector('input')
+    const count = () => { const c = { f: f.name, op: sel.value, v: f.kind === 'text' ? inp.value : +inp.value }; el.querySelector('#pc').textContent = `${SCENES.filter(s => matches(s) && condTest(c, s)).length} scenes would match`; return c }
+    sel.onchange = inp.oninput = count; count(); inp.focus(); inp.select()
+    el.querySelector('#pcancel').onclick = () => { fs.pop = null; renderFilters() }
+    el.querySelector('#padd').onclick = () => { fs.conds.push(count()); fs.pop = null; renderFilters() }
+    inp.onkeydown = e => { if (e.key === 'Enter') el.querySelector('#padd').click(); if (e.key === 'Escape') el.querySelector('#pcancel').click() }
+  }
+}
+
+/* ---------- Studios ---------- */
+const STUDIOS = {
+  'Star Pictures': { parent: null, kids: ['East Star', 'North Star', 'West Star'], about: 'Makes travel and city films. A made-up studio.' },
+  'East Star': { parent: 'Star Pictures', kids: [] }, 'North Star': { parent: 'Star Pictures', kids: [] }, 'West Star': { parent: 'Star Pictures', kids: [] },
+  'Harbor Films': { parent: null, kids: [], about: 'Independent. A made-up studio.' },
+}
+const st = { at: null, subs: true }
+const inStudio = (name, subs) => SCENES.filter(s => s.s === name || (subs && STUDIOS[name].kids.includes(s.s)))
+function renderStudios() {
+  if (!st.at) {
+    const tops = Object.entries(STUDIOS).filter(([, v]) => !v.parent)
+    app.innerHTML = `<div class="fhead"><h1>Studios <span class="n">${Object.keys(STUDIOS).length}</span></h1></div><div class="stiles">${tops.map(([name, v]) => {
+      const sc = inStudio(name, true)
+      return `<button class="stile" data-s="${name}"><span class="mosaic">${sc.slice(0, 3).map(s => still(s.i)).join('')}</span>
+        <span class="t" style="display:block"><b>${name}</b> <span class="muted">${sc.length} scenes</span>
+        ${v.kids.length ? `<span class="kids muted" style="display:block;font-size:14px">${v.kids.join(' · ')}</span>` : ''}</span></button>`
+    }).join('')}</div>`
+    app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { st.at = b.dataset.s; renderStudios() })
+    return
+  }
+  const v = STUDIOS[st.at], sc = inStudio(st.at, st.subs)
+  app.innerHTML = `<div class="fhead"><button class="btn ghost" id="sback">${ic('back')}Studios</button><h1 style="font-size:24px">Scenes <span class="n">${sc.length}</span></h1></div>
+    <section class="shead"><div class="logo-s" aria-hidden="true">${st.at.split(' ').map(w => w[0]).join('')}</div>
+      <div><div class="crumb">${v.parent ? `<button data-s="${v.parent}">${v.parent}</button> ›` : 'Studio'}</div><h1>${st.at}</h1>
+        ${v.kids.length ? `<div class="subs"><span class="muted" style="font-size:14px">Includes</span>${v.kids.map(k => `<button data-s="${k}">${k} <span class="muted">${SCENES.filter(s => s.s === k).length}</span></button>`).join('')}</div>` : ''}
+        ${v.about ? `<p class="muted" style="margin-top:6px;font-size:14px">${v.about}</p>` : ''}</div>
+      <div class="x-r">${v.kids.length ? `<label class="tog"><input type="checkbox" id="subs" ${st.subs ? 'checked' : ''}>Include its studios</label>` : ''}</div></section>
+    <div class="actives"><span class="chip"><button>${st.at}</button><button aria-label="Remove" id="srm">${ic('close')}</button></span><button class="x-add">${ic('plus')}Condition</button></div>
+    <div class="grid">${sc.map(card).join('')}</div>`
+  app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { st.at = b.dataset.s; renderStudios(); scrollTo(0, 0) })
+  document.getElementById('sback').onclick = document.getElementById('srm').onclick = () => { st.at = null; renderStudios() }
+  const t = document.getElementById('subs'); if (t) t.onchange = () => { st.subs = t.checked; renderStudios() }
+}
+
+/* ---------- Health ---------- */
+const CHECKS = [
+  ['Needs a decision', [
+    { n: 5, t: 'Lookups waiting for you', d: 'Two possible matches or none found.', go: 'Review', to: 'review', urgent: 1 },
+    { n: 2, t: 'Changed in Stash and here', d: 'Pick which value to keep (#87).', go: 'Choose', urgent: 1 },
+  ]],
+  ['Missing details', [
+    { n: 214, t: 'No StashDB link', d: 'Scenes a lookup could match.', go: 'Scenes', chip: 'No StashDB link' },
+    { n: 31, t: 'No release date', d: 'Sorting by date puts these last.', go: 'Scenes', chip: 'No release date' },
+    { n: 12, t: 'No performers', d: 'Often fixed by a lookup.', go: 'Scenes', chip: 'No performers' },
+  ]],
+  ['Tags', [
+    { n: 6, t: 'Tags that look alike', d: 'Such as “Coast” and “coastal”.', go: 'Tidy' },
+    { n: 38, t: 'Tags used once', d: 'Keep them or fold them into others.', go: 'Tags', chip: 'Used once' },
+  ]],
+  ['Files', [
+    { n: 5, t: 'Files not found', d: 'On a disk that is off, or moved. Nothing was removed.', go: 'Scenes', chip: 'File missing', admin: 1 },
+    { n: 4, t: 'Same file twice', d: 'Identical fingerprints in two places.', go: 'Scenes', chip: 'Exact duplicate', admin: 1 },
+  ]],
+]
+const FINE = ['Every scene has a picture', 'No unreadable files', 'Backups ran this week', 'No scenes without a fingerprint']
+const hh = { admin: true, open: null }
+function renderHealth() {
+  if (hh.open) {
+    const c = hh.open
+    app.innerHTML = `<div class="fhead"><button class="btn ghost" id="hback">${ic('back')}Library health</button><h1>Scenes <span class="n">${c.n}</span></h1></div>
+      <div class="actives"><span class="chip"><button>${esc(c.chip)}</button><button aria-label="Remove">${ic('close')}</button></span><button class="x-add">${ic('plus')}Condition</button></div>
+      <p class="x-hint" style="margin:0 0 14px">This is Scenes with a ready-made filter. Narrow it further or save it like any other filter.</p>
+      <div class="grid">${SCENES.slice(0, 6).map(card).join('')}</div>`
+    document.getElementById('hback').onclick = () => { hh.open = null; renderHealth() }
+    return
+  }
+  const sec = CHECKS.map(([g, list]) => {
+    const shown = list.filter(c => hh.admin || !c.admin)
+    return shown.length ? `<section class="hsec"><h2>${g}</h2><div class="checks">${shown.map((c, k) => `<button class="chk ${c.urgent ? 'urgent' : ''}" data-g="${g}" data-k="${list.indexOf(c)}">
+      <span class="num">${c.n}</span><span><b>${c.t}${c.admin ? '<span class="admin">Admin</span>' : ''}</b><span class="muted" style="font-size:14px">${c.d}</span></span><span class="x-go">${c.go} ›</span></button>`).join('')}</div></section>` : ''
+  }).join('')
+  app.innerHTML = `<div class="hh fhead"><h1>Library health</h1><span class="sp" style="flex:1"></span>
+      <label class="tog"><input type="checkbox" id="adm" ${hh.admin ? 'checked' : ''}>Show as administrator</label></div>
+    <p class="muted">What could be better in your library, most important first. Each opens the list it is about.</p>
+    ${sec}<div class="fine">${FINE.map(f => `<span>${ic('check')}${f}</span>`).join('')}</div>`
+  document.getElementById('adm').onchange = e => { hh.admin = e.target.checked; renderHealth() }
+  app.querySelectorAll('.chk').forEach(b => b.onclick = () => {
+    const c = CHECKS.find(([g]) => g === b.dataset.g)[1][+b.dataset.k]
+    if (c.to) { location.hash = c.to; return }
+    if (c.chip) { hh.open = c; renderHealth(); scrollTo(0, 0) } else toast(`Would open ${c.go}`)
+  })
+}
+
+/* ---------- Tabs ---------- */
+const VIEWS = { review: renderReview, filters: renderFilters, studios: renderStudios, health: renderHealth }
+function route() {
+  const t = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'review'
+  document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.hash === '#' + t))
+  const [title, items] = WHY[t]
+  document.getElementById('why').innerHTML = `<details><summary>${title}</summary><ul>${items.map(i => `<li>${i}</li>`).join('')}</ul></details>`
+  document.title = `Alcova · Another take · ${t[0].toUpperCase() + t.slice(1)}`
+  VIEWS[t]()
+}
+addEventListener('hashchange', route)
+route()
+</script>
+</body>
+</html>
