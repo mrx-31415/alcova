@@ -1,57 +1,67 @@
+import type { Locator } from '@playwright/test'
 import { expect, open, test } from './base'
 
-test('touch previews stop on cancel, another preview, scroll and navigation', async ({ page }) => {
+const touch = { pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: 20, clientY: 20 }
+const press = (cover: Locator) => cover.dispatchEvent('pointerdown', touch)
+const release = (cover: Locator) => cover.dispatchEvent('pointerup', touch)
+
+test('holding a cover previews until release and tapping still opens the scene', async ({ page, browserName }) => {
+  // The Linux WebKit bundle can reject the fixture MP4. Keep its request open to test the gesture.
+  if (browserName === 'webkit') await page.route('**/preview', () => {})
   const requests: string[] = []
   page.on('request', r => {
     if (r.url().endsWith('/preview') || r.url().endsWith('/me/plays')) requests.push(r.url())
   })
-  await open(page)
-  const cards = page.locator('.card')
-  const buttons = cards.getByRole('button', { name: 'Preview', exact: true })
-  const first = buttons.nth(0), second = buttons.nth(1)
-  const videos = cards.locator('video')
-  await expect(cards.first()).toBeVisible()
+  await open(page, '/#/scenes')
+  const cover = page.locator('.card a.can-preview').first(), video = page.locator('.card video')
+  await expect(cover).toBeVisible()
   expect(requests).toEqual([])
-  const missing = cards.filter({ hasNot: page.getByRole('button', { name: 'Preview', exact: true }) }).first()
-  await expect(missing).toHaveCount(1)
-  await expect(missing.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Preview', exact: true })).toHaveCount(0)
 
-  await first.tap()
-  await expect(videos).toHaveCount(1)
-  await expect(videos).toHaveJSProperty('muted', true)
-  await first.tap()
-  await expect(videos).toHaveCount(0)
-  await first.tap()
-  const previous = await videos.elementHandle()
-  await second.tap()
-  await expect(second).toHaveAttribute('aria-pressed', 'true')
-  await expect(videos).toHaveCount(1)
-  expect(await previous!.getAttribute('src')).toBeNull()
+  await press(cover)
+  await expect(video).toHaveCount(1)
+  await expect(video).toHaveJSProperty('muted', true)
+  const preview = await video.elementHandle()
+  await release(cover)
+  await expect(video).toHaveCount(0)
+  expect(await preview!.getAttribute('src')).toBeNull()
+  await cover.evaluate(a => (a as HTMLAnchorElement).click())
+  await expect(page).toHaveURL(/#\/scenes$/)
+
+  await press(cover)
+  await expect(video).toHaveCount(1)
+  await cover.dispatchEvent('pointercancel', touch)
+  await expect(video).toHaveCount(0)
+  await press(cover)
+  await expect(video).toHaveCount(1)
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
-  await expect(videos).toHaveCount(0)
+  await expect(video).toHaveCount(0)
 
-  await first.tap()
-  const cover = cards.filter({ has: page.getByRole('button', { name: 'Preview', exact: true }) }).first().locator('.cover')
   await cover.tap()
   await expect(page).toHaveURL(/#\/scene\/\d+$/)
-  await expect(videos).toHaveCount(0)
   expect(requests.some(url => url.endsWith('/preview'))).toBe(true)
   expect(requests.some(url => url.endsWith('/me/plays'))).toBe(false)
 })
 
-test('touch previews respect SFW mode and the preview setting', async ({ page }) => {
+test('dragging a cover, SFW and disabled previews leave the preview idle', async ({ page }) => {
   const requests: string[] = []
   page.on('request', r => { if (r.url().endsWith('/preview')) requests.push(r.url()) })
+  await open(page, '/#/scenes')
+  const cover = page.locator('.card a.can-preview').first()
+  await press(cover)
+  await cover.dispatchEvent('pointermove', { ...touch, clientY: 60 })
+  await page.waitForTimeout(400)
+  expect(requests).toEqual([])
+
   await page.goto('/#/settings/sfw')
   await page.getByRole('switch', { name: 'SFW mode', exact: true }).click()
   await open(page, '/#/scenes')
-  const buttons = page.locator('.card').getByRole('button', { name: 'Preview', exact: true })
-  await expect(buttons).toHaveCount(0)
+  await expect(cover).toHaveCount(0)
   await page.goto('/#/settings/sfw')
   await page.getByRole('switch', { name: 'SFW mode', exact: true }).click()
   await page.goto('/#/settings/look')
   await page.getByRole('switch', { name: 'Enable scene previews' }).click()
   await open(page, '/#/scenes')
-  await expect(buttons).toHaveCount(0)
+  await expect(cover).toHaveCount(0)
   expect(requests).toEqual([])
 })
