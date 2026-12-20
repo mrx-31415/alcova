@@ -1,6 +1,6 @@
 """A made-up service that answers like StashDB, for tests: python3 box.py PORT [PICTURE]. Its key is `made-up-key`.
 It knows every real file, and a few scenes by name. Every name in it is invented."""
-import json,sys
+import json,sys,os
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 port=int(sys.argv[1])
 pic=lambda w,h:[{'url':f'http://127.0.0.1:{port}/picture','width':w,'height':h}]
@@ -21,6 +21,21 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         q=json.loads(self.rfile.read(int(self.headers['content-length']))); v=q.get('variables') or {}; t=q['query']
         if self.headers.get('ApiKey')!='made-up-key': a={'errors':[{'message':'not authorized'}],'data':None}
+        elif 'AlcovaFolders' in t:
+            a={'data':{'configuration':{'general':{'stashes':[dict(path='/stash/videos',excludeVideo=False)]}}}}
+        elif 'AlcovaScenes' in t and v['paths'] and v['page']==2:
+            import time
+            time.sleep(1.5)
+            size=os.path.getsize(os.path.join(os.path.dirname(sys.argv[2]),'sound.mkv'))
+            a={'data':{'findScenes':{'count':2,'scenes':[dict(id='1008',files=[dict(path='/stash/videos/Second.mkv',size=size)],performers=[],tags=[])]}}}
+        elif 'AlcovaScenes' in t:
+            size=os.path.getsize(os.path.join(os.path.dirname(sys.argv[2]),'plain.mp4'))
+            a={'data':{'findScenes':{'count':2 if v['paths'] else 1,'scenes':[dict(id='1007',files=[dict(path='/stash/videos/First.mp4',hash='0000000000000007',size=size,duration=164)],code='KITE-7',performers=[],tags=[dict(name='Summer day')])]}}}
+        elif 'AlcovaPreview' in t:
+            def saved(name,mode='SCENES',obj=None): return dict(name=name,mode=mode,find_filter={'sort':'created_at','direction':'DESC'},object_filter=obj)
+            a={'data':{'stats':dict(scene_count=150,performer_count=6,tag_count=15),'findSavedFilters':[
+                saved('At the beach'),saved('Weekend',obj={'play_count':{'modifier':'EQUALS','value':{'value':0}}}),
+                saved('Highlights','SCENE_MARKERS'),saved('By tag',obj={'tags':{'modifier':'INCLUDES','value':['2']}}),saved('Groups','GROUPS')]}}
         elif 'me{' in t: a={'data':{'me':{'name':'robin'}}}
         elif 'findScenesBySceneFingerprints' in t: a={'data':{'findScenesBySceneFingerprints':[[scene('file-'+p['hash'],'The Morning Ferry',24,[person('nell','Nell Harrow'),person('ada','Ada Birch')],[('OSHASH',p['hash'])]) for p in f if p['algorithm']=='OSHASH' and not p['hash'].startswith('0000')] for f in v['f']]}}
         elif 'queryTags' in t: a={'data':{'queryTags':{'count':len(TAGS),'tags':TAGS if v.get('p',1)==1 else []}}}

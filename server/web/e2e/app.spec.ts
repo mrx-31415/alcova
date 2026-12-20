@@ -383,7 +383,7 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'work', 'plugins', 'log', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'stash', 'work', 'plugins', 'log', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()

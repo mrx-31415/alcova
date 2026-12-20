@@ -188,7 +188,7 @@ async fn a_new_library_from_its_folder() {
     let finish = async || { let a = t.a.clone(); tokio::task::spawn_blocking(move || { a.db.write(|c| Ok(c.execute("UPDATE jobs SET run_after=0", [])?)).unwrap(); work::finish(&a); }).await.unwrap() };
     for _ in 0..3 { finish().await; }
     let mut heard = (false, false);
-    while let Ok(e) = events.try_recv() { match e { work::Event::Library(_) => heard.0 = true, work::Event::Work => heard.1 = true } }
+    while let Ok(e) = events.try_recv() { match e { work::Event::Library(_) => heard.0 = true, work::Event::Work => heard.1 = true, work::Event::Stash { .. } => {} } }
     assert_eq!(heard, (true, true));
 
     let all = post("/scenes/query", json!({"sort": "title"})).await.json();

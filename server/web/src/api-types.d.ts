@@ -1325,6 +1325,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a new library or fill empty fields in matching scenes. Changes can undo metadata. */
+        post: operations["import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read counts and saved filters once. Neither library is changed. */
+        post: operations["stash_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/status": {
         parameters: {
             query?: never;
@@ -2281,6 +2315,10 @@ export interface components {
             /** @description False to see it alone */
             everyone?: boolean;
             name: string;
+        };
+        Mapping: {
+            path: string;
+            source: string;
         };
         Matched: {
             page?: string | null;
@@ -3352,6 +3390,52 @@ export interface components {
             force?: boolean;
             /** @description Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for */
             path?: string | null;
+        };
+        StashChoice: {
+            name: string;
+            page: string;
+            query?: Record<string, never> | null;
+            reason?: string | null;
+        };
+        StashConnection: {
+            /** @example https://stash.example */
+            address: string;
+            /** @description Used only for this request */
+            key?: string;
+        };
+        StashCounts: {
+            /** Format: int64 */
+            performer_count: number;
+            /** Format: int64 */
+            scene_count: number;
+            /** Format: int64 */
+            tag_count: number;
+        };
+        StashImport: {
+            connection: components["schemas"]["StashConnection"];
+            details: boolean;
+            folders?: components["schemas"]["Mapping"][];
+            library?: string | null;
+            performers: boolean;
+            /**
+             * Format: int32
+             * @description Correlates progress on the administrator’s event stream
+             */
+            progress?: number | null;
+            tags: boolean;
+        };
+        StashPreview: {
+            filters: components["schemas"]["StashChoice"][];
+            folders: string[];
+            stats: components["schemas"]["StashCounts"];
+        };
+        StashResult: {
+            added: number;
+            changed: number;
+            checked: number;
+            matched: number;
+            /** Format: int64 */
+            run?: number | null;
         };
         Status: {
             /** @description Nobody has set up this server yet: that comes first */
@@ -6673,6 +6757,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StashImport"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashResult"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stash_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StashConnection"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashPreview"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

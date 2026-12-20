@@ -106,7 +106,7 @@ pub struct Now { pub kind: &'static str, /** A part of the kind's work only, suc
 #[derive(Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
-pub enum Event { Library(u64), Work }
+pub enum Event { Library(u64), Work, Stash { person: i64, id: u32, phase: &'static str, done: usize, total: usize, new: usize, existing: usize, skipped: usize } }
 
 pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
 impl Work {
