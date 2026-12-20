@@ -89,8 +89,9 @@ as a check: every count matched, no reference was broken, and it took about 2 se
    yet. When they do, they can be brought over from there, even if Stash is long gone. Pictures used by
    groups are copied already.
 
-Saved filters are translated (`server/src/filters.rs`). One that can't be translated completely isn't translated at
-all: it is listed in the report and stays in the archive.
+Saved filters that the translator rejects are listed in the report and stay in the archive. A translated
+filter can still lose options or change results. The [Stash move audit](stash-move-audit.md) records what
+survives the move, known omissions and a synthetic reproduction.
 
 The code is `server/src/stash.rs`. One list of fields is used both to copy and to compare, so a mistake in the list
 itself would go unnoticed; `server/checks/move.py` has its own rules for that reason. Run it after changing the list.
