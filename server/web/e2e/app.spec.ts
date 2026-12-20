@@ -1,6 +1,23 @@
 import { closeFilters, expect, filters, noSideScroll, open, phone, test, total } from './base'
 // What has to work on every client. The numbers follow from how fixtures/library.py makes its 150 scenes.
 
+test('the review tour guides you through live pages and returns to Settings', async ({ page }) => {
+  await page.goto('/#/settings/review-tour')
+  await page.getByRole('button', { name: 'Start tour' }).click()
+  const tour = page.getByRole('region', { name: 'Review tour' })
+  await expect(page).toHaveURL(/#\/scenes$/)
+  await expect(tour.getByRole('heading', { name: 'Browse scenes' })).toBeVisible()
+  await tour.getByRole('button', { name: 'Next' }).click()
+  await tour.getByRole('button', { name: 'Next' }).click()
+  await expect(page).toHaveURL(/#\/moments$/)
+  await tour.getByRole('button', { name: 'Back' }).click()
+  await expect(page).toHaveURL(/#\/scenes$/)
+  await noSideScroll(page)
+  await tour.getByRole('button', { name: 'Exit tour' }).click()
+  await expect(page).toHaveURL(/#\/settings\/review-tour$/)
+  await expect(tour).toHaveCount(0)
+})
+
 test('the list shows everything, and more while scrolling', async ({ page }) => {
   await open(page)
   await expect(total(page)).toHaveText('150')
