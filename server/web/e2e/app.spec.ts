@@ -18,6 +18,19 @@ test('the review tour guides you through live pages and returns to Settings', as
   await expect(tour).toHaveCount(0)
 })
 
+test('only administrators are offered the review tour', async ({ page }) => {
+  await page.route('**/api/v1/me', async route => {
+    const r = await route.fetch()
+    await route.fulfill({ response: r, json: { ...(await r.json()), administrator: false } })
+  })
+  await page.goto('/#/settings')
+  await expect(page.getByRole('link', { name: 'Look' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Review tour' })).toHaveCount(0)
+  await page.goto('/#/settings/review-tour')
+  await expect(page.locator('.settings .head')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start tour' })).toHaveCount(0)
+})
+
 test('the list shows everything, and more while scrolling', async ({ page }) => {
   await open(page)
   await expect(total(page)).toHaveText('150')
@@ -94,10 +107,84 @@ test('a studio can be included, then left out, and stays after a reload', async 
   if (!phone(page)) { await page.locator('.head').getByRole('button', { name: 'Remove Paper Kite' }).click(); await expect(total(page)).toHaveText('150') }
 })
 
+test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
+  await open(page); await filters(page)
+  const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })
+  await side.getByRole('button', { name: 'Add a condition' }).click()
+  await side.getByRole('searchbox', { name: 'Find a field' }).fill('duration')
+  await side.getByRole('button', { name: /^Length/ }).click()
+  await expect(side.getByText('Type a value')).toBeVisible()
+  await expect(add).toBeDisabled()
+  await side.getByLabel('Value').fill('50')
+  // Other tests change the library too, so the count is read from what the panel says before adding.
+  const hint = side.getByText(/^[\d,]+ would match$/)
+  await expect(hint).toBeVisible()
+  const long = (await hint.textContent())!.split(' ')[0]
+  await add.click()
+  await expect(total(page)).toHaveText(long)
+  // The keyboard alone: find a field, take the first, type a value and add it.
+  await side.getByRole('button', { name: 'Add a condition' }).click()
+  await page.keyboard.type('title'); await page.keyboard.press('Enter')
+  await side.getByLabel('Value').fill('quiet'); await expect(hint).toBeVisible()
+  const both = (await hint.textContent())!.split(' ')[0]
+  await page.keyboard.press('Enter')
+  await expect(total(page)).toHaveText(both)
+  await expect(side.locator('.chip', { hasText: 'Title contains “quiet”' })).toBeVisible()
+  await noSideScroll(page)
+  await page.reload(); await expect(total(page)).toHaveText(both)
+  // Saved and opened again, every condition is still there.
+  await filters(page)
+  const saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
+  const title = 'Long and quiet ' + info.project.name
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click()
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(total(page)).not.toHaveText(both)
+  await page.reload(); await filters(page)
+  await button('Saved filters').click(); await button(title).click()
+  await expect(total(page)).toHaveText(both)
+  await filters(page)
+  await expect(side.locator('.chip', { hasText: 'Length at least 50 min' })).toBeVisible()
+  await button('Saved filters').click(); await button('Manage ' + title).click(); await button('Delete').click(); await button('Delete').click()
+  await expect(button(title)).toHaveCount(0)
+})
 test('a studio counts what is below it', async ({ page }) => {
   await open(page); await filters(page)
   await page.locator('#side').getByRole('button', { name: /^Blue Harbour/ }).click()
   await expect(page.locator('#side h2 .n')).toHaveText('74') // 37 of its own, 37 of the studio below it: scene 9 has none
+})
+
+test('studios are listed, and each has a page with the studios below it, and can still filter the list', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/studios')
+  const cards = page.locator('.stl-card')
+  await page.getByLabel('Find a studio').fill('harbour'); await expect(cards).toHaveCount(2); await expect(cards.filter({ hasText: 'Harbour Nights' })).toContainText('in Blue Harbour')
+  await page.getByLabel('Only those at the top').check(); await expect(cards).toHaveCount(1); await noSideScroll(page)
+  await cards.getByText('Blue Harbour').click()
+  await expect(page.locator('main h1:visible')).toHaveText('Blue Harbour')
+  await expect(page.locator('.sth .tfacts')).toContainText('74 scenes'); await expect(page.locator('.sth .tfacts')).toContainText('37 of its own')
+  const n = page.locator('main .head:visible .n').last()
+  await expect(n).toHaveText('74'); await page.getByLabel('With the studios below it').uncheck(); await expect(n).toHaveText('37')
+  await noSideScroll(page)
+  await expect(page.getByRole('region', { name: 'Most often in its scenes' }).getByRole('link')).not.toHaveCount(0)
+  const below = page.getByRole('navigation', { name: 'Studios below it' }).getByRole('link', { name: /Harbour Nights/ })
+  await expect(below).toContainText('37'); await below.click()
+  await expect(page.locator('main h1:visible')).toHaveText('Harbour Nights'); await expect(page.getByRole('navigation', { name: 'Above it' })).toContainText('Blue Harbour')
+  await page.getByRole('button', { name: 'Filter scenes' }).click()
+  await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText('37')
+})
+
+test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
+  await expect(page.locator('main h1:visible')).toHaveText('Library health')
+  const card = (name: string) => page.getByRole('button', { name: new RegExp(name) })
+  await expect(card('No studio')).toBeVisible(); await noSideScroll(page)
+  // Other clients change the library meanwhile, so the count is read from the card.
+  const studio = (await card('No studio').locator('.hl-n').textContent())!
+  await card('No studio').click()
+  await expect(total(page)).toHaveText(studio); await expect(page.locator('#side')).toContainText('Missing: Studio')
+  await page.goBack(); await expect(card('Not linked to a database')).toBeVisible()
+  const linked = (await card('Not linked to a database').locator('.hl-n').textContent())!
+  await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
 })
 
 test('searching everything finds other names too, and Back closes it', async ({ page }) => {
@@ -310,24 +397,35 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: /New scenes/ }).click()
   await expect(page.getByRole('heading', { name: 'New scenes' })).toBeVisible()
   await expect(page.locator('.npart', { hasText: 'Not looked up yet' }).locator('.nw')).toHaveCount(1)
-  const one = page.locator('.nw', { hasText: file })
+  // One scene at a time: this client's file is opened from the list of all that wait.
+  const one = page.getByRole('region', { name: new RegExp('^Review ' + file) })
+  const choose = async () => {
+    const all = page.locator('.iti-all')
+    if (await all.count()) {
+      if (!(await all.evaluate(d => (d as HTMLDetailsElement).open))) await all.locator('summary').click()
+      await all.getByRole('button', { name: file }).click()
+    }
+    await expect(one).toBeVisible()
+  }
+  await choose()
   // By its own label: while other clients change the list, a row of theirs may briefly mention this file too.
   const words = page.getByRole('textbox', { name: 'Other words for ' + file })
-  await words.fill('golden kites'); await one.getByRole('button', { name: 'Search' }).click()
-  const at = await one.locator('a.nfile').getAttribute('href'), match = one.locator('.cand').filter({ hasNotText: 'part two' })
-  await expect(one.locator('.cand')).toHaveCount(2); await expect(match).toContainText('Adds Gwen Alder, with details')
-  await noSideScroll(page)
+  await words.fill('golden kites'); await one.getByRole('button', { name: 'Search', exact: true }).click()
+  const at = await one.locator('a.nfile').getAttribute('href'), match = one.locator('.cand')
+  await expect(one).toContainText('Match 1 of 2')
+  if ((await match.textContent())!.includes('part two')) await one.getByRole('button', { name: 'Show the other match' }).click()
+  await expect(match).toContainText('Adds Gwen Alder, with details'); await noSideScroll(page)
   // Adele Birch is another name of someone here, which isn't certain enough.
-  await expect(match.getByRole('button', { name: 'Use this' })).toBeDisabled()
-  await match.getByRole('button', { name: /Ada Birch/ }).click(); await match.getByRole('button', { name: 'Use this' }).click()
+  await expect(match.getByRole('button', { name: 'Yes, use it' })).toBeDisabled()
+  await match.getByRole('button', { name: /Ada Birch/ }).click(); await match.getByRole('button', { name: 'Yes, use it' }).click()
   const done = page.locator('.npart', { hasText: 'Filled in' }).locator('.nw').filter({ has: page.locator(`a[href="${at}"]`) })
   await expect(done).toContainText('Chosen by you')
   await done.getByRole('button', { name: 'Undo' }).click()
-  await expect(one.locator('.cand')).toHaveCount(2)
-  await one.getByRole('checkbox').click(); await expect(page.locator('#bulk')).toContainText('1 selected'); await noSideScroll(page)
-  await page.getByRole('button', { name: 'Stop selecting' }).click(); await expect(page.locator('#bulk')).toHaveCount(0)
+  await choose(); await expect(one).toContainText(/Match [12] of 2/)
+  // Searching by oneself is behind its own button once something was found.
+  await expect(words).toHaveCount(0); await one.getByRole('button', { name: 'No, search myself' }).click()
   // As it was, so this can run again.
-  await words.fill('zzzzz'); await one.getByRole('button', { name: 'Search' }).click(); await expect(one).toContainText('Nothing found for those words')
+  await words.fill('zzzzz'); await one.getByRole('button', { name: 'Search', exact: true }).click(); await expect(one).toContainText('Nothing found for those words')
 })
 
 test('a scene can be edited, and nothing changes until it is saved', async ({ page }) => {

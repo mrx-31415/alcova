@@ -6,6 +6,7 @@
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Chooser from './Chooser.svelte'
+  import Condition from './Condition.svelte'
   import Icon from './Icon.svelte'
   let { total }: { total: number | null } = $props()
   type Counts = Schemas['Facets']
@@ -44,6 +45,7 @@
   {/if}
 </div>
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
+<Condition />
 {#if app.page === 'moments'}
   <Chooser kind="tags" name="Moment tags" items={tags} />
   <section class="mown"><h4>The moment</h4>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></section>

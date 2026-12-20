@@ -119,6 +119,8 @@ The programs aren't signed, as that takes paid certificates. On Windows, choose 
 
 ## Take part
 
+See the [product roadmap](docs/roadmap.md) for priorities, open decisions and scoped work packages.
+
 Read the [shared workflow](AGENTS.md) and [development notes](docs/development.md) for the code map and commands. To know why something is
 the way it is, read the [decisions](docs/decisions.md), [what we measured](docs/findings.md), and the notes on
 [the database](docs/v1/database.md) and [the API](docs/v1/api.md). The [prototype](docs/prototype.md) is still here too.

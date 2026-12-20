@@ -3817,6 +3817,80 @@
         ]
       }
     },
+    "/api/v1/studios": {
+      "get": {
+        "tags": [
+          "Studios"
+        ],
+        "summary": "Every studio you see scenes of, most scenes first. The list is sent whole: a library has a few thousand at most",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudioCard"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/studios/{id}": {
+      "get": {
+        "tags": [
+          "Studios"
+        ],
+        "summary": "One studio: where it is among the others, and how many scenes it and those below it have",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Studio"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags": {
       "get": {
         "tags": [
@@ -9089,6 +9163,158 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "Studio": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "path",
+          "children",
+          "scenes",
+          "own"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubStudio"
+            },
+            "description": "Right below it, most scenes first"
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "own": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Only its own",
+            "minimum": 0
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Named"
+            },
+            "description": "From the top down to the one right above it"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes you can see, with those of the studios below it",
+            "minimum": 0
+          }
+        }
+      },
+      "StudioCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scenes",
+          "own",
+          "below",
+          "covers"
+        ],
+        "properties": {
+          "below": {
+            "type": "integer",
+            "description": "Studios right below it",
+            "minimum": 0
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Covers of up to three of its newest scenes"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "own": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Only its own",
+            "minimum": 0
+          },
+          "parent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The one right above it, if you see it"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes you can see, with those of the studios below it",
+            "minimum": 0
+          }
+        }
+      },
+      "SubStudio": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "scenes"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "With those below it",
+            "minimum": 0
           }
         }
       },

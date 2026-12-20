@@ -27,6 +27,7 @@ mod serve;
 mod services;
 mod stash;
 mod system;
+mod studios;
 mod tags;
 mod work;
 

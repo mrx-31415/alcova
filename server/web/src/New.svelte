@@ -35,6 +35,13 @@
   const added = (l: New[]) => [...new Set(l.flatMap(s => s.matches.filter(m => m.sure).slice(0, 1)).flatMap(m => m.performers.filter(p => p.state === 'new').map(p => p.name)))]
   const WHAT: Record<string, string> = { used: '', found: ': suggestions', nothing: ': nothing', linked: ': linked' }
   const SCANNED = [['auto', 'Fill in'], ['ask', 'Ask me'], ['no', 'Do nothing']] as const
+  // One scene at a time. Skipped ones go to the back of the line.
+  const queue = $derived(of('choice', 'nothing'))
+  let at = $state<number | null>(null), later = $state<number[]>([]), pick = $state<Record<number, number>>({}), own = $state<number | null>(null)
+  const order = $derived([...queue.filter(s => !later.includes(s.scene.id)), ...later.map(i => queue.find(s => s.scene.id === i)).filter((s): s is New => !!s)])
+  const cur = $derived(order.find(s => s.scene.id === at) ?? order[0])
+  const skip = () => { const i = cur.scene.id; later = [...later.filter(x => x !== i), i]; at = null; own = null }
+  const go = (i: number) => { at = i; own = null }
   const MEANS = { auto: 'Certain matches are filled in right away. The rest waits here.', ask: 'Details are looked up, but nothing is filled in until you say so.', no: 'New files are only listed. You choose when to look them up.' }
 </script>
 {#snippet tick(s: New)}<button class="ck" role="checkbox" aria-checked={chosen.includes(s.scene.id)} aria-label="Select {s.file}" onclick={() => toggle(s.scene.id)}><Icon name="check" /></button>{/snippet}
@@ -47,11 +54,35 @@
   <div class="head"><h1>New scenes</h1>{#if app.me?.administrator}<a class="do tolib" href="#/settings/libraries">Look for new files</a>{/if}</div>
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   {#if all}
-    {@const raw = of('new')}{@const busy = of('asked', 'adding')}{@const ready = of('ready')}{@const choice = of('choice')}{@const nothing = of('nothing')}{@const done = of('done')}{@const askable = raw.filter(s => s.askable)}
+    {@const raw = of('new')}{@const busy = of('asked', 'adding')}{@const ready = of('ready')}{@const done = of('done')}{@const askable = raw.filter(s => s.askable)}
     {#if !all.services}<div class="strip"><span>Alcova can fill in titles, performers and more by asking a database such as StashDB.{app.me?.administrator ? '' : ' Whoever runs this server has to add a key first.'}</span>{#if app.me?.administrator}<a class="do main" href="#/settings/metadata">Add a key</a>{/if}</div>
-    {:else if app.me?.administrator}<div class="auto"><b>When a scan finds new files</b><div class="seg" role="group" aria-label="When a scan finds new files">{#each SCANNED as [v, t] (v)}<button aria-pressed={all.new_files === v} onclick={() => set(v)}>{t}</button>{/each}</div><p>{MEANS[all.new_files]}</p></div>{/if}
+    {/if}
     {#if all.trouble}<p class="wrong" role="alert">Looking up didn't work: {all.trouble}. {app.me?.administrator ? 'It is tried a few times by itself.' : ''}</p>{/if}
     {#if all.last}{@const l = all.last}<div class="strip" role="status"><span><b>{num(l.scenes)} {is(l.scenes)} filled in</b>{#if l.performers.length}, with {l.performers.length > 5 ? `${num(l.performers.length)} new performers` : 'new: ' + together(l.performers)}{/if}</span><button class="do" onclick={() => undo(l.run)}>Undo all</button></div>{/if}
+    {#if queue.length && cur}{@const ms = cur.matches}{@const k = Math.min(pick[cur.scene.id] ?? 0, Math.max(ms.length - 1, 0))}{@const m = ms[k]}
+      <section class="npart iti" aria-label="Is this it?">
+        <h2>{m ? 'Is this it?' : 'Nothing found'} <span class="n">{num(order.indexOf(cur) + 1)} of {num(order.length)}</span></h2>
+        <div class="nw iti-one" role="region" aria-label="Review {cur.file}">
+          <p class="iti-l">Your file</p>
+          <div class="nrow">{@render file(cur)}</div>
+          {#if m}
+            <p class="iti-l">{ms.length > 1 ? `Is it this one? Match ${k + 1} of ${ms.length}` : 'Is it this one?'}</p>
+            <div class="cands">{#key m.id}<Match {m} label="Yes, use it" use={people => add([{ scene: cur.scene.id, match: m.id, people }])} />{/key}</div>
+            <div class="iti-do">
+              {#if ms.length > 1}<button class="do" onclick={() => (pick[cur.scene.id] = (k + 1) % ms.length)}>Show the other match{ms.length > 2 ? 'es' : ''}</button>{/if}
+              <button class="do" aria-expanded={own === cur.scene.id} onclick={() => (own = own === cur.scene.id ? null : cur.scene.id)}>No, search myself</button>
+              <button class="do" onclick={skip}>Skip for now</button>
+            </div>
+            {#if own === cur.scene.id}{@render other(cur)}{/if}
+          {:else}
+            <p class="mock">Neither the file nor its name led anywhere. Try other words, or paste a link.</p>
+            {@render other(cur)}
+            <div class="iti-do"><button class="do" onclick={skip}>Skip for now</button></div>
+          {/if}
+          <button class="lnk iti-keep" onclick={() => leave([cur.scene.id])}>Keep it without details</button>
+        </div>
+        {#if order.length > 1}<details class="iti-all"><summary>All {num(order.length)} waiting</summary><ul>{#each order as s (s.scene.id)}<li><button class="lnk" aria-current={s === cur || undefined} onclick={() => go(s.scene.id)}>{s.file}</button> <small>{s.state === 'nothing' ? 'nothing found' : s.matches.length > 1 ? `${s.matches.length} matches` : 'not certain'}</small></li>{/each}</ul></details>{/if}
+      </section>{/if}
     {#if busy.length}<section class="npart" aria-live="polite">{@render head('Working on it', busy, 'You can leave this page meanwhile.', false)}{#each busy.slice(0, 5) as s (s.scene.id)}<div class="nw one">{@render file(s)}</div>{/each}{#if busy.length > 5}<p class="mock">And {num(busy.length - 5)} more</p>{/if}</section>{/if}
     {#if raw.length}<section class="npart">{@render head('Not looked up yet', raw, all.services ? 'Find details for all of them, or select some.' : 'These came with a scan.')}
       {#if askable.length && all.services}<div class="nact"><button class="do main" onclick={() => find(ids(askable))}><Icon name="search" />Find details for {all_of(askable.length)}</button></div>{/if}
@@ -59,12 +90,9 @@
     {#if ready.length}{@const p = added(ready)}<section class="npart">{@render head('Ready to add', ready, 'Each of these has one certain match.')}
       <div class="nact"><button class="do main" onclick={() => add(plain(ready))}><Icon name="check" />Add details to {all_of(ready.length)}</button>{#if p.length}<span>Also adds {p.length === 1 ? 'a performer' : `${num(p.length)} performers`} you don't have yet: {together(p.length > 8 ? [...p.slice(0, 8), `${p.length - 8} more`] : p)}.</span>{/if}</div>
       {#each ready as s (s.scene.id)}<div class="nw"><div class="nrow">{@render tick(s)}{@render file(s)}</div><div class="cands"><Match m={s.matches.find(m => m.sure)!} label="Add" use={people => add([{ scene: s.scene.id, match: s.matches.find(m => m.sure)!.id, people }])} /></div></div>{/each}</section>{/if}
-    {#if choice.length}<section class="npart">{@render head('Which one is it?', choice, "More than one scene could be this file, or the match isn't certain.")}
-      {#each choice as s (s.scene.id)}{@const sure = s.matches.filter(m => m.sure)}<div class="nw"><div class="nrow">{@render tick(s)}{@render file(s)}</div><div class="cands">{#each sure.length ? sure.slice(0, 1) : s.matches as m (m.id)}<Match {m} label="Use this" use={people => add([{ scene: s.scene.id, match: m.id, people }])} />{/each}</div>{@render other(s)}<button class="lnk" onclick={() => leave([s.scene.id])}>None of these</button></div>{/each}</section>{/if}
-    {#if nothing.length}<section class="npart">{@render head('Nothing found', nothing, 'Neither the file nor its name led anywhere. Try other words, or paste a link.')}
-      {#each nothing as s (s.scene.id)}<div class="nw"><div class="nrow">{@render tick(s)}{@render file(s)}</div>{@render other(s)}<button class="lnk" onclick={() => leave([s.scene.id])}>Leave it as it is</button></div>{/each}</section>{/if}
     {#if done.length}<section class="npart">{@render head('Filled in', done, 'These need nothing more. They stay here for a week.', false)}
       {#each done as s (s.scene.id)}<div class="nw one"><a class="nfile" href="#/scene/{s.scene.id}">{@render pic(s)}<div><b>{s.scene.title}</b><small>{[s.scene.studio?.name, day(s.scene.date)].filter(Boolean).join(' · ')}</small><small>{s.scene.performers.map(p => p.name).join(', ')}</small>{#if s.note}<small class="why sure"><Icon name="check" />{s.note}</small>{/if}{@render asked(s)}</div></a>{#if s.run}<button class="do" onclick={() => undo(s.run!, [s.scene.id])}>Undo</button>{/if}</div>{/each}</section>{/if}
+    {#if all.services && app.me?.administrator}<div class="auto"><b>When a scan finds new files</b><div class="seg" role="group" aria-label="When a scan finds new files">{#each SCANNED as [v, t] (v)}<button aria-pressed={all.new_files === v} onclick={() => set(v)}>{t}</button>{/each}</div><p>{MEANS[all.new_files]}</p></div>{/if}
     {#if all.more}<p class="mock">{num(all.more)} more come after these.</p>{/if}
     {#if !all.scenes.length}<p class="mock empty1">Nothing new. Scenes a scan finds are listed here, until their details are filled in.</p>{/if}
   {/if}
@@ -74,3 +102,15 @@
   <button class="do" onclick={() => leave(chosen)}>Leave as {chosen.length === 1 ? 'it is' : 'they are'}</button>
   {#if toFind.length && all?.services}<button class="do main" onclick={() => find(ids(toFind))}><Icon name="search" />Find details</button>{/if}
 </div><button class="ex" aria-label="Stop selecting" onclick={() => (chosen = [])}><Icon name="close" /></button></div>{/if}
+
+<style>
+  .iti-one { display: grid; gap: 10px; }
+  .iti-l { margin: 4px 0 -4px; color: var(--dim); font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+  .iti-do { display: flex; gap: 10px; flex-wrap: wrap; }
+  .iti-keep { justify-self: start; }
+  .iti-all { margin-top: 10px; color: var(--dim); }
+  .iti-all summary { cursor: pointer; padding: 6px 0; }
+  .iti-all ul { display: grid; gap: 6px; margin-top: 6px; }
+  .iti-all [aria-current] { font-weight: 700; text-decoration: underline; }
+  @media (max-width: 760px) { .iti-do > * { flex: 1 1 100%; } }
+</style>
