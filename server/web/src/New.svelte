@@ -71,7 +71,7 @@
     {#if queue.length && cur}{@const ms = cur.matches}{@const m = ms[Math.min(pick[cur.scene.id] ?? 0, ms.length - 1)]}
       <section class="npart" aria-label="To review">{@render head('To review', queue, 'Several scenes could be these files, a match isn’t certain, or nothing was found.')}
         <div class="rq">
-          <ul class="rq-list">{#each queue as s (s.scene.id)}<li class:on={s === cur}>{@render tick(s)}<button aria-current={s === cur || undefined} onclick={() => (at = s.scene.id)}>{@render pic(s)}<span><b class="fn">{s.file}</b><small class="rq-state" class:none={s.state === 'nothing'}>{label(s)}</small></span></button></li>{/each}</ul>
+          <ul class="rq-list">{#each queue as s (s.scene.id)}<li class:on={s === cur}>{@render tick(s)}<button class="rq-open" aria-current={s === cur || undefined} onclick={() => (at = s.scene.id)}>{@render pic(s)}<span><b class="fn">{s.file}</b><small class="rq-state" class:none={s.state === 'nothing'}>{label(s)}</small></span></button></li>{/each}</ul>
           <div class="nw rq-one" role="region" aria-label="Review {cur.file}">
             <div class="nrow">{@render file(cur)}</div>
             {#if m}
@@ -80,7 +80,6 @@
               <table class="rq-cmp"><tbody>
                 {@render row('Title', cur.file, m.title ?? '', names(cur.file, m.title))}
                 {@render row('Length', time(cur.scene.duration), [time(m.duration), len.note && `(${len.note})`].filter(Boolean).join(' '), len.mark)}
-                {@render row('Found by', '', m.why, m.sure ? 'same' : 'unknown')}
                 {@render row('Studio', cur.scene.studio?.name ?? '', m.studio ?? '', 'unknown')}
                 {@render row('Date', day(cur.scene.date), day(m.date), 'unknown')}
                 {@render row('Performers', cur.scene.performers.map(p => p.name).join(', '), m.performers.map(p => p.name).join(', '), 'unknown')}
@@ -108,16 +107,17 @@
 <style>
   .rq { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; align-items: start; }
   .rq-list { display: grid; gap: 4px; position: sticky; top: 90px; max-height: calc(100vh - 110px); overflow-y: auto; }
-  .rq-list li { display: flex; align-items: center; gap: 4px; border-radius: 12px; }
+  .rq-list li { display: flex; align-items: center; gap: 4px; padding-left: 6px; border-radius: 12px; }
+  .rq-list .pic { width: 64px; height: 36px; }
   .rq-list li.on { background: var(--up); }
-  .rq-list li > button { flex: 1; display: grid; grid-template-columns: 72px 1fr; gap: 10px; align-items: center; padding: 6px; text-align: left; border-radius: 12px; }
+  .rq-open { min-width: 0; flex: 1; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px; text-align: left; border-radius: 12px; }
   .rq-list .fn { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .rq-state { color: var(--accent); font-size: 12.5px; font-weight: 600; }
   .rq-state.none { color: var(--dim); }
   .rq-one { display: grid; gap: 12px; }
   .rq-pick { flex-wrap: wrap; }
   .rq-cmp { width: 100%; border-collapse: collapse; font-size: 14.5px; }
-  .rq-cmp th { text-align: left; color: var(--dim); font-weight: 550; width: 22%; }
+  .rq-cmp th { overflow-wrap: normal !important; text-align: left; color: var(--dim); font-weight: 550; width: 22%; }
   .rq-cmp :is(th, td) { padding: 7px 6px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
   .rq-cmp td:last-child { width: 30px; text-align: center; }
   .rq-cmp :global(svg) { width: 17px; height: 17px; stroke-width: 2.4; }
@@ -125,6 +125,10 @@
   .rq-do { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
   @media (max-width: 760px) {
     .rq { grid-template-columns: 1fr; }
-    .rq-list { position: static; grid-auto-flow: column; grid-auto-columns: minmax(220px, 70%); overflow-x: auto; max-height: none; }
+    .rq-pick { display: grid; }
+    .rq-pick button { white-space: normal; }
+    .rq-cmp { font-size: 13.5px; }
+    .rq-cmp th { width: 26%; }
+    .rq-list { position: static; grid-auto-flow: column; grid-auto-columns: minmax(240px, 80%); padding-bottom: 4px; overflow-x: auto; max-height: none; }
   }
 </style>
