@@ -145,7 +145,7 @@ function matchesFilter(scene, outcome, filter) {
   if (filter === 'deferred') return outcome === 'deferred'
   return outcome === undefined && (filter === 'open' || filter === scene.kind)
 }
-function render() {
+function render(advancedFrom = null) {
   const queue = view === 'queue'
   byId('list').setAttribute('aria-pressed', String(!queue))
   byId('queue').setAttribute('aria-pressed', String(queue))
@@ -174,9 +174,16 @@ function render() {
       <div class="controls entry-actions">${actions}</div>
     </article>`
   }).join('') || '<p>No scenes in this view.</p>'
+  if (advancedFrom !== null) {
+    const scene = scenes[advancedFrom], outcome = outcomes[advancedFrom]
+    const result = labels[outcome] ?? 'Matched · ' + scene.candidates[outcome].year
+    byId('cards').insertAdjacentHTML('afterbegin', `<div class="controls progress" role="status">
+      <span>${scene.title} · ${result}</span>${action(advancedFrom, 'undo', 'Undo')}
+    </div>`)
+  }
 }
 for (const name of ['list', 'queue']) byId(name).onclick = () => { view = name; render() }
-byId('review-filter').onchange = render
+byId('review-filter').onchange = () => render()
 function move(step) {
   selection += step
   render()
@@ -195,8 +202,23 @@ byId('cards').onclick = ({target}) => {
   if (!button) return
   const {index, action: nextOutcome} = button.dataset
   const restoreAction = outcomes[index]
-  if (nextOutcome === 'undo') delete outcomes[index]
-  else outcomes[index] = nextOutcome
+  if (nextOutcome === 'undo') {
+    delete outcomes[index]
+    if (view === 'queue') selection = Number(index)
+  } else {
+    outcomes[index] = nextOutcome
+    if (view === 'queue') {
+      for (let step = 1; step < scenes.length; step++) {
+        const next = (selection + step) % scenes.length
+        if (outcomes[next] !== undefined) continue
+        selection = next
+        render(index)
+        byId('cards').focus()
+        byId('cards').scrollIntoView({block: 'nearest'})
+        return
+      }
+    }
+  }
   render()
   const focusAction = nextOutcome === 'undo' ? restoreAction : 'undo'
   const focus = byId('cards').querySelector(`[data-index="${index}"][data-action="${focusAction}"]`) ?? byId('cards')
