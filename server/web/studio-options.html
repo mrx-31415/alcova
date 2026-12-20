@@ -1,38 +1,28 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Studio navigation experiment</title>
-<style>body{font:18px system-ui;max-width:48rem;margin:auto;padding:1rem;background:#171820;color:#eee}button{font:inherit;color:inherit;background:#333746;border:1px solid #707688;border-radius:.4rem;padding:.7rem;margin:.25rem;text-align:left}button:focus-visible{outline:3px solid #fcb}section{border:1px solid #555;padding:1rem;margin:1rem 0}small{color:#ccc}</style>
-<h1>Studio navigation experiment</h1><p>Synthetic library · choose a route to compare</p><main id="view"></main>
+<html lang="en" data-page="scenes"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Studio navigation · Alcova experiment</title><link rel="stylesheet" href="/src/app.css"><link rel="stylesheet" href="/src/more.css">
+<style>
+.experiment{margin:20px 24px 0;padding:16px 20px;border:1px solid var(--line);border-radius:16px;background:var(--bg2);display:flex;align-items:center;gap:20px;flex-wrap:wrap}.experiment p{color:var(--dim);flex:1;min-width:220px}.experiment strong{color:var(--ink)}.switch{display:flex;padding:4px;background:var(--bg);border-radius:12px;gap:3px}.switch button{padding:9px 14px;border-radius:9px;color:var(--dim);font-weight:600}.switch [aria-pressed=true]{background:var(--accent);color:var(--on)}.workspace{display:flex}.sidebar{width:230px;flex:none;padding:26px 24px;color:var(--dim)}.sidebar h4{color:var(--ink);margin:18px 0 8px}.sidebar p{padding:6px 0}.sidebar span{float:right}.workspace main{min-width:0}.sprite{position:absolute;inset:0;background-image:url('/example-stills.webp');background-size:300% 400%;background-position:var(--x) var(--y)}.breadcrumb{color:var(--dim);display:flex;gap:10px;align-items:center;margin:10px 0 20px}.breadcrumb button{color:var(--accent)}.studio-hero{background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:24px;margin-bottom:24px}.studio-hero h1{font-size:30px}.studio-hero p{color:var(--dim);margin-top:5px}.subs{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.subs button{background:var(--up);padding:12px 16px;border-radius:12px;min-width:180px}.subs small{display:block;color:var(--dim)}.subhead{display:flex;align-items:center;justify-content:space-between;margin:20px 0 12px}.subhead h2{font-size:20px}.search-shade{position:fixed;inset:0;background:#000a;z-index:40;display:flex;align-items:flex-start;justify-content:center}.search-panel{width:min(680px,calc(100% - 32px));margin-top:80px;background:var(--bg2);border-radius:22px;box-shadow:0 30px 90px #0009;overflow:hidden}.search-top{display:flex;align-items:center;gap:12px;padding:20px;border-bottom:1px solid var(--line)}.search-top input{background:none;border:0;outline:0;flex:1;font-size:20px}.results{padding:18px 20px 24px}.results h4{color:var(--dim);margin:0 0 10px}.results p{color:var(--dim);margin:15px 0}.back{color:var(--accent);margin-right:8px}.mock-note{color:var(--dim);font-size:13px}.experiment > .headb,.subhead > .headb{width:auto;min-width:max-content;white-space:nowrap;justify-content:center}.mobile-dock{display:none}@media(max-width:760px){.experiment{margin:12px 12px 0;padding:14px;gap:12px}.experiment p{font-size:13px}.switch{width:100%}.switch button{flex:1;text-align:center}.sidebar{display:none}.search-panel{margin-top:20px}.studio-hero{padding:18px}.subs button{min-width:0;flex:1}.mobile-dock{display:flex;position:fixed;z-index:25;bottom:0;left:0;right:0;background:var(--bg2);padding:12px;justify-content:space-around;border-top:1px solid var(--line)}.mobile-dock button{color:var(--dim)}.mobile-dock .active{color:var(--accent)}}
+</style></head><body>
+<header id="bar"><a class="logo" href="#home"><b>◒ alcova</b></a><nav class="pages"><a href="#home" aria-current="page">Scenes</a><a href="#performer/avery">Performers</a><a class="wide1" href="#home">Moments</a><a class="wide1" href="#home">Tags</a></nav><button id="all" class="icon" onclick="openSearch()">⌕ <span>Search everything</span></button><label class="search"><span>⌕</span><input aria-label="Search scenes" placeholder="Search scenes" onclick="openSearch()" readonly></label></header>
+<section class="experiment" aria-label="Experiment controls"><p><strong>Try both ways.</strong> Find East Star, open its scenes, then browse a performer and use Back. Everything here is fictional.</p><div class="switch" aria-label="Navigation option"><button id="direct" onclick="setMode('direct')">Direct filter</button><button id="hierarchy" onclick="setMode('hierarchy')">Studio hierarchy</button></div><button class="headb" onclick="openSearch()">⌕ Search studios</button></section>
+<div class="workspace"><aside class="sidebar"><h4>Filters</h4><p>Studios <span>⌄</span></p><p>Performers <span>⌄</span></p><p>Tags <span>⌄</span></p><h4>Browse</h4><p>All scenes <span>12</span></p><p>Recently added</p></aside><main id="view"></main></div><nav class="mobile-dock" aria-label="Navigation"><button class="active" onclick="go('home')">▦<br>Scenes</button><button onclick="go('performer/avery')">♙<br>Performers</button><button onclick="openSearch()">⌕<br>Search</button><button onclick="go('home')">☷<br>Filter</button></nav>
+<div id="search" class="search-shade" hidden><div class="search-panel" role="dialog" aria-modal="true" aria-label="Search everything"><div class="search-top"><span>⌕</span><input id="query" type="search" aria-label="Search everything" value="Star" oninput="searchResults()"><button aria-label="Close search" onclick="closeSearch()">✕</button></div><div class="results" id="results"></div></div></div>
 <script>
-const studios={parent:{name:'North Star',scene:'First Light',performer:'Avery'},east:{name:'East Star',scene:'Morning Light',performer:'Blair'},west:{name:'West Star',scene:'Evening Light',performer:'Casey'}};
-const view=document.querySelector('#view');
-function show() {
-  const route = location.hash.slice(1) || 'search';
-  let html = '<button onclick="history.back()">Back</button>';
-  if (route === 'search') {
-    html += `<h2>Search: Star</h2><p>Choose a subsidiary</p>
-      <button onclick="go('filter/east')">Filtered scenes: East Star · 1</button>
-      <button onclick="go('filter/west')">Filtered scenes: West Star · 1</button>
-      <button onclick="go('studio/parent')">Hierarchy: North Star · 3</button>`;
-  } else {
-    const [kind, id] = route.split('/');
-    if (!['studio', 'filter'].includes(kind) || !Object.hasOwn(studios, id)) {
-      location.hash = 'search';
-      return;
-    }
-    const s = studios[id];
-    if (kind === 'studio') {
-      html += `<h2>${s.name}</h2><p>Visible scenes: ${id === 'parent' ? 3 : 1}</p>`;
-      if (id === 'parent') html += `<h3>Subsidiaries</h3>
-        <button onclick="go('studio/east')">East Star · 1</button>
-        <button onclick="go('studio/west')">West Star · 1</button>`;
-      html += `<p><button onclick="go('filter/${id}')">See scenes</button></p>`;
-    } else {
-      const items = id === 'parent' ? Object.values(studios) : [s];
-      html += `<h2>Scenes: ${s.name}</h2>` + items.map(x =>
-        `<section><b>${x.scene}</b><p>${x.name} · ${x.performer}</p></section>`).join('');
-    }
-  }
-  view.innerHTML = html;
-}
-function go(route){location.hash=route} addEventListener('hashchange',show);show();
-</script></html>
+const studios={parent:{name:'North Star',description:'Independent stories from near and far.'},east:{name:'East Star',description:'A North Star studio'},west:{name:'West Star',description:'A North Star studio'}};
+const people={avery:'Avery Lane',blair:'Blair Chen',casey:'Casey Reed',drew:'Drew Hart'};
+const titles=['After the Rain','A City in Blue','The Quiet Room','Crossing Home','The Lighthouse','Open Road','Summer on the Coast','Blue Note','Above the Clouds','The Long Drive','The Last Chapter','A Distant Place'];
+const scenes=titles.map((title,i)=>({title,studio:['parent','east','west'][Math.floor(i/4)],person:['avery','blair','casey','drew'][i%4],i}));
+let mode='direct'; const view=document.querySelector('#view');
+function go(route){location.hash=route} function setMode(value){mode=value;document.querySelectorAll('.switch button').forEach(b=>b.setAttribute('aria-pressed',String(b.id===mode)));go('home');openSearch()}
+function openSearch(){document.querySelector('#search').hidden=false;document.querySelector('#query').value='Star';searchResults();document.querySelector('#query').focus()}
+function closeSearch(){document.querySelector('#search').hidden=true}
+function searchResults(){const q=document.querySelector('#query').value.toLowerCase();const found=Object.entries(studios).filter(([,s])=>s.name.toLowerCase().includes(q));document.querySelector('#results').innerHTML=`<h4>Studios</h4><div class="fts">${found.map(([id,s])=>`<button class="ft" onclick="chooseStudio('${id}')">${s.name}<i>${id==='parent'?12:4}</i></button>`).join('')}</div><p class="mock-note">Scene counts include visible descendants. Choose a studio to continue.</p>`}
+function chooseStudio(id){closeSearch();go((mode==='direct'?'filter/':'studio/')+id)}
+function cards(items){return `<div class="box"><div class="grid">${items.map(s=>`<article class="card"><a class="cover" href="#scene/${s.i}" aria-label="${s.title}"><span class="pic"><span class="sprite" style="--x:${s.i%3*50}%;--y:${Math.floor(s.i/3)*100/3}%"></span><span class="len">${24+s.i}:18</span></span></a><div class="text"><p class="from"><button onclick="chooseStudio('${s.studio}')">${studios[s.studio].name}</button><time>2024</time></p><h3>${s.title}</h3><p class="who"><button onclick="go('performer/${s.person}')">${people[s.person]}</button></p></div></article>`).join('')}</div></div>`}
+function render(){const [kind,id]=location.hash.slice(1).split('/');let html='';if(kind==='studio' && Object.hasOwn(studios,id)){const s=studios[id];const items=id==='parent'?scenes:scenes.filter(x=>x.studio===id);html=`<div class="breadcrumb"><button onclick="history.back()">‹ Back</button> / Studios / ${s.name}</div><section class="studio-hero"><p>STUDIO ${id==='parent'?'':'· NORTH STAR'}</p><h1>${s.name}</h1><p>${s.description} · ${items.length} scenes</p>${id==='parent'?`<div class="subs"><button onclick="go('studio/east')"><b>East Star</b><small>4 scenes →</small></button><button onclick="go('studio/west')"><b>West Star</b><small>4 scenes →</small></button></div>`:''}</section><div class="subhead"><h2>Scenes <span class="n">${items.length}</span></h2><button class="headb" onclick="go('filter/${id}')">See all scenes →</button></div>${cards(items.slice(0,4))}`}
+else if(kind==='filter' && Object.hasOwn(studios,id)){const items=id==='parent'?scenes:scenes.filter(x=>x.studio===id);html=`<div class="head"><button class="back" onclick="history.back()">‹ Back</button><h1>Scenes <span class="n">${items.length}</span></h1><div class="chips"><span class="chip"><button>${studios[id].name}</button><button aria-label="Remove studio filter" onclick="go('home')">×</button></span></div><label class="sel"><span>Sort</span><select aria-label="Sort"><option>Recently added</option></select></label></div>${cards(items)}`}
+else if(kind==='performer' && Object.hasOwn(people,id)){const items=scenes.filter(x=>x.person===id);html=`<div class="breadcrumb"><button onclick="history.back()">‹ Back</button> / Performers</div><section class="studio-hero"><p>PERFORMER</p><h1>${people[id]}</h1><p>${items.length} scenes in this library</p></section><div class="subhead"><h2>Scenes <span class="n">${items.length}</span></h2></div>${cards(items)}`}
+else if(kind==='scene' && Number.isInteger(Number(id)) && scenes[Number(id)]){const s=scenes[Number(id)];html=`<div class="breadcrumb"><button onclick="history.back()">‹ Back</button> / Scenes</div><section class="studio-hero"><h1>${s.title}</h1><p>${studios[s.studio].name} · ${people[s.person]}</p><div class="subs"><button onclick="chooseStudio('${s.studio}')">${studios[s.studio].name} →</button><button onclick="go('performer/${s.person}')">${people[s.person]} →</button></div></section>${cards([s])}`}
+else html=`<div class="head"><h1>Scenes <span class="n">12</span></h1><div class="chips"></div><label class="sel"><span>Sort</span><select aria-label="Sort"><option>Recently added</option></select></label></div>${cards(scenes)}`;view.innerHTML=html;window.scrollTo(0,0)}
+addEventListener('hashchange',render);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSearch()});document.querySelectorAll('.switch button').forEach(b=>b.setAttribute('aria-pressed',String(b.id===mode)));render();
+</script></body></html>
