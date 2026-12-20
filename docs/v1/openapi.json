@@ -4920,6 +4920,7 @@
         "type": "object",
         "description": "A piece of background work that ended.",
         "required": [
+          "id",
           "kind",
           "seconds",
           "parts",
@@ -4931,6 +4932,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Seconds since 1970"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           },
           "kind": {
             "type": "string",
@@ -8002,6 +8007,23 @@
         ],
         "description": "Someone or something to put on a scene: one that is here, a new one by name, or one from the match being used."
       },
+      "PictureProgress": {
+        "type": "object",
+        "required": [
+          "moments_made",
+          "moments_total"
+        ],
+        "properties": {
+          "moments_made": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "moments_total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "Playback": {
         "type": "object",
         "required": [
@@ -8361,8 +8383,10 @@
       "Running": {
         "type": "object",
         "required": [
+          "id",
           "kind",
-          "since"
+          "since",
+          "parts"
         ],
         "properties": {
           "done": {
@@ -8381,6 +8405,10 @@
             "format": "int64",
             "description": "How many files a scan has looked at so far"
           },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
           "kind": {
             "type": "string",
             "description": "`scan`, `read` or `pictures`"
@@ -8391,6 +8419,23 @@
               "null"
             ],
             "description": "The file it is about"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            }
+          },
+          "pictures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureProgress",
+                "description": "Set once the picture helper is ready to start"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "since": {
             "type": "integer",

@@ -1,5 +1,5 @@
 //! Tests of the whole server: the index against plain SQL, and who may see what on every endpoint.
-use crate::{App, auth, db, index::{Viewer, age, day}, serve};
+use crate::{App, auth, db, index::{Viewer, age, day}, serve, work};
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
@@ -503,6 +503,43 @@ async fn every_endpoint_is_in_this_list() {
     // What clients rely on. After a change on purpose: cargo run -- openapi > docs/v1/openapi.json
     let kept = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/v1/openapi.json")).unwrap_or_default();
     assert!(kept.trim() == serve::description().trim(), "docs/v1/openapi.json is out of date: alcova openapi > docs/v1/openapi.json");
+}
+
+#[tokio::test]
+async fn work_snapshot_hides_jobs_in_other_libraries() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    a.db.write(|c| Ok(c.execute_batch("
+        INSERT INTO jobs(id,kind,item,state,created_at,error) VALUES
+        (9101,'pictures',1,'running',0,NULL),(9105,'pictures',5,'running',0,NULL),
+        (9201,'pictures',1,'waiting',0,NULL),(9205,'pictures',5,'waiting',0,NULL),
+        (9301,'pictures',1,'failed',0,'visible reason'),(9305,'pictures',5,'failed',0,'hidden reason');
+    ")?)).unwrap();
+    for (id, item, library) in [(9101, 1, 1), (9105, 5, 2)] {
+        a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", item, since: 0, done: None, files: None,
+            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![] });
+        crate::log::done(crate::log::Done { id: id + 300, library: Some(library), kind: "pictures".into(),
+            name: None, seconds: 1.0, parts: vec![], ok: library == 1, at: 0 });
+    }
+    let member = Client::signed_in(&a, "Two").await;
+    assert_eq!(member.ask("GET", "/jobs", None).await.status, StatusCode::FORBIDDEN);
+    let admin = Client::signed_in(&a, "One").await;
+    let all = admin.ask("GET", "/jobs", None).await.json();
+    assert_eq!(all["running"].as_array().unwrap().len(), 2);
+    assert_eq!(all["waiting"], json!([{"kind": "pictures", "count": 2}]));
+    assert_eq!(all["failed_total"], 2);
+    a.db.write(|c| Ok(c.execute("DELETE FROM library_people WHERE library_id=2 AND person_id=1", [])?)).unwrap();
+    let visible = admin.ask("GET", "/jobs", None).await.json();
+    assert_eq!(visible["running"].as_array().unwrap().len(), 1);
+    assert_eq!(visible["running"][0]["id"], 9101);
+    assert_eq!(visible["running"][0]["done"], Value::Null);
+    assert_eq!(visible["running"][0]["pictures"], json!({"moments_made": 1, "moments_total": 3}));
+    assert_eq!(visible["waiting"], json!([{"kind": "pictures", "count": 1}]));
+    assert_eq!(visible["failed_total"], 1);
+    assert_eq!(visible["failed"][0]["id"], 9301);
+    let recent = visible["recent"].as_array().unwrap();
+    assert!(recent.iter().any(|d| d["id"] == 9401 && d["ok"] == true));
+    assert!(!recent.iter().any(|d| d["id"] == 9405));
 }
 
 #[tokio::test]

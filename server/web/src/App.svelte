@@ -53,9 +53,13 @@
   }
   // The player has its own button for this.
   $effect(() => { addEventListener('sfw', sfw); return () => removeEventListener('sfw', sfw) })
+  const working = $derived(app.me?.administrator && !!app.jobs?.running.length)
   const shut = () => document.getElementById('menu')?.hidePopover()
 </script>
 <svelte:window onkeydowncapture={keys} />
+{#snippet workLink(label: boolean)}
+  <a class="work-link" href="#/settings/work" aria-label="Background work is running" title="Background work is running" aria-current={app.page === 'settings' && app.path[1] === 'work' ? 'page' : undefined}><Icon name="work" />{#if label}Work{/if}</a>
+{/snippet}
 {#if !inside}{#if app.status || app.trouble}<Door />{/if}
 {:else}
   <header id="bar">
@@ -64,6 +68,7 @@
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
     <label class="search"><Icon name="search" /><input id="q" type="search" placeholder={app.page === "moments" ? "Search moments" : "Search scenes"} aria-label={app.page === "moments" ? "Search moments" : "Search scenes"} autocomplete="off" bind:value={q} oninput={type} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
+    {#if working}{@render workLink(false)}{/if}
     <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
@@ -81,6 +86,7 @@
     <a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" />Performers</a>
     <button onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
     <button id="dfilter" onclick={filter}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>
+    {#if working}{@render workLink(true)}{/if}
     <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
   </nav>
   {#if app.finding}<Find />{/if}
@@ -97,3 +103,8 @@
   </div>
 {/if}
 
+<style>
+  #bar .work-link { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 20px; color: var(--dim); }
+  #bar .work-link:hover, #bar .work-link[aria-current] { color: var(--ink); background: var(--up); }
+  @media (max-width: 760px) { #bar .work-link { display: none; } }
+</style>
