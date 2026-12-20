@@ -29,6 +29,8 @@ scripts/dev.py DATA            # shows changes as they are saved, on port 8601: 
 Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-dev.sh`), Python 3, and for the full check
 `cargo-llvm-cov` and `npx playwright install --with-deps`. `scripts/ci-setup.sh` installs all of it on an empty Ubuntu 26.04.
 
+For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).
+
 ## Focused checks
 
 - Rust example — `cargo test -p alcova the_index_agrees_with_sql_for_two_people`.
