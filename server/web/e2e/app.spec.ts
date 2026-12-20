@@ -18,6 +18,19 @@ test('the review tour guides you through live pages and returns to Settings', as
   await expect(tour).toHaveCount(0)
 })
 
+test('only administrators are offered the review tour', async ({ page }) => {
+  await page.route('**/api/v1/me', async route => {
+    const r = await route.fetch()
+    await route.fulfill({ response: r, json: { ...(await r.json()), administrator: false } })
+  })
+  await page.goto('/#/settings')
+  await expect(page.getByRole('link', { name: 'Look' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Review tour' })).toHaveCount(0)
+  await page.goto('/#/settings/review-tour')
+  await expect(page.locator('.settings .head')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start tour' })).toHaveCount(0)
+})
+
 test('the list shows everything, and more while scrolling', async ({ page }) => {
   await open(page)
   await expect(total(page)).toHaveText('150')
