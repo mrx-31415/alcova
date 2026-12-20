@@ -36,7 +36,7 @@ export async function prepare(row: Saved) {
   if (page === 'performers') {
     const { favorites = false, gender, limit, offset, ...f } = rest
     const order = sort === 'my.rating' ? 'rating' : sort === 'created_at' ? 'added' : sort
-    if (!peopleSorts.some(([k]) => k === order) || (desc != null && desc !== !['name', 'age'].includes(order))) return unsupported()
+    if (!peopleSorts.some(([k]) => k === order) || (desc != null && typeof desc !== 'boolean')) return unsupported()
     let loved = favorites
     if (filter) {
       const conditions = (filter as { all?: { field: string; op: string; value: unknown }[] }).all
@@ -56,8 +56,8 @@ export async function prepare(row: Saved) {
     }
     if (typeof loved !== 'boolean' || (gender != null && !strings(gender))) return unsupported()
     const who = gender?.[0] === 'NONE' ? [] : gender ?? null
-    await api.post('/performers/query', { q, sort: order, favorites: loved, gender, ...f, limit: 1 })
-    return () => { Object.assign(people, { q, sort: order, loved, who, f: f as Details }); keepPeople() }
+    await api.post('/performers/query', { q, sort: order, desc, favorites: loved, gender, ...f, limit: 1 })
+    return () => { Object.assign(people, { q, sort: order, desc: desc ?? undefined, loved, who, f: f as Details }); keepPeople() }
   }
   if (Object.keys(rest).some(k => k !== 'limit' && k !== 'offset')) return unsupported()
   const v = blank(sort)

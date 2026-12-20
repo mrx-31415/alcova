@@ -10,23 +10,24 @@
   import Photo from './Photo.svelte'
   /** Everyone in the library, as cards with their photo. The choices are in the filter panel beside it. */
   let { total = $bindable(null) }: { total?: number | null } = $props()
-  let items = $state<Schemas['PersonCard'][] | null>(null), wrong = $state(''), busy = false, end = $state<HTMLElement>()
-  let turn = 0
+  let items = $state<Schemas['PersonCard'][] | null>(null), wrong = $state(''), end = $state<HTMLElement>()
+  let descending = $derived(people.desc ?? !['name', 'age'].includes(people.sort))
+  let turn = 0, loadingTurn = 0, shownTurn = $state(0)
   async function read() {
     const me = ++turn
     keep()
-    try { const r = await api.post<Schemas['People']>('/performers/query', { ...body(), limit: 60 }); if (me === turn) { items = r.items; total = r.total; wrong = '' } } catch (e) { wrong = (e as Error).message }
+    try { const r = await api.post<Schemas['People']>('/performers/query', { ...body(), limit: 60 }); if (me === turn) { items = r.items; total = r.total; shownTurn = me; wrong = '' } } catch (e) { wrong = (e as Error).message }
   }
   let wait: ReturnType<typeof setTimeout>
-  $effect(() => { void people.sort; void people.loved; void people.who; void people.f; read() })
+  $effect(() => { void people.sort; void people.desc; void people.loved; void people.who; void people.f; read() })
   const type = () => { clearTimeout(wait); wait = setTimeout(read, 200) }
   async function more() {
-    if (busy || !items || items.length >= (total ?? 0)) return
-    busy = true; const me = turn
-    try { const r = await api.post<Schemas['People']>('/performers/query', { ...body(), offset: items.length, limit: 60 }); if (me === turn) items = [...items, ...r.items] } finally { busy = false }
+    if (loadingTurn === turn || shownTurn !== turn || !items || items.length >= (total ?? 0)) return
+    const me = loadingTurn = turn
+    try { const r = await api.post<Schemas['People']>('/performers/query', { ...body(), offset: items.length, limit: 60 }); if (me === turn) items = [...items, ...r.items] } finally { if (loadingTurn === me) loadingTurn = 0 }
   }
   $effect(() => {
-    if (!end) return
+    if (!end || !shownTurn) return
     const o = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, { rootMargin: '1200px' })
     o.observe(end); return () => o.disconnect()
   })
@@ -58,7 +59,8 @@
 </script>
 <div class="head"><h1>Performers {#if items}<span class="n">{num(total ?? 0)}</span>{/if}</h1>
   {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
-  <label class="sel"><span>Sort</span><Icon name="sort" /><select value={people.sort} onchange={e => { people.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={people.sort} onchange={e => { people.desc = undefined; people.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { people.desc = !descending }}><Icon name={descending ? 'down' : 'up'} /></button>
 </div>
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
 {:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.performers)} ${run.last.performers === 1 ? 'performer' : 'performers'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{:else if said}<div class="strip" role="status"><span>{said}</span></div>{/if}

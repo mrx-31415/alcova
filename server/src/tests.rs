@@ -588,6 +588,32 @@ async fn nobody_sees_anything_from_a_library_that_is_not_theirs() {
 }
 
 #[tokio::test]
+async fn reversed_performer_age_survives_saving_and_pagination() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE performers SET birthdate = '1980-01-01' WHERE id IN (1,2);
+        UPDATE performers SET birthdate = '1990-01-01' WHERE id = 3;")?)).unwrap();
+    let one = Client::signed_in(&a, "One").await;
+    let query = json!({"q": "person", "sort": "age", "desc": true});
+    assert_eq!(one.ask("POST", "/me/filters", Some(json!({"page": "performers", "name": "Older first", "query": query}))).await.status, 201);
+    let mut saved = one.ask("GET", "/me/filters", None).await.json()[0]["query"].clone();
+    assert_eq!(saved, query);
+    let full = one.ask("POST", "/performers/query", Some(saved.clone())).await.json();
+    let ids = |r: Value| r["items"].as_array().unwrap().iter().map(|p| p["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    saved["limit"] = json!(1);
+    saved["offset"] = json!(0);
+    let first = one.ask("POST", "/performers/query", Some(saved.clone())).await.json();
+    saved["offset"] = json!(1);
+    let second = one.ask("POST", "/performers/query", Some(saved.clone())).await.json();
+    assert_eq!([ids(first), ids(second)].concat(), ids(full.clone())[..2]);
+    assert_eq!(ids(full.clone())[..2], [1, 2]);
+    assert!(full["items"].as_array().unwrap().last().unwrap()["age"].is_null());
+    saved["desc"] = json!("true");
+    assert_eq!(one.ask("POST", "/performers/query", Some(saved.clone())).await.status, 422);
+    assert_eq!(one.ask("POST", "/me/filters", Some(json!({"page": "performers", "name": "Invalid", "query": saved}))).await.status, 400);
+}
+
+#[tokio::test]
 async fn what_is_mine_stays_mine() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 20);
