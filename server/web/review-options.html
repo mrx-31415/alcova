@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alcova · Review unresolved matches</title>
+<link rel="stylesheet" href="/src/app.css">
+<style>
+  .review { max-width: 1040px; margin: auto; padding: 20px 24px 48px; }
+  .review .back { display: inline-flex; margin-left: 0; }
+  .review h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.1; font-weight: 720; font-stretch: var(--tight); }
+  .review .detail { color: var(--dim); }
+  .review .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .review .toolbar { justify-content: space-between; margin-block: 20px; }
+  .review .seg { margin: 0; }
+  .review .seg button { flex: 0 0 auto; padding-inline: 8px; }
+  .review .seg button, .review .do, .review select { min-height: 44px; }
+  .review button:disabled { opacity: .5; cursor: default; }
+  .review select { padding: 0 10px; border: 0; border-radius: 12px; background: var(--up); }
+  .review .progress { justify-content: space-between; margin-bottom: 12px; }
+  .review .entry { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-bottom: 12px; }
+  .review .entry-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; margin-bottom: 14px; }
+  .review h2 { font-size: 21px; overflow-wrap: anywhere; }
+  .review .status { color: var(--accent); font-size: 14px; font-weight: 600; }
+  .review .comparison { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .review .matches { grid-column: span 2; }
+  .review .matches ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .review .caption { margin-bottom: 7px; color: var(--dim); font-size: 14px; font-weight: 600; }
+  .review .film { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); }
+  .review .still { background: var(--up) url('./example-stills.webp') var(--x) var(--y) / 300% 400%; aspect-ratio: 2; border-radius: 11px 11px 0 0; }
+  .review .film-info { padding: 10px; }
+  .review .matches .film { display: flex; flex-direction: column; }
+  .review .matches .film-info { display: flex; flex: 1; flex-direction: column; }
+  .review h3 { font-size: 16px; line-height: 1.25; }
+  .review .film-info p { margin-top: 4px; font-size: 14px; }
+  .review .film-info .do { width: 100%; margin-top: auto; padding-inline: 5px; }
+  .review .matches .film-info p { margin-bottom: 10px; }
+  .review .scene-summary { display: flex; align-items: center; gap: 12px; }
+  .review .scene-summary .still { flex: 0 0 min(30%, 142px); border-radius: 8px; }
+  .review .entry-actions { margin-top: 12px; }
+  @media (max-width: 620px) {
+    .review { padding-inline: 12px; }
+    .review .entry { padding: 12px; }
+    .review .comparison { grid-template-columns: 1fr; }
+    .review .matches { grid-column: auto; }
+    .review .local .film { display: flex; align-items: center; }
+    .review .local .still { flex: 0 0 34%; border-radius: 11px 0 0 11px; }
+  }
+</style>
+<main class="review">
+  <a class="back" href="/#/scenes">← Back to Alcova</a>
+  <h1>Review unresolved matches</h1>
+  <p class="detail">Preview with made-up scenes.</p>
+  <div class="controls toolbar">
+    <div class="seg" role="group" aria-label="Review view">
+      <button id="list" aria-pressed="true">Results list</button>
+      <button id="queue" aria-pressed="false">One scene at a time</button>
+    </div>
+    <button class="do" id="reset">Reset example</button>
+  </div>
+  <div class="controls progress">
+    <p id="remaining" role="status"></p>
+    <div id="list-tools" class="controls">
+      <label for="review-filter">Show</label>
+      <select id="review-filter">
+        <option value="all">All scenes</option>
+        <option value="open">Needs attention</option>
+        <option value="ambiguous">Ambiguous match</option>
+        <option value="empty">No match</option>
+        <option value="failed">Lookup failed</option>
+        <option value="deferred">Set aside</option>
+      </select>
+    </div>
+    <div id="queue-tools" class="controls" hidden>
+      <button class="do" id="previous" aria-label="Previous scene">Previous</button>
+      <span id="position" role="status"></span>
+      <button class="do" id="next" aria-label="Next scene">Next</button>
+    </div>
+  </div>
+  <div id="cards" tabindex="-1"></div>
+</main>
+<script type="module">
+const scenes = [
+  {
+    title: 'After the rain.mp4', kind: 'ambiguous', label: 'Ambiguous match', frame: 0,
+    candidates: [
+      { title: 'After the Rain', year: 2021, studio: 'Harbor Films', duration: '24:10', frame: 1 },
+      { title: 'After the Rain', year: 2024, studio: 'Windowlight Studio', duration: '42:36', frame: 2 },
+    ],
+  },
+  {
+    title: 'The quiet ferry.mp4', kind: 'empty', label: 'No match', frame: 3,
+    text: 'The lookup completed without finding a candidate.', retry: 'Search again',
+  },
+  {
+    title: 'At the breakwater.mp4', kind: 'failed', label: 'Lookup failed', frame: 4,
+    text: 'The provider timed out before it could return results.', retry: 'Retry lookup',
+  },
+]
+const frameDescriptions = [
+  'Person in a yellow raincoat under an umbrella on a wet city street',
+  'Close-up of a person in a yellow raincoat under an umbrella',
+  'Person in a red sweater looking out a rain-streaked window',
+  'Person on a ferry deck on an overcast day',
+  'Waves breaking below a lighthouse',
+]
+const labels = { deferred: 'Set aside', retried: 'Retry requested (example)' }
+const byId = id => document.getElementById(id)
+let outcomes = {}
+let view = 'list'
+let selection = 0
+
+function still(frame) {
+  return `<div class="still" role="img" aria-label="${frameDescriptions[frame]}" style="--x:${frame % 3 * 50}%; --y:${Math.floor(frame / 3) * 100 / 3}%"></div>`
+}
+function action(index, name, label, emphasis = '') {
+  return `<button class="do ${emphasis}" data-index="${index}" data-action="${name}">${label}</button>`
+}
+function comparison(scene, index) {
+  return `<div class="comparison">
+    <div class="local">
+      <p class="caption">Local scene</p>
+      <div class="film">
+        ${still(scene.frame)}
+        <div class="film-info">
+          <h3>${scene.title}</h3>
+          <p class="detail">24:12 · Year and studio unknown</p>
+        </div>
+      </div>
+    </div>
+    <div class="matches">
+      <p class="caption">Possible matches</p>
+      <ul>${scene.candidates.map((candidate, choice) => `<li class="film">
+        ${still(candidate.frame)}
+        <div class="film-info">
+          <h3>${candidate.title} (${candidate.year})</h3>
+          <p class="detail">${candidate.studio} · ${candidate.duration}</p>
+          ${action(index, choice, 'Use ' + candidate.year + ' match', 'main')}
+        </div>
+      </li>`).join('')}</ul>
+    </div>
+  </div>`
+}
+function matchesFilter(scene, outcome, filter) {
+  if (filter === 'all') return true
+  if (filter === 'deferred') return outcome === 'deferred'
+  return outcome === undefined && (filter === 'open' || filter === scene.kind)
+}
+function render() {
+  const queue = view === 'queue'
+  byId('list').setAttribute('aria-pressed', String(!queue))
+  byId('queue').setAttribute('aria-pressed', String(queue))
+  byId('list-tools').hidden = queue
+  byId('queue-tools').hidden = !queue
+  const filter = byId('review-filter').value
+  const remaining = scenes.length - Object.keys(outcomes).length
+  byId('remaining').textContent = remaining + ' of ' + scenes.length + ' need attention'
+  byId('position').textContent = (selection + 1) + ' of ' + scenes.length
+  byId('previous').disabled = selection === 0
+  byId('next').disabled = selection === scenes.length - 1
+  byId('cards').innerHTML = scenes.map((scene, index) => {
+    const outcome = outcomes[index]
+    if (queue ? index !== selection : !matchesFilter(scene, outcome, filter)) return ''
+    const accepted = scene.candidates?.[outcome]
+    const status = accepted ? `Match confirmed · ${accepted.title} (${accepted.year}) · ${accepted.studio}` : labels[outcome] ?? scene.label
+    const summary = outcome === undefined && scene.candidates
+      ? comparison(scene, index)
+      : `<div class="scene-summary">${still(accepted?.frame ?? scene.frame)}${outcome === undefined ? `<p class="detail">${scene.text}</p>` : ''}</div>`
+    const actions = outcome === undefined
+      ? (scene.retry ? action(index, 'retried', scene.retry, 'main') : '') + action(index, 'deferred', 'Set aside')
+      : action(index, 'undo', 'Undo')
+    return `<article class="entry" aria-labelledby="scene-${index}">
+      <header class="entry-header"><h2 id="scene-${index}">${scene.title}</h2><p class="status">${status}</p></header>
+      ${summary}
+      <div class="controls entry-actions">${actions}</div>
+    </article>`
+  }).join('') || '<p>No scenes in this view.</p>'
+}
+for (const name of ['list', 'queue']) byId(name).onclick = () => { view = name; render() }
+byId('review-filter').onchange = render
+function move(step) {
+  selection += step
+  render()
+  if (document.activeElement.disabled) byId(step < 0 ? 'next' : 'previous').focus()
+}
+byId('previous').onclick = () => move(-1)
+byId('next').onclick = () => move(1)
+byId('reset').onclick = () => {
+  selection = 0
+  outcomes = {}
+  byId('review-filter').value = 'all'
+  render()
+}
+byId('cards').onclick = ({target}) => {
+  const button = target.closest('button[data-action]')
+  if (!button) return
+  const {index, action: nextOutcome} = button.dataset
+  const restoreAction = outcomes[index]
+  if (nextOutcome === 'undo') delete outcomes[index]
+  else outcomes[index] = nextOutcome
+  render()
+  const focusAction = nextOutcome === 'undo' ? restoreAction : 'undo'
+  const focus = byId('cards').querySelector(`[data-index="${index}"][data-action="${focusAction}"]`) ?? byId('cards')
+  focus.focus({preventScroll: true})
+}
+render()
+</script>
+</html>
