@@ -50,6 +50,36 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
     };
     let near = |a: &str, b: &str| (u64::from_str_radix(a, 16).unwrap() ^ u64::from_str_radix(b, 16).unwrap()).count_ones() <= 8;
     let data = if text.contains("me{") { json!({"me": {"name": "x"}}) }
+        else if text.contains("AlcovaFolders") {
+            json!({"configuration":{"general":{"stashes":[{"path":"/media","excludeVideo":false},{"path":"/photos","excludeVideo":true}]}}})
+        }
+        else if text.contains("AlcovaScenes") && v["paths"] == true {
+            json!({"findScenes":{"count":3,"scenes":[
+                {"id":"1","files":[{"path":"/media/sub/a.mp4","size":"1"},{"path":"/media/b.MKV","size":2}],"title":"Imported"},
+                {"id":"2","files":[{"path":"/media/../escape.mp4","size":1},{"path":"/media/b.MKV","size":3}]},
+                {"id":"3","files":[{"path":"/media2/other.mp4","size":1},{"path":"/media/missing.mp4","size":2}]}
+            ]}})
+        }
+        else if text.contains("AlcovaScenes") {
+            let file = |hash: &str, duration: i64| json!({"hash":hash,"duration":duration,"size":"1"});
+            let rows = if v["page"] == 1 { json!([
+                {"id":"101","files":[file("00000000000000b2",200)],"title":"Stash title","code":"ABC","studio":{"name":"Kites"},"tags":[{"name":"Sky"}],"performers":[{"name":"Nell"}]},
+                {"id":"102","files":[file("00000000000000a1",100)]}
+            ]) } else {
+                if other { return StatusCode::BAD_GATEWAY.into_response(); }
+                json!([{"id":"103","files":[file("00000000000000c3",999)]}])
+            };
+            json!({"findScenes":{"count":3,"scenes":rows}})
+        }
+        else if text.contains("AlcovaPreview") {
+            assert!(text.starts_with("query "));
+            json!({"stats":{"scene_count":6,"performer_count":2,"tag_count":1},"findSavedFilters":[
+                {"mode":"SCENES","name":"One"},
+                {"mode":"SCENES","name":"one"},
+                {"mode":"SCENE_MARKERS","name":"By path","find_filter":{"sort":"path"}},
+                {"mode":"SCENES","name":"By bitrate","find_filter":{"sort":"bitrate"}}
+            ]})
+        }
         else if text.contains("findScenesBySceneFingerprints") { json!({"findScenesBySceneFingerprints": v["f"].as_array().unwrap().iter().map(|f| give(scenes().into_iter().filter(|s| f.as_array().unwrap().iter().any(|p| s["fingerprints"].as_array().unwrap().iter().any(|x| x["algorithm"] == p["algorithm"] && (x["hash"] == p["hash"] || p["algorithm"] == "PHASH" && near(x["hash"].as_str().unwrap(), p["hash"].as_str().unwrap()))))).collect())).collect::<Vec<_>>()}) }
         else if text.contains("queryTags") {
             // A hundred and fifty tags, so it takes two pages; the one with a category is on the second.
@@ -786,4 +816,86 @@ async fn tags_are_matched_with_a_services_own_and_linked() {
     t.ok("POST", "/tags/link", json!({"links": [to(5, "x3")], "names": true})).await;
     assert_eq!(t.n("SELECT count(*) FROM tags WHERE id=5 AND name='made-up 3'"), 1);
     assert!(!t.ok("GET", "/tags/tidy", json!(null)).await["found"].as_array().unwrap().iter().any(|x| x["tags"] == json!([5]) && x["kind"] == "also"), "linked once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stash_preview_reports_duplicates_and_unsupported_sorts_without_writing() {
+    let t = setup().await;
+    let v = t.ok("POST", "/stash/preview", json!({"address":t.at, "key":"good-key"})).await;
+    assert_eq!(v["folders"], json!(["/media"]));
+    let rows = v["filters"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert!(rows[0]["query"].is_object());
+    assert_eq!(rows[1]["reason"], "Duplicate name in Stash");
+    for r in &rows[2..] { assert!(r["query"].is_null()); assert_eq!(r["reason"], "Unsupported filter or sort order"); }
+    assert_eq!(t.n("SELECT count(*) FROM saved_filters"), 0);
+    assert!(!v.to_string().contains("good-key"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stash_import_is_atomic_repeatable_and_undoable() {
+    let t = setup().await;
+    t.sql("UPDATE scenes SET title='Mine' WHERE id=2; INSERT INTO scene_tags VALUES(2,1);
+        INSERT INTO libraries(id,name,lookups,everyone) VALUES(3,'Hidden',0,0);
+        INSERT INTO roots VALUES(3,3,'/hidden'); INSERT INTO folders VALUES(3,3,'',NULL);
+        INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at,duration) VALUES(7,3,'duplicate.mp4',1,0,0,200);
+        INSERT INTO fingerprints(file_id,type,value) VALUES(7,'oshash','00000000000000b2');
+        INSERT INTO scenes(id,file_id,created_at,updated_at) VALUES(7,7,0,0);
+        INSERT INTO scene_files(scene_id,file_id) VALUES(7,7)");
+    t.a.names_changed().unwrap();
+    let body = json!({"connection":{"address":t.at,"key":"good-key"},"details":true,"tags":true,"performers":true});
+    let path = "/stash/import";
+    t.told.lock().unwrap().other = true;
+    assert_eq!(t.ask("POST", path, body.clone()).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.n("SELECT count(code) FROM scenes"), 0);
+    t.told.lock().unwrap().other = false;
+    let r = t.ok("POST", path, body.clone()).await;
+    assert_eq!((&r["checked"], &r["matched"], &r["changed"]), (&json!(3), &json!(1), &json!(1)));
+    assert_eq!(t.n("SELECT count(*) FROM scenes WHERE id=2 AND title='Mine' AND code='ABC' AND studio_id IS NOT NULL"), 1);
+    assert_eq!(t.n("SELECT count(code) FROM scenes WHERE id=7"), 0, "a hidden duplicate cannot affect import");
+    assert_eq!(t.n("SELECT count(*) FROM scene_tags WHERE scene_id=2"), 2);
+    assert_eq!(t.n("SELECT count(*) FROM scene_performers WHERE scene_id=2"), 1);
+    assert_eq!(t.ok("POST", path, body).await["changed"], 0);
+    t.ok("POST", &format!("/runs/{}/undo", r["run"]), json!({})).await;
+    assert_eq!(t.n("SELECT count(*) FROM scenes WHERE id=2 AND title='Mine' AND code IS NULL AND studio_id IS NULL"), 1);
+    assert_eq!(t.n("SELECT count(*) FROM scene_tags WHERE scene_id=2"), 1);
+    assert_eq!(t.n("SELECT count(*) FROM scene_performers WHERE scene_id=2"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stash_mapped_folders_seed_a_private_library_before_background_reads() {
+    let t = setup().await;
+    let dir = t._t.path().join("mapped");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub/a.mp4"), b"a").unwrap();
+    std::fs::write(dir.join("b.MKV"), b"ab").unwrap();
+    std::fs::write(t._t.path().join("escape.mp4"), b"x").unwrap();
+    let mut body = json!({"connection":{"address":t.at,"key":"good-key"},"library":"From Stash",
+        "folders":[{"source":"/media/","path":dir},{"source":"/other","path":dir}],
+        "details":true,"tags":false,"performers":false});
+    let path = "/stash/import";
+    assert_eq!(t.ask("POST", path, body.clone()).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.n("SELECT count(*) FROM libraries"), 2);
+    assert_eq!(t.n("SELECT count(*) FROM jobs WHERE kind='scan'"), 0);
+    body["folders"].as_array_mut().unwrap().pop();
+    body["progress"] = json!(42);
+    let mut events = t.a.work.events.subscribe();
+    let r = t.ok("POST", path, body.clone()).await;
+    let mut counts = vec![];
+    while let Ok(event) = events.try_recv() {
+        if let crate::work::Event::Stash { person: 1, id: 42, phase, done, total, new, existing, skipped } = event { counts.push((phase, done, total, new, existing, skipped)); }
+    }
+    assert_eq!(counts, [("check",3,3,1,0,2),("add",0,1,1,0,2),("save",0,1,1,0,2),("save",1,1,1,0,2)]);
+    assert_eq!((&r["checked"], &r["added"], &r["changed"]), (&json!(3), &json!(1), &json!(1)));
+    assert_eq!(t.n("SELECT count(*) FROM libraries l JOIN library_people p ON p.library_id=l.id WHERE name='From Stash' AND NOT everyone AND NOT lookups AND person_id=1"), 1);
+    assert_eq!(t.n("SELECT count(*) FROM scenes s JOIN scene_files sf ON sf.scene_id=s.id WHERE title='Imported' AND s.file_id IS NOT NULL"), 2);
+    assert_eq!(t.n("SELECT count(*) FROM jobs WHERE kind='read'"), 2);
+    assert_eq!(t.n("SELECT count(*) FROM jobs WHERE kind='scan'"), 1);
+    let repeat = t.ok("POST", path, body.clone()).await;
+    assert_eq!((repeat["added"].as_u64(), repeat["matched"].as_u64(), repeat["changed"].as_u64()), (Some(0), Some(1), Some(0)));
+    assert!(repeat["run"].is_null());
+    assert_eq!(t.n("SELECT count(*) FROM jobs WHERE kind='read'"), 2);
+    body["folders"] = json!([{"source":"/media/sub","path":dir.join("sub")}]);
+    assert_eq!(t.ok("POST", path, body).await["matched"], 0, "a partial file set cannot verify a whole scene");
+    assert_eq!(t.n("SELECT count(*) FROM libraries"), 3);
 }

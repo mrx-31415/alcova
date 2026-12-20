@@ -63,7 +63,7 @@ async fn edit_scene(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Sc
     }).await
 }
 
-fn text(field: &str, v: Option<String>, most: usize) -> Result<Value> {
+pub(crate) fn text(field: &str, v: Option<String>, most: usize) -> Result<Value> {
     let v = v.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     if let Some(t) = &v { if t.chars().count() > most { return Err(bad(field, format!("at most {most} characters")).into()); } }
     if field == "date" && let Some(t) = &v {
@@ -154,21 +154,24 @@ fn bad(field: &str, m: impl Into<String>) -> Problem {
 }
 fn ensure_size(field: &str, n: usize, most: usize) -> Result<()> { if n > most { return Err(bad(field, format!("at most {most}")).into()); } Ok(()) }
 
+pub(crate) fn by_name(mine: &Run, field: &str, name: &str) -> Result<i64> {
+    let c = mine.c;
+    let (table, kind) = match field { "performers" => ("performers", "performer"), "tags" => ("tags", "tag"), _ => ("studios", "studio") };
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 200 { return Err(bad(field, "a name of 1 to 200 characters").into()); }
+    // Someone of that name who is here already is meant, rather than a second one.
+    if let Some(i) = c.prepare_cached(&format!("SELECT id FROM {table} WHERE name=?1 ORDER BY id LIMIT 1"))?.query_row([name], |r| r.get(0)).optional()? { return Ok(i); }
+    c.execute(&format!("INSERT INTO {table}(name,created_at,updated_at) VALUES(?1,?2,?2)"), params![name, now()])?;
+    let i = c.last_insert_rowid();
+    mine.note(kind, i, "made", &Value::Null, &json!(name))?;
+    Ok(i)
+}
+
 /// The id of what was picked, making it first if it is new.
 fn pick(c: &Connection, mine: &Run, theirs: Option<&Run>, s: Option<&services::SceneFound>, field: &str, p: &Pick, pics: &lookup::Loaded) -> Result<i64> {
-    let (table, kind) = match field { "performers" => ("performers", "performer"), "tags" => ("tags", "tag"), _ => ("studios", "studio") };
     match p {
         Pick::Here(i) => Ok(*i),
-        Pick::New { name } => {
-            let name = name.trim();
-            if name.is_empty() || name.chars().count() > 200 { return Err(bad(field, "a name of 1 to 200 characters").into()); }
-            // Someone of that name who is here already is meant, rather than a second one.
-            if let Some(i) = c.prepare_cached(&format!("SELECT id FROM {table} WHERE name=?1 ORDER BY id LIMIT 1"))?.query_row([name], |r| r.get(0)).optional()? { return Ok(i); }
-            c.execute(&format!("INSERT INTO {table}(name,created_at,updated_at) VALUES(?1,?2,?2)"), params![name, now()])?;
-            let i = c.last_insert_rowid();
-            mine.note(kind, i, "made", &Value::Null, &json!(name))?;
-            Ok(i)
-        }
+        Pick::New { name } => by_name(mine, field, name),
         Pick::Found { found } => {
             let (t, s) = theirs.zip(s).context(bad(field, "found only goes with a match"))?;
             match field {

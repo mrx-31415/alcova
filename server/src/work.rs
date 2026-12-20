@@ -102,7 +102,7 @@ struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i
 #[derive(Clone)]
 pub struct Now { pub kind: &'static str, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part> }
 #[derive(Clone, Debug)]
-pub enum Event { Library(u64), Work }
+pub enum Event { Library(u64), Work, Stash { person: i64, id: u32, phase: &'static str, done: usize, total: usize, new: usize, existing: usize, skipped: usize } }
 
 pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
 impl Work {
