@@ -10,7 +10,8 @@
   import FindMany from './FindMany.svelte'
   import SceneCard from './SceneCard.svelte'
   let { total = $bindable() }: { total: number | null } = $props()
-  const SORTS = [['date', 'Release date'], ['created_at', 'Newest added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['title', 'Title'], ['random', 'Shuffled']]
+  const SORTS = [['date', 'Release date'], ['created_at', 'Date added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['title', 'Title'], ['random', 'Shuffled']]
+  let descending = $derived(question(app.scenes).desc)
   let items = $state.raw<Schemas['Card'][]>([]), problem = $state(''), end: HTMLElement
   let turn = 0, busy = false, asked = '', shown = 0, tried = 0
   async function more() {
@@ -89,7 +90,10 @@
   <h1>Scenes <span class="n">{total == null ? '' : num(total)}</span></h1>
   <div class="chips">{#each chosen(app.scenes) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips set={s} />{/each}</div>
   {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
-  <label class="sel"><span>Sort</span><Icon name="sort" /><select value={app.scenes.sort} onchange={e => { app.scenes.desc = undefined; app.scenes.sort = e.currentTarget.value; if (app.scenes.sort === 'random') app.scenes.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={app.scenes.sort} onchange={e => { app.scenes.desc = undefined; app.scenes.sort = e.currentTarget.value; if (app.scenes.sort === 'random') app.scenes.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  {#if app.scenes.sort !== 'random'}
+    <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { app.scenes.desc = !descending; app.changed() }}>{descending ? '↓' : '↑'}</button>
+  {/if}
 </div>
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
 {:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}

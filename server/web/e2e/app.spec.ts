@@ -11,6 +11,60 @@ test('the list shows everything, and more while scrolling', async ({ page }) => 
   await noSideScroll(page)
 })
 
+for (const list of ['scenes', 'moments']) {
+  test(`${list} can reverse sort direction and paginate in the selected order`, async ({ page }) => {
+    await page.goto('/#/' + list)
+    const head = page.locator('#main .head:visible')
+    const sort = head.getByRole('combobox', { name: 'Sort' })
+    const direction = head.getByRole('button', { name: /^Sort direction/ })
+    const cards = page.locator('#main .card:visible')
+    const ids = () => cards.evaluateAll(cs => cs.map(c => Number((c as HTMLElement).dataset.id)))
+    const order = async (sort: string, desc: boolean, seed?: number) => {
+      const r = await page.request.post(`/api/v1/${list}/query`, { headers: { origin: new URL(page.url()).origin }, data: { sort, desc, seed, limit: 150 } })
+      expect(r.ok()).toBe(true)
+      return (await r.json()).items.map((item: { id: number }) => item.id)
+    }
+    const first = async (sort: string, desc: boolean) => {
+      const expected = await order(sort, desc)
+      await expect(cards.first()).toHaveAttribute('data-id', String(expected[0]))
+      return expected
+    }
+    const all = async (expected: number[]) => {
+      await expect(async () => {
+        await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+        expect(await ids()).toEqual(expected)
+      }).toPass()
+      await page.evaluate(() => scrollTo(0, 0))
+    }
+
+    await sort.selectOption('title')
+    await first('title', false)
+    await direction.press('Enter')
+    await first('title', true)
+    await sort.selectOption('date')
+    await expect(direction).toHaveAccessibleName('Sort direction: descending')
+    await first('date', true)
+    await direction.click()
+    const oldest = await first('date', false)
+    await noSideScroll(page)
+    await all(oldest)
+
+    await cards.first().locator('.cover').click()
+    await expect(page).toHaveURL(/#\/scene\//)
+    await page.goBack()
+    await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+    await first('date', false)
+
+    const shuffled = page.waitForRequest(r => r.url().endsWith(`/api/v1/${list}/query`) && r.postDataJSON().sort === 'random')
+    await sort.selectOption('random')
+    await expect(direction).toHaveCount(0)
+    await all(await order('random', true, (await shuffled).postDataJSON().seed))
+    await sort.selectOption('date')
+    await expect(direction).toHaveAccessibleName('Sort direction: descending')
+    await first('date', true)
+  })
+}
+
 test('a studio can be included, then left out, and stays after a reload', async ({ page }) => {
   await open(page); await filters(page)
   await page.locator('#side').getByRole('button', { name: /^Paper Kite/ }).click()
@@ -418,7 +472,13 @@ test('moments are listed and filtered by their own tags, and open their scene at
 })
 
 test('saved filters keep editable choices across reloads', async ({ page }, info) => {
-  await open(page); await filters(page)
+  await open(page)
+  const head = page.locator('#main .head:visible')
+  const direction = head.getByRole('button', { name: /^Sort direction/ })
+  await head.getByRole('combobox', { name: 'Sort' }).selectOption('date')
+  await direction.click()
+  await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+  await filters(page)
   const side = page.locator('#side'), saved = side.getByRole('group', { name: 'Saved filters' })
   const button = (name: string) => saved.getByRole('button', { name, exact: true })
   const title = 'Watch later ' + info.project.name, renamed = title + ' again'
@@ -443,5 +503,21 @@ test('saved filters keep editable choices across reloads', async ({ page }, info
   await button('Manage ' + renamed).click(); await button('Delete').click(); await button('Delete').click()
   await expect(button('Saved filters')).toBeEnabled()
   await expect(button(renamed)).toHaveCount(0)
+  await closeFilters(page)
+  await expect(direction).toHaveAccessibleName('Sort direction: ascending')
   await noSideScroll(page)
+
+  const legacy = 'Old filter ' + info.project.name
+  const created = await page.request.post('/api/v1/me/filters', {
+    headers: { origin: new URL(page.url()).origin },
+    data: { page: 'scenes', name: legacy, query: { sort: 'title' } },
+  })
+  expect(created.status()).toBe(201)
+  await page.reload(); await filters(page)
+  await button('Saved filters').click(); await button(legacy).click()
+  await expect(head.getByRole('combobox', { name: 'Sort' })).toHaveValue('title')
+  await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+  await page.request.delete('/api/v1/me/filters/' + (await created.json()).id, {
+    headers: { origin: new URL(page.url()).origin },
+  })
 })
