@@ -3784,6 +3784,86 @@
         ]
       }
     },
+    "/api/v1/stash/import": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Import a new library or fill empty fields in matching scenes. Changes can undo metadata.",
+        "operationId": "import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StashImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/preview": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Read counts and saved filters once. Neither library is changed.",
+        "operationId": "stash_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StashConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/status": {
       "get": {
         "tags": [
@@ -6123,6 +6203,21 @@
         "example": {
           "everyone": true,
           "name": "Home videos"
+        }
+      },
+      "Mapping": {
+        "type": "object",
+        "required": [
+          "source",
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
         }
       },
       "Matched": {
@@ -9021,6 +9116,179 @@
         },
         "additionalProperties": false,
         "example": {}
+      },
+      "StashChoice": {
+        "type": "object",
+        "required": [
+          "name",
+          "page"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          },
+          "query": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "StashConnection": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "example": "https://stash.example"
+          },
+          "key": {
+            "type": "string",
+            "description": "Used only for this request"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StashCounts": {
+        "type": "object",
+        "required": [
+          "scene_count",
+          "performer_count",
+          "tag_count"
+        ],
+        "properties": {
+          "performer_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "scene_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tag_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "StashImport": {
+        "type": "object",
+        "required": [
+          "connection",
+          "details",
+          "performers",
+          "tags"
+        ],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/StashConnection"
+          },
+          "details": {
+            "type": "boolean"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            }
+          },
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "performers": {
+            "type": "boolean"
+          },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Correlates progress on the administrator’s event stream",
+            "minimum": 0
+          },
+          "tags": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StashPreview": {
+        "type": "object",
+        "required": [
+          "folders",
+          "stats",
+          "filters"
+        ],
+        "properties": {
+          "filters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StashChoice"
+            }
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stats": {
+            "$ref": "#/components/schemas/StashCounts"
+          }
+        }
+      },
+      "StashResult": {
+        "type": "object",
+        "required": [
+          "added",
+          "checked",
+          "matched",
+          "changed"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "checked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "Status": {
         "type": "object",

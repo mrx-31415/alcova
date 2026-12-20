@@ -26,6 +26,7 @@ mod scenes;
 mod serve;
 mod services;
 mod stash;
+mod stash_live;
 mod system;
 mod tags;
 mod work;

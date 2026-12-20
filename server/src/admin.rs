@@ -60,7 +60,7 @@ struct MakeLibrary { name: String, /** False to see it alone */ #[serde(default 
 fn yes() -> bool { true }
 #[derive(Serialize, ToSchema)]
 struct MadeId { id: i64 }
-fn free(c: &Connection, name: &str, id: i64) -> Result<()> {
+pub(crate) fn free(c: &Connection, name: &str, id: i64) -> Result<()> {
     if c.query_row("SELECT EXISTS(SELECT 1 FROM libraries WHERE name=?1 COLLATE NOCASE AND id<>?2)", params![name, id], |r| r.get(0))? { return Err(Problem::field("name", "There is a library with this name").into()); }
     Ok(())
 }
@@ -113,23 +113,32 @@ async fn remove_library(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusC
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"path": "/mnt/videos"}))]
 struct AddFolder { /** Its whole address, on the computer Alcova runs on */ path: String }
+pub(crate) fn folder_path(a: &App, path: &str) -> Result<std::path::PathBuf> {
+    let p = scan::usable(path).map_err(|e| Problem::field("path", e.to_string()))?;
+    p.to_str().ok_or_else(|| Problem::field("path", "The address has to be valid text"))?;
+    let own = std::fs::canonicalize(&a.data)?;
+    if std::fs::canonicalize(&p)?.starts_with(&own) { return Err(Problem::field("path", "Alcova keeps its own files there").into()); }
+    Ok(p)
+}
+
+pub(crate) fn register_folder(c: &Connection, id: i64, p: std::path::PathBuf) -> Result<i64> {
+    let others: Vec<String> = c.prepare("SELECT path FROM roots")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    if others.iter().any(|o| p.starts_with(o) || std::path::Path::new(o).starts_with(&p)) { return Err(Problem::field("path", "This folder, or one in or around it, is in a library already").into()); }
+    c.execute("INSERT INTO roots(library_id,path) VALUES(?1,?2)", params![id, p.to_str()])?;
+    let folder = c.last_insert_rowid();
+    work::add(c, &work::scan(&work::Scan { mode: Mode::Path, path: Some(p), force: false }, 0)?)?;
+    Ok(folder)
+}
+
 /// Add a folder to a library. Alcova looks through it right away, and only ever reads it
 #[utoipa::path(post, path = "/libraries/{id}/folders", tag = "Server", params(("id" = i64, Path)), request_body = AddFolder, responses((status = 201, body = MadeId)))]
 async fn add_folder(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<AddFolder>) -> R<(StatusCode, Json<MadeId>)> {
     who.must_administer()?;
     blocking(move || {
-        let p = scan::usable(&b.path).map_err(|e| Problem::field("path", e.to_string()))?;
-        let text = p.to_str().ok_or_else(|| Problem::field("path", "The address has to be valid text"))?.to_string();
-        let own = std::fs::canonicalize(&a.data)?;
-        if std::fs::canonicalize(&p)?.starts_with(&own) { return Err(Problem::field("path", "Alcova keeps its own files there").into()); }
+        let p = folder_path(&a, &b.path)?;
         let folder = a.db.write(|c| {
             found((who.sees_library(id) && c.query_row("SELECT EXISTS(SELECT 1 FROM libraries WHERE id=?1)", [id], |r| r.get(0))?).then_some(()))?;
-            let others: Vec<String> = c.prepare("SELECT path FROM roots")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            if others.iter().any(|o| p.starts_with(o) || std::path::Path::new(o).starts_with(&p)) { return Err(Problem::field("path", "This folder, or one in or around it, is in a library already").into()); }
-            c.execute("INSERT INTO roots(library_id,path) VALUES(?1,?2)", params![id, text])?;
-            let folder = c.last_insert_rowid();
-            work::add(c, &work::scan(&work::Scan { mode: Mode::Path, path: Some(p.clone()), force: false }, 0)?)?;
-            Ok(folder)
+            register_folder(c, id, p)
         })?;
         a.work.changed();
         Ok((StatusCode::CREATED, Json(MadeId { id: folder })))
@@ -315,12 +324,22 @@ async fn events(State(a): S, who: Who) -> Response {
     let rest = futures_util::stream::unfold((rx, a, who), |(mut rx, a, who)| async move {
         loop {
             let (mut library, mut work) = (false, false);
-            let mut note = |e: std::result::Result<Event, RecvError>| match e { Ok(Event::Library(_)) => library = true, Ok(Event::Work) => work = true, Err(RecvError::Lagged(_)) => (library, work) = (true, true), Err(RecvError::Closed) => {} };
+            let mut stash = None;
+            let mut note = |e: std::result::Result<Event, RecvError>| match e {
+                Ok(Event::Library(_)) => library = true,
+                Ok(Event::Work) => work = true,
+                Ok(Event::Stash { person, id, phase, done, total, new, existing, skipped }) => {
+                    if person == who.id && who.must_administer().is_ok() { stash = Some(json!({ "id":id, "phase":phase, "done":done, "total":total, "new":new, "existing":existing, "skipped":skipped })); }
+                }
+                Err(RecvError::Lagged(_)) => (library, work) = (true, true),
+                Err(RecvError::Closed) => {}
+            };
             note(rx.recv().await);
             // Many small changes become one.
             tokio::time::sleep(Duration::from_millis(300)).await;
             while let Ok(e) = rx.try_recv() { note(Ok(e)); }
             let mut say = serde_json::Map::new();
+            if let Some(s) = stash { say.insert("stash".into(), s); }
             if library { say.insert("library".into(), a.revision.load(Relaxed).into()); }
             if work && who.must_edit().is_ok() { say.insert("work".into(), true.into()); }
             if !say.is_empty() { return Some((Value::from(say), (rx, a, who))); }

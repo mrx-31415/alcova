@@ -336,6 +336,8 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
+    ("post", "/stash/import", "", r#"{"connection":{"address":"127.0.0.1:1"},"details":true,"performers":false,"tags":false}"#),
+    ("post", "/stash/preview", "", r#"{"address":"http://127.0.0.1:1"}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
     ("get", "/server/folders", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
@@ -574,6 +576,16 @@ async fn what_is_mine_stays_mine() {
     assert_eq!((s["my"]["plays"].as_i64().unwrap(), s["my"]["resume_at"].as_f64().unwrap()), (n + 1, 40.0));
     one.ask("POST", "/me/plays", Some(json!({"scene": 1, "position": 98}))).await;
     assert_eq!(one.ask("GET", "/scenes/1", None).await.json()["my"]["resume_at"], 0.0, "the end means start over");
+    let preview = Some(json!({"address":"https://user:secret@example.invalid"}));
+    assert_eq!(two.ask("POST", "/stash/preview", preview.clone()).await.status, 403);
+    let refused = one.ask("POST", "/stash/preview", preview).await;
+    assert_eq!(refused.status, 400);
+    assert!(!String::from_utf8_lossy(&refused.body).contains("secret"));
+    for address in ["http://[::1]:9999", "http://localhost:9999"] {
+        let r = one.ask("POST", "/stash/preview", Some(json!({"address":address,"key":"bad key"}))).await;
+        assert_eq!(r.json()["error"]["field"], "key");
+    }
+    assert_eq!(one.ask("POST", "/me/filters", Some(json!({"page":"scenes","name":"Missing query"}))).await.json()["error"]["field"], "query");
     // Filters of one person can't be removed by another.
     let id = one.ask("POST", "/me/filters", Some(json!({"page": "scenes", "name": "a", "query": {}}))).await.json()["id"].as_i64().unwrap();
     let rename = json!({"page":"scenes","id":id,"name":"Weekend","query":{},"editor":{"sets":[]}});
