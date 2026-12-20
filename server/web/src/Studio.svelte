@@ -7,11 +7,12 @@
   import Photo from './Photo.svelte'
   import Picture from './Picture.svelte'
   import SceneCard from './SceneCard.svelte'
+  import StudioTile from './StudioTile.svelte'
   /** One studio: where it is among the others, who and what it is known for, and its scenes. */
   let { id }: { id: number } = $props()
   type Card = Schemas['Card']
   let s = $state<Schemas['Studio'] | null>(null), wrong = $state(''), scenes = $state<Card[]>([]), total = $state(0), below = $state(true), end = $state<HTMLElement>(), busy = false
-  let people = $state<Schemas['Facet'][]>([])
+  let people = $state<Schemas['Facet'][]>([]), cards = $state(new Map<number, Schemas['StudioCard']>())
   const of = (i: number, children = true) => ({ field: 'studio', op: 'any', value: [i], children })
   const query = () => ({ filter: of(id, below), sort: 'date', desc: true })
   async function read() {
@@ -21,6 +22,8 @@
       s = got; wrong = ''
       const f = await api.post<Schemas['Facets']>('/scenes/facets', { filter: of(id), limit: 3 })
       if (me === id) people = f.performers
+      // The tiles below it have the stills the list of studios has.
+      if (got.children.length) api.get<Schemas['StudioCard'][]>('/studios').then(l => { if (me === id) cards = new Map(l.map(c => [c.id, c])) }).catch(() => {})
     } catch (e) { wrong = (e as Error).message }
   }
   $effect(() => { void id; untrack(read) })
@@ -45,12 +48,13 @@
         {#if s.path.length}<nav class="crumbs" aria-label="Above it">{#each s.path as p (p.id)}<a href="#/studio/{p.id}">{p.name}</a><span>›</span>{/each}</nav>{/if}
         <h1>{s.name}</h1>
         {#if s.aliases.length}<p class="aka">Also {s.aliases.join(', ')}</p>{/if}
-        <p class="tfacts"><span>{is(s.scenes, 'scene')}</span>{#if s.children.length}<span>{num(s.own)} of its own</span>{/if}{#if people[0]}<span>Most often {people.slice(0, 3).map(p => p.name).join(', ')}</span>{/if}</p>
-        {#if s.children.length}<nav class="sth-below" aria-label="Studios below it"><span>Below it</span>{#each s.children as c (c.id)}<a class="chip1" href="#/studio/{c.id}">{c.name}<i>{num(c.scenes)}</i></a>{/each}</nav>{/if}
+        <p class="tfacts"><span>{is(s.scenes, 'scene')}</span>{#if s.children.length}<span>{num(s.own)} of its own</span><span>{is(s.children.length, 'studio')} below it</span>{/if}{#if people[0]}<span>Most often {people.slice(0, 3).map(p => p.name).join(', ')}</span>{/if}</p>
         {#if s.details}<p class="about1">{s.details}</p>{/if}
       </div>
     </div>
   </section>
+  {#if s.children.length}<section class="sth-below" aria-label="Studios below it"><h2>Below it</h2>
+    <div class="sth-tiles">{#each s.children as c (c.id)}<StudioTile s={cards.get(c.id) ?? { id: c.id, name: c.name, picture: c.picture, scenes: c.scenes, own: 0, below: 0, covers: [] }} />{/each}</div></section>{/if}
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span>
     {#if s.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the studios below it</label>{/if}
     <button class="do" onclick={() => app.only({ kind: 'studio', id: s!.id, name: s!.name })}>Filter scenes</button></div>
@@ -66,8 +70,8 @@
   .sth-in .photo { flex: none; width: 110px; }
   .sth-id { min-width: 0; }
   .sth h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.05; overflow-wrap: anywhere; }
-  .sth-below { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; }
-  .sth-below > span { color: var(--dim); font-size: 14px; margin-right: 2px; }
-  .sth-below i { font-style: normal; color: var(--dim); margin-left: 6px; font-size: .9em; }
-  @media (max-width: 760px) { .sth-in { padding: 26px 16px 18px; } .sth-in .photo { width: 72px; } }
+  .sth-below { margin-bottom: 22px; }
+  .sth-below h2 { margin-bottom: 10px; }
+  .sth-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  @media (max-width: 760px) { .sth-in { padding: 26px 16px 18px; } .sth-in .photo { width: 72px; } .sth-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
 </style>
