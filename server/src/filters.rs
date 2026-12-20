@@ -14,6 +14,9 @@ pub fn translate(mode: &str, find: &Value, object: &Value, gone: &HashSet<i64>) 
         "SCENE_MARKERS" => "markers",
         _ => bail!("there is no page for {} yet", mode.to_lowercase()),
     };
+    // Anything but an object would give no conditions, so the filter would quietly find everything.
+    ensure!(object.is_null() || object.is_object(), "its conditions have an unexpected shape");
+    ensure!(find.is_null() || find.is_object(), "its sort and search have an unexpected shape");
     let mut all = vec![];
     for (name, c) in object.as_object().into_iter().flatten() {
         condition(page, name, c, gone, &mut all)?;
@@ -75,6 +78,7 @@ fn condition(page: &str, name: &str, c: &Value, gone: &HashSet<i64>, all: &mut V
     let v = &c["value"];
     let children = match v["depth"].as_i64().unwrap_or(0) { 0 => false, -1 => true, n => bail!("{name} down to {n} levels") };
     let ids = |v: &Value| -> Result<Vec<i64>> {
+        ensure!(v.is_null() || v.is_array(), "{name} has items that aren't a list");
         v.as_array().into_iter().flatten().map(|x| {
             let id = x["id"].as_i64().or_else(|| x["id"].as_str().or(x.as_str()).and_then(|s| s.parse().ok()));
             let id = id.ok_or_else(|| anyhow::anyhow!("{name} has a value without an id"))?;
@@ -149,5 +153,10 @@ mod tests {
         assert!(t("SCENES", json!({}), json!({"OR": {"title": {}}})).is_err());
         assert!(t("SCENES", json!({"sort": "bitrate"}), json!({})).is_err());
         assert!(t("IMAGES", json!({}), json!({})).is_err());
+        assert!(t("SCENES", json!({}), json!([{"title": {"modifier": "EQUALS", "value": "a"}}])).is_err(), "conditions in a list");
+        assert!(t("SCENES", json!(["date"]), json!({})).is_err(), "sort in a list");
+        assert_eq!(t("SCENES", Value::Null, Value::Null).unwrap().1, json!([]), "nothing saved finds everything");
+        assert!(t("SCENES", json!({}), tags("INCLUDES", json!({"id": "1"}), json!([]), 0)).is_err(), "items not in a list");
+        assert!(t("SCENES", json!({}), tags("INCLUDES", json!([{"id": "1"}]), json!("3"), 0)).is_err(), "excluded not in a list");
     }
 }
