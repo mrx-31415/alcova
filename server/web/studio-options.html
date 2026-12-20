@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Studio navigation experiment</title>
+<style>body{font:18px system-ui;max-width:48rem;margin:auto;padding:1rem;background:#171820;color:#eee}button{font:inherit;color:inherit;background:#333746;border:1px solid #707688;border-radius:.4rem;padding:.7rem;margin:.25rem;text-align:left}button:focus-visible{outline:3px solid #fcb}section{border:1px solid #555;padding:1rem;margin:1rem 0}small{color:#ccc}</style>
+<h1>Studio navigation experiment</h1><p>Synthetic library · choose a route to compare</p><main id="view"></main>
+<script>
+const studios={parent:{name:'North Star',scene:'First Light',performer:'Avery'},east:{name:'East Star',scene:'Morning Light',performer:'Blair'},west:{name:'West Star',scene:'Evening Light',performer:'Casey'}};
+const view=document.querySelector('#view');
+function show() {
+  const route = location.hash.slice(1) || 'search';
+  let html = '<button onclick="history.back()">Back</button>';
+  if (route === 'search') {
+    html += `<h2>Search: Star</h2><p>Choose a subsidiary</p>
+      <button onclick="go('filter/east')">Filtered scenes: East Star · 1</button>
+      <button onclick="go('filter/west')">Filtered scenes: West Star · 1</button>
+      <button onclick="go('studio/parent')">Hierarchy: North Star · 3</button>`;
+  } else {
+    const [kind, id] = route.split('/');
+    if (!['studio', 'filter'].includes(kind) || !Object.hasOwn(studios, id)) {
+      location.hash = 'search';
+      return;
+    }
+    const s = studios[id];
+    if (kind === 'studio') {
+      html += `<h2>${s.name}</h2><p>Visible scenes: ${id === 'parent' ? 3 : 1}</p>`;
+      if (id === 'parent') html += `<h3>Subsidiaries</h3>
+        <button onclick="go('studio/east')">East Star · 1</button>
+        <button onclick="go('studio/west')">West Star · 1</button>`;
+      html += `<p><button onclick="go('filter/${id}')">See scenes</button></p>`;
+    } else {
+      const items = id === 'parent' ? Object.values(studios) : [s];
+      html += `<h2>Scenes: ${s.name}</h2>` + items.map(x =>
+        `<section><b>${x.scene}</b><p>${x.name} · ${x.performer}</p></section>`).join('');
+    }
+  }
+  view.innerHTML = html;
+}
+function go(route){location.hash=route} addEventListener('hashchange',show);show();
+</script></html>

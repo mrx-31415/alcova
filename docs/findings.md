@@ -247,3 +247,11 @@ or arguments granted. Not tried: plugins in other languages (Go, JavaScript and 
 with larger files), calls that wait on the network inside a plugin, and running without the compiler (wasmtime's
 interpreter, smaller and slower).
 
+
+## 15. Studio navigation experiment
+
+Open `server/web/studio-options.html` through a local static server. The synthetic library has North Star, its East Star and West Star subsidiaries, and one visible scene and performer per studio. Search offers a direct filtered list or a hierarchy; choose East Star, open its scenes, then use Back to retrace the path. Direct filtering takes one click to the subsidiary's scenes; the hierarchy takes three (parent, subsidiary, scenes). Its Back returns through subsidiary and parent to search. Counts in this mock are based solely on the three visible scenes; it does not exercise permissions or real search.
+
+In the app, `Find.svelte` sends the studio hit's ID and name to `app.only`; scene cards and scene details do the same. `only` replaces the scene filter and navigates to Scenes. Studio filters include descendants. Search closes its history entry before navigating, so Back returns to the preceding page, not the original search. The filtered list exposes performers on its scene cards, but does not offer a studio hierarchy or a dedicated list of related performers.
+
+Recommendation: keep filtered navigation. A permanent studio route needs a demonstrated need to browse parent and subsidiary relationships or studio details; parent IDs exist in the index, but a viewer-safe hierarchy and its counts are not provided by this mock. Decide whether counts include descendants, how invisible or empty studios appear, and whether Back should restore search before implementing such a route. This is a static comparison, not a usability study or production integration.
