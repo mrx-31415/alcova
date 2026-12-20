@@ -233,16 +233,13 @@ async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<Status
 #[derive(Serialize, ToSchema)]
 struct Jobs { running: Vec<Running>, waiting: Vec<Waiting>, /** At most 100 */ failed: Vec<Failed>, failed_total: i64, paused: bool, /** The last 50 that ended since the server started, newest first */ recent: Vec<crate::log::Done> }
 #[derive(Serialize, ToSchema)]
-struct Running { /** `scan`, `read` or `pictures` */ kind: String, /** The file it is about */ name: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64> }
+struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** The file it is about */ name: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64>, /** Set once the picture helper is ready to start */ pictures: Option<work::PictureProgress>, parts: Vec<crate::log::Part> }
 #[derive(Serialize, ToSchema)]
 struct Waiting { kind: String, count: i64 }
 #[derive(Serialize, ToSchema)]
 struct Failed { id: i64, kind: String, name: Option<String>, error: String }
-/// The file a job is about, if the person may know of it.
-fn about(c: &Connection, who: &Viewer, kind: &str, item: i64) -> Result<Option<String>> {
-    let file = match kind { "read" => "?1", "pictures" => "(SELECT file_id FROM scenes WHERE id=?1)", _ => return Ok(None) };
-    let x: Option<(String, i64)> = c.prepare_cached(&format!("SELECT f.name,r.library_id FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.id={file}"))?.query_row([item], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-    Ok(x.map(|(n, l)| if who.libraries.as_ref().is_none_or(|v| v.contains(&l)) { n } else { "A file in another library".into() }))
+fn can_see_job(who: &Viewer, kind: &str, library: Option<i64>) -> bool {
+    who.libraries.as_ref().is_none_or(|seen| !matches!(kind, "pictures" | "read") || library.is_some_and(|l| seen.contains(&l)))
 }
 /// What is being done in the background, what waits, and what didn't work
 #[utoipa::path(get, path = "/jobs", tag = "Server", responses((status = 200, body = Jobs)))]
@@ -252,12 +249,23 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
         let mut now: Vec<(i64, work::Now)> = a.work.now.lock().unwrap().iter().map(|(i, n)| (*i, n.clone())).collect();
         now.sort_by_key(|n| n.0);
         a.db.read(|c| {
-            let running = now.into_iter().map(|(_, n)| Ok(Running { kind: n.kind.into(), name: about(c, &who.viewer, n.kind, n.item)?, since: n.since, done: n.done, files: n.files })).collect::<Result<_>>()?;
+            let mut running = Vec::new();
+            for (id, n) in now {
+                let (name, library) = work::file_of(c, n.kind, n.item)?.map_or((None, None), |(name, library)| (Some(name), Some(library)));
+                if can_see_job(&who.viewer, n.kind, library) { running.push(Running { id, kind: n.kind.into(), name, since: n.since, done: n.done, files: n.files, pictures: n.pictures, parts: if n.kind == "pictures" { n.parts } else { vec![] } }); }
+            }
+            // Apply the same library scope before aggregating or limiting rows.
+            let libraries = who.viewer.libraries.as_ref().map(serde_json::to_string).transpose()?;
+            let visible = "WITH visible AS (SELECT j.*,f.name FROM jobs j
+                LEFT JOIN files f ON f.id=CASE j.kind WHEN 'read' THEN j.item WHEN 'pictures' THEN (SELECT file_id FROM scenes WHERE id=j.item) END
+                LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id
+                WHERE ?1 IS NULL OR j.kind NOT IN ('read','pictures') OR r.library_id IN (SELECT value FROM json_each(?1)))";
             // A scan planned for later, when files have been written, isn't something to wait for now.
-            let waiting = c.prepare_cached("SELECT kind,count(*) FROM jobs WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY kind ORDER BY kind DESC")?.query_map([], |r| Ok(Waiting { kind: r.get(0)?, count: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
-            let failed: Vec<(i64, String, i64, Option<String>)> = c.prepare_cached("SELECT id,kind,item,error FROM jobs WHERE state='failed' ORDER BY id DESC LIMIT 100")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
-            let failed = failed.into_iter().map(|(id, kind, item, error)| Ok(Failed { id, name: about(c, &who.viewer, &kind, item)?, kind, error: error.unwrap_or_default() })).collect::<Result<_>>()?;
-            Ok(Json(Jobs { running, waiting, failed, failed_total: c.query_row("SELECT count(*) FROM jobs WHERE state='failed'", [], |r| r.get(0))?, paused: a.work.settings.lock().unwrap().paused, recent: crate::log::recent() }))
+            let waiting = c.prepare_cached(&format!("{visible} SELECT kind,count(*) FROM visible WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY kind ORDER BY kind DESC"))?.query_map([&libraries], |r| Ok(Waiting { kind: r.get(0)?, count: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+            let failed = c.prepare_cached(&format!("{visible} SELECT id,kind,name,coalesce(error,'') FROM visible WHERE state='failed' ORDER BY id DESC LIMIT 100"))?.query_map([&libraries], |r| Ok(Failed { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, error: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?;
+            let failed_total = c.query_row(&format!("{visible} SELECT count(*) FROM visible WHERE state='failed'"), [&libraries], |r| r.get(0))?;
+            let recent = crate::log::recent().into_iter().filter(|d| can_see_job(&who.viewer, &d.kind, d.library)).collect();
+            Ok(Json(Jobs { running, waiting, failed, failed_total, paused: a.work.settings.lock().unwrap().paused, recent }))
         })
     }).await
 }

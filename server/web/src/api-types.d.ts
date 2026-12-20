@@ -1672,6 +1672,8 @@ export interface components {
              * @description Seconds since 1970
              */
             at: number;
+            /** Format: int64 */
+            id: number;
             /** @description `scan`, `read`, `pictures`, `lookup`… */
             kind: string;
             /** @description The file it was about, if any */
@@ -2689,6 +2691,10 @@ export interface components {
         } | {
             found: string;
         };
+        PictureProgress: {
+            moments_made: number;
+            moments_total: number;
+        };
         Playback: {
             /** Format: double */
             duration?: number | null;
@@ -2822,10 +2828,14 @@ export interface components {
              * @description How many files a scan has looked at so far
              */
             files?: number | null;
+            /** Format: int64 */
+            id: number;
             /** @description `scan`, `read` or `pictures` */
             kind: string;
             /** @description The file it is about */
             name?: string | null;
+            parts: components["schemas"]["Part"][];
+            pictures?: components["schemas"]["PictureProgress"] | null;
             /** Format: int64 */
             since: number;
         };

@@ -359,6 +359,51 @@ test('several scenes can be chosen, and what to find for them', async ({ page })
   await cards.nth(0).locator('.cover').click(); await expect(page.locator('.facts2 h1')).toBeVisible()
 })
 
+test('work follows the snapshot after reconnect and keeps picture outcomes distinct', async ({ page }) => {
+  const snapshot = { running: [
+    { id: 11, kind: 'pictures', name: 'Paper kite.mp4', since: 1, done: null, files: null, pictures: null, parts: [] },
+    { id: 12, kind: 'pictures', name: 'Blue window.mp4', since: 1, done: null, files: null, pictures: null, parts: [] },
+  ], failed: [], failed_total: 0, waiting: [], paused: false, recent: [] as object[] }
+  let reopen = () => {}
+  const reconnect = new Promise<void>(resolve => { reopen = resolve })
+  let finish = () => {}
+  const finished = new Promise<void>(resolve => { finish = resolve })
+  let connections = 0
+  await page.route('**/api/v1/events', async route => {
+    connections++
+    if (connections === 2) await reconnect
+    if (connections >= 3) await finished
+    await route.fulfill({ contentType: 'text/event-stream', body: 'retry: 400\ndata: {"library":1}\n\n' })
+  })
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: snapshot }))
+  await page.goto('/#/performers')
+  const indicator = page.getByRole('link', { name: 'Background work is running' })
+  await indicator.click()
+  await expect(page).toHaveURL(/#\/settings\/work$/)
+  const active = page.locator('.lines[aria-live]')
+  await expect(active).toContainText('Paper kite.mp4')
+  await expect(active).toContainText('Blue window.mp4')
+  await expect(active).toContainText('Preparing pictures')
+  await noSideScroll(page)
+
+  snapshot.running.shift()
+  Object.assign(snapshot.running[0], { pictures: { moments_made: 0, moments_total: 0 }, parts: [{ name: 'cover', seconds: 1, note: null }] })
+  snapshot.recent = [{ id: 11, kind: 'pictures', name: 'Paper kite.mp4', ok: false, at: 2, seconds: 1, parts: [] }]
+  reopen()
+  await expect(active).toContainText('cover ready')
+  await expect(active).toContainText('Blue window.mp4')
+  await expect(active).not.toContainText('Paper kite.mp4')
+  await expect(active).not.toContainText(/%| of /)
+  await expect(page.locator(".done1 b")).toContainText(/Picture work\s*· didn't work/)
+
+  snapshot.running = []
+  snapshot.recent.unshift({ id: 12, kind: 'pictures', name: 'Blue window.mp4', ok: true, at: 3, seconds: 2, parts: [] })
+  finish()
+  await expect(active).toContainText('Nothing to do')
+  await expect(indicator).toHaveCount(0)
+  await expect(page.getByText('Picture work finished')).toBeVisible()
+})
+
 test('the log shows what the server did, and can be filtered', async ({ page }) => {
   await page.goto('/#/settings/work'); await expect(page.locator('.sbody h2').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Recently done' })).toBeVisible()

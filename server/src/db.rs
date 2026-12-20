@@ -6,7 +6,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql")];
+const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql")];
 
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -112,6 +112,19 @@ mod tests {
         assert_eq!(read_only(&t.path().join("b.db")).unwrap().query_row("SELECT name FROM tags", [], |r| r.get::<_, String>(0)).unwrap(), "x");
         c.pragma_update(None, "user_version", 99).unwrap();
         assert!(upgrade(&mut c, Some(&p)).is_err());
+    }
+
+    #[test]
+    fn upgrading_preserves_queued_jobs_and_never_reuses_their_ids() {
+        let mut c = Connection::open_in_memory().unwrap();
+        for step in &STEPS[..9] { c.execute_batch(step).unwrap(); }
+        c.pragma_update(None, "user_version", 9).unwrap();
+        c.execute("INSERT INTO jobs(id,kind,item,state,attempts,created_at,error) VALUES(41,'pictures',3,'failed',3,0,'broken')", []).unwrap();
+        upgrade(&mut c, None).unwrap();
+        let job = c.query_row("SELECT item,state,attempts,error FROM jobs WHERE id=41", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))).unwrap();
+        assert_eq!(job, (3, "failed".into(), 3, "broken".into()));
+        c.execute_batch("DELETE FROM jobs; INSERT INTO jobs(kind,item,created_at) VALUES('pictures',7,0)").unwrap();
+        assert!(c.last_insert_rowid() > 41);
     }
 
     /// Rows by kind have no foreign key, so every table with a `kind` has to be cleared by the triggers.

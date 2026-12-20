@@ -1,7 +1,7 @@
 import { blank, tidy, type Chip, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
-import { api, on, type Schemas } from './api'
+import { api, on, Problem, type Schemas } from './api'
 
 /** Choices for this device, as the mockup kept them: "on" and "off" in local storage, shared between tabs. */
 const light = matchMedia('(prefers-color-scheme:light)'), root = document.documentElement
@@ -45,6 +45,35 @@ class Shown {
   #counting = 0
   /** Counts them again soon. Work can report something many times a second. */
   count() { if (this.me?.can_edit) this.#counting ||= window.setTimeout(async () => { try { this.fresh = (await api.get<Schemas['NewCount']>('/new-scenes/count')).scenes } catch { /* the next one counts again */ } finally { this.#counting = 0 } }, this.work ? 800 : 0) }
+  jobs = $state.raw<Schemas['Jobs'] | null>(null)
+  jobsError = $state('')
+  #jobsTimer = 0
+  #jobsBusy = false
+  #jobsAgain = false
+  #jobsConnection = 0
+  refreshJobs() {
+    if (!this.me?.administrator || document.hidden) return
+    if (this.#jobsBusy) { this.#jobsAgain = true; return }
+    this.#jobsTimer ||= window.setTimeout(async () => {
+      this.#jobsTimer = 0
+      const me = this.me, connection = this.#jobsConnection
+      if (!me?.administrator || document.hidden) return
+      this.#jobsBusy = true
+      const current = () => this.me === me && this.#jobsConnection === connection
+      try {
+        const jobs = await api.get<Schemas['Jobs']>('/jobs')
+        if (current()) { this.jobs = jobs; this.jobsError = '' }
+      } catch (e) {
+        if (current()) {
+          if (e instanceof Problem && e.status === 403) this.jobs = null
+          this.jobsError = (e as Error).message
+        }
+      } finally {
+        this.#jobsBusy = false
+        if (this.#jobsAgain) { this.#jobsAgain = false; this.refreshJobs() }
+      }
+    }, 100)
+  }
   #events: EventSource | null = null
   constructor() {
     try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.scenes = { ...blank(), ...view }; this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
@@ -72,13 +101,19 @@ class Shown {
   words(q: string) { this.#before = null; this.scenes = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
   /** Hears about changes while this page is looked at. A hidden one would use up one of the few connections a browser allows. */
   listen() {
-    if (!this.me || document.hidden) { this.#events?.close(); this.#events = null; return }
+    if (!this.me || document.hidden) {
+      this.#events?.close(); this.#events = null; this.#jobsConnection++
+      if (!this.me?.administrator) { this.jobs = null; this.jobsError = '' }
+      return
+    }
     if (this.#events && this.#events.readyState !== EventSource.CLOSED) return
     const e = (this.#events = new EventSource('/api/v1/events'))
     let wait = 0, newest = 0
+    e.onopen = () => { if (this.#events === e) { this.#jobsConnection++; this.refreshJobs() } }
+    e.onerror = () => { if (this.#events === e) this.#jobsConnection++ }
     e.onmessage = m => {
       const d = JSON.parse(m.data) as { library?: number; work?: boolean }
-      if (d.work) { this.work++; this.count() }
+      if (d.work) { this.work++; this.count(); this.refreshJobs() }
       // While many files are read there is something new all the time; every other second is often enough.
       if (d.library != null) { newest = d.library; wait ||= window.setTimeout(() => { wait = 0; if (this.revision !== newest) this.revision = newest }, this.revision ? 1500 : 0) }
     }
@@ -99,7 +134,8 @@ class Shown {
       this.trouble = ''
       this.status = await api.get<Schemas['Status']>('/status')
       this.me = this.status.signed_in && !this.status.needs_setup ? await api.get<Schemas['Me']>('/me') : null
-      this.filterOwner(); this.listen(); this.count()
+      this.jobs = null; this.jobsError = ''
+      this.filterOwner(); this.listen(); this.count(); this.refreshJobs()
     } catch (e) { this.trouble = (e as Error).message }
   }
 }

@@ -22,6 +22,8 @@ pub struct Line { /** Counts up, to ask only for what is newer */ pub n: u64, /*
 /// A piece of background work that ended.
 #[derive(Serialize, ToSchema, Clone)]
 pub struct Done {
+    pub id: i64,
+    #[serde(skip)] pub library: Option<i64>,
     /** `scan`, `read`, `pictures`, `lookup`… */ pub kind: String, /** The file it was about, if any */ pub name: Option<String>,
     pub seconds: f64, /** Steps and how long each took, in seconds, or what was there already */ pub parts: Vec<Part>, pub ok: bool, /** Seconds since 1970 */ pub at: i64,
 }
