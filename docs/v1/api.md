@@ -7,6 +7,8 @@ app's types are generated from that.
 **Built so far:** [openapi.json](openapi.json), which a test keeps equal to the server. Each server shows it at `/api`, where every
 request can be tried on your own library. What is below and not in there is still to come.
 
+See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic query and saved-filter parity.
+
 ## Rules for every request
 - **Who:** a session cookie, or `Authorization: Bearer` with an API key or a plugin's key. When sign-in is
   off, a request without either is the one person there is. Keys are never accepted in an address.
