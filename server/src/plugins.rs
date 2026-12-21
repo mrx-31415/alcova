@@ -190,8 +190,8 @@ pub struct Plugin {
     /// What it made that is kept, and the space it takes
     pub media: u64, pub media_bytes: u64, pub store_bytes: u64,
     pub place: Place,
-    /// Computers that may take its jobs
-    pub workers: Vec<crate::remote::Worker>,
+    /// The worker machines its jobs may go to, by id: see `/workers`
+    pub workers: Vec<i64>,
 }
 
 fn bytes_in(dir: &std::path::Path) -> u64 {
@@ -210,7 +210,7 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
         asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(),
         selection: serde_json::from_str(&selection).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
-        place: Place::of(&place), workers: crate::remote::workers(a, id)?,
+        place: Place::of(&place), workers: a.db.read(|c| Ok(c.prepare_cached("SELECT worker FROM plugin_workers WHERE plugin=?1 ORDER BY worker")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?,
     })
 }
 
@@ -231,12 +231,15 @@ pub struct Change {
     #[serde(default)] #[schema(value_type = Option<Object>)] pub settings: Option<Map<String, Value>>,
     #[serde(default)] pub selection: Option<Selection>,
     #[serde(default)] pub place: Option<Place>,
+    /// The worker machines its jobs may go to, by id. A job one of them holds and that it may no longer have is
+    /// stopped at the machine's next word
+    #[serde(default)] pub workers: Option<Vec<i64>>,
 }
 
 /// Where a plugin's jobs run.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-pub enum Place { /** On this server only */ Here, /** Only on its workers. Jobs wait while none is about */ Away, /** On a worker while one is about, and here otherwise */ Either }
+pub enum Place { /** On this server only */ Here, /** Only on the worker machines it picked. Jobs wait while none is about */ Away, /** On a picked worker machine while one is about, and here otherwise */ Either }
 impl Place {
     pub fn word(self) -> &'static str { match self { Self::Here => "here", Self::Away => "away", Self::Either => "either" } }
     fn of(s: &str) -> Self { match s { "away" => Self::Away, "either" => Self::Either, _ => Self::Here } }
@@ -271,6 +274,14 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
             }
             if let Some(s) = &b.selection { c.execute("UPDATE plugins SET selection=?2,chosen_by=?3,changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(s)?, who.id, now()])?; }
             if let Some(p) = b.place { c.execute("UPDATE plugins SET place=?2,changed_at=?3 WHERE id=?1", params![id, p.word(), now()])?; }
+            if let Some(w) = &b.workers {
+                c.execute("DELETE FROM plugin_workers WHERE plugin=?1", [&id])?;
+                for w in w {
+                    if c.execute("INSERT OR IGNORE INTO plugin_workers(plugin,worker) SELECT ?1,id FROM workers WHERE id=?2", params![id, w])? == 0 && !c.prepare_cached("SELECT 1 FROM plugin_workers WHERE plugin=?1 AND worker=?2")?.exists(params![id, w])? {
+                        return Err(Problem::field("workers", format!("There is no worker machine {w}")).into());
+                    }
+                }
+            }
             Ok(())
         })?;
         if b.on == Some(false) { a.plugins.stop(&id); }
@@ -433,6 +444,7 @@ pub struct Prepared {
 pub struct Input { pub name: String, pub path: PathBuf, pub hash: String, pub bytes: u64 }
 /// The most a result's files may take in all, by kind.
 pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, _ => 0 } }
+pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwrap_or_default().to_string() }
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {

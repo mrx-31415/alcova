@@ -6,7 +6,7 @@
   /** Plugins the administrator put in the server's plugins folder: what each may do, what it made, and which performers it makes it for. */
   type Plugin = Schemas['Plugin']
   let all = $state<Plugin[] | null>(null), wrong = $state(''), note = $state(''), busy = $state(false), sure = $state('')
-  const read = async () => { all = await api.get<Plugin[]>('/plugins') }
+  const read = async () => { [all, machines] = await Promise.all([api.get<Plugin[]>('/plugins'), api.get<Schemas['Worker'][]>('/workers')]) }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; busy = true; try { await f(); note = done } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   save(read)
   const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); all = all!.map(x => (x.id === id ? p : x))
@@ -24,8 +24,9 @@
     const q = p.selection.query as Record<string, unknown>, set = Object.entries(q).filter(([k, v]) => !['sort', 'desc', 'q'].includes(k) && v != null && v !== false && !(Array.isArray(v) && !v.length))
     return `${q.q ? `Named like “${q.q}”, ` : ''}${set.length ? `${set.length} ${set.length === 1 ? 'filter' : 'filters'}, ` : 'Everyone with a photo, '}by ${sortName(q.sort as string).toLowerCase()}${q.desc ? ', reversed' : ''}`
   }
-  const PLACES: Record<Schemas['Place'], [string, string]> = { here: ['Here', 'On this server'], away: ['Elsewhere', 'Only on the worker machines below. Jobs wait while none is on'], either: ['Either', 'On the worker machines below while one is on, here otherwise'] }
-  let worker = $state(''), made = $state<(Schemas['WorkerKey'] & { plugin: string }) | null>(null)
+  const PLACES: Record<Schemas['Place'], [string, string]> = { here: ['Here', 'On this server'], away: ['Elsewhere', 'Only on the worker machines picked below. Jobs wait while none is on'], either: ['Either', 'On the worker machines picked below while one is on, here otherwise'] }
+  let machines = $state<Schemas['Worker'][]>([])
+  const pick = (p: Plugin, id: number, on: boolean) => put(p.id, { workers: on ? [...p.workers, id] : p.workers.filter(w => w !== id) })
   const settings = (p: Plugin) => Object.entries(p.settings as Record<string, unknown>)
 </script>
 <h2>Plugins</h2>
@@ -47,10 +48,9 @@
             {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={k} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}
           <div class="lines"><div class="wrap1"><span><b>Where it runs</b><small>{PLACES[p.place][1]}</small></span>
             <div class="seg" role="group" aria-label="Where it runs">{#each Object.entries(PLACES) as [k, [label]] (k)}<button aria-pressed={p.place === k} disabled={busy} onclick={() => put(p.id, { place: k as Schemas['Place'] })}>{label}</button>{/each}</div></div>
-            {#if p.place !== 'here' || p.workers.length}
-              {#each p.workers as w (w.id)}<div><span><b>{w.name}</b><small>{w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="do" disabled={busy} onclick={() => save(async () => { await api.delete(`/plugins/${p.id}/workers/${w.id}`); await read() }, `${w.name} can't take jobs any more`)}>Remove</button></div>{/each}
-              <form class="mkkey" onsubmit={e => { e.preventDefault(); save(async () => { made = { plugin: p.id, ...(await api.post<Schemas['WorkerKey']>(`/plugins/${p.id}/workers`, { name: worker })) }; worker = ''; await read() }) }}><input aria-label="Name of the worker machine" placeholder="Such as Graphics card box" bind:value={worker} required maxlength="60" /><button class="do">Add worker machine</button></form>
-              {#if made?.plugin === p.id}<p class="mock" role="status">The key for {made.name}, shown only now: <code class="key1">{made.key}</code></p>{/if}
+            {#if p.place !== 'here'}
+              {#each machines as w (w.id)}<div><span><b>{w.name}</b><small>{w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="flip" role="switch" aria-checked={p.workers.includes(w.id)} aria-label={`Use ${w.name}`} disabled={busy} onclick={() => pick(p, w.id, !p.workers.includes(w.id))}><i></i></button></div>
+              {:else}<div><span><b>No worker machines yet</b><small><a href="#/settings/work">Add one under Background work</a></small></span></div>{/each}
             {/if}
           </div>
         {/if}

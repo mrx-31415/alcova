@@ -22,15 +22,16 @@ the media a plugin adds of [X10](plugin-media.md), the portraits of
 
 ## For the person setting it up
 
-1. In Alcova: Settings, Plugins, a plugin, **Add worker machine**. Alcova shows a download for each system and a line
+1. In Alcova: Settings, Background work, **Add worker machine**. Alcova shows a download for each system and a line
    with a pairing link that works once and for ten minutes:
    `alcova worker https://alcova.example:8600/pair/K7Q-4MX`.
 2. On the other computer: download, and run that line. On Windows, opening the program and pasting the link does
    the same.
-3. Alcova asks: "Graphics card box (Windows, x86-64, NVIDIA) wants to take jobs". Allow.
+3. Alcova asks: "Upstairs (Windows, x86-64, NVIDIA) wants to take jobs". Allow, and pick the plugins it takes jobs
+   for. A plugin's own page lists the machines too, as switches.
 
 Then, by itself: the worker keeps its key, offers to start with the computer, fetches the plugin and what it runs
-on, downloads its models, and takes jobs. The plugin's page shows each computer as **Setting up** (with what it is
+on, downloads its models, and takes jobs. Background work shows each machine as **Setting up** (with what it is
 doing, such as "downloading models, 60%"), **Ready**, **Working**, **Asleep** or **Needs attention**, with the
 reason in plain words. Nothing has to be read in a terminal.
 
@@ -131,7 +132,7 @@ The promise is a test, in CI, on every system there is a runner for:
 1. Start Alcova with the test plugin (a program of its own, and a small Python one), made-up library.
 2. On a clean machine or container with nothing but the downloaded `alcova`: run the pairing line Alcova shows.
 3. Allow the worker in Alcova. Without anything else, the worker sets the plugins up and finishes a job of each,
-   and the plugin's page goes from Setting up to Ready to Working and back.
+   and Background work shows the machine go from Setting up to Ready to Working and back.
 
 It fails if a step needs anything else: a package, a path, an environment variable or a file edited by hand.
 
@@ -142,7 +143,7 @@ Each is its own pull request, and everything works after each.
 | Stage | Issue | What |
 |---|---|---|
 | 1 | [X12](https://github.com/mrx-31415/alcova/issues/101) (#119) | Kinds own their inputs and results; named files fetched by hash, in ranges; a worker that knows no kinds. The portrait clip is the first kind |
-| 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status on the plugin's page; running here through the same path |
+| 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status under Background work; running here through the same path |
 | 3 | [X14](https://github.com/mrx-31415/alcova/issues/122) | Plugins and their runtimes delivered to workers, pinned by hash; models downloaded and cached; updates with Alcova; the bootstrapping test |
 | 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (Wake-on-LAN); a Windows worker for real; AutoSeek's moments as the second kind |
 

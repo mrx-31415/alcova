@@ -99,16 +99,19 @@ and to Alcova over HTTP. It knows no kinds of job: a job names its files, and wh
 files and result line, which the job's kind checks here. [Findings 18](../findings.md#18-plugin-work-on-another-computer)
 tried it, and [workers](workers.md) is where it goes next.
 
-**Where it runs** is chosen per plugin under Settings, Plugins: here (the default), elsewhere (only on its workers;
+**Worker machines** are added under Settings, Background work, with **Add worker machine**, and each plugin picks the
+ones its jobs may go to. **Where it runs** is chosen per plugin under Settings, Plugins: here (the default), elsewhere
+(only on the machines it picked;
 jobs wait while none is on), or either (on a worker while one has asked for work in the last two minutes, here
 otherwise). The same job runs either way, so the local plugin is the slower fallback by itself.
 
-**A worker's key** is made on the plugin's page with **Add worker machine**, shown once, and good for that plugin's jobs and nothing else: it is
-not an API key and opens no other request. Removing the worker gives back the job it holds.
+**A machine's key** is shown once, when it is added, and is good for the jobs of the plugins that picked it and
+nothing else: it is not an API key and opens no other request. A plugin that no longer picks a machine, or removing
+the machine, takes back the job it holds.
 
 | Request (`Authorization: Worker <key>`) | |
 |---|---|
-| `POST /work/claim` | The next job of its plugin, or 204: a lease token, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. One at a time: asking again gives up the one it holds |
+| `POST /work/claim` | `{"plugins": ["moving-portraits"]}`, the plugins this machine has. The next job of those that picked it, or 204: a lease token, the plugin, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. One at a time: asking again gives up the one it holds |
 | `GET /work/{lease}/files/{name}` | A file the job names, and nothing else of the library. Ranges are answered, so a large one comes in parts |
 | `POST /work/{lease}/progress` | `{"done": 0.4, "note": "…"}`. Renews the lease and shows under Background work. The answer says `cancel` when the plugin was turned off or set to run here |
 | `PUT /work/{lease}/files/{name}` | A file the plugin made. More than the kind allows in all (400 KB for a clip) ends the job |

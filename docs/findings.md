@@ -626,7 +626,11 @@ The server's tests play the worker directly:
   site can't send, and the key opens only these requests.
 - Progress pictures stay local for now: a worker sends notes, not pictures.
 
-**Recommendation.** Keep this design: one key per worker and plugin, leases renewed by progress, everything checked
+After review, worker machines are added once under Background work and each plugin picks the ones it uses, rather
+than one key per machine and plugin: the machine is the thing a person sets up, and a machine with a graphics card
+serves every plugin that needs one.
+
+**Recommendation.** Keep this design: one key per worker machine, leases renewed by progress, everything checked
 by the server, and the same plugin folder on both sides, so there is nothing new for a plugin to support. Before
 shipping: confine the worker program on its computer as section 15 lists, let a worker say goodbye, and send its
 progress pictures. Running the soft smile on the GPU box is the first real use.

@@ -351,7 +351,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
-    ("post", "/plugins/{id}/workers", "/plugins/none/workers", r#"{"name":"b"}"#), ("delete", "/plugins/{id}/workers/{worker}", "/plugins/none/workers/1", ""),
+    ("get", "/workers", "", ""), ("post", "/workers", "", r#"{"name":"b"}"#), ("delete", "/workers/{id}", "/workers/0", ""),
     ("post", "/work/claim", "", ""), ("get", "/work/{lease}/files/{name}", "/work/none/files/photo", ""), ("put", "/work/{lease}/files/{name}", "/work/none/files/a", ""),
     ("post", "/work/{lease}/progress", "/work/none/progress", r#"{"done":0.5}"#), ("post", "/work/{lease}/result", "/work/none/result", "{}"),
     ("post", "/work/{lease}/error", "/work/none/error", r#"{"message":"x"}"#),

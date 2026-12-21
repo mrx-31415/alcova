@@ -133,7 +133,7 @@ fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%
 
 /// A plugin's job that waits for one of its workers: it runs only there, or a worker asked for work in the last two
 /// minutes and gets it first.
-pub const FOR_WORKERS: &str = "kind='plugin' AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers w WHERE w.plugin=p.id AND w.seen_at>unixepoch()-120)))";
+pub const FOR_WORKERS: &str = "kind='plugin' AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers pw JOIN workers w ON w.id=pw.worker WHERE pw.plugin=p.id AND w.seen_at>unixepoch()-120)))";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
     if s.paused { return Ok(None); }
