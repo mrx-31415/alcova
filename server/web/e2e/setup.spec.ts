@@ -133,6 +133,10 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   // It counts the files while it looks, and says how many there were and how long it took.
   await page.getByRole('button', { name: 'Look now' }).click()
   await expect(page.getByText(/^\d+ files checked in [\d.]+ s$/)).toBeVisible()
+  // The made-up library says the same about its files as the disk does. Otherwise they would be read again later, during
+  // other tests, and get their real lengths instead of the made-up ones those tests count on.
+  const last = (await (await page.request.get('/api/v1/scans')).json())[0].found
+  expect([last.changed, last.waiting], 'nothing rewritten or still being written').toEqual([0, 0])
   await page.getByRole('button', { name: 'Show them' }).click(); await expect(total(page)).toHaveText('2')
   await page.goto('/#/settings/libraries')
   await page.getByRole('button', { name: 'Remove them' }).click(); await expect(page.getByRole('button', { name: 'Remove 2', exact: true })).toBeVisible()

@@ -121,6 +121,8 @@ main{flex:1;padding:8px 24px 120px}.head{display:flex;align-items:center;gap:14p
 
 /* Phones: one thumb */
 @media(max-width:760px){
+  /* What is scrolled to, by a tap or the keyboard, stops clear of the dock, and of the player that stays on top of a scene. */
+  html{scroll-padding:0 0 calc(84px + env(safe-area-inset-bottom))}html[data-page=scene]{scroll-padding-top:calc(56.25vw + env(safe-area-inset-top))}
   [data-page=scene] #bar{display:none}[data-page=scene] main{padding-top:0}.scene{margin:0}.stage{position:sticky;top:0;z-index:15;margin:0 -12px;background:#000;padding-top:env(safe-area-inset-top)}.player{border-radius:0;max-height:62vh}.pback{display:grid}.btns input{display:none}.ctl{padding:0 10px 2px}.scene h1{font-size:30px}.facts2{padding-top:14px}.mk{flex-basis:148px}.row.wide .card{flex-basis:74vw}.tg{grid-template-columns:1fr;gap:2px;padding:4px 0}.tg .ft{min-height:34px}.row{margin-right:-12px;padding-right:12px}
   #bar{top:8px;margin:8px 10px 0;height:54px;gap:6px;padding:0 7px 0 14px}.pages,#filter,#all{display:none}.logo{margin-right:4px}.search{flex:1;width:auto;margin:0}.search input{font-size:16px}
   main{padding:4px 12px 130px}.head{flex-wrap:wrap;margin:14px 2px;gap:8px}.head h1{font-size:34px}.head h1,.head h2{flex:1}.chips{order:3;flex:0 0 100%}.chips:empty{display:none}.head .sel span,.plays span{display:none}.plays{width:44px;padding:0;justify-content:center}.head select{font-size:14px!important}
