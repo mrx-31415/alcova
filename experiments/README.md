@@ -105,6 +105,7 @@ The tests of the extension itself are in [`extension/test/`](../extension/test).
 | [`13-supervised-worker`](13-supervised-worker/README.md) | Heavy plugin work in a process the server starts and watches: the JSON-lines protocol and every way a worker can fail. A Rust workspace of its own. |
 | [`14-moving-portraits`](14-moving-portraits/README.md) | A worker plugin that makes moving performer portraits: the skip rules, the checks on hair and stretch, cost on a CPU, and a run inside Alcova. Python, with its own environment. |
 | [`15-stash-send`](15-stash-send/README.md) | Sending changes made in Alcova back to a connected Stash: a dry run, a journal and read-back against a writable made-up Stash, and every way a send can fail. Python, standard library only. |
+| [`16-remote-worker`](16-remote-worker/README.md) | A plugin's heavy jobs on another computer: a worker that runs the plugin unchanged, leases that run out, and the fallback here. Python, standard library. |
 
 ## Version 1
 

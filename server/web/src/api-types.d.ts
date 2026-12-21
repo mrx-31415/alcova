@@ -904,6 +904,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{id}/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let a computer take this plugin's jobs. Its key is good for this plugin's jobs and nothing else */
+        post: operations["add_worker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/workers/{worker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop a computer from taking this plugin's jobs. A job it holds goes back to the queue */
+        delete: operations["remove_worker"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -1663,6 +1697,91 @@ export interface paths {
         patch: operations["edit"];
         trace?: never;
     };
+    "/api/v1/work/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take the next job of this worker's plugin. Nothing waiting: 204 */
+        post: operations["claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{lease}/clip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Hand over the clip it made. It is checked as a clip made here is, and the job ends either way */
+        put: operations["clip"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{lease}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End the job without a clip: nothing to make, or it failed */
+        post: operations["end"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{lease}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The photo of the job this lease is for, and nothing else */
+        get: operations["photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{lease}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how far the job is. This keeps the lease */
+        post: operations["progress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1841,6 +1960,7 @@ export interface components {
         Change: {
             /** @description Turning it on grants everything its manifest asks for, also for a new version that asks for more */
             on?: boolean | null;
+            place?: components["schemas"]["Place"] | null;
             selection?: components["schemas"]["Selection"] | null;
             /** @description Only keys its manifest has. Those left out stay as they are; `null` brings back its default */
             settings?: Record<string, never> | null;
@@ -2209,6 +2329,12 @@ export interface components {
         };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
+        Heard: {
+            /** @description Stop and drop the job: the plugin was turned off, or is to run here only */
+            cancel: boolean;
+            /** Format: int64 */
+            until: number;
+        };
         Hit: {
             /** @description The other name that matched */
             also?: string | null;
@@ -2755,6 +2881,10 @@ export interface components {
             /** @description Why looking up didn't work */
             trouble?: string | null;
         };
+        NewWorker: {
+            /** @example Graphics card box */
+            name: string;
+        };
         /** @description Forgets the key for a service, which is then no longer asked */
         Order: {
             /** @description Addresses of services with a key, the first asked first */
@@ -3117,6 +3247,11 @@ export interface components {
             moments_made: number;
             moments_total: number;
         };
+        /**
+         * @description Where a plugin's jobs run.
+         * @enum {string}
+         */
+        Place: "here" | "away" | "either";
         Playback: {
             /** Format: double */
             duration?: number | null;
@@ -3140,6 +3275,7 @@ export interface components {
             /** Format: int64 */
             media_bytes: number;
             name?: string | null;
+            place: components["schemas"]["Place"];
             /** @description What is wrong with its manifest, if anything. Such a plugin can't be turned on */
             problem?: string | null;
             selection: components["schemas"]["Selection"];
@@ -3153,6 +3289,8 @@ export interface components {
             /** Format: int64 */
             store_bytes: number;
             version?: string | null;
+            /** @description Computers that may take its jobs */
+            workers: components["schemas"]["Worker"][];
         };
         PluginTags: {
             plugin: string;
@@ -4057,6 +4195,64 @@ export interface components {
         Words: {
             /** @description Words to search for, or a link to a scene at a service */
             words: string;
+        };
+        WorkEnd: {
+            /** @description Why it couldn't make anything. Left out: there is nothing to make for this one, such as no face, and the photo stays */
+            error?: string | null;
+        };
+        /** @description A job for a worker: what it is about and how to make it. The photo is fetched separately. */
+        WorkJob: {
+            /** @description As a plugin here gets it, without the paths: the kind and the photo's hash */
+            input: Record<string, never>;
+            /** @description The token for this job. Every other request about it names it */
+            lease: string;
+            /**
+             * @description Where to fetch the photo
+             * @example /api/v1/work/Zk3…/photo
+             */
+            photo: string;
+            settings: Record<string, never>;
+            /**
+             * Format: int64
+             * @description Until when the lease holds, unless the worker says how far it is
+             */
+            until: number;
+        };
+        WorkProgress: {
+            /**
+             * Format: double
+             * @description From 0 to 1, never going back
+             */
+            done: number;
+            /** @description What it is doing, in a few words */
+            note?: string | null;
+        };
+        /** @description A computer that may take a plugin's jobs. */
+        Worker: {
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description The job it holds, if any
+             */
+            job?: number | null;
+            /** @example Graphics card box */
+            name: string;
+            /**
+             * Format: int64
+             * @description When it last asked for work or said how far it is
+             */
+            seen_at?: number | null;
+        };
+        /** @description A new worker's key, shown this once. */
+        WorkerKey: {
+            /** Format: int64 */
+            id: number;
+            /** @description Give it to the worker. It is shown only now */
+            key: string;
+            name: string;
         };
     };
     responses: never;
@@ -6116,6 +6312,70 @@ export interface operations {
             };
         };
     };
+    add_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewWorker"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerKey"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                worker: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     runs: {
         parameters: {
             query?: {
@@ -7871,6 +8131,213 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TagsChanged"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    claim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkJob"];
+                };
+            };
+            /** @description Nothing to do now */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    clip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lease: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "video/*": number[];
+            };
+        };
+        responses: {
+            /** @description Kept */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The lease is gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too large: the job failed */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused: the job failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    end: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lease: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkEnd"];
+            };
+        };
+        responses: {
+            /** @description Ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The lease is gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lease: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description The lease is gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lease: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkProgress"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Heard"];
+                };
+            };
+            /** @description The lease is gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

@@ -316,6 +316,8 @@ impl Client<'_> {
         Answer { status: x.status(), cookie, body: to_bytes(x.into_body(), 1 << 24).await.unwrap_or_default().to_vec() }
     }
     pub async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> Answer { self.raw(method, &format!("/api/v1{path}"), body, &[]).await }
+    /// As a worker on another computer, with its key.
+    pub async fn as_worker(&self, key: &str, method: &str, path: &str, body: Option<Vec<u8>>) -> Answer { self.send(method, &format!("/api/v1{path}"), body, &[("authorization", &format!("Worker {key}"))]).await }
     pub(crate) async fn signed_in<'a>(app: &'a Arc<App>, name: &str) -> Client<'a> {
         let mut c = Client::new(app);
         let r = c.ask("POST", "/sessions", Some(json!({"name": name, "password": "password 1"}))).await;
@@ -349,6 +351,9 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
+    ("post", "/plugins/{id}/workers", "/plugins/none/workers", r#"{"name":"b"}"#), ("delete", "/plugins/{id}/workers/{worker}", "/plugins/none/workers/1", ""),
+    ("post", "/work/claim", "", ""), ("get", "/work/{lease}/photo", "/work/none/photo", ""), ("post", "/work/{lease}/progress", "/work/none/progress", r#"{"done":0.5}"#),
+    ("put", "/work/{lease}/clip", "/work/none/clip", ""), ("post", "/work/{lease}/end", "/work/none/end", "{}"),
 ];
 fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
     let fill = |s: &str| s.replace('S', &scene.to_string()).replace('P', PIC[(scene % 5 == 0) as usize]).replace('X', if scene % 5 == 0 { "11" } else { "1" }).replace('M', &(scene * 10).to_string());

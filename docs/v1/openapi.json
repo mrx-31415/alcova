@@ -2650,6 +2650,99 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/workers": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Let a computer take this plugin's jobs. Its key is good for this plugin's jobs and nothing else",
+        "operationId": "add_worker",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWorker"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerKey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/workers/{worker}": {
+      "delete": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Stop a computer from taking this plugin's jobs. A job it holds goes back to the queue",
+        "operationId": "remove_worker",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "worker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -4899,6 +4992,270 @@
           }
         }
       }
+    },
+    "/api/v1/work/claim": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Take the next job of this worker's plugin. Nothing waiting: 204",
+        "operationId": "claim",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkJob"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Nothing to do now"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/{lease}/clip": {
+      "put": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Hand over the clip it made. It is checked as a clip made here is, and the job ends either way",
+        "operationId": "clip",
+        "parameters": [
+          {
+            "name": "lease",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "video/*": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept"
+          },
+          "410": {
+            "description": "The lease is gone"
+          },
+          "413": {
+            "description": "Too large: the job failed"
+          },
+          "422": {
+            "description": "Refused: the job failed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/{lease}/end": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "End the job without a clip: nothing to make, or it failed",
+        "operationId": "end",
+        "parameters": [
+          {
+            "name": "lease",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEnd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "410": {
+            "description": "The lease is gone"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/{lease}/photo": {
+      "get": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "The photo of the job this lease is for, and nothing else",
+        "operationId": "photo",
+        "parameters": [
+          {
+            "name": "lease",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The lease is gone"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/{lease}/progress": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Say how far the job is. This keeps the lease",
+        "operationId": "progress",
+        "parameters": [
+          {
+            "name": "lease",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkProgress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Heard"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The lease is gone"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -5350,6 +5707,16 @@
               "null"
             ],
             "description": "Turning it on grants everything its manifest asks for, also for a new version that asks for more"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Place"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "selection": {
             "oneOf": [
@@ -6319,6 +6686,23 @@
           "INTERSEX",
           "NON_BINARY"
         ]
+      },
+      "Heard": {
+        "type": "object",
+        "required": [
+          "cancel",
+          "until"
+        ],
+        "properties": {
+          "cancel": {
+            "type": "boolean",
+            "description": "Stop and drop the job: the plugin was turned off, or is to run here only"
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "Hit": {
         "type": "object",
@@ -7800,6 +8184,19 @@
           }
         }
       },
+      "NewWorker": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Graphics card box"
+          }
+        },
+        "additionalProperties": false
+      },
       "Order": {
         "type": "object",
         "description": "Forgets the key for a service, which is then no longer asked",
@@ -9089,6 +9486,15 @@
           }
         }
       },
+      "Place": {
+        "type": "string",
+        "description": "Where a plugin's jobs run.",
+        "enum": [
+          "here",
+          "away",
+          "either"
+        ]
+      },
       "Playback": {
         "type": "object",
         "required": [
@@ -9127,7 +9533,9 @@
           "selection",
           "media",
           "media_bytes",
-          "store_bytes"
+          "store_bytes",
+          "place",
+          "workers"
         ],
         "properties": {
           "asks": {
@@ -9176,6 +9584,9 @@
               "null"
             ]
           },
+          "place": {
+            "$ref": "#/components/schemas/Place"
+          },
           "problem": {
             "type": [
               "string",
@@ -9205,6 +9616,13 @@
               "string",
               "null"
             ]
+          },
+          "workers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Worker"
+            },
+            "description": "Computers that may take its jobs"
           }
         }
       },
@@ -11565,6 +11983,135 @@
         "example": {
           "words": "golden morning"
         }
+      },
+      "WorkEnd": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it couldn't make anything. Left out: there is nothing to make for this one, such as no face, and the photo stays"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkJob": {
+        "type": "object",
+        "description": "A job for a worker: what it is about and how to make it. The photo is fetched separately.",
+        "required": [
+          "lease",
+          "until",
+          "input",
+          "settings",
+          "photo"
+        ],
+        "properties": {
+          "input": {
+            "type": "object",
+            "description": "As a plugin here gets it, without the paths: the kind and the photo's hash"
+          },
+          "lease": {
+            "type": "string",
+            "description": "The token for this job. Every other request about it names it"
+          },
+          "photo": {
+            "type": "string",
+            "description": "Where to fetch the photo",
+            "example": "/api/v1/work/Zk3…/photo"
+          },
+          "settings": {
+            "type": "object"
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Until when the lease holds, unless the worker says how far it is"
+          }
+        }
+      },
+      "WorkProgress": {
+        "type": "object",
+        "required": [
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "type": "number",
+            "format": "double",
+            "description": "From 0 to 1, never going back"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is doing, in a few words"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Worker": {
+        "type": "object",
+        "description": "A computer that may take a plugin's jobs.",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "job": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The job it holds, if any"
+          },
+          "name": {
+            "type": "string",
+            "example": "Graphics card box"
+          },
+          "seen_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last asked for work or said how far it is"
+          }
+        }
+      },
+      "WorkerKey": {
+        "type": "object",
+        "description": "A new worker's key, shown this once.",
+        "required": [
+          "id",
+          "name",
+          "key"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "key": {
+            "type": "string",
+            "description": "Give it to the worker. It is shown only now"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -11578,6 +12125,12 @@
         "in": "cookie",
         "name": "alcova_session",
         "description": "Signing in gives your browser this by itself: leave it empty here"
+      },
+      "worker": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "A worker's key, as `Worker <key>`: only for the work of the plugin it was made for"
       }
     }
   },

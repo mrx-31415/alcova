@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Schemas } from './lib/api'
-  import { bytes, num } from './lib/format'
+  import { ago, bytes, num } from './lib/format'
   import { body, people, SORTS } from './lib/people.svelte'
   import { app } from './lib/state.svelte'
   /** Plugins the administrator put in the server's plugins folder: what each may do, what it made, and which performers it makes it for. */
@@ -24,6 +24,8 @@
     const q = p.selection.query as Record<string, unknown>, set = Object.entries(q).filter(([k, v]) => !['sort', 'desc', 'q'].includes(k) && v != null && v !== false && !(Array.isArray(v) && !v.length))
     return `${q.q ? `Named like “${q.q}”, ` : ''}${set.length ? `${set.length} ${set.length === 1 ? 'filter' : 'filters'}, ` : 'Everyone with a photo, '}by ${sortName(q.sort as string).toLowerCase()}${q.desc ? ', reversed' : ''}`
   }
+  const PLACES: Record<Schemas['Place'], [string, string]> = { here: ['Here', 'On this server'], away: ['Elsewhere', 'Only on the computers below. Jobs wait while none is on'], either: ['Either', 'On the computers below while one is on, here otherwise'] }
+  let worker = $state(''), made = $state<(Schemas['WorkerKey'] & { plugin: string }) | null>(null)
   const settings = (p: Plugin) => Object.entries(p.settings as Record<string, unknown>)
 </script>
 <h2>Plugins</h2>
@@ -43,6 +45,14 @@
           {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{k.replaceAll('_', ' ')}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={k} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={k} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}
+          <div class="lines"><div class="place1"><span><b>Where it runs</b><small>{PLACES[p.place][1]}</small></span>
+            <div class="seg" role="group" aria-label="Where it runs">{#each Object.entries(PLACES) as [k, [label]] (k)}<button aria-pressed={p.place === k} disabled={busy} onclick={() => put(p.id, { place: k as Schemas['Place'] })}>{label}</button>{/each}</div></div>
+            {#if p.place !== 'here' || p.workers.length}
+              {#each p.workers as w (w.id)}<div><span><b>{w.name}</b><small>{w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="do" disabled={busy} onclick={() => save(async () => { await api.delete(`/plugins/${p.id}/workers/${w.id}`); await read() }, `${w.name} can't take jobs any more`)}>Remove</button></div>{/each}
+              <form class="mkkey" onsubmit={e => { e.preventDefault(); save(async () => { made = { plugin: p.id, ...(await api.post<Schemas['WorkerKey']>(`/plugins/${p.id}/workers`, { name: worker })) }; worker = ''; await read() }) }}><input aria-label="Name of the computer" placeholder="Which computer?" bind:value={worker} required maxlength="60" /><button class="do">Add a computer</button></form>
+              {#if made?.plugin === p.id}<p class="mock" role="status">The key for {made.name}, shown only now: <code class="key1">{made.key}</code></p>{/if}
+            {/if}
+          </div>
         {/if}
         <div class="buttons">
           {#if p.media}<button class="do" disabled={busy} onclick={() => save(async () => { await api.delete(`/plugins/${p.id}/media`); await read() }, 'Deleted. It makes them again while it is on.')}>Free {bytes(p.media_bytes)}</button>{/if}
