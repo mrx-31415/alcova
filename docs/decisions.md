@@ -99,6 +99,8 @@ Three directions were tried with a real library; this is what was chosen from th
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Photos are plain rounded rectangles.** Arches were a nice idea and looked worse. The arch stays in the logo.
+- **The logo is the arch drawn as an A**, with a crossbar across its opening and a soft sheen at the top. It takes the
+  accent of the theme, so it changes with it. Chosen over portals, bands and monograms because it reads at 16 px.
 - Filters stay open at the side on wide screens and are a sheet on phones, which have a bar at the bottom.
 - **Two kinds of search.** The one at the top of a page searches that page. "Search everything", at the bottom on
   phones and Ctrl K on a computer, covers scenes, performers, tags and studios. Names rank above aliases.
