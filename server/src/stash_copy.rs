@@ -162,10 +162,16 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let (run, counts) = merged?;
     work::step(a, job, "adding the copy", Some(took.elapsed().as_secs_f64()), Some(&format!("{} new scenes, {} here already", counts.scenes.new, counts.scenes.existing)));
     let left_out = left_out(&report, &counts);
-    let fresh = counts.scenes.new > 0;
-    show(a, |n| { n.run = Some(run); n.counts = Some(counts); n.left_out = left_out; });
+    show(a, |n| { n.run = Some(run); n.counts = Some(counts); n.left_out = left_out; n.phase = Some("finishing".into()); });
+    let took = std::time::Instant::now();
     a.names_changed()?;
-    if fresh { work::make_missing(a)?; }
+    // Only the new scenes can lack pictures: looking through the whole library for them takes long in a large one.
+    let made = a.db.write(|c| {
+        let new: Vec<i64> = c.prepare("SELECT item FROM stash_links WHERE run_id=?1 AND kind='scene' AND made ORDER BY item DESC")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for i in &new { work::add(c, &work::pictures(*i, 10))?; }
+        Ok(new.len())
+    })?;
+    work::step(a, job, "finishing", Some(took.elapsed().as_secs_f64()), Some(&format!("pictures to make for {made} scenes")));
     a.work.changed();
     Ok(())
 }
