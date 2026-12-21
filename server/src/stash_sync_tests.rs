@@ -46,6 +46,10 @@ async fn a_sync_brings_what_changed_in_stash_asks_about_what_changed_on_both_sid
     let state = one.ask("GET", "/stash", None).await.json();
     assert_eq!((&state["sync"]["on"], &state["sync"]["every_minutes"]), (&json!(true), &json!(60)), "syncing starts by itself after the copy: {state}");
     assert!(state["sync"]["next_at"].as_i64().unwrap() > db::now() + 3000, "the next one in an hour: {state}");
+    // A server that starts again plans the next one soon, and still only one.
+    crate::stash_sync::resume(&a).unwrap();
+    assert_eq!(value(&a, "SELECT count(*) FROM jobs WHERE kind='stash' AND state='waiting'"), 1);
+    assert!(value(&a, "SELECT run_after FROM jobs WHERE kind='stash' AND state='waiting'").as_i64().unwrap() <= db::now() + 60);
 
     // Nothing changed since the copy: nothing is written.
     let before = dump(&a.data.join("alcova.db"));
@@ -163,6 +167,48 @@ async fn an_unreachable_stash_or_a_sync_stopped_halfway_leaves_everything_as_it_
     assert_eq!(value(&a, "SELECT name FROM tags WHERE id=(SELECT item FROM stash_links WHERE kind='tag' AND stash_id='1')"), "Kept");
     assert_eq!(value(&a, "SELECT details FROM studios WHERE id=(SELECT item FROM stash_links WHERE kind='studio' AND stash_id='2')"), "New details");
     assert_eq!(sync(&a, &one).await["last"]["run"], Value::Null, "and only once");
+
+    // Gone from Stash, then back: the mark comes and goes, and undoing the return marks it gone again.
+    let related = ["performers_scenes", "performers_tags", "performer_aliases", "performer_urls", "performer_stash_ids", "performer_custom_fields"];
+    let mut keep = String::from("CREATE TABLE k_performers AS SELECT * FROM performers WHERE id=1; DELETE FROM performers WHERE id=1;");
+    for t in related { keep += &format!("CREATE TABLE k_{t} AS SELECT * FROM {t} WHERE performer_id=1; DELETE FROM {t} WHERE performer_id=1;"); }
+    stash(&o, &keep);
+    assert_eq!(sync(&a, &one).await["gone"], 1);
+    let mut back = String::from("INSERT INTO performers SELECT * FROM k_performers; DROP TABLE k_performers;");
+    for t in related { back += &format!("INSERT INTO {t} SELECT * FROM k_{t}; DROP TABLE k_{t};"); }
+    stash(&o, &back);
+    let s = sync(&a, &one).await;
+    assert_eq!((&s["gone"], &s["last"]["synced"]["back"]), (&json!(0), &json!(1)), "{s}");
+    assert_eq!(one.ask("POST", &format!("/runs/{}/undo", s["last"]["run"]), Some(json!({}))).await.status, 200);
+    assert_eq!(one.ask("GET", "/stash", None).await.json()["sync"]["gone"], 1);
+    assert_eq!(sync(&a, &one).await["gone"], 0);
+
+    // A moment changed on both sides waits for a choice, which goes away when Stash changes it back.
+    let moment = value(&a, "SELECT item FROM stash_links WHERE kind='moment' AND stash_id='1'");
+    a.db.write(|c| Ok(c.execute("UPDATE markers SET title='Here' WHERE id=?1", [moment.as_i64()])?)).unwrap();
+    stash(&o, "UPDATE scene_markers SET title='There' WHERE id=1");
+    assert_eq!(sync(&a, &one).await["choices"], 1);
+    let choices = one.ask("GET", "/stash/choices", None).await.json();
+    assert_eq!((&choices[0]["kind"], &choices[0]["field"], &choices[0]["ours"], &choices[0]["theirs"]), (&json!("moment"), &json!("title"), &json!("Here"), &json!("There")), "{choices}");
+    assert!(choices[0]["name"].as_str().unwrap().starts_with("Here"), "{choices}");
+    stash(&o, "UPDATE scene_markers SET title='' WHERE id=1");
+    assert_eq!(sync(&a, &one).await["choices"], 0);
+    assert_eq!(value(&a, &format!("SELECT title FROM markers WHERE id={moment}")), "Here");
+
+    // A folder Stash has since the copy goes in the library made for Stash's folders.
+    stash(&o, "INSERT INTO folders(id,path,parent_folder_id) VALUES(9,'/data3',NULL);
+        INSERT INTO files VALUES(9,'nine.mp4',NULL,9,9,'2025-01-02T03:04:05Z','2025-01-02T03:04:05Z','x'); INSERT INTO video_files VALUES(9,60.0,'h264','mp4','aac',1920,1080,25.0,1,0,NULL);
+        INSERT INTO scenes(id,title,organized,created_at,updated_at) VALUES(9,'Nine',0,'2025-01-01T00:00:00Z','2025-01-01T00:00:00Z'); INSERT INTO scenes_files VALUES(9,9,1);");
+    let s = sync(&a, &one).await;
+    assert_eq!(s["last"]["brought"]["scenes"]["new"], 1, "{s}");
+    assert_eq!(value(&a, "SELECT l.name FROM roots r JOIN libraries l ON l.id=r.library_id WHERE r.path='/data3'"), "From Stash");
+
+    // A scene deleted here isn't brought back by the next sync.
+    let nine = value(&a, "SELECT item FROM stash_links WHERE kind='scene' AND stash_id='9'");
+    a.db.write(|c| Ok(c.execute("DELETE FROM scenes WHERE id=?1", [nine.as_i64()])?)).unwrap();
+    stash(&o, "UPDATE scenes SET details='Changed' WHERE id=9");
+    assert_eq!(sync(&a, &one).await["last"]["run"], Value::Null);
+    assert_eq!(value(&a, &format!("SELECT count(*) FROM scenes WHERE id={nine}")), 0);
     let kept: Vec<String> = std::fs::read_dir(a.data.join("stash-sync")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert!(kept.is_empty(), "a sync keeps nothing it read: {kept:?}");
 }
