@@ -27,6 +27,12 @@ struct RawVideo { _p: [u8; 0] }
 struct RawClip { _p: [u8; 0] }
 #[repr(C)]
 struct RawAbout { duration: f64, fps: f64, bit_rate: i64, width: c_int, height: c_int, container: [c_char; 64], video: [c_char; 32], audio: [c_char; 32] }
+#[repr(C)]
+struct RawClipAbout {
+    container: [c_char; 16], codec: [c_char; 16],
+    streams: c_int, profile: c_int, level: c_int, depth: c_int, is420: c_int, width: c_int, height: c_int, frames: c_int, written: c_int,
+    duration: f64, fps: f64, avcc: [u8; 3],
+}
 unsafe extern "C" {
     fn video_open(path: *const c_char, out: *mut *mut RawVideo, w: *mut c_int, h: *mut c_int, rotated: *mut c_int) -> c_int;
     fn video_turn(v: *mut RawVideo, w: *mut c_int, h: *mut c_int) -> c_int;
@@ -40,6 +46,7 @@ unsafe extern "C" {
     fn video_scale(v: *mut RawVideo, yuv: c_int, w: c_int, h: c_int, out: *mut u8) -> c_int;
     fn video_error(code: c_int, buf: *mut c_char, n: usize);
     fn video_about(path: *const c_char, out: *mut RawAbout) -> c_int;
+    fn clip_check(path: *const c_char, out: *const c_char, most_frames: c_int, about: *mut RawClipAbout) -> c_int;
     fn clip_open(path: *const c_char, w: c_int, h: c_int, fps: f64, colorspace: c_int, out: *mut *mut RawClip) -> c_int;
     fn clip_put(c: *mut RawClip, yuv: *const u8) -> c_int;
     fn clip_finish(c: *mut RawClip) -> c_int;
@@ -138,7 +145,7 @@ fn write_preview(parts: mpsc::Receiver<(usize, Part)>, count: usize, dest: &Path
 // The helper ----------------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug)]
-pub enum Question { About { path: PathBuf }, Pictures(Wanted) }
+pub enum Question { About { path: PathBuf }, Pictures(Wanted), /** A clip a plugin made: what is in it, and a clean copy at `out` */ Clip { path: PathBuf, out: PathBuf, most_frames: usize } }
 /// Where to put what. Anything left out isn't made.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Wanted { pub path: PathBuf, pub duration: f64, pub threads: usize, pub phash: bool, pub sprites: Option<PathBuf>, pub preview: Option<PathBuf>, pub cover: Option<PathBuf>, #[serde(default)] pub moments: Vec<MomentWanted> }
@@ -160,6 +167,7 @@ pub fn helper() -> Result<()> {
     match serde_json::from_str(&line)? {
         Question::About { path } => say(serde_json::to_string(&about(&path)?)?),
         Question::Pictures(w) => pictures(&w, &|m| say(serde_json::to_string(&m)?)),
+        Question::Clip { path, out, most_frames } => say(serde_json::to_string(&clip(&path, &out, most_frames)?)?),
     }
 }
 
@@ -192,6 +200,27 @@ fn command() -> Result<Command> { let mut c = Command::new(std::env::current_exe
 /// Tests run inside a program of their own, where one of the tests plays the helper.
 #[cfg(test)]
 fn command() -> Result<Command> { let mut c = Command::new(std::env::current_exe()?); c.args(["tests::the_helper", "--exact", "--ignored", "--nocapture", "-q"]); Ok(c) }
+
+/// What is in a clip a plugin made. Whether that is allowed is for the plugin's rules to say.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
+pub struct ClipFacts {
+    /// `mp4`, `webm`, or empty for anything else
+    pub container: String, pub codec: String, pub streams: i64, pub profile: i64, pub level: i64, pub depth: i64, pub is420: bool,
+    pub width: i64, pub height: i64, pub frames: i64, pub duration: f64, pub fps: f64, pub avcc: [u8; 3],
+    /// Whether the copy without metadata was written
+    pub written: bool,
+}
+/// Decodes every frame, so a clip that would fail to play fails here instead.
+fn clip(path: &Path, out: &Path, most_frames: usize) -> Result<ClipFacts> {
+    let (p, o) = (system::c_path(path)?, system::c_path(out)?);
+    let mut a: RawClipAbout = unsafe { std::mem::zeroed() };
+    check(unsafe { clip_check(p.as_ptr(), o.as_ptr(), most_frames.min(c_int::MAX as usize) as c_int, &mut a) })?;
+    Ok(ClipFacts {
+        container: text(&a.container).unwrap_or_default(), codec: text(&a.codec).unwrap_or_default(), streams: a.streams.into(), profile: a.profile.into(),
+        level: a.level.into(), depth: a.depth.into(), is420: a.is420 != 0, width: a.width.into(), height: a.height.into(), frames: a.frames.into(),
+        duration: a.duration, fps: a.fps, avcc: a.avcc, written: a.written != 0,
+    })
+}
 
 fn about(path: &Path) -> Result<About> {
     let p = system::c_path(path)?;

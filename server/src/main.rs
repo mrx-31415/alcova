@@ -20,6 +20,7 @@ mod news;
 mod phash;
 mod pictures;
 mod play;
+mod plugins;
 mod problem;
 mod scan;
 mod scenes;
@@ -30,11 +31,14 @@ mod system;
 mod studios;
 mod tags;
 mod work;
+mod worker;
 
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
 mod lookup_tests;
+#[cfg(test)]
+mod plugin_tests;
 #[cfg(test)]
 mod tests;
 

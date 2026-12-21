@@ -25,6 +25,7 @@ pub struct PersonCard {
     pub id: i64, pub name: String, /** For `/pictures/{hash}` */ pub picture: Option<String>, pub gender: Option<String>,
     /** Now, or when they died */ pub age: Option<i64>, pub died: bool, /** Scenes with them that you can see */ pub scenes: u64,
     /** The other name the words fit, when it wasn't the name */ pub also: Option<String>, pub my: MyPerson,
+    /** A moving portrait to play where the photo is, made by a plugin */ pub clip: Option<crate::plugins::Clip>,
 }
 #[derive(Serialize, ToSchema, Default)]
 pub struct MyPerson { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool }
@@ -69,7 +70,7 @@ fn age_of(r: &Row) -> Option<i64> { age(r.born.as_deref(), r.died.as_deref()) }
 fn age(born: Option<&str>, died: Option<&str>) -> Option<i64> { born.and_then(|b| index::age(b, died.unwrap_or(&today()))).map(|a| a as i64) }
 
 /// From and to, both included. Either can be left out.
-#[derive(Deserialize, ToSchema, Default, Clone, Copy, Debug)]
+#[derive(Serialize, Deserialize, ToSchema, Default, Clone, Copy, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Between { #[serde(default)] pub from: Option<f64>, #[serde(default)] pub to: Option<f64> }
 impl Between {
@@ -77,7 +78,7 @@ impl Between {
     fn fits(r: &Option<Self>, v: Option<f64>) -> bool { r.is_none_or(|r| (r.from.is_none() && r.to.is_none()) || v.is_some_and(|v| r.from.is_none_or(|f| v >= f) && r.to.is_none_or(|t| v <= t))) }
 }
 /// What performers to list, and in what order. Everything left out lets everyone through.
-#[derive(Deserialize, ToSchema, Default, Debug)]
+#[derive(Serialize, Deserialize, ToSchema, Default, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"sort": "name", "age": {"from": 25, "to": 35}, "hair": ["Red"], "breast_type": ["Natural"]}))]
 pub struct PeopleQuery {
@@ -146,7 +147,7 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
                 && one_of(&q.hair, r.hair.as_deref()) && one_of(&q.eyes, r.eyes.as_deref()) && one_of(&q.ethnicity, r.ethnicity.as_deref()) && one_of(&q.country, r.country.as_deref())
                 && tagged.as_ref().is_none_or(|t| t.contains(&id)) && yes(q.tattoos, r.tattoos) && yes(q.piercings, r.piercings) && yes(q.alive, r.died.is_none())
                 && q.linked.is_none_or(|l| l == linked.contains(&id)) && yes(q.photo, r.photo);
-            fits.then(|| (PersonCard { id, name, picture, gender: r.gender.clone(), age, died: r.died.is_some(), scenes, also, my }, r.height))
+            fits.then(|| (PersonCard { id, name, picture, gender: r.gender.clone(), age, died: r.died.is_some(), scenes, also, my, clip: None }, r.height))
         }).collect();
         let sort = q.sort.as_deref().unwrap_or("scenes");
         let added = |p: &PersonCard| rows.get(&p.id).map_or(0, |r| r.added);
@@ -165,7 +166,12 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
             (if desc { o.reverse() } else { o }).then_with(|| x.name.to_lowercase().cmp(&y.name.to_lowercase()))
         });
         let total = all.len();
-        let items = all.into_iter().skip(q.offset).take(q.limit.unwrap_or(60).min(most)).map(|x| x.0).collect();
+        let mut items: Vec<PersonCard> = all.into_iter().skip(q.offset).take(q.limit.unwrap_or(60).min(most)).map(|x| x.0).collect();
+        // Only for a page: `every` wants the ids alone.
+        if most != usize::MAX {
+            let mut clips = crate::plugins::clips(c, &items.iter().map(|p| p.id).collect::<Vec<_>>())?;
+            for p in &mut items { p.clip = clips.remove(&p.id); }
+        }
         Ok(People { items, total })
     })
 }
@@ -212,6 +218,7 @@ pub struct Performer {
     /** Scenes with them that you can see */ pub scenes: u64, pub my: MyPerson,
     /** Whether to show the icons of linked sites, from `/link-icon` */ pub link_icons: bool,
     /** Whether any database has a key, to find their details */ pub can_look_up: bool,
+    /** A moving portrait to play where the photo is, made by a plugin */ pub clip: Option<crate::plugins::Clip>,
 }
 /// Everything about one performer
 #[utoipa::path(get, path = "/performers/{id}", tag = "Performers", params(("id" = i64, Path)), responses((status = 200, body = Performer)))]
@@ -232,7 +239,7 @@ fn load(a: &App, who: &Who, id: i64) -> Result<Option<Performer>> {
                     id, name: r.get(0)?, disambiguation: t(1)?, aliases: vec![], picture: t(2)?, gender: t(3)?, age: age(birthdate.as_deref(), death_date.as_deref()), birthdate, death_date, career_start: t(6)?, career_end: t(7)?,
                     country: t(8)?, ethnicity: t(9)?, eye_color: t(10)?, hair_color: t(11)?, height_cm, weight_kg: n(13)?, measurements: t(14)?,
                     body: body::body(r.get::<_, Option<String>>(3)?.as_deref(), height_cm, bust, cup.as_deref().and_then(body::cup), waist, hips), bust, cup, waist, hips,
-                    breast_type: t(19)?, tattoos: t(20)?, piercings: t(21)?, details: t(22)?, links: vec![], tags: vec![], services: vec![], scenes, my: MyPerson::default(), link_icons: false, can_look_up: false,
+                    breast_type: t(19)?, tattoos: t(20)?, piercings: t(21)?, details: t(22)?, links: vec![], tags: vec![], services: vec![], scenes, my: MyPerson::default(), link_icons: false, can_look_up: false, clip: None,
                 })
             }).optional()?;
         let Some(mut p) = p else { return Ok(None) };
@@ -244,6 +251,7 @@ fn load(a: &App, who: &Who, id: i64) -> Result<Option<Performer>> {
         p.my = mine(c, who.viewer.person)?.remove(&id).unwrap_or_default();
         p.link_icons = a.work.settings().link_icons;
         p.can_look_up = services::all(a)?.iter().any(|s| s.has_key);
+        p.clip = crate::plugins::clips(c, &[id])?.remove(&id);
         Ok(Some(p))
     })
 }
@@ -456,6 +464,8 @@ async fn photo(State(a): S, who: Who, Path(id): Path<i64>, body: axum::body::Byt
         let kept = crate::pictures::Kept::new(&a, &body).map_err(|_| bad("picture", "This isn't a picture Alcova can read"))?;
         a.db.write(|c| kept.note(c))?;
         let run = save(&a, who.id, id, vec![("picture", kept.hash.clone().into())])?;
+        // Its old moving portrait is stale now: plugins make a new one.
+        if let Err(e) = crate::plugins::passes(&a) { tracing::warn!("plugins: {e:#}"); }
         Ok(Json(PerformerEdited { run, performer: found(load(&a, &who, id)?)? }))
     }).await
 }

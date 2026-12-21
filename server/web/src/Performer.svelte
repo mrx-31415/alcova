@@ -62,7 +62,7 @@
 {#if wrong}<div class="head"><a class="back" href="#/performers"><Icon name="back" />Performers</a></div><p class="wrong" role="alert">{wrong}</p>
 {:else if p}
   <div class="hero">
-    <Photo name={p.name} hash={p.picture} sizes="(max-width:760px) 94vw, 380px" />
+    <Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />
     <div class="id">
       <button class="back" onclick={() => (history.length > 1 ? history.back() : (location.hash = '#/performers'))}><Icon name="back" />Back</button>
       <h1>{p.name}</h1>

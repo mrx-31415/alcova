@@ -1,0 +1,500 @@
+//! Worker plugins the administrator put in `plugins/` beside the database, and the clips they make for performers
+//! (docs/v1/plugin-media.md). A plugin asks in its manifest for what it needs; turning it on grants that, and a new
+//! version that asks for more waits for the administrator. What a plugin returns is checked in the media helper,
+//! kept per item, and served under the item's own access rules.
+use crate::api::{S, blocking, found, send};
+use crate::auth::{Scope, Who};
+use crate::db::now;
+use crate::media::{self, ClipFacts, Question};
+use crate::performers::PeopleQuery;
+use crate::problem::{Problem, R};
+use crate::worker::{self, Status, Worker};
+use crate::{App, work};
+use anyhow::{Context, Result, anyhow, bail};
+use axum::Json;
+use axum::extract::{Path, Request, State};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+/// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
+pub const CONTRACT: u32 = 1;
+const READS: [&str; 1] = ["performer.photo"];
+pub const PORTRAIT: &str = "portrait-clip";
+const ADDS: [&str; 1] = [PORTRAIT];
+
+/// The limits of a portrait clip: a starting point, to be set from X11's measurements.
+pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
+pub const RULES: ClipRules = ClipRules { most_bytes: 400 << 10, sides: (256, 512), seconds: (2.0, 6.0), fps: (10.0, 30.0), shape: 0.02 };
+
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(list)).routes(routes!(change, remove)).routes(routes!(free)) }
+pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(clip)) }
+
+// Manifests and permissions -------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawManifest {
+    manifest: u32, id: String, name: String, version: String, protocol: u32, command: String,
+    adds: Vec<String>, reads: Vec<String>, #[serde(default)] store: Option<String>, #[serde(default)] sites: Vec<String>, #[serde(default)] gpu: bool,
+    #[serde(default)] settings: toml::Table,
+}
+
+/// What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics
+/// card need the operating system's confinement, which worker plugins don't have yet.
+#[derive(Serialize, Deserialize, ToSchema, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct Permissions {
+    /// What a job's input may hold, such as `performer.photo`
+    pub reads: Vec<String>,
+    /// What it may add, such as `portrait-clip`
+    pub adds: Vec<String>,
+    /// The most its own store may hold, in bytes, if it keeps one
+    pub store: Option<u64>,
+    /// The sites it may reach
+    pub sites: Vec<String>,
+    /// Whether it may use a graphics card
+    pub gpu: bool,
+}
+impl Permissions {
+    /// Whether everything `want` asks for is in here.
+    pub fn covers(&self, want: &Permissions) -> bool {
+        want.reads.iter().all(|r| self.reads.contains(r)) && want.adds.iter().all(|a| self.adds.contains(a)) && want.sites.iter().all(|s| self.sites.contains(s))
+            && (!want.gpu || self.gpu) && want.store.is_none_or(|w| self.store.is_some_and(|s| s >= w))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value> }
+
+fn size(s: &str) -> Option<u64> {
+    let (n, unit) = s.trim().split_once(' ')?;
+    let n: f64 = n.parse().ok()?;
+    let by = match unit.trim() { "KB" => 1e3, "MB" => 1e6, "GB" => 1e9, "TB" => 1e12, _ => return None };
+    (n >= 0.0).then(|| (n * by) as u64)
+}
+fn plain_name(s: &str) -> bool { !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\', ':']) }
+
+pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
+    let m: RawManifest = toml::from_str(text).map_err(|e| e.message().to_string())?;
+    if m.manifest != 1 { return Err(format!("Manifest format {} is unknown", m.manifest)) }
+    let id_ok = (1..=40).contains(&m.id.len()) && m.id.starts_with(|c: char| c.is_ascii_lowercase()) && m.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !id_ok { return Err("The id must be 1 to 40 lowercase letters, digits and dashes".into()) }
+    if m.name.trim().is_empty() || m.name.chars().count() > 60 { return Err("The name must be 1 to 60 characters".into()) }
+    if m.protocol != worker::PROTOCOL { return Err(format!("It speaks protocol {}, and Alcova speaks {}", m.protocol, worker::PROTOCOL)) }
+    if !plain_name(&m.command) { return Err("The command must be a file name in the plugin's folder".into()) }
+    if let Some(r) = m.reads.iter().find(|r| !READS.contains(&r.as_str())) { return Err(format!("It asks to read {r}, which Alcova doesn't offer")) }
+    if let Some(a) = m.adds.iter().find(|a| !ADDS.contains(&a.as_str())) { return Err(format!("It asks to add {a}, which Alcova doesn't offer")) }
+    if m.adds.is_empty() { return Err("It adds nothing".into()) }
+    let store = m.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
+    if let Some(s) = m.sites.iter().find(|s| s.is_empty() || s.contains(['/', ':', ' '])) { return Err(format!("The site {s} isn't a host name")) }
+    let settings = serde_json::to_value(&m.settings).map_err(|e| e.to_string())?.as_object().cloned().unwrap_or_default();
+    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings })
+}
+
+// What is installed -----------------------------------------------------------------------------
+
+pub fn folder(a: &App, id: &str) -> PathBuf { a.data.join("plugins").join(id) }
+
+/// What made media must match: the plugin, its version and settings, and the contract.
+fn base(m: &Manifest, settings: &Map<String, Value>) -> String {
+    use sha2::{Digest, Sha256};
+    let all = json!({"id": m.id, "version": m.version, "settings": settings, "contract": CONTRACT});
+    Sha256::digest(all.to_string().as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The settings a plugin runs with: its defaults, with what the administrator changed on top.
+fn settings_of(m: &Manifest, chosen: &Map<String, Value>) -> Map<String, Value> {
+    let mut s = m.settings.clone();
+    for (k, v) in chosen { if s.contains_key(k) { s.insert(k.clone(), v.clone()); } }
+    s
+}
+
+/// Brings the table in line with the folders: new plugins are listed off, gone ones forgotten, a new version waits
+/// if it asks for more than was granted.
+pub fn sync(a: &App) -> Result<Vec<(String, Result<Manifest, String>)>> {
+    let dir = a.data.join("plugins");
+    let mut found = vec![];
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let Ok(id) = e.file_name().into_string() else { continue };
+            let text = match std::fs::read_to_string(e.path().join("plugin.toml")) { Ok(t) => t, Err(_) => continue };
+            let m = parse_manifest(&text).and_then(|m| if m.id == id { Ok(m) } else { Err(format!("The folder is called {id}, and the manifest says {}", m.id)) });
+            found.push((id, m));
+        }
+    }
+    found.sort_by(|x, y| x.0.cmp(&y.0));
+    a.db.write(|c| {
+        let ids: Vec<String> = found.iter().map(|f| f.0.clone()).collect();
+        let known: Vec<String> = c.prepare("SELECT id FROM plugins")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for gone in known.iter().filter(|k| !ids.contains(k)) { c.execute("DELETE FROM plugins WHERE id=?1", [gone])?; }
+        for (id, m) in &found {
+            let Ok(m) = m else { continue };
+            let row: Option<(String, String, String)> = c.query_row("SELECT state,granted,settings FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+            let (state, granted, chosen) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into()));
+            let granted: Permissions = serde_json::from_str(&granted).unwrap_or_default();
+            let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
+            let state = match state.as_str() { "on" if !granted.covers(&m.permissions) => "waiting", s => s }.to_string();
+            c.execute("INSERT INTO plugins(id,state,version,base,changed_at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET state=?2,version=?3,base=?4",
+                params![id, state, m.version, base(m, &settings_of(m, &chosen)), now()])?;
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+fn manifest(a: &App, id: &str) -> Result<Option<Manifest>> {
+    Ok(sync(a)?.into_iter().find(|f| f.0 == id).and_then(|f| f.1.ok()))
+}
+
+// The administrator's page --------------------------------------------------------------------
+
+/// Which performers get clips and in which order they are made, chosen like on the Performers page.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Default, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Selection {
+    /// Which performers, and in which order. `my.` fields, such as favourites, mean the administrator who chose it
+    pub query: PeopleQuery,
+    /// At most this many, from the start of that order
+    pub limit: Option<usize>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Plugin {
+    pub id: String,
+    /// Off until it is turned on. `waiting` is a new version that asks for more than was granted
+    #[schema(example = "off")] pub state: String,
+    pub name: Option<String>, pub version: Option<String>,
+    /// What is wrong with its manifest, if anything. Such a plugin can't be turned on
+    pub problem: Option<String>,
+    /// What its manifest asks for
+    pub asks: Option<Permissions>,
+    /// What was granted when it was turned on
+    pub granted: Option<Permissions>,
+    /// Its defaults, with what was changed on top
+    #[schema(value_type = Object)] pub settings: Map<String, Value>,
+    pub selection: Selection,
+    /// What it made that is kept, and the space it takes
+    pub media: u64, pub media_bytes: u64, pub store_bytes: u64,
+}
+
+fn bytes_in(dir: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries.flatten().map(|e| match e.file_type() { Ok(t) if t.is_dir() => bytes_in(&e.path()), Ok(_) => e.metadata().map_or(0, |m| m.len()), _ => 0 }).sum()
+}
+
+fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
+    let row: Option<(String, String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,granted,settings,selection FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
+    let (state, granted, chosen, selection) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into(), "{}".into()));
+    let (media, media_bytes): (i64, i64) = a.db.read(|c| Ok(c.query_row("SELECT count(*),coalesce(sum(bytes),0) FROM plugin_media WHERE plugin=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?))?;
+    let (media, media_bytes) = (media as u64, media_bytes as u64);
+    let granted: Option<Permissions> = (state != "off").then(|| serde_json::from_str(&granted).ok()).flatten();
+    let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
+    Ok(Plugin {
+        id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
+        asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(),
+        selection: serde_json::from_str(&selection).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
+    })
+}
+
+/// The plugins in the `plugins` folder beside the database, and what each asks for
+#[utoipa::path(get, path = "/plugins", tag = "Plugins", responses((status = 200, body = Vec<Plugin>)))]
+async fn list(State(a): S, who: Who) -> R<Json<Vec<Plugin>>> {
+    who.must_administer()?;
+    blocking(move || Ok(Json(sync(&a)?.iter().map(|(id, m)| describe(&a, id, m)).collect::<Result<_>>()?))).await
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"on": true}))]
+pub struct Change {
+    /// Turning it on grants everything its manifest asks for, also for a new version that asks for more
+    #[serde(default)] pub on: Option<bool>,
+    /// Only keys its manifest has. Those left out stay as they are; `null` brings back its default
+    #[serde(default)] #[schema(value_type = Option<Object>)] pub settings: Option<Map<String, Value>>,
+    #[serde(default)] pub selection: Option<Selection>,
+}
+
+/// Turn a plugin on or off, or change its settings or which performers it makes clips for
+#[utoipa::path(put, path = "/plugins/{id}", tag = "Plugins", params(("id" = String, Path)), request_body = Change, responses((status = 200, body = Plugin)))]
+async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Change>) -> R<Json<Plugin>> {
+    who.must_administer()?;
+    blocking(move || {
+        let found = sync(&a)?;
+        let Some((_, m)) = found.iter().find(|f| f.0 == id) else { return Err(Problem::not_found().into()) };
+        let Ok(man) = m else { return Err(Problem::field("on", "Its manifest has a problem, so it can't be used").into()) };
+        if let Some(s) = &b.settings {
+            if let Some(k) = s.keys().find(|k| !man.settings.contains_key(*k)) { return Err(Problem::field("settings", &format!("It has no setting {k}")).into()) }
+        }
+        a.db.write(|c| {
+            if b.on == Some(true) {
+                // One provider per slot: two plugins making portraits would fight over the same place.
+                let other: Option<String> = c.query_row("SELECT id FROM plugins WHERE state='on' AND id<>?1", [&id], |r| r.get(0)).optional()?;
+                if let Some(o) = other.filter(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| man.permissions.adds.contains(k))))) {
+                    return Err(Problem::field("on", &format!("{o} makes these already. Turn it off first")).into());
+                }
+                c.execute("UPDATE plugins SET state='on',granted=?2,chosen_by=coalesce(chosen_by,?3),changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(&man.permissions)?, who.id, now()])?;
+            }
+            if b.on == Some(false) { c.execute("UPDATE plugins SET state='off',changed_at=?2 WHERE id=?1", params![id, now()])?; }
+            if let Some(s) = &b.settings {
+                let old: String = c.query_row("SELECT settings FROM plugins WHERE id=?1", [&id], |r| r.get(0))?;
+                let mut chosen: Map<String, Value> = serde_json::from_str(&old).unwrap_or_default();
+                for (k, v) in s { if v.is_null() { chosen.remove(k); } else { chosen.insert(k.clone(), v.clone()); } }
+                c.execute("UPDATE plugins SET settings=?2,changed_at=?3 WHERE id=?1", params![id, Value::Object(chosen).to_string(), now()])?;
+            }
+            if let Some(s) = &b.selection { c.execute("UPDATE plugins SET selection=?2,chosen_by=?3,changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(s)?, who.id, now()])?; }
+            Ok(())
+        })?;
+        if b.on == Some(false) { a.plugins.stop(&id); }
+        let found = sync(&a)?;
+        pass(&a, &id)?;
+        Ok(Json(describe(&a, &id, &found.into_iter().find(|f| f.0 == id).map(|f| f.1).unwrap_or(Err(String::new())))?))
+    }).await
+}
+
+/// Delete what a plugin made, to free its space. It makes them again while it is on
+#[utoipa::path(delete, path = "/plugins/{id}/media", tag = "Plugins", params(("id" = String, Path)), responses((status = 200, body = Plugin)))]
+async fn free(State(a): S, who: Who, Path(id): Path<String>) -> R<Json<Plugin>> {
+    who.must_administer()?;
+    blocking(move || {
+        let found = sync(&a)?;
+        let Some((_, m)) = found.iter().find(|f| f.0 == id) else { return Err(Problem::not_found().into()) };
+        a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media WHERE plugin=?1", [&id])?))?;
+        let _ = std::fs::remove_dir_all(folder(&a, &id).join("media"));
+        let p = describe(&a, &id, m)?;
+        pass(&a, &id)?;
+        Ok(Json(p))
+    }).await
+}
+
+/// Remove a plugin that is off: its folder, with its program, store and what it made
+#[utoipa::path(delete, path = "/plugins/{id}", tag = "Plugins", params(("id" = String, Path)), responses((status = 204, description = "Removed")))]
+async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::StatusCode> {
+    who.must_administer()?;
+    blocking(move || {
+        let found = sync(&a)?;
+        if !found.iter().any(|f| f.0 == id) { return Err(Problem::not_found().into()) }
+        let state: Option<String> = a.db.read(|c| Ok(c.query_row("SELECT state FROM plugins WHERE id=?1", [&id], |r| r.get(0)).optional()?))?;
+        if state.as_deref() == Some("on") { return Err(Problem::field("id", "Turn it off first").into()) }
+        a.plugins.stop(&id);
+        std::fs::remove_dir_all(folder(&a, &id)).context("removing the plugin's folder")?;
+        sync(&a)?;
+        Ok(axum::http::StatusCode::NO_CONTENT)
+    }).await
+}
+
+// Making ----------------------------------------------------------------------------------------
+
+/// The workers that are running, one per plugin.
+#[derive(Default)]
+pub struct Running(Mutex<HashMap<String, Arc<Mutex<Worker>>>>);
+impl Running {
+    fn get(&self, a: &App, m: &Manifest) -> Result<Arc<Mutex<Worker>>> {
+        let mut all = self.0.lock().unwrap();
+        if let Some(w) = all.get(&m.id) { return Ok(w.clone()) }
+        let dir = folder(a, &m.id);
+        std::fs::create_dir_all(dir.join("work"))?;
+        let (program, args) = command(&dir, &m.command)?;
+        let w = Arc::new(Mutex::new(Worker::new(&program, &args, &dir.join("work"), limits())));
+        all.insert(m.id.clone(), w.clone());
+        Ok(w)
+    }
+    pub fn stop(&self, id: &str) { if let Some(w) = self.0.lock().unwrap().remove(id) { w.lock().unwrap().stop("turned off"); } }
+}
+
+#[cfg(not(test))]
+fn limits() -> worker::Limits { worker::Limits::default() }
+#[cfg(test)]
+fn limits() -> worker::Limits {
+    worker::Limits { ready: Duration::from_secs(3), idle: Duration::from_millis(1500), grace: Duration::from_millis(300), deadline: Duration::from_secs(20), max_messages: 1000, starts: 100, ..Default::default() }
+}
+
+#[cfg(not(test))]
+fn command(dir: &std::path::Path, name: &str) -> Result<(PathBuf, Vec<String>)> {
+    let p = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    if !p.exists() { bail!("its program {} isn't there", p.display()) }
+    Ok((std::fs::canonicalize(p)?, vec![]))
+}
+/// Tests run inside a program of their own, where one of the tests plays the plugin.
+#[cfg(test)]
+fn command(_: &std::path::Path, _: &str) -> Result<(PathBuf, Vec<String>)> {
+    Ok((std::env::current_exe()?, ["plugin_tests::fake_portrait_plugin", "--exact", "--ignored", "--nocapture", "-q"].map(String::from).to_vec()))
+}
+
+/// Queues a job for each chosen performer whose clip isn't current. Asking again is the plugin's to answer quickly:
+/// it remembers in its store what it found, such as no face in a photo with this hash.
+pub fn pass(a: &App, id: &str) -> Result<usize> {
+    let row: Option<(String, String, Option<i64>, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,selection,chosen_by,base FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
+    let Some((state, selection, Some(chooser), base)) = row else { return Ok(0) };
+    if state != "on" { return Ok(0) }
+    let Some(who) = a.db.read(|c| crate::auth::person(c, chooser, Scope::Read, None))? else { return Ok(0) };
+    let s: Selection = serde_json::from_str(&selection).unwrap_or_default();
+    let mut chosen = crate::performers::every(a, &who, PeopleQuery { photo: Some(true), ..s.query })?;
+    if let Some(n) = s.limit { chosen.truncate(n); }
+    let n = chosen.len() as i64;
+    let mut queued = 0;
+    a.db.write(|c| {
+        let mut current = c.prepare_cached("SELECT 1 FROM plugin_media m JOIN performers p ON p.id=m.item_id AND p.picture=m.photo WHERE m.item_kind='performer' AND m.item_id=?1 AND m.plugin=?2 AND m.kind=?3 AND m.base=?4")?;
+        for (i, p) in chosen.iter().enumerate() {
+            if current.exists(params![p, id, PORTRAIT, base])? { continue }
+            // The order of the selection is the order of making.
+            work::add(c, &work::NewJob { kind: "plugin", item: *p, options: json!({"plugin": id, "kind": PORTRAIT}), priority: 10 + (n - i as i64) * 30 / n.max(1), delay_s: 0 })?;
+            queued += 1;
+        }
+        Ok(())
+    })?;
+    if queued > 0 { a.work.changed(); }
+    Ok(queued)
+}
+
+/// A pass for every plugin that is on: after a photo changed, and now and then.
+pub fn passes(a: &App) -> Result<()> {
+    sync(a)?;
+    let on: Vec<String> = a.db.read(|c| Ok(c.prepare("SELECT id FROM plugins WHERE state='on'")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    for id in on { pass(a, &id)?; }
+    Ok(())
+}
+
+/// What a browser needs to know before loading it, worked out from the file and not from the plugin.
+fn media_type(f: &ClipFacts) -> String {
+    let codecs = match f.codec.as_str() {
+        "h264" => format!("avc1.{:02x}{:02x}{:02x}", f.avcc[0], f.avcc[1], f.avcc[2]),
+        "hevc" => format!("hvc1.{}.4.L{}.B0", f.profile.max(0) + 1, f.level.max(0)),
+        "vp9" => format!("vp09.{:02}.{:02}.{:02}", f.profile.max(0), if f.level > 0 { f.level } else { 10 }, f.depth),
+        "av1" => format!("av01.{}.{:02}M.{:02}", f.profile.max(0), f.level.max(0), f.depth),
+        _ => String::new(),
+    };
+    format!("video/{}; codecs=\"{codecs}\"", f.container)
+}
+
+/// Whether a clip keeps to the rules, for a photo of this size.
+pub fn judge(f: &ClipFacts, photo: (i64, i64)) -> Result<(), String> {
+    let r = &RULES;
+    if !f.written || f.container.is_empty() { return Err("It isn't MP4 or WebM".into()) }
+    if f.streams != 1 { return Err("It has more than a video in it, such as sound".into()) }
+    let codec_ok = match f.container.as_str() { "mp4" => ["h264", "hevc", "vp9", "av1"].contains(&f.codec.as_str()), _ => ["vp9", "av1"].contains(&f.codec.as_str()) };
+    if !codec_ok { return Err(format!("{} in {} isn't one of the codecs a clip may use", f.codec, f.container)) }
+    if !f.is420 || !(8..=10).contains(&f.depth) { return Err("Its colours aren't 4:2:0 in 8 or 10 bits".into()) }
+    let (long, short) = (f.width.max(f.height), f.width.min(f.height));
+    if long < r.sides.0 || long > r.sides.1 || short < 2 || f.width % 2 + f.height % 2 > 0 { return Err(format!("{}×{} isn't even, or its longest side isn't {} to {}", f.width, f.height, r.sides.0, r.sides.1)) }
+    let shape = |w: i64, h: i64| w as f64 / h.max(1) as f64;
+    if photo.0 > 0 && photo.1 > 0 && (shape(f.width, f.height) / shape(photo.0, photo.1) - 1.0).abs() > r.shape { return Err("Its shape isn't the photo's".into()) }
+    if !(r.seconds.0..=r.seconds.1).contains(&f.duration) { return Err(format!("It is {:.1} seconds long, not {} to {}", f.duration, r.seconds.0, r.seconds.1)) }
+    if !(r.fps.0 - 0.01..=r.fps.1 + 0.01).contains(&f.fps) { return Err(format!("It has {:.1} frames a second, not {} to {}", f.fps, r.fps.0, r.fps.1)) }
+    if (f.frames as f64) < f.duration * f.fps * 0.9 { return Err("Some of its frames couldn't be read".into()) }
+    Ok(())
+}
+
+/// Runs the plugin for one performer and keeps what it returns, if it keeps to the rules.
+pub fn make(a: &App, job: i64, performer: i64, options: &Value) -> Result<()> {
+    let id = options["plugin"].as_str().unwrap_or_default().to_string();
+    let Some(m) = manifest(a, &id)? else { return Ok(()) };
+    let row: Option<(String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,base,settings FROM plugins WHERE id=?1", [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
+    let Some((state, base, chosen)) = row else { return Ok(()) };
+    if state != "on" || !m.permissions.adds.iter().any(|k| k == PORTRAIT) { return Ok(()) }
+    let photo: Option<(String, i64, i64)> = a.db.read(|c| Ok(c.query_row("SELECT p.picture,coalesce(x.width,0),coalesce(x.height,0) FROM performers p LEFT JOIN pictures x ON x.hash=p.picture WHERE p.id=?1 AND p.picture IS NOT NULL", [performer], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
+    let Some((photo, pw, ph)) = photo else { return Ok(()) };
+    let current = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3 AND photo=?4 AND base=?5")?.exists(params![performer, id, PORTRAIT, photo, base])?))?;
+    if current { return Ok(()) }
+    let original = crate::stash::picture(&a.data.join("pictures"), &photo);
+    if !original.exists() { return Ok(()) }
+    let dir = folder(a, &id);
+    std::fs::create_dir_all(dir.join("store"))?;
+    let w = a.plugins.get(a, &m)?;
+    let mut w = w.lock().unwrap();
+    let out = dir.join("work").join(w.next_job());
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out)?;
+    let input = json!({"kind": PORTRAIT, "photo": std::fs::canonicalize(&original)?, "photo_hash": photo, "out": std::fs::canonicalize(&out)?, "store": std::fs::canonicalize(dir.join("store"))?});
+    let settings = Value::Object(settings_of(&m, &serde_json::from_str(&chosen).unwrap_or_default()));
+    // Turned off while it works: the job is cancelled at its next step.
+    let on = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false);
+    let status = w.run(input, &settings, &mut |done| { if let Some(n) = a.work.now.lock().unwrap().get_mut(&job) { n.done = Some(done); } on(a) });
+    drop(w);
+    let kept = keep(a, &id, performer, &photo, (pw, ph), &base, &out, status);
+    let _ = std::fs::remove_dir_all(&out);
+    kept
+}
+
+fn keep(a: &App, id: &str, performer: i64, photo: &str, size: (i64, i64), base: &str, out: &std::path::Path, status: Status) -> Result<()> {
+    let result = match status {
+        Status::Done(v) => v,
+        Status::Failed(e) | Status::Unavailable(e) => bail!("{e}"),
+        Status::TimedOut(e) => bail!("{e}"),
+        Status::Cancelled => bail!("It was cancelled"),
+    };
+    let forget = |a: &App| a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3", params![performer, id, PORTRAIT])?));
+    // Nothing for this one, such as no face found: the photo stays.
+    if result["media"].is_null() { forget(a)?; return Ok(()) }
+    let name = result["media"]["file"].as_str().filter(|n| plain_name(n)).ok_or_else(|| anyhow!("Its result named no file in its folder"))?;
+    let file = out.join(name);
+    let bytes = std::fs::metadata(&file).map_err(|_| anyhow!("The file {name} it named isn't there"))?.len();
+    if bytes > RULES.most_bytes { bail!("Its clip is {} KB, more than {} KB", bytes / 1024, RULES.most_bytes / 1024) }
+    let clean = out.join("checked.part");
+    let mut facts = None;
+    let most_frames = (RULES.seconds.1 * RULES.fps.1) as usize + 10;
+    media::ask(&Question::Clip { path: file.clone(), out: clean.clone(), most_frames }, Duration::from_secs(30), |f: ClipFacts| { facts = Some(f); Ok(()) })
+        .map_err(|e| anyhow!("Its clip couldn't be read: {e:#}"))?;
+    let f = facts.ok_or_else(|| anyhow!("Its clip couldn't be read"))?;
+    judge(&f, size).map_err(|e| anyhow!("Its clip was refused: {e}"))?;
+    let hash = {
+        use md5::Digest;
+        let b = std::fs::read(&clean)?;
+        md5::Md5::digest(&b).iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let to = folder(a, id).join("media").join(&hash[..2]).join(format!("{hash}.{}", f.container));
+    std::fs::create_dir_all(to.parent().context("no folder")?)?;
+    std::fs::rename(&clean, &to)?;
+    let kept = std::fs::metadata(&to)?.len();
+    a.db.write(|c| {
+        c.execute("INSERT OR REPLACE INTO plugin_media VALUES('performer',?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![performer, id, PORTRAIT, photo, base, hash, media_type(&f), kept as i64, f.width, f.height, (f.duration * 1000.0).round() as i64, now()])?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+// Showing ---------------------------------------------------------------------------------------
+
+/// A clip to play where the photo is.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
+pub struct Clip {
+    /// Where to load it. It never changes, so keep it
+    #[schema(example = "/api/v1/performers/12/clip/9e107d9d372bb6826bd81d3542a419d6")] pub src: String,
+    /// Its type with the codec, for `canPlayType`
+    #[schema(example = "video/mp4; codecs=\"avc1.64001e\"")] pub r#type: String,
+}
+
+/// The current clips of these performers, from plugins that are on. Who may see them is the caller's to know.
+pub fn clips(c: &Connection, performers: &[i64]) -> Result<HashMap<i64, Clip>> {
+    if performers.is_empty() { return Ok(HashMap::new()) }
+    let ids = performers.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",");
+    let mut q = c.prepare(&format!("SELECT m.item_id,m.hash,m.type FROM plugin_media m JOIN plugins g ON g.id=m.plugin AND g.state='on' AND g.base=m.base
+        JOIN performers p ON p.id=m.item_id AND p.picture=m.photo WHERE m.item_kind='performer' AND m.kind='{PORTRAIT}' AND m.item_id IN ({ids})"))?;
+    let rows = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().map(|(p, h, t)| (p, Clip { src: format!("/api/v1/performers/{p}/clip/{h}"), r#type: t })).collect())
+}
+
+/// A performer's moving portrait, made by a plugin
+#[utoipa::path(get, path = "/performers/{id}/clip/{hash}", tag = "Performers", params(("id" = i64, Path), ("hash" = String, Path)), responses((status = 200, description = "The clip. It never changes, so keep it", content_type = "video/mp4")))]
+async fn clip(State(a): S, who: Who, Path((id, hash)): Path<(i64, String)>, req: Request) -> R<axum::response::Response> {
+    if hash.len() != 32 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(Problem::not_found()) }
+    let p = blocking(move || {
+        a.db.read(|c| {
+            // The photo's rule: a performer you can't see doesn't exist, and nor does their clip.
+            found(a.index.name(c, &who.viewer, "performers", id))?;
+            let row: Option<(String, String)> = c.query_row("SELECT m.plugin,m.type FROM plugin_media m JOIN plugins g ON g.id=m.plugin AND g.state='on' AND g.base=m.base
+                JOIN performers p ON p.id=m.item_id AND p.picture=m.photo WHERE m.item_kind='performer' AND m.item_id=?1 AND m.hash=?2", params![id, hash], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+            let (plugin, kind) = found(row)?;
+            let webm = kind.starts_with("video/webm");
+            Ok((folder(&a, &plugin).join("media").join(&hash[..2]).join(format!("{hash}.{}", if webm { "webm" } else { "mp4" })), webm))
+        })
+    }).await?;
+    send(p.0, Some(if p.1 { "video/webm" } else { "video/mp4" }), req, "private, max-age=31536000, immutable").await
+}

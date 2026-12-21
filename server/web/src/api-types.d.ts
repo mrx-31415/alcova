@@ -764,6 +764,23 @@ export interface paths {
         patch: operations["edit"];
         trace?: never;
     };
+    "/api/v1/performers/{id}/clip/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A performer's moving portrait, made by a plugin */
+        get: operations["clip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/performers/{id}/look-up": {
         parameters: {
             query?: never;
@@ -813,6 +830,58 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plugins in the `plugins` folder beside the database, and what each asks for */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn a plugin on or off, or change its settings or which performers it makes clips for */
+        put: operations["change"];
+        post?: never;
+        /** Remove a plugin that is off: its folder, with its program, store and what it made */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete what a plugin made, to free its space. It makes them again while it is on */
+        delete: operations["free"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1613,6 +1682,18 @@ export interface components {
         };
         /**
          * @example {
+         *       "on": true
+         *     }
+         */
+        Change: {
+            /** @description Turning it on grants everything its manifest asks for, also for a new version that asks for more */
+            on?: boolean | null;
+            selection?: components["schemas"]["Selection"] | null;
+            /** @description Only keys its manifest has. Those left out stay as they are; `null` brings back its default */
+            settings?: Record<string, never> | null;
+        };
+        /**
+         * @example {
          *       "name": "Home videos"
          *     }
          */
@@ -1666,6 +1747,19 @@ export interface components {
             people?: components["schemas"]["BTreeMap"];
             /** Format: int64 */
             scene: number;
+        };
+        /** @description A clip to play where the photo is. */
+        Clip: {
+            /**
+             * @description Where to load it. It never changes, so keep it
+             * @example /api/v1/performers/12/clip/9e107d9d372bb6826bd81d3542a419d6
+             */
+            src: string;
+            /**
+             * @description Its type with the codec, for `canPlayType`
+             * @example video/mp4; codecs="avc1.64001e"
+             */
+            type: string;
         };
         ConfigFile: {
             /** @description Where it is */
@@ -2549,6 +2643,7 @@ export interface components {
             can_look_up: boolean;
             career_end?: string | null;
             career_start?: string | null;
+            clip?: components["schemas"]["Clip"] | null;
             /** @description Two letters, such as `SE` */
             country?: string | null;
             cup?: string | null;
@@ -2645,6 +2740,37 @@ export interface components {
              */
             run?: number | null;
         };
+        /**
+         * @description What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics
+         *     card need the operating system's confinement, which worker plugins don't have yet.
+         */
+        Permissions: {
+            /**
+             * @description What it may add, such as `portrait-clip`
+             * @default []
+             */
+            adds: string[];
+            /**
+             * @description Whether it may use a graphics card
+             * @default false
+             */
+            gpu: boolean;
+            /**
+             * @description What a job's input may hold, such as `performer.photo`
+             * @default []
+             */
+            reads: string[];
+            /**
+             * @description The sites it may reach
+             * @default []
+             */
+            sites: string[];
+            /**
+             * Format: int64
+             * @description The most its own store may hold, in bytes, if it keeps one
+             */
+            store?: number | null;
+        };
         PersonCard: {
             /**
              * Format: int64
@@ -2653,6 +2779,7 @@ export interface components {
             age?: number | null;
             /** @description The other name the words fit, when it wasn't the name */
             also?: string | null;
+            clip?: components["schemas"]["Clip"] | null;
             died: boolean;
             gender?: string | null;
             /** Format: int64 */
@@ -2737,6 +2864,32 @@ export interface components {
             mime: string;
             /** @description Where the video is. It works without signing in, for a day, also in other players. If `how` isn't `direct`, add `?start=` with the second to start from */
             url: string;
+        };
+        Plugin: {
+            asks?: components["schemas"]["Permissions"] | null;
+            granted?: components["schemas"]["Permissions"] | null;
+            id: string;
+            /**
+             * Format: int64
+             * @description What it made that is kept, and the space it takes
+             */
+            media: number;
+            /** Format: int64 */
+            media_bytes: number;
+            name?: string | null;
+            /** @description What is wrong with its manifest, if anything. Such a plugin can't be turned on */
+            problem?: string | null;
+            selection: components["schemas"]["Selection"];
+            /** @description Its defaults, with what was changed on top */
+            settings: Record<string, never>;
+            /**
+             * @description Off until it is turned on. `waiting` is a new version that asks for more than was granted
+             * @example off
+             */
+            state: string;
+            /** Format: int64 */
+            store_bytes: number;
+            version?: string | null;
         };
         /** @enum {string} */
         Power: "low" | "half" | "all";
@@ -3025,6 +3178,49 @@ export interface components {
             /** Format: int64 */
             at: number;
             scene: components["schemas"]["Card"];
+        };
+        /** @description Which performers get clips and in which order they are made, chosen like on the Performers page. */
+        Selection: {
+            /** @description At most this many, from the start of that order */
+            limit?: number | null;
+            /**
+             * @description Which performers, and in which order. `my.` fields, such as favourites, mean the administrator who chose it
+             * @default {
+             *       "active": null,
+             *       "age": null,
+             *       "alive": null,
+             *       "breast_type": null,
+             *       "breasts": null,
+             *       "build": null,
+             *       "bust": null,
+             *       "butt": null,
+             *       "country": null,
+             *       "cup": null,
+             *       "desc": null,
+             *       "ethnicity": null,
+             *       "eyes": null,
+             *       "favorites": false,
+             *       "gender": null,
+             *       "hair": null,
+             *       "height_cm": null,
+             *       "hips": null,
+             *       "limit": null,
+             *       "linked": null,
+             *       "offset": 0,
+             *       "photo": null,
+             *       "piercings": null,
+             *       "q": "",
+             *       "rating": null,
+             *       "scenes": null,
+             *       "shape": null,
+             *       "sort": null,
+             *       "tags": null,
+             *       "tattoos": null,
+             *       "waist": null,
+             *       "weight_kg": null
+             *     }
+             */
+            query: components["schemas"]["PeopleQuery"];
         };
         Service: {
             id: string;
@@ -5192,6 +5388,38 @@ export interface operations {
             };
         };
     };
+    clip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The clip. It never changes, so keep it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     look_up: {
         parameters: {
             query?: never;
@@ -5281,6 +5509,127 @@ export interface operations {
                 };
                 content: {
                     "image/webp": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Change"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    free: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
                 };
             };
             /** @description It didn't work. `code` says why */

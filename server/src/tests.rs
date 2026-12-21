@@ -21,7 +21,7 @@ pub fn ffmpeg(args: &[&str]) { assert!(std::process::Command::new("ffmpeg").args
 const PIC: [&str; 2] = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"];
 
 /// Two libraries, the second only for person 1. Everything that is only in there is called "hidden".
-fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
+pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
     let mut c = Connection::open(dir.join("alcova.db")).unwrap();
     db::upgrade(&mut c, None).unwrap();
     let hash = auth::password_hash("password 1").unwrap();
@@ -316,7 +316,7 @@ impl Client<'_> {
         Answer { status: x.status(), cookie, body: to_bytes(x.into_body(), 1 << 24).await.unwrap_or_default().to_vec() }
     }
     pub async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> Answer { self.raw(method, &format!("/api/v1{path}"), body, &[]).await }
-    async fn signed_in<'a>(app: &'a Arc<App>, name: &str) -> Client<'a> {
+    pub(crate) async fn signed_in<'a>(app: &'a Arc<App>, name: &str) -> Client<'a> {
         let mut c = Client::new(app);
         let r = c.ask("POST", "/sessions", Some(json!({"name": name, "password": "password 1"}))).await;
         assert_eq!(r.status, 204);
@@ -343,6 +343,8 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
+    ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
+    ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
 ];
 fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
     let fill = |s: &str| s.replace('S', &scene.to_string()).replace('P', PIC[(scene % 5 == 0) as usize]).replace('X', if scene % 5 == 0 { "11" } else { "1" }).replace('M', &(scene * 10).to_string());

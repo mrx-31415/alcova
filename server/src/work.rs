@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use utoipa::ToSchema;
 
 /// What there is to do, and how many at once.
-const KINDS: [(&str, usize); 9] = [("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1)];
+const KINDS: [(&str, usize); 10] = [("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1)];
 const TRIES: i64 = 3;
 
 // Settings -------------------------------------------------------------------------------------
@@ -145,7 +145,7 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
     let parts = a.work.now.lock().unwrap().remove(&j.id).map(|n| n.parts).unwrap_or_default();
     tell(a, &j, took.elapsed().as_secs_f64(), parts, &done);
     a.db.write(|c| {
@@ -153,7 +153,8 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
             Ok(()) => { c.prepare_cached("DELETE FROM jobs WHERE id=?1")?.execute([j.id])?; }
             // Disks and networks have bad moments, so it gets another chance, unless the same is asked for again already.
             Err(e) => {
-                let again = j.kind != "scan" && j.attempts < TRIES;
+                // A plugin's worker restarts by itself, and a clip it made wrong would be made wrong again.
+                let again = j.kind != "scan" && j.kind != "plugin" && j.attempts < TRIES;
                 tracing::warn!("{} {} didn't work: {e:#}", j.kind, j.item);
                 let n = c.execute("UPDATE OR IGNORE jobs SET state=?2,error=?3,run_after=?4 WHERE id=?1", params![j.id, if again { "waiting" } else { "failed" }, format!("{e:#}"), now() + 30 * j.attempts])?;
                 if n == 0 || j.kind == "scan" { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
@@ -218,8 +219,10 @@ pub fn start(a: &Arc<App>) {
         }
     }
     let a = a.clone();
-    std::thread::spawn(move || loop {
+    std::thread::spawn(move || for round in 0u64.. {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
+        // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
+        if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
         std::thread::sleep(Duration::from_secs(30));
     });
 }
