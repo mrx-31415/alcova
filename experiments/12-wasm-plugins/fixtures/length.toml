@@ -1,0 +1,8 @@
+# The smallest badge manifest. Everything here is checked before the component is compiled or run.
+manifest = 1                       # this file's own format
+id = "scene-length"                # lowercase letters, digits and dashes; unique among installed plugins
+version = "0.1.0"                  # the plugin's own version
+interface = "alcova:badge@0.1.0"   # the WIT package it was built against
+component = "badge_length.wasm"    # a file name next to the other components, never a path
+slots = ["scene-badge"]            # what it can provide; the person chooses the provider, never the plugin
+reads = ["scene.duration"]         # every field it needs; all must be granted or it is not called

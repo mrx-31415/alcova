@@ -1,0 +1,29 @@
+// A badge on a scene card: the smallest read-only plugin surface. Separate from alcova:plugin, so a badge plugin
+// is offered nothing to call: no other scenes, no settings, no fetch, no log and no edits. The host sends a
+// projection of one scene the person can see, holding only the fields the manifest asked for and was granted.
+package alcova:badge@0.1.0;
+
+interface types {
+  // A field the plugin did not ask for, or was not granted, is always none. Nothing else about the scene exists
+  // here: no id, path, file, key or anyone's rating.
+  record scene-view {
+    title: option<string>,
+    duration: option<f64>,
+    tags: option<list<string>>,
+  }
+  // A meaning, not a colour, so themes keep working.
+  enum tone { plain, good, bad }
+  // Plain text, drawn by each client as text: 1 to 24 characters, no control or invisible formatting characters.
+  // Anything else is refused and the card shows its built-in badge.
+  record badge { label: string, tone: tone }
+}
+
+interface guest {
+  use types.{scene-view, badge};
+  // None: nothing to say about this scene, and the card shows its built-in badge.
+  show: func(scene: scene-view) -> option<badge>;
+}
+
+world badge {
+  export guest;
+}

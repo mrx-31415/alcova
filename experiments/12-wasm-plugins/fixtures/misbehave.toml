@@ -1,0 +1,7 @@
+manifest = 1
+id = "badge-misbehave"
+version = "0.1.0"
+interface = "alcova:badge@0.1.0"
+component = "badge_misbehave.wasm"
+slots = ["scene-badge"]
+reads = ["scene.tags", "scene.duration"]

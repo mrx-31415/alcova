@@ -1,0 +1,7 @@
+manifest = 1
+id = "badge-future"
+version = "2.0.0"
+interface = "alcova:badge@0.2.0"
+component = "badge_length.wasm"
+slots = ["scene-badge"]
+reads = ["scene.duration"]
