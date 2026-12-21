@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { since } from './lib/pages'
+  import { since, saved } from './lib/pages'
   import { untrack } from 'svelte'
   import { api } from './lib/api'
   import { num } from './lib/format'
@@ -19,7 +19,7 @@
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
   // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
   const changed = since(() => app.revision)
-  $effect(() => { if (!visible) return; untrack(() => { if (changed()) { load(true).catch(e => (wrong = (e as Error).message)) } }) })
+  $effect(() => { if (!visible) return; untrack(() => { if (changed()) saved().then(() => { load(true).catch(e => (wrong = (e as Error).message)) }) }) })
 
   // Groups: by category, the biggest first, without one last.
   const groups = $derived.by(() => { const g = new Map<string, typeof list>(); for (const t of list) { const k = t.category ?? 'Other'; g.set(k, [...(g.get(k) ?? []), t]) } return [...g].sort((a, b) => Number(a[0] === 'Other') - Number(b[0] === 'Other') || b[1].length - a[1].length) })

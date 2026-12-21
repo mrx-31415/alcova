@@ -516,7 +516,7 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
         (9301,'pictures',1,'failed',0,'visible reason'),(9305,'pictures',5,'failed',0,'hidden reason');
     ")?)).unwrap();
     for (id, item, library) in [(9101, 1, 1), (9105, 5, 2)] {
-        a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", item, since: 0, done: None, files: None,
+        a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", only: None, item, since: 0, done: None, files: None,
             pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![] });
         crate::log::done(crate::log::Done { id: id + 300, library: Some(library), kind: "pictures".into(),
             name: None, seconds: 1.0, parts: vec![], ok: library == 1, at: 0 });
@@ -526,7 +526,7 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
     let admin = Client::signed_in(&a, "One").await;
     let all = admin.ask("GET", "/jobs", None).await.json();
     assert_eq!(all["running"].as_array().unwrap().len(), 2);
-    assert_eq!(all["waiting"], json!([{"kind": "pictures", "count": 2}]));
+    assert_eq!(all["waiting"], json!([{"kind": "pictures", "only": null, "count": 2, "done": 0}]));
     assert_eq!(all["failed_total"], 2);
     a.db.write(|c| Ok(c.execute("DELETE FROM library_people WHERE library_id=2 AND person_id=1", [])?)).unwrap();
     let visible = admin.ask("GET", "/jobs", None).await.json();
@@ -534,7 +534,14 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
     assert_eq!(visible["running"][0]["id"], 9101);
     assert_eq!(visible["running"][0]["done"], Value::Null);
     assert_eq!(visible["running"][0]["pictures"], json!({"moments_made": 1, "moments_total": 3}));
-    assert_eq!(visible["waiting"], json!([{"kind": "pictures", "count": 1}]));
+    let (title, cover) = a.db.read(|c| Ok(c.query_row("SELECT nullif(trim(title),''),cover FROM scenes WHERE id=1", [], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))?)).unwrap();
+    assert_eq!((&visible["running"][0]["title"], &visible["running"][0]["cover"]), (&json!(title), &json!(cover)), "its scene's own title and cover");
+    assert_eq!(visible["waiting"], json!([{"kind": "pictures", "only": null, "count": 1, "done": 0}]));
+    // What has ended counts towards its batch; a batch with only running ones left still shows.
+    a.work.batches.lock().unwrap().extend([(("pictures".to_string(), None), 7), (("pictures".to_string(), Some("cards".to_string())), 3)]);
+    let more = admin.ask("GET", "/jobs", None).await.json();
+    assert_eq!(more["waiting"], json!([{"kind": "pictures", "only": null, "count": 1, "done": 7}, {"kind": "pictures", "only": "cards", "count": 0, "done": 3}]));
+    a.work.batches.lock().unwrap().clear();
     assert_eq!(visible["failed_total"], 1);
     assert_eq!(visible["failed"][0]["id"], 9301);
     let recent = visible["recent"].as_array().unwrap();

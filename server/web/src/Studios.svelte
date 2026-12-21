@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { type Schemas } from './lib/api'
-  import { ask, known, since } from './lib/pages'
+  import { ask, known, since, saved } from './lib/pages'
   import { app } from './lib/state.svelte'
   import { num } from './lib/format'
   import Icon from './Icon.svelte'
@@ -17,7 +17,7 @@
   $effect(() => untrack(() => { all ??= known<Card[]>('/studios') ?? null; ask<Card[]>('/studios').then(l => (all = l)).catch(e => (wrong = (e as Error).message)) }))
   // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
   const changed = since(() => app.revision)
-  $effect(() => { if (!visible) return; untrack(() => { if (changed()) { ask<Card[]>('/studios').then(l => (all = l)).catch(() => {}) } }) })
+  $effect(() => { if (!visible) return; untrack(() => { if (changed()) saved().then(() => { ask<Card[]>('/studios').then(l => (all = l)).catch(() => {}) }) }) })
   const names = $derived(new Map((all ?? []).map(s => [s.id, s.name])))
   const list = $derived.by(() => {
     const w = q.trim().toLowerCase()

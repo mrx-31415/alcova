@@ -234,7 +234,7 @@ async fn a_new_library_from_its_folder() {
     assert_eq!((f.len(), f[0].0.as_str(), f[1].1.as_str()), (2, "broken.mp4", "there is no video in it"), "{f:?}");
     assert!(!f[0].1.contains(t.lib.to_str().unwrap()), "no addresses in messages");
     assert_eq!(post("/jobs/retry", json!({})).await.status, 204);
-    assert_eq!(me.ask("GET", "/jobs", None).await.json()["waiting"], json!([{"kind": "read", "count": 2}]));
+    assert_eq!(me.ask("GET", "/jobs", None).await.json()["waiting"], json!([{"kind": "read", "only": null, "count": 2, "done": 0}]));
     for _ in 0..3 { finish().await; }
     assert_eq!(me.ask("DELETE", "/jobs/failed", None).await.status, 204);
     assert_eq!(me.ask("GET", "/jobs", None).await.json()["failed_total"], 0);
