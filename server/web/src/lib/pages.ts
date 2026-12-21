@@ -63,6 +63,9 @@ function fetchPicture(hash: string | null | undefined, sizes: string | null) {
 // The first cards fill the screen; the rest load as they are scrolled to.
 const cards = (r: Schemas['Page']) => r.items.slice(0, 8).forEach(c => fetchPicture(c.cover, CARD))
 
+/** Who is most often in a studio's scenes, as its page asks. */
+export const mostOften = (studio: number) => ({ filter: { field: 'studio', op: 'any', value: [studio], children: true }, limit: 6 })
+
 /** Starts loading the page a link leads to, and the pictures at its top. */
 export function warm(hash: string) {
   const [, page, n] = hash.split('/'), id = Number(n)
@@ -71,7 +74,10 @@ export function warm(hash: string) {
   if (page === 'scene') quiet(ask<Schemas['Scene']>('/scenes/' + id), s => fetchPicture(s.cover, null))
   else if (page === 'performer') { quiet(ask<Schemas['Performer']>('/performers/' + id), p => fetchPicture(p.picture, PHOTO)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('performers', id)), cards) }
   else if (page === 'tag') { quiet(ask('/tags/' + id)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('tags', id)), cards) }
-  else if (page === 'studio') { quiet(ask('/studios/' + id)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('studio', id)), cards) }
+  else if (page === 'studio') {
+    quiet(ask('/studios/' + id)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('studio', id)), cards)
+    quiet(ask<Schemas['Facets']>('/scenes/facets', mostOften(id)), f => f.performers.forEach(p => quiet(ask<Schemas['Performer']>('/performers/' + p.id), x => fetchPicture(x.picture, '140px'))))
+  }
 }
 
 /** Listens for presses and mouse rests on links to pages. */
