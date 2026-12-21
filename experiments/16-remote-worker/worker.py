@@ -1,4 +1,4 @@
-"""A worker on another computer: takes one plugin's jobs from an Alcova server and runs them with the plugin itself.
+"""A worker machine: takes a plugin's jobs from an Alcova server and runs them with the plugin itself.
 
 The plugin is the same folder Alcova would run, speaking protocol 1 over stdin and stdout. This program is the
 server's stand-in for it: it asks for a job, fetches the files the job names (kept by hash, so each comes once),
@@ -7,7 +7,7 @@ of job: the server's kind checks the result. The plugin never learns that the se
 
 usage: python3 worker.py --server http://192.0.2.10:8600 --key-file worker.key --plugin path/to/plugin [--wait 15]
 
-The key comes from the plugin's page in Alcova, under "Add worker machine". Only the standard library is needed.
+The key comes from Alcova, under Background work, Worker machines. The plugin picks the machine on its own page. Only the standard library is needed.
 """
 import argparse
 import json
@@ -60,6 +60,8 @@ class Plugin:
     def __init__(self, folder):
         self.folder = os.path.abspath(folder)
         manifest = open(os.path.join(self.folder, 'plugin.toml')).read()
+        # It asks only for this plugin's jobs: the machine may be picked by others it doesn't have.
+        self.id = re.search(r'^id\s*=\s*"([^"]+)"', manifest, re.M).group(1)
         self.command = re.search(r'^command\s*=\s*"([^"/\\]+)"', manifest, re.M).group(1)
         self.proc = None
 
@@ -214,7 +216,7 @@ def main():
     try:
         while not a.jobs or n < a.jobs:
             try:
-                status, job = server.ask('POST', '/api/v1/work/claim')
+                status, job = server.ask('POST', '/api/v1/work/claim', {'plugins': [plugin.id]})
             except (urllib.error.URLError, OSError) as e:
                 print(f'the server is out of reach ({e}); trying again', file=sys.stderr, flush=True)
                 time.sleep(a.wait)

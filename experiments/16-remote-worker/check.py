@@ -1,7 +1,7 @@
 """The moving-portraits plugin of experiment 14 on a worker "elsewhere", with a real Alcova server: here both run on
 this computer and talk over loopback, as two computers would over a network.
 
-1. The plugin runs only on its workers. A worker takes the job, and the clip it hands back is checked and served.
+1. The plugin runs only on the worker machine it picked. A worker takes the job, and the clip it hands back is checked and served.
 2. A worker is killed mid-job. Its lease runs out, and with "either" the server makes the clip itself.
 
 usage: python3 check.py ALCOVA_PROGRAM [PORT]   (from experiments/16-remote-worker, after ../14-moving-portraits/plugin/setup.sh)
@@ -78,7 +78,9 @@ def main():
             photo = lambda name: ask('PUT', f'/performers/{one["id"]}/picture', raw=open(os.path.join(PORTRAITS, name), 'rb').read(), kind='image/jpeg')
             photo('mona-lisa.jpg')
             ask('PUT', '/plugins/moving-portraits', {'place': 'away', 'selection': {'query': {'q': one['name'], 'sort': 'name'}, 'limit': 1}})
-            key = ask('POST', '/plugins/moving-portraits/workers', {'name': 'Elsewhere'})['key']
+            made = ask('POST', '/workers', {'name': 'Elsewhere'})
+            key = made['key']
+            ask('PUT', '/plugins/moving-portraits', {'workers': [made['id']]})
             ask('PUT', '/plugins/moving-portraits', {'on': True})
 
             # 1. Only on its workers: nothing happens until one comes.
@@ -100,13 +102,13 @@ def main():
             # 2. A new photo; the worker takes the job and is killed while it works.
             photo('pearl-earring.jpg')
             ask('PUT', '/plugins/moving-portraits', {'settings': {'strength': 0.9}})
-            held, _ = until(lambda: any(w['job'] for w in ask('GET', '/plugins')[0]['workers']), 60, 0.2)
+            held, _ = until(lambda: any(w['job'] for w in ask('GET', '/workers')), 60, 0.2)
             assert held, 'the worker took no job'
             for w in workers:
                 os.killpg(w.pid, signal.SIGKILL)
             killed = time.time()
             print('2. the worker was killed holding its job')
-            print('   with "elsewhere" only, the job waits:', ask('GET', '/plugins')[0]['workers'][0]['job'] is not None and 'still held' or 'given back')
+            print('   with "elsewhere" only, the job waits:', ask('GET', '/workers')[0]['job'] is not None and 'still held' or 'given back')
             ask('PUT', '/plugins/moving-portraits', {'place': 'either'})
             clip2, _ = until(lambda: (c := ask('GET', f'/performers/{one["id"]}')['clip']) and c['src'] != clip['src'] and c, 420, 2)
             assert clip2, open(os.path.join(d, 'log')).read()[-3000:]

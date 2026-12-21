@@ -1,5 +1,6 @@
-//! Worker machines that take a plugin's heavy jobs, such as one with a graphics card that is only sometimes on. A
-//! worker has a key of its own, good for one plugin's jobs and nothing else. It takes a job with a lease, fetches the
+//! Worker machines that take plugins' heavy jobs, such as one with a graphics card that is only sometimes on. A
+//! machine is added once under Background work and has a key of its own, good for the jobs of the plugins that pick
+//! it and nothing else. It takes a job with a lease, fetches the
 //! job's files and nothing more of the library, says how far it is, and hands back the plugin's files and result,
 //! which the job's kind checks as it checks a result from here. Nothing here knows a kind. A lease that runs out
 //! gives the job back. See docs/v1/workers.md.
@@ -25,55 +26,57 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub const LEASE: i64 = 60;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(add_worker)).routes(routes!(remove_worker))
+    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(remove))
         .routes(routes!(claim)).routes(routes!(file, put_file)).routes(routes!(progress)).routes(routes!(result)).routes(routes!(fail))
 }
 
 // The administrator's side ---------------------------------------------------------------------
 
-/// A computer that may take a plugin's jobs.
+/// A worker machine. Plugins pick the ones their jobs may go to.
 #[derive(Serialize, ToSchema, Clone, Debug)]
 pub struct Worker {
     pub id: i64,
-    #[schema(example = "Graphics card box")] pub name: String,
+    #[schema(example = "Upstairs")] pub name: String,
     pub created_at: i64,
     /// When it last asked for work or said how far it is
     pub seen_at: Option<i64>,
     /// The job it holds, if any
     pub job: Option<i64>,
 }
-pub fn workers(a: &App, plugin: &str) -> Result<Vec<Worker>> {
-    a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id FROM plugin_workers w LEFT JOIN job_leases l ON l.worker_id=w.id WHERE w.plugin=?1 ORDER BY w.id")?
-        .query_map([plugin], |r| Ok(Worker { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, seen_at: r.get(3)?, job: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?))
+/// The worker machines
+#[utoipa::path(get, path = "/workers", tag = "Server", responses((status = 200, body = Vec<Worker>)))]
+async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
+    who.must_administer()?;
+    blocking(move || Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id FROM workers w LEFT JOIN job_leases l ON l.worker_id=w.id ORDER BY w.id")?
+        .query_map([], |r| Ok(Worker { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, seen_at: r.get(3)?, job: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?))?))).await
 }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct NewWorker { #[schema(example = "Graphics card box")] name: String }
-/// A new worker's key, shown this once.
+struct NewWorker { #[schema(example = "Upstairs")] name: String }
+/// A new worker machine's key, shown this once.
 #[derive(Serialize, ToSchema)]
-struct WorkerKey { id: i64, name: String, /** Give it to the worker. It is shown only now */ key: String }
-/// Let a computer take this plugin's jobs. Its key is good for this plugin's jobs and nothing else
-#[utoipa::path(post, path = "/plugins/{id}/workers", tag = "Plugins", params(("id" = String, Path)), request_body = NewWorker, responses((status = 200, body = WorkerKey)))]
-async fn add_worker(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<NewWorker>) -> R<Json<WorkerKey>> {
+struct WorkerKey { id: i64, name: String, /** Give it to the worker machine. It is shown only now */ key: String }
+/// Add a worker machine. Its key is good for the jobs of the plugins that pick it, and nothing else
+#[utoipa::path(post, path = "/workers", tag = "Server", request_body = NewWorker, responses((status = 200, body = WorkerKey)))]
+async fn add(State(a): S, who: Who, Json(b): Json<NewWorker>) -> R<Json<WorkerKey>> {
     who.must_administer()?;
     let name = crate::api::named(&b.name)?;
     blocking(move || {
-        if !plugins::sync(&a)?.iter().any(|f| f.0 == id) { return Err(Problem::not_found().into()) }
         let key = format!("alcova-worker-{}", crate::auth::secret());
-        let wid = a.db.write(|c| { c.execute("INSERT INTO plugin_workers(plugin,name,hash,created_at) VALUES(?1,?2,?3,?4)", params![id, name, hex(&key), now()])?; Ok(c.last_insert_rowid()) })?;
+        let wid = a.db.write(|c| { c.execute("INSERT INTO workers(name,hash,created_at) VALUES(?1,?2,?3)", params![name, hex(&key), now()])?; Ok(c.last_insert_rowid()) })?;
         Ok(Json(WorkerKey { id: wid, name, key }))
     }).await
 }
-/// Stop a computer from taking this plugin's jobs. A job it holds goes back to the queue
-#[utoipa::path(delete, path = "/plugins/{id}/workers/{worker}", tag = "Plugins", params(("id" = String, Path), ("worker" = i64, Path)), responses((status = 204, description = "Removed")))]
-async fn remove_worker(State(a): S, who: Who, Path((id, worker)): Path<(String, i64)>) -> R<StatusCode> {
+/// Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue
+#[utoipa::path(delete, path = "/workers/{id}", tag = "Server", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
+async fn remove(State(a): S, who: Who, Path(worker): Path<i64>) -> R<StatusCode> {
     who.must_administer()?;
     blocking(move || {
         a.db.write(|c| {
-            let held: Option<i64> = c.query_row("SELECT l.job_id FROM job_leases l JOIN plugin_workers w ON w.id=l.worker_id WHERE w.id=?1 AND w.plugin=?2", params![worker, id], |r| r.get(0)).optional()?;
+            let held: Option<i64> = c.query_row("SELECT job_id FROM job_leases WHERE worker_id=?1", [worker], |r| r.get(0)).optional()?;
             if let Some(j) = held { c.execute("UPDATE jobs SET state='waiting' WHERE id=?1", [j])?; }
-            if c.execute("DELETE FROM plugin_workers WHERE id=?1 AND plugin=?2", params![worker, id])? == 0 { return Err(Problem::not_found().into()) }
+            if c.execute("DELETE FROM workers WHERE id=?1", [worker])? == 0 { return Err(Problem::not_found().into()) }
             Ok(held)
         }).map(|held| { if let Some(j) = held { a.work.now.lock().unwrap().remove(&j); } a.work.changed(); StatusCode::NO_CONTENT })
     }).await
@@ -83,23 +86,23 @@ async fn remove_worker(State(a): S, who: Who, Path((id, worker)): Path<(String, 
 
 fn hex(key: &str) -> String { crate::auth::hash(key).iter().map(|b| format!("{b:02x}")).collect() }
 
-/// The worker a request comes from, by its key: `Authorization: Worker <key>`. Its id, name and plugin.
-fn worker(a: &App, h: &HeaderMap) -> Result<(i64, String, String)> {
+/// The worker machine a request comes from, by its key: `Authorization: Worker <key>`. Its id and name.
+fn worker(a: &App, h: &HeaderMap) -> Result<(i64, String)> {
     let key = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Worker "));
     let stranger = || Problem::new(StatusCode::UNAUTHORIZED, "sign_in", "This needs a worker's key");
     let Some(key) = key else { return Err(stranger().into()) };
-    let found: Option<(i64, String, String, Option<i64>)> = a.db.read(|c| Ok(c.prepare_cached("SELECT id,name,plugin,seen_at FROM plugin_workers WHERE hash=?1")?
-        .query_row([hex(key)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
-    let Some((id, name, plugin, seen)) = found else { return Err(stranger().into()) };
-    if seen.is_none_or(|s| now() - s >= 10) { a.db.write(|c| Ok(c.execute("UPDATE plugin_workers SET seen_at=?2 WHERE id=?1", params![id, now()])?))?; }
-    Ok((id, name, plugin))
+    let found: Option<(i64, String, Option<i64>)> = a.db.read(|c| Ok(c.prepare_cached("SELECT id,name,seen_at FROM workers WHERE hash=?1")?
+        .query_row([hex(key)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
+    let Some((id, name, seen)) = found else { return Err(stranger().into()) };
+    if seen.is_none_or(|s| now() - s >= 10) { a.db.write(|c| Ok(c.execute("UPDATE workers SET seen_at=?2 WHERE id=?1", params![id, now()])?))?; }
+    Ok((id, name))
 }
 
 struct Lease { job: work::Taken, plugin: String, kind: String, ctx: Value, files: Value, done: f64, since: i64 }
 /// The lease behind a token, if this worker still holds it. Anything else is gone: lapsed, given to someone else,
 /// finished, or never this worker's.
 fn lease(a: &App, worker: i64, token: &str) -> Result<Lease> {
-    let found = a.db.read(|c| Ok(c.prepare_cached("SELECT j.id,j.item,j.options,j.attempts,w.plugin,l.kind,l.ctx,l.files,l.done,l.since FROM job_leases l JOIN jobs j ON j.id=l.job_id JOIN plugin_workers w ON w.id=l.worker_id WHERE l.token=?1 AND l.worker_id=?2")?
+    let found = a.db.read(|c| Ok(c.prepare_cached("SELECT j.id,j.item,j.options,j.attempts,json_extract(j.options,'$.plugin'),l.kind,l.ctx,l.files,l.done,l.since FROM job_leases l JOIN jobs j ON j.id=l.job_id WHERE l.token=?1 AND l.worker_id=?2")?
         .query_row(params![token, worker], |r| Ok(Lease {
             job: work::Taken { id: r.get(0)?, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? },
             plugin: r.get(4)?, kind: r.get(5)?, ctx: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(), files: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(), done: r.get(8)?, since: r.get(9)?,
@@ -118,7 +121,7 @@ fn finish(a: &App, l: Lease, done: Result<()>) -> Result<()> {
 /// Gives back the jobs of workers that stopped answering: they wait again, and fail after a few tries.
 pub fn lapsed(a: &App) -> Result<()> {
     let gone: Vec<(i64, String)> = a.db.write(|c| {
-        let gone: Vec<(i64, String)> = c.prepare("SELECT l.job_id,w.plugin FROM job_leases l JOIN plugin_workers w ON w.id=l.worker_id WHERE l.until<?1")?.query_map([now()], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let gone: Vec<(i64, String)> = c.prepare("SELECT l.job_id,json_extract(j.options,'$.plugin') FROM job_leases l JOIN jobs j ON j.id=l.job_id WHERE l.until<?1")?.query_map([now()], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         for (j, _) in &gone {
             c.execute("DELETE FROM job_leases WHERE job_id=?1", [j])?;
             c.execute(&format!("UPDATE OR IGNORE jobs SET state=CASE WHEN attempts>={} THEN 'failed' ELSE 'waiting' END,error='Its worker stopped answering' WHERE id=?1", work::TRIES), [j])?;
@@ -145,6 +148,8 @@ struct File { #[schema(example = "/api/v1/work/Zk3…/files/photo")] url: String
 struct WorkJob {
     /// The token for this job. Every other request about it names it
     lease: String,
+    /// The plugin whose job it is
+    #[schema(example = "moving-portraits")] plugin: String,
     /// Until when the lease holds, unless the worker says how far it is
     until: i64,
     #[schema(example = "portrait-clip")] kind: String,
@@ -156,11 +161,19 @@ struct WorkJob {
     /// The most its result's files may take, in all
     most_bytes: u64,
 }
-/// Take the next job of this worker's plugin. Nothing waiting: 204
-#[utoipa::path(post, path = "/work/claim", tag = "Workers", security(("worker" = [])), responses((status = 200, body = WorkJob), (status = 204, description = "Nothing to do now")))]
-async fn claim(State(a): S, h: HeaderMap) -> R<Response> {
+/// Take the next job of the plugins that picked this worker machine. Nothing waiting: 204
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+struct WorkClaim {
+    /// The plugins this machine has, by id. Jobs of others aren't given to it. Left out: any that picked it
+    #[serde(default)] plugins: Option<Vec<String>>,
+}
+#[utoipa::path(post, path = "/work/claim", tag = "Workers", security(("worker" = [])), request_body = WorkClaim, responses((status = 200, body = WorkJob), (status = 204, description = "Nothing to do now")))]
+async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
+    let ask: WorkClaim = if body.is_empty() { WorkClaim::default() } else { serde_json::from_slice(&body).map_err(|e| Problem::field("plugins", e.to_string()))? };
+    let has = ask.plugins.map(|p| Value::from(p).to_string());
     blocking(move || {
-        let (wid, name, plugin) = worker(&a, &h)?;
+        let (wid, name) = worker(&a, &h)?;
         lapsed(&a)?;
         // One job at a time: a worker that asks again has given up on what it held.
         let held: Option<String> = a.db.read(|c| Ok(c.query_row("SELECT token FROM job_leases WHERE worker_id=?1", [wid], |r| r.get(0)).optional()?))?;
@@ -169,8 +182,8 @@ async fn claim(State(a): S, h: HeaderMap) -> R<Response> {
             if a.work.settings().paused { break }
             let token = crate::auth::secret();
             let taken = a.db.write(|c| {
-                let next: Option<(i64, i64, String, i64)> = c.prepare_cached("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT j.id FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') WHERE j.state='waiting' AND j.kind='plugin' AND p.id=?1 AND p.state='on' AND p.place<>'here' AND j.run_after<=?2 ORDER BY j.priority DESC,j.id LIMIT 1) RETURNING id,item,options,attempts")?
-                    .query_row(params![plugin, now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+                let next: Option<(i64, i64, String, i64)> = c.prepare_cached("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT j.id FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND j.run_after<=?2 ORDER BY j.priority DESC,j.id LIMIT 1) RETURNING id,item,options,attempts")?
+                    .query_row(params![wid, now(), has], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
                 Ok(next)
             })?;
             let Some((id, item, options, attempts)) = taken else { break };
@@ -190,7 +203,7 @@ async fn claim(State(a): S, h: HeaderMap) -> R<Response> {
             a.work.now.lock().unwrap().insert(id, work::Now { kind: "plugin", only: None, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: Some(format!("On {name}")), glimpse: None });
             let _ = a.work.events.send(work::Event::Work);
             let files = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), hash: f.hash, bytes: f.bytes })).collect();
-            let job = WorkJob { most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
+            let job = WorkJob { plugin: plugins::kind_plugin(&options), most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
             return Ok(axum::Json(job).into_response());
         }
         Ok(StatusCode::NO_CONTENT.into_response())
@@ -202,7 +215,7 @@ async fn claim(State(a): S, h: HeaderMap) -> R<Response> {
 async fn file(State(a): S, Path((token, name)): Path<(String, String)>, req: axum::extract::Request) -> R<Response> {
     let h = req.headers().clone();
     let path = blocking(move || {
-        let (wid, _, _) = worker(&a, &h)?;
+        let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
         l.files[&name].as_str().map(std::path::PathBuf::from).ok_or_else(|| Problem::not_found().into())
     }).await?;
@@ -213,7 +226,7 @@ async fn file(State(a): S, Path((token, name)): Path<(String, String)>, req: axu
 #[utoipa::path(put, path = "/work/{lease}/files/{name}", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path), ("name" = String, Path)), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 204, description = "Kept until the result"), (status = 413, description = "More than the job's results may take: the job failed"), (status = 410, description = "The lease is gone")))]
 async fn put_file(State(a): S, h: HeaderMap, Path((token, name)): Path<(String, String)>, body: Bytes) -> R<StatusCode> {
     blocking(move || {
-        let (wid, _, _) = worker(&a, &h)?;
+        let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
         if !plugins::plain_name(&name) { return Err(Problem::field("name", "A file name, not a path").into()) }
         let dir = results(&a, &l);
@@ -239,19 +252,19 @@ struct WorkProgress {
     #[serde(default)] note: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
-struct Heard { /** Stop and drop the job: the plugin was turned off, or is to run here only */ cancel: bool, until: i64 }
+struct Heard { /** Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
 /// Say how far the job is. This keeps the lease
 #[utoipa::path(post, path = "/work/{lease}/progress", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkProgress, responses((status = 200, body = Heard), (status = 410, description = "The lease is gone")))]
 async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkProgress>) -> R<Json<Heard>> {
     blocking(move || {
-        let (wid, _, _) = worker(&a, &h)?;
+        let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
         if !(0.0..=1.0).contains(&b.done) || b.done < l.done {
             let why = format!("It broke the rules: progress {} after {}", b.done, l.done);
             finish(&a, l, Err(anyhow!("{why}")))?;
             return Err(Problem::field("done", why).into());
         }
-        let wanted: bool = a.db.read(|c| Ok(c.query_row("SELECT state='on' AND place<>'here' FROM plugins WHERE id=?1", [&l.plugin], |r| r.get(0)).optional()?.unwrap_or(false)))?;
+        let wanted: bool = a.db.read(|c| Ok(c.query_row("SELECT state='on' AND place<>'here' AND EXISTS(SELECT 1 FROM plugin_workers WHERE plugin=p.id AND worker=?2) FROM plugins p WHERE id=?1", params![l.plugin, wid], |r| r.get(0)).optional()?.unwrap_or(false)))?;
         if !wanted { finish(&a, l, Err(anyhow!("It was cancelled")))?; return Ok(Json(Heard { cancel: true, until: now() })) }
         let until = now() + LEASE;
         a.db.write(|c| Ok(c.execute("UPDATE job_leases SET until=?2,done=?3 WHERE token=?1", params![token, until, b.done])?))?;
@@ -269,7 +282,7 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
 #[utoipa::path(post, path = "/work/{lease}/result", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body(content = Object), responses((status = 204, description = "Taken"), (status = 422, description = "Refused: the job failed with the reason"), (status = 410, description = "The lease is gone")))]
 async fn result(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<Value>) -> R<StatusCode> {
     blocking(move || {
-        let (wid, _, _) = worker(&a, &h)?;
+        let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
         let dir = results(&a, &l);
         std::fs::create_dir_all(&dir)?;
@@ -287,7 +300,7 @@ struct WorkError { #[schema(example = "Out of graphics memory")] message: String
 #[utoipa::path(post, path = "/work/{lease}/error", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkError, responses((status = 204, description = "Ended"), (status = 410, description = "The lease is gone")))]
 async fn fail(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkError>) -> R<StatusCode> {
     blocking(move || {
-        let (wid, _, _) = worker(&a, &h)?;
+        let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
         finish(&a, l, Err(anyhow!("{}", b.message.chars().filter(|c| !c.is_control()).take(200).collect::<String>())))?;
         Ok(StatusCode::NO_CONTENT)

@@ -904,40 +904,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/plugins/{id}/workers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Let a computer take this plugin's jobs. Its key is good for this plugin's jobs and nothing else */
-        post: operations["add_worker"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plugins/{id}/workers/{worker}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Stop a computer from taking this plugin's jobs. A job it holds goes back to the queue */
-        delete: operations["remove_worker"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -1706,7 +1672,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Take the next job of this worker's plugin. Nothing waiting: 204 */
         post: operations["claim"];
         delete?: never;
         options?: never;
@@ -1781,6 +1746,41 @@ export interface paths {
          */
         post: operations["result"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The worker machines */
+        get: operations["list"];
+        put?: never;
+        /** Add a worker machine. Its key is good for the jobs of the plugins that pick it, and nothing else */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue */
+        delete: operations["remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1968,6 +1968,11 @@ export interface components {
             selection?: components["schemas"]["Selection"] | null;
             /** @description Only keys its manifest has. Those left out stay as they are; `null` brings back its default */
             settings?: Record<string, never> | null;
+            /**
+             * @description The worker machines its jobs may go to, by id. A job one of them holds and that it may no longer have is
+             *     stopped at the machine's next word
+             */
+            workers?: number[] | null;
         };
         /**
          * @example {
@@ -2334,7 +2339,7 @@ export interface components {
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
         Heard: {
-            /** @description Stop and drop the job: the plugin was turned off, or is to run here only */
+            /** @description Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */
             cancel: boolean;
             /** Format: int64 */
             until: number;
@@ -2886,7 +2891,7 @@ export interface components {
             trouble?: string | null;
         };
         NewWorker: {
-            /** @example Graphics card box */
+            /** @example Upstairs */
             name: string;
         };
         /** @description Forgets the key for a service, which is then no longer asked */
@@ -3293,8 +3298,8 @@ export interface components {
             /** Format: int64 */
             store_bytes: number;
             version?: string | null;
-            /** @description Computers that may take its jobs */
-            workers: components["schemas"]["Worker"][];
+            /** @description The worker machines its jobs may go to, by id: see `/workers` */
+            workers: number[];
         };
         PluginTags: {
             plugin: string;
@@ -4200,6 +4205,11 @@ export interface components {
             /** @description Words to search for, or a link to a scene at a service */
             words: string;
         };
+        /** @description Take the next job of the plugins that picked this worker machine. Nothing waiting: 204 */
+        WorkClaim: {
+            /** @description The plugins this machine has, by id. Jobs of others aren't given to it. Left out: any that picked it */
+            plugins?: string[] | null;
+        };
         WorkError: {
             /** @example Out of graphics memory */
             message: string;
@@ -4224,6 +4234,11 @@ export interface components {
              * @description The most its result's files may take, in all
              */
             most_bytes: number;
+            /**
+             * @description The plugin whose job it is
+             * @example moving-portraits
+             */
+            plugin: string;
             settings: Record<string, never>;
             /**
              * Format: int64
@@ -4240,7 +4255,7 @@ export interface components {
             /** @description What it is doing, in a few words */
             note?: string | null;
         };
-        /** @description A computer that may take a plugin's jobs. */
+        /** @description A worker machine. Plugins pick the ones their jobs may go to. */
         Worker: {
             /** Format: int64 */
             created_at: number;
@@ -4251,7 +4266,7 @@ export interface components {
              * @description The job it holds, if any
              */
             job?: number | null;
-            /** @example Graphics card box */
+            /** @example Upstairs */
             name: string;
             /**
              * Format: int64
@@ -4259,11 +4274,11 @@ export interface components {
              */
             seen_at?: number | null;
         };
-        /** @description A new worker's key, shown this once. */
+        /** @description A new worker machine's key, shown this once. */
         WorkerKey: {
             /** Format: int64 */
             id: number;
-            /** @description Give it to the worker. It is shown only now */
+            /** @description Give it to the worker machine. It is shown only now */
             key: string;
             name: string;
         };
@@ -6325,70 +6340,6 @@ export interface operations {
             };
         };
     };
-    add_worker: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewWorker"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkerKey"];
-                };
-            };
-            /** @description It didn't work. `code` says why */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemBody"];
-                };
-            };
-        };
-    };
-    remove_worker: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                worker: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Removed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description It didn't work. `code` says why */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemBody"];
-                };
-            };
-        };
-    };
     runs: {
         parameters: {
             query?: {
@@ -8163,7 +8114,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkClaim"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -8396,6 +8351,95 @@ export interface operations {
             };
             /** @description Refused: the job failed with the reason */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewWorker"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerKey"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

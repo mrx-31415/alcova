@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, picture, type Schemas } from './lib/api'
-  import { num } from './lib/format'
+  import { ago, num } from './lib/format'
   import { app } from './lib/state.svelte'
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
@@ -10,6 +10,12 @@
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
+  // Other computers that take plugins' heavy jobs. A machine's key is shown once, when it is added.
+  let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['WorkerKey'] | null>(null)
+  const readMachines = async () => { machines = await api.get<Schemas['Worker'][]>('/workers') }
+  readMachines().catch(e => (wrong = e.message))
+  const addMachine = () => save(async () => { made = await api.post<Schemas['WorkerKey']>('/workers', { name: machine }); machine = ''; await readMachines() })
+  const removeMachine = (w: Schemas['Worker']) => save(async () => { await api.delete(`/workers/${w.id}`); if (made?.id === w.id) made = null; await readMachines(); note = `${w.name} was removed` })
   const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash', plugin: 'Plugin work finished' }
   const secs = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString()) + ' s'
   const ready = (r: Schemas['Running']) => [...new Set(r.parts.filter(p => p.seconds != null && p.name !== 'moments').map(p => p.name))]
@@ -82,5 +88,13 @@
     <div class="set1"><div><h3>Make what is missing</h3><p>For scenes that were here before.</p></div><button class="do" onclick={make}>Make them</button></div>
     <div class="set1 tall"><div><h3>Use the computer</h3><p>Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="Use the computer">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>
     {@render flip('Only at night', 'Makes pictures between 1 and 7 o’clock.', set.night_only, v => change({ night_only: v }))}
+  </div>
+  <h2>Worker machines</h2>
+  <div class="sets">
+    <div class="set1 tall"><div><h3>Other computers</h3><p>They take plugins' heavy jobs, such as ones for a graphics card. Each plugin picks the machines it uses.</p></div>
+      {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div><span><b>{w.name}</b><small>{w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="do" onclick={() => removeMachine(w)}>Remove</button></div>{/each}</div>{/if}
+      <form class="mkkey" onsubmit={e => { e.preventDefault(); addMachine() }}><input aria-label="Name" placeholder="Name" required bind:value={machine} /><button class="do">Add worker machine</button></form>
+      {#if made}<p class="mock" role="status">The key for {made.name}, shown only now: <code class="key1">{made.key}</code></p>{/if}
+    </div>
   </div>
 {/if}

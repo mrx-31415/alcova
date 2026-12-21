@@ -2650,99 +2650,6 @@
         }
       }
     },
-    "/api/v1/plugins/{id}/workers": {
-      "post": {
-        "tags": [
-          "Plugins"
-        ],
-        "summary": "Let a computer take this plugin's jobs. Its key is good for this plugin's jobs and nothing else",
-        "operationId": "add_worker",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewWorker"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerKey"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "It didn't work. `code` says why",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/plugins/{id}/workers/{worker}": {
-      "delete": {
-        "tags": [
-          "Plugins"
-        ],
-        "summary": "Stop a computer from taking this plugin's jobs. A job it holds goes back to the queue",
-        "operationId": "remove_worker",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "worker",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Removed"
-          },
-          "default": {
-            "description": "It didn't work. `code` says why",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -4998,8 +4905,17 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Take the next job of this worker's plugin. Nothing waiting: 204",
         "operationId": "claim",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkClaim"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -5324,6 +5240,112 @@
             "worker": []
           }
         ]
+      }
+    },
+    "/api/v1/workers": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The worker machines",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Worker"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Add a worker machine. Its key is good for the jobs of the plugins that pick it, and nothing else",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWorker"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerKey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workers/{id}": {
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -5803,6 +5825,17 @@
               "null"
             ],
             "description": "Only keys its manifest has. Those left out stay as they are; `null` brings back its default"
+          },
+          "workers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The worker machines its jobs may go to, by id. A job one of them holds and that it may no longer have is\nstopped at the machine's next word"
           }
         },
         "additionalProperties": false,
@@ -6765,7 +6798,7 @@
         "properties": {
           "cancel": {
             "type": "boolean",
-            "description": "Stop and drop the job: the plugin was turned off, or is to run here only"
+            "description": "Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine"
           },
           "until": {
             "type": "integer",
@@ -8261,7 +8294,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "example": "Graphics card box"
+            "example": "Upstairs"
           }
         },
         "additionalProperties": false
@@ -9689,9 +9722,10 @@
           "workers": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Worker"
+              "type": "integer",
+              "format": "int64"
             },
-            "description": "Computers that may take its jobs"
+            "description": "The worker machines its jobs may go to, by id: see `/workers`"
           }
         }
       },
@@ -12053,6 +12087,23 @@
           "words": "golden morning"
         }
       },
+      "WorkClaim": {
+        "type": "object",
+        "description": "Take the next job of the plugins that picked this worker machine. Nothing waiting: 204",
+        "properties": {
+          "plugins": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The plugins this machine has, by id. Jobs of others aren't given to it. Left out: any that picked it"
+          }
+        },
+        "additionalProperties": false
+      },
       "WorkError": {
         "type": "object",
         "required": [
@@ -12071,6 +12122,7 @@
         "description": "A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its\nname and its own `out` and `store` folders, as Alcova does here.",
         "required": [
           "lease",
+          "plugin",
           "until",
           "kind",
           "input",
@@ -12107,6 +12159,11 @@
             "description": "The most its result's files may take, in all",
             "minimum": 0
           },
+          "plugin": {
+            "type": "string",
+            "description": "The plugin whose job it is",
+            "example": "moving-portraits"
+          },
           "settings": {
             "type": "object"
           },
@@ -12140,7 +12197,7 @@
       },
       "Worker": {
         "type": "object",
-        "description": "A computer that may take a plugin's jobs.",
+        "description": "A worker machine. Plugins pick the ones their jobs may go to.",
         "required": [
           "id",
           "name",
@@ -12165,7 +12222,7 @@
           },
           "name": {
             "type": "string",
-            "example": "Graphics card box"
+            "example": "Upstairs"
           },
           "seen_at": {
             "type": [
@@ -12179,7 +12236,7 @@
       },
       "WorkerKey": {
         "type": "object",
-        "description": "A new worker's key, shown this once.",
+        "description": "A new worker machine's key, shown this once.",
         "required": [
           "id",
           "name",
@@ -12192,7 +12249,7 @@
           },
           "key": {
             "type": "string",
-            "description": "Give it to the worker. It is shown only now"
+            "description": "Give it to the worker machine. It is shown only now"
           },
           "name": {
             "type": "string"

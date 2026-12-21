@@ -11,12 +11,12 @@ A trial for [X12](https://github.com/mrx-31415/alcova/issues/101), on the server
 | [`check.py`](check.py) | The moving-portraits plugin of experiment 14 behind a worker, with a real Alcova on loopback: a job done elsewhere, then a worker killed mid-job |
 
 The server's own tests play the worker too (`server/src/plugin_tests.rs`): claim, progress, a lost lease, a late and a
-second clip, clips too large, unreadable or with sound, and a key used for anything but its plugin's jobs.
+second clip, clips too large, unreadable or with sound, and a key used for anything but the jobs of the plugins that picked it.
 
 ## Running a worker
 
-On the plugin's page in Alcova, under **Where it runs**, choose *Elsewhere* or *Either* and **Add worker machine**. Copy the
-key it shows into a file on that computer, next to a copy of the plugin's folder with its environment set up
+In Alcova, under Background work, **Add worker machine**, and on the plugin's page choose *Elsewhere* or *Either* under
+**Where it runs** and switch the machine on. Copy the key Alcova showed into a file on that computer, next to a copy of the plugin's folder with its environment set up
 (for experiment 14: `plugin/setup.sh`), and run:
 
 ```sh

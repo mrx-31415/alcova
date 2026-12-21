@@ -511,10 +511,15 @@ fn a_clip(t: &Path, extra: &[&str]) -> Vec<u8> {
     assert!(ok.success());
     std::fs::read(out).unwrap()
 }
+/// Adds a worker machine and lets the plugin pick it. Its key.
 async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
-    let r = c.ask("POST", &format!("/plugins/{plugin}/workers"), Some(json!({"name": name}))).await;
+    let r = c.ask("POST", "/workers", Some(json!({"name": name}))).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-    r.json()["key"].as_str().unwrap().to_string()
+    let made = r.json();
+    let mut picked: Vec<Value> = c.ask("GET", "/plugins", None).await.json().as_array().unwrap().iter().find(|p| p["id"] == plugin).unwrap()["workers"].as_array().unwrap().clone();
+    picked.push(made["id"].clone());
+    assert_eq!(c.ask("PUT", &format!("/plugins/{plugin}"), Some(json!({"workers": picked}))).await.status, 200);
+    made["key"].as_str().unwrap().to_string()
 }
 async fn claim(c: &Client<'_>, key: &str) -> Value {
     let r = c.as_worker(key, "POST", "/work/claim", None).await;
@@ -575,7 +580,8 @@ async fn a_worker_elsewhere_takes_a_job_says_how_far_and_hands_back_a_clip() {
     let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5, "note": "Painting"}).to_string().into_bytes())).await;
     assert_eq!(heard.json()["cancel"], false);
     assert_eq!(admin.ask("GET", "/jobs", None).await.json()["running"][0]["note"], "Painting");
-    let workers = admin.ask("GET", "/plugins", None).await.json()[0]["workers"].clone();
+    assert_eq!(admin.ask("GET", "/plugins", None).await.json()[0]["workers"].as_array().unwrap().len(), 1);
+    let workers = admin.ask("GET", "/workers", None).await.json();
     assert_eq!((workers[0]["name"].as_str(), workers[0]["job"].is_i64(), workers[0]["seen_at"].is_i64()), (Some("Graphics card box"), true, true));
     // The clip is checked and kept as if it had been made here.
     let r = hand_back(&w, &key, &job, a_clip(t.path(), &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35"])).await;
@@ -616,7 +622,7 @@ async fn a_worker_that_goes_away_loses_its_job_and_the_server_makes_it_itself() 
     assert_eq!(hand_back(&w, &one, &first, a_clip(t.path(), &["-c:v", "libx264", "-pix_fmt", "yuv420p"])).await.0, 410);
     assert!(clip_of(&admin, performer).await.is_null());
     // The second is shut down mid-job too, and no worker has been about since: the server makes it itself.
-    a.db.write(|c| Ok(c.execute_batch("UPDATE job_leases SET until=0; UPDATE plugin_workers SET seen_at=0")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("UPDATE job_leases SET until=0; UPDATE workers SET seen_at=0")?)).unwrap();
     crate::remote::lapsed(&a).unwrap();
     run(&a);
     assert_eq!(failures(&a), Vec::<String>::new());
@@ -626,8 +632,9 @@ async fn a_worker_that_goes_away_loses_its_job_and_the_server_makes_it_itself() 
     plugins::passes(&a).unwrap();
     let third = claim(&w, &one).await;
     assert!(third.is_object());
-    let id = admin.ask("GET", "/plugins", None).await.json()[0]["workers"][0]["id"].as_i64().unwrap();
-    assert_eq!(admin.ask("DELETE", &format!("/plugins/fake/workers/{id}"), None).await.status, 204);
+    let id = admin.ask("GET", "/workers", None).await.json()[0]["id"].as_i64().unwrap();
+    assert_eq!(admin.ask("DELETE", &format!("/workers/{id}"), None).await.status, 204);
+    assert_eq!(admin.ask("DELETE", &format!("/workers/{id}"), None).await.status, 404);
     assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
     assert_eq!(w.as_worker(&one, "POST", "/work/claim", None).await.status, 401);
 }
@@ -693,8 +700,9 @@ async fn a_worker_key_is_good_for_its_plugins_jobs_and_nothing_else() {
     admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
     turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
     let (key, theirs) = (new_worker(&admin, "fake", "box").await, new_worker(&admin, "other", "theirs").await);
-    assert_eq!(member.ask("POST", "/plugins/fake/workers", Some(json!({"name": "mine"}))).await.status, 403);
-    assert_eq!(admin.ask("POST", "/plugins/none/workers", Some(json!({"name": "x"}))).await.status, 404);
+    assert_eq!(member.ask("POST", "/workers", Some(json!({"name": "mine"}))).await.status, 403);
+    assert_eq!(member.ask("GET", "/workers", None).await.status, 403);
+    assert_eq!(admin.ask("PUT", "/plugins/fake", Some(json!({"workers": [99]}))).await.status, 400);
     let w = Client::new(&a);
     // Not a key for anything else: not as an API key, and not with its own scheme either.
     let bearer = Client { key: Some(key.clone()), ..Client::new(&a) };
@@ -708,12 +716,24 @@ async fn a_worker_key_is_good_for_its_plugins_jobs_and_nothing_else() {
     let lease = format!("/work/{}", job["lease"].as_str().unwrap());
     assert_eq!(w.as_worker(&theirs, "GET", &format!("{lease}/files/photo"), None).await.status, 410);
     assert_eq!(w.as_worker(&theirs, "POST", &format!("{lease}/result"), Some(b"{}".to_vec())).await.status, 410);
-    // Back to running here only: the worker hears to stop at its next word.
-    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
+    // The plugin no longer picks this machine: it hears to stop at its next word.
+    assert_eq!(job["plugin"], "fake");
+    let mine: Vec<Value> = admin.ask("GET", "/plugins", None).await.json().as_array().unwrap().iter().find(|p| p["id"] == "fake").unwrap()["workers"].as_array().unwrap().clone();
+    admin.ask("PUT", "/plugins/fake", Some(json!({"workers": []}))).await;
     let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5}).to_string().into_bytes())).await;
     assert_eq!(heard.json()["cancel"], true);
     assert!(failures(&a)[0].contains("cancelled"));
     plugins::passes(&a).unwrap();
     assert!(claim(&w, &key).await.is_null());
+    // Picked again, but it says it has only other plugins: it gets none of these.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"workers": mine}))).await;
+    let only_other = json!({"plugins": ["other"]}).to_string().into_bytes();
+    assert_eq!(w.as_worker(&key, "POST", "/work/claim", Some(only_other)).await.status, 204);
+    let job = claim(&w, &key).await;
+    let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+    // Back to running here only: it hears to stop too.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
+    let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5}).to_string().into_bytes())).await;
+    assert_eq!(heard.json()["cancel"], true);
 }
 
