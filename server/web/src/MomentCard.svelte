@@ -19,9 +19,24 @@
   })
   const enter = () => { if (box && hovers && !self && !device.sfw) start(box, url, 130) }
   const leave = () => { if (box && !self) stop(box) }
+  // On touch, holding the picture plays the clip until let go, as on scene covers. A quick tap still opens the scene.
+  let press: { id: number; x: number; y: number } | undefined, hold = 0, held = false
+  const can = $derived(!self && !device.sfw)
+  function down(e: PointerEvent) {
+    held = false
+    if (e.pointerType !== 'touch' || !e.isPrimary || !can) return
+    letGo(); press = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    hold = window.setTimeout(() => { if (press && box && can) { held = true; start(box, url, 0) } }, 350)
+  }
+  function letGo() { clearTimeout(hold); press = undefined; leave() }
+  const move = (e: PointerEvent) => { if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) letGo() }
+  const up = (e: PointerEvent) => { if (press?.id === e.pointerId) letGo() }
+  $effect(() => { if (!can) { clearTimeout(hold); press = undefined } })
 </script>
 <article class="card mark1" data-id={m.id}>
-  <a class="cover" href="#/scene/{m.scene.id}/{Math.floor(m.seconds)}" aria-label="{m.title || m.scene.title} at {time(m.seconds)}" onmouseenter={enter} onmouseleave={leave}>
+  <a class="cover" href="#/scene/{m.scene.id}/{Math.floor(m.seconds)}" aria-label="{m.title || m.scene.title} at {time(m.seconds)}" class:can-preview={can} onmouseenter={enter} onmouseleave={leave}
+    onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onlostpointercapture={up}
+    onclick={e => { if (held) { e.preventDefault(); held = false } }} oncontextmenu={e => { if (press || held) e.preventDefault() }}>
     <span class="pic" bind:this={box}>
       {#if pic}<img srcset={[480, 960, 1440].map(w => `/api/v1/moments/${m.id}/picture?at=${m.seconds}&w=${w} ${w}w`).join()} sizes="(max-width:760px) 94vw, 400px" src="/api/v1/moments/{m.id}/picture?at={m.seconds}&w=960" alt="" loading="lazy" decoding="async" onerror={() => (pic = false)} />{:else if m.scene.cover}<Picture hash={m.scene.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
       <span class="len">{time(m.seconds)}</span>
@@ -34,3 +49,7 @@
     <p class="from"><a href="#/scene/{m.scene.id}"><span>{m.scene.title}</span></a></p>
   </div>
 </article>
+
+<style>
+  .can-preview { -webkit-touch-callout: none; }
+</style>
