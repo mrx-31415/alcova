@@ -137,6 +137,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
             scenes::list_made(&a);
             // After Stash's files are known, so it doesn't look for each one.
             match work::make_moment_cards(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} scenes get their moment pictures made small for cards"), Err(e) => tracing::warn!("making moment cards: {e:#}") }
+            if let Err(e) = crate::stash_sync::resume(&a) { tracing::warn!("planning the next sync with Stash: {e:#}"); }
         });
         work::start(&app);
         crate::config::watch(app.clone());

@@ -4113,6 +4113,74 @@
         }
       }
     },
+    "/api/v1/stash/choices": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Fields changed both here and in Stash since they last agreed, for someone to choose",
+        "operationId": "choices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashChoice"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Choose between Alcova's value and Stash's. Stash's is brought here as a change that can be undone",
+        "operationId": "choose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Chosen"
+          },
+          "404": {
+            "description": "Nothing to choose there"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/copy": {
       "post": {
         "tags": [
@@ -4136,6 +4204,39 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StashConnection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/gone": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What was linked to Stash and isn't there any more. It stays here",
+        "operationId": "gone",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashGone"
+                  }
                 }
               }
             }
@@ -4200,6 +4301,74 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StashPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/sync": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Whether a sync starts by itself, and how often. Turning it off keeps everything that came",
+        "operationId": "sync_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Every"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Sync now, also when syncing by itself is off",
+        "operationId": "sync_now",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncState"
                 }
               }
             }
@@ -5345,6 +5514,38 @@
         },
         "additionalProperties": false
       },
+      "Choose": {
+        "type": "object",
+        "required": [
+          "kind",
+          "item",
+          "field",
+          "keep"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "item": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "keep": {
+            "type": "string",
+            "description": "`stash` brings Stash's value here; `alcova` keeps this one"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "field": "title",
+          "item": 12,
+          "keep": "stash",
+          "kind": "scene"
+        }
+      },
       "Clip": {
         "type": "object",
         "description": "A clip to play where the photo is.",
@@ -5616,6 +5817,23 @@
           },
           "scene": {
             "$ref": "#/components/schemas/Scene"
+          }
+        }
+      },
+      "Every": {
+        "type": "object",
+        "description": "How often, and whether at all.",
+        "required": [
+          "on",
+          "every_minutes"
+        ],
+        "properties": {
+          "every_minutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "on": {
+            "type": "boolean"
           }
         }
       },
@@ -6501,6 +6719,71 @@
           "scenes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LastSync": {
+        "type": "object",
+        "description": "How the last sync went.",
+        "required": [
+          "at",
+          "seconds",
+          "ok"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "brought": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Brought",
+                "description": "What came that is new, or newly matched here"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether Stash could be read. If not, `error` says why and the next sync carries on"
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`file`, `download` or `api`, as for the copy"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`. None when nothing changed"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "synced": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Synced"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10202,6 +10485,47 @@
         "additionalProperties": false,
         "example": {}
       },
+      "StashChoice": {
+        "type": "object",
+        "description": "One field both sides changed.",
+        "required": [
+          "kind",
+          "item",
+          "name",
+          "field",
+          "ours",
+          "theirs",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "field": {
+            "type": "string"
+          },
+          "item": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`scene`, `performer`, `studio`, `tag` or `moment`"
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called here"
+          },
+          "ours": {
+            "type": "string",
+            "description": "The value here and in Stash, in words"
+          },
+          "theirs": {
+            "type": "string"
+          }
+        }
+      },
       "StashConnection": {
         "type": "object",
         "required": [
@@ -10276,6 +10600,17 @@
               "null"
             ],
             "description": "`file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't"
+          },
+          "sync": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncState",
+                "description": "Keeping in step, once Stash is copied"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10291,6 +10626,32 @@
             "format": "int64"
           },
           "what": {
+            "type": "string"
+          }
+        }
+      },
+      "StashGone": {
+        "type": "object",
+        "description": "Something linked to Stash that isn't there any more.",
+        "required": [
+          "kind",
+          "item",
+          "name",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "item": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -10526,6 +10887,100 @@
             "format": "int64",
             "description": "With those below it",
             "minimum": 0
+          }
+        }
+      },
+      "SyncState": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Every"
+          },
+          {
+            "type": "object",
+            "required": [
+              "choices",
+              "gone"
+            ],
+            "properties": {
+              "choices": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Fields waiting for someone's choice"
+              },
+              "gone": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Things linked to Stash that are no longer there"
+              },
+              "last": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LastSync"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "next_at": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "When the next one starts by itself"
+              },
+              "now": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Copying",
+                    "description": "The sync that runs now"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Keeping in step: whether, how often, how it goes and what waits."
+      },
+      "Synced": {
+        "type": "object",
+        "description": "What a sync did, besides what it brought that is new.",
+        "required": [
+          "updated",
+          "choices",
+          "gone",
+          "back",
+          "plays"
+        ],
+        "properties": {
+          "back": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Things back in Stash after being gone"
+          },
+          "choices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fields both sides changed, waiting for someone's choice"
+          },
+          "gone": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Things no longer in Stash, marked so; nothing here is deleted"
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Plays and Os that happened since"
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fields brought up to date from Stash"
           }
         }
       },

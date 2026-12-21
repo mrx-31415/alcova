@@ -1360,6 +1360,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fields changed both here and in Stash since they last agreed, for someone to choose */
+        get: operations["choices"];
+        put?: never;
+        /** Choose between Alcova's value and Stash's. Stash's is brought here as a change that can be undone */
+        post: operations["choose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/copy": {
         parameters: {
             query?: never;
@@ -1371,6 +1389,23 @@ export interface paths {
         put?: never;
         /** Copy all of Stash, in the background. A copy that runs already is not started again */
         post: operations["start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/gone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What was linked to Stash and isn't there any more. It stays here */
+        get: operations["gone"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1405,6 +1440,24 @@ export interface paths {
         put?: never;
         /** What a copy would bring, and what would stay in Stash. Nothing is written. */
         post: operations["preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Whether a sync starts by itself, and how often. Turning it off keeps everything that came */
+        put: operations["sync_settings"];
+        /** Sync now, also when syncing by itself is off */
+        post: operations["sync_now"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1848,6 +1901,22 @@ export interface components {
             /** Format: int64 */
             scene: number;
         };
+        /**
+         * @example {
+         *       "field": "title",
+         *       "item": 12,
+         *       "keep": "stash",
+         *       "kind": "scene"
+         *     }
+         */
+        Choose: {
+            field: string;
+            /** Format: int64 */
+            item: number;
+            /** @description `stash` brings Stash's value here; `alcova` keeps this one */
+            keep: string;
+            kind: string;
+        };
         /** @description A clip to play where the photo is. */
         Clip: {
             /**
@@ -1957,6 +2026,12 @@ export interface components {
              */
             run?: number | null;
             scene: components["schemas"]["Scene"];
+        };
+        /** @description How often, and whether at all. */
+        Every: {
+            /** Format: int64 */
+            every_minutes: number;
+            on: boolean;
         };
         Facet: {
             /** Format: int64 */
@@ -2268,6 +2343,25 @@ export interface components {
             run: number;
             /** Format: int64 */
             scenes: number;
+        };
+        /** @description How the last sync went. */
+        LastSync: {
+            /** Format: int64 */
+            at: number;
+            brought?: components["schemas"]["Brought"] | null;
+            error?: string | null;
+            /** @description Whether Stash could be read. If not, `error` says why and the next sync carries on */
+            ok: boolean;
+            /** @description `file`, `download` or `api`, as for the copy */
+            route?: string | null;
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`. None when nothing changed
+             */
+            run?: number | null;
+            /** Format: double */
+            seconds: number;
+            synced?: components["schemas"]["Synced"] | null;
         };
         Library: {
             /** Format: int64 */
@@ -3571,6 +3665,21 @@ export interface components {
             /** @description Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for */
             path?: string | null;
         };
+        /** @description One field both sides changed. */
+        StashChoice: {
+            /** Format: int64 */
+            at: number;
+            field: string;
+            /** Format: int64 */
+            item: number;
+            /** @description `scene`, `performer`, `studio`, `tag` or `moment` */
+            kind: string;
+            /** @description What it is called here */
+            name: string;
+            /** @description The value here and in Stash, in words */
+            ours: string;
+            theirs: string;
+        };
         StashConnection: {
             address?: string | null;
             /**
@@ -3591,11 +3700,21 @@ export interface components {
             pictures?: string | null;
             /** @description `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */
             route?: string | null;
+            sync?: components["schemas"]["SyncState"] | null;
         };
         StashCount: {
             /** Format: int64 */
             count: number;
             what: string;
+        };
+        /** @description Something linked to Stash that isn't there any more. */
+        StashGone: {
+            /** Format: int64 */
+            at: number;
+            /** Format: int64 */
+            item: number;
+            kind: string;
+            name: string;
         };
         StashPreview: {
             /**
@@ -3678,6 +3797,54 @@ export interface components {
              * @description With those below it
              */
             scenes: number;
+        };
+        /** @description Keeping in step: whether, how often, how it goes and what waits. */
+        SyncState: components["schemas"]["Every"] & {
+            /**
+             * Format: int64
+             * @description Fields waiting for someone's choice
+             */
+            choices: number;
+            /**
+             * Format: int64
+             * @description Things linked to Stash that are no longer there
+             */
+            gone: number;
+            last?: components["schemas"]["LastSync"] | null;
+            /**
+             * Format: int64
+             * @description When the next one starts by itself
+             */
+            next_at?: number | null;
+            now?: components["schemas"]["Copying"] | null;
+        };
+        /** @description What a sync did, besides what it brought that is new. */
+        Synced: {
+            /**
+             * Format: int64
+             * @description Things back in Stash after being gone
+             */
+            back: number;
+            /**
+             * Format: int64
+             * @description Fields both sides changed, waiting for someone's choice
+             */
+            choices: number;
+            /**
+             * Format: int64
+             * @description Things no longer in Stash, marked so; nothing here is deleted
+             */
+            gone: number;
+            /**
+             * Format: int64
+             * @description Plays and Os that happened since
+             */
+            plays: number;
+            /**
+             * Format: int64
+             * @description Fields brought up to date from Stash
+             */
+            updated: number;
         };
         Tag: components["schemas"]["TagCard"] & {
             can_edit: boolean;
@@ -7051,6 +7218,72 @@ export interface operations {
             };
         };
     };
+    choices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashChoice"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    choose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Choose"];
+            };
+        };
+        responses: {
+            /** @description Chosen */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing to choose there */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     start: {
         parameters: {
             query?: never;
@@ -7070,6 +7303,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StashConnection"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    gone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashGone"][];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -7129,6 +7390,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StashPreview"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    sync_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Every"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncState"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    sync_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncState"];
                 };
             };
             /** @description It didn't work. `code` says why */

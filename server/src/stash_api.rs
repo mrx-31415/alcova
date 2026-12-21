@@ -116,11 +116,13 @@ impl Pictures<'_> {
 pub struct Backup { pub database: std::path::PathBuf, pub pictures: Option<std::path::PathBuf> }
 
 /// Asks Stash for a backup of its database and downloads it into `dir`, named after `name`. A Stash since 0.31 puts
-/// its pictures in the same zip; for an older one they are read one by one. None if this Stash can't make one.
-pub fn backup(s: &Stash, dir: &Path, name: &str, progress: Progress) -> Result<Option<Backup>> {
+/// its pictures in the same zip; for an older one they are read one by one. Pictures already in `have` aren't read again:
+/// a sync then asks for the database alone. None if this Stash can't make one.
+pub fn backup(s: &Stash, dir: &Path, name: &str, have: Option<&Path>, progress: Progress) -> Result<Option<Backup>> {
     const ASK: &str = "mutation AlcovaBackup($input: BackupDatabaseInput!) { backupDatabase(input: $input) }";
     progress("backing up", 0, 0);
-    let link = match s.ask_slowly(ASK, json!({"input": {"download": true, "includeBlobs": true}})) {
+    let first = if have.is_some() { json!({"input": {"download": true}}) } else { json!({"input": {"download": true, "includeBlobs": true}}) };
+    let link = match s.ask_slowly(ASK, first) {
         Ok(r) => r,
         // Older than 0.31: the database alone.
         Err(e) if e.to_string().contains("includeBlobs") => match s.ask_slowly(ASK, json!({"input": {"download": true}})) { Ok(r) => r, Err(e) => return refused(e) },
@@ -129,7 +131,7 @@ pub fn backup(s: &Stash, dir: &Path, name: &str, progress: Progress) -> Result<O
     let Some(at) = link["data"]["backupDatabase"].as_str() else { return Ok(None) };
     let file = dir.join(format!("{name}.download"));
     let got = s.download(at, &file, &|done, of| progress("downloading", done as usize, of as usize));
-    let out = got.and_then(|()| unpack(s, &file, dir, name, progress));
+    let out = got.and_then(|()| unpack(s, &file, dir, name, have, progress));
     let _ = std::fs::remove_file(&file);
     if out.is_err() { let _ = std::fs::remove_file(dir.join(format!("{name}.sqlite"))); let _ = std::fs::remove_dir_all(dir.join(format!("{name}-blobs"))); }
     out.map(Some)
@@ -141,14 +143,14 @@ fn refused(e: anyhow::Error) -> Result<Option<Backup>> {
     Ok(None)
 }
 
-fn unpack(s: &Stash, file: &Path, dir: &Path, name: &str, progress: Progress) -> Result<Backup> {
+fn unpack(s: &Stash, file: &Path, dir: &Path, name: &str, have: Option<&Path>, progress: Progress) -> Result<Backup> {
     let database = dir.join(format!("{name}.sqlite"));
     let mut head = [0u8; 4];
     std::io::Read::read_exact(&mut std::fs::File::open(file)?, &mut head).context("Stash's backup is empty")?;
     if head != *b"PK\x03\x04" {
         std::fs::rename(file, &database)?;
         let pictures = dir.join(format!("{name}-blobs"));
-        fetch_pictures(s, &database, &pictures, progress)?;
+        fetch_pictures(s, &database, &pictures, have, progress)?;
         return Ok(Backup { database, pictures: Some(pictures) });
     }
     let mut z = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(file)?)).context("Stash's backup isn't a zip it can read")?;
@@ -179,14 +181,15 @@ fn unpack(s: &Stash, file: &Path, dir: &Path, name: &str, progress: Progress) ->
 
 /// Reads through the web API the pictures an older Stash keeps as files, beside its backup, as Stash lays them out.
 /// One that isn't what its name says is left out, and the move says it is missing.
-fn fetch_pictures(s: &Stash, database: &Path, to: &Path, progress: Progress) -> Result<()> {
+fn fetch_pictures(s: &Stash, database: &Path, to: &Path, have: Option<&Path>, progress: Progress) -> Result<()> {
     let c = crate::db::read_only(database)?;
-    let mut want: Vec<(String, String)> = vec![];
+    let (mut want, mut seen): (Vec<(String, String)>, std::collections::HashSet<String>) = (vec![], Default::default());
     for (kind, table, column, path) in [("scene", "scenes", "cover_blob", "screenshot"), ("performer", "performers", "image_blob", "image"), ("studio", "studios", "image_blob", "image"), ("tag", "tags", "image_blob", "image")] {
         let sql = format!("SELECT min(t.id),b.checksum FROM {table} t JOIN blobs b ON b.checksum=t.{column} WHERE b.blob IS NULL GROUP BY b.checksum");
         for r in c.prepare(&sql)?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
             let (id, h) = r?;
-            if h.len() == 32 && h.bytes().all(|b| b.is_ascii_hexdigit()) && !want.iter().any(|(_, x)| *x == h) { want.push((format!("/{kind}/{id}/{path}"), h)); }
+            if h.len() != 32 || !h.bytes().all(|b| b.is_ascii_hexdigit()) || have.is_some_and(|d| crate::stash::picture(d, &h).exists()) || !seen.insert(h.clone()) { continue; }
+            want.push((format!("/{kind}/{id}/{path}"), h));
         }
     }
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));

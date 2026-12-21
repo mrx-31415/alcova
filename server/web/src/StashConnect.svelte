@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import { app } from './lib/state.svelte'
   import { api, type Schemas } from './lib/api'
-  import { bytes, num } from './lib/format'
+  import { ago, bytes, num, took } from './lib/format'
   import Folders from './Folders.svelte'
   import Icon from './Icon.svelte'
 
@@ -16,6 +16,11 @@
   const incomplete = $derived(!library.trim() || folders.some(f => f.copy && !f.here.trim()) || (folders.length > 0 && !folders.some(f => f.copy)))
   const PHASES: Record<string, string> = { 'backing up': 'Stash makes a backup', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy', finishing: 'Finishing' }
   const KINDS = [['scenes', 'Scenes'], ['performers', 'Performers'], ['studios', 'Studios'], ['tags', 'Tags'], ['moments', 'Moments']] as const
+  const sync = $derived(s?.sync), syncing = $derived(!!sync?.now)
+  let choices = $state.raw<Schemas['StashChoice'][]>([]), gone = $state.raw<Schemas['StashGone'][]>([])
+  const EVERY = [[15, 'Every 15 minutes'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Once a day']] as const
+  const WHAT: Record<string, string> = { scene: 'Scene', performer: 'Performer', studio: 'Studio', tag: 'Tag', moment: 'Moment' }
+  const FIELD: Record<string, string> = { studio_id: 'studio', parent_id: 'parent studio', tag_id: 'tag', end_seconds: 'end', production_date: 'production date', parents: 'parent tags', services: 'database ids' }
   const focus = async () => { await tick(); heading?.focus() }
   const leaveText = (plugin: string) => `managed by: ${plugin}`.toLowerCase()
 
@@ -24,13 +29,15 @@
       s = await api.get<Schemas['StashConnection']>('/stash')
       if (!editing) { address = s.address ?? ''; database = s.database ?? ''; pictures = s.pictures ?? '' }
       library = s.library
+      choices = s.sync?.choices ? await api.get<Schemas['StashChoice'][]>('/stash/choices') : []
+      gone = s.sync?.gone ? await api.get<Schemas['StashGone'][]>('/stash/gone') : []
     } catch (e) { error = (e as Error).message }
   }
   load()
   // The copy runs on the server: whoever comes back, or reloads, sees how it goes.
   let seen = app.work
-  $effect(() => { if (app.work !== seen) { seen = app.work; if (running || copy?.state === 'waiting') load() } })
-  $effect(() => { if (!running) return; const t = window.setInterval(load, 2000); return () => window.clearInterval(t) })
+  $effect(() => { if (app.work !== seen) { seen = app.work; if (running || copy?.state === 'waiting' || s?.sync) load() } })
+  $effect(() => { if (!running && !syncing) return; const t = window.setInterval(load, 2000); return () => window.clearInterval(t) })
 
   async function save(e: SubmitEvent) {
     e.preventDefault()
@@ -67,6 +74,25 @@
     } catch (e) { error = (e as Error).message; await focus() }
     finally { busy = false }
   }
+  async function every(on: boolean, minutes: number) {
+    try { await api.put('/stash/sync', { on, every_minutes: minutes }); await load() } catch (e) { error = (e as Error).message }
+  }
+  async function syncNow() {
+    busy = true
+    try { await api.post('/stash/sync', undefined); await load() } catch (e) { error = (e as Error).message } finally { busy = false }
+  }
+  async function choose(c: Schemas['StashChoice'], keep: 'stash' | 'alcova') {
+    try { await api.post('/stash/choices', { kind: c.kind, item: c.item, field: c.field, keep }); await load() } catch (e) { error = (e as Error).message }
+  }
+  const said = (l: Schemas['LastSync']) => {
+    const n = l.synced, b = l.brought
+    if (!n || !b) return 'Nothing changed in Stash.'
+    const fresh = b.scenes.new + b.performers.new + b.studios.new + b.tags.new + b.moments.new
+    const parts = [n.updated && `${num(n.updated)} ${n.updated === 1 ? 'value' : 'values'} changed`, fresh && `${num(fresh)} new`, n.gone && `${num(n.gone)} gone`, n.back && `${num(n.back)} back`,
+      n.plays && `${num(n.plays)} ${n.plays === 1 ? 'play' : 'plays'}`, n.choices && `${num(n.choices)} to choose`].filter(Boolean)
+    return parts.length ? parts.join(', ') + '.' : 'Stash and Alcova agree again.'
+  }
+  const link = (k: string, i: number) => (k === 'scene' || k === 'performer' || k === 'studio' ? `#/${k}/${i}` : null)
   function toggle(plugin: string, on: boolean) { const t = leaveText(plugin); leave = on ? [...leave.filter(x => x !== t), t] : leave.filter(x => x !== t) }
 </script>
 
@@ -107,6 +133,58 @@
     <p class="wrong">{copy.error}</p>
     <p>Nothing was kept. Check the connection below and try again.</p>
   </div></div>
+{/if}
+
+{#if sync && !running}
+  <div class="sets"><div class="set1 tall">
+    <div class="row"><div><h3>Keep in sync</h3><p class="copyHelp">Changes in Stash come here. Stash is only read.</p></div>
+      <button class="flip" role="switch" aria-checked={sync.on} aria-label="Keep in sync" onclick={() => every(!sync.on, sync.every_minutes)}><i></i></button></div>
+    {#if sync.on}
+      <label class="how">How often
+        <select value={sync.every_minutes} onchange={e => every(true, +(e.currentTarget as HTMLSelectElement).value)}>
+          {#each EVERY as [m, label]}<option value={m}>{label}</option>{/each}
+          {#if !EVERY.some(([m]) => m === sync.every_minutes)}<option value={sync.every_minutes}>Every {sync.every_minutes} minutes</option>{/if}
+        </select></label>
+    {/if}
+    {#if sync.now}
+      {@const n = sync.now}
+      {@const share = n.of ? Math.min(n.done / n.of, 1) : null}
+      <div class="lines" aria-live="polite"><div class="batch"><span>
+        <b role="status">Syncing with Stash{#if share != null}<small class="count">{Math.round(share * 100)}%</small>{/if}</b>
+        <i class="meter" class:busy={share == null} role="progressbar" aria-label="Syncing with Stash" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share == null ? undefined : Math.round(share * 100)}><i style:width={share == null ? null : `${Math.max(share * 100, 1.5)}%`}></i></i>
+        <span class="now flat"><span class="what"><b>{PHASES[n.phase ?? ''] ?? 'Waiting to start'}</b>{#if n.of}<small>{n.phase === 'downloading' ? bytes(n.done) : num(n.done)} of {n.phase === 'downloading' ? bytes(n.of) : num(n.of)}</small>{/if}</span></span>
+      </span></div></div>
+    {:else if sync.last}
+      {@const l = sync.last}
+      {#if l.ok}
+        <p role="status">Synced {ago(l.at)} in {took(l.seconds * 1000)}. {said(l)}{#if l.run} <a href="#/changes/{l.run}">Review or undo</a>{/if}</p>
+      {:else}
+        <p class="wrong" role="status">Stash couldn’t be reached {ago(l.at)}: {l.error}. Nothing changed here, and the next sync carries on.</p>
+      {/if}
+    {/if}
+    {#if sync.on && sync.next_at && !sync.now}<p class="copyHelp">Next sync {sync.next_at <= Date.now() / 1000 + 30 ? 'soon' : `at ${new Date(sync.next_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}.</p>{/if}
+    <div class="buttons"><button class="do main" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync now'}</button></div>
+  </div></div>
+  {#if choices.length}
+    <h3 class="sub">Needs your choice</h3>
+    <p class="copyHelp">These changed both here and in Stash. Neither was overwritten.</p>
+    <div class="sets choices">
+      {#each choices as c (`${c.kind}${c.item}${c.field}`)}
+        {@const to = link(c.kind, c.item)}
+        <div class="set1 tall">
+          <p><small>{WHAT[c.kind] ?? c.kind} · {FIELD[c.field] ?? c.field}</small><br>{#if to}<a href={to}>{c.name || 'Untitled'}</a>{:else}{c.name || 'Untitled'}{/if}</p>
+          <div class="both"><div><small>Alcova</small><b class="word">{c.ours || 'Nothing'}</b></div><div><small>Stash</small><b class="word">{c.theirs || 'Nothing'}</b></div></div>
+          <div class="buttons"><button class="do" onclick={() => choose(c, 'alcova')}>Keep Alcova’s</button><button class="do" onclick={() => choose(c, 'stash')}>Use Stash’s</button></div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  {#if gone.length}
+    <details><summary>Gone from Stash ({gone.length})</summary>
+      <p class="copyHelp">These were deleted in Stash. They stay here until you delete them.</p>
+      <ul class="left">{#each gone as g}{@const to = link(g.kind, g.item)}<li>{WHAT[g.kind] ?? g.kind}: {#if to}<a href={to}>{g.name || 'Untitled'}</a>{:else}{g.name || 'Untitled'}{/if}</li>{/each}</ul>
+    </details>
+  {/if}
 {/if}
 
 {#if !running}
@@ -224,6 +302,15 @@
   .left{margin:4px 0 14px;padding-left:20px;color:var(--dim)}
   details{padding:10px 0}
   .buttons{margin-top:16px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%}
+  .row h3{margin:0}
+  .how{display:block;margin-top:10px}
+  .how select{display:block;margin-top:7px;padding:10px 12px;border:none;border-radius:12px;background:var(--up);font-size:16px;max-width:100%}
+  .sub{margin:22px 0 2px}
+  .choices .buttons{margin-top:10px}
+  .both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+  .both>div{background:var(--up);border-radius:10px;padding:8px 10px;min-width:0}
+  .both small{display:block}
   a.do{display:grid;place-items:center}
   @media(max-width:480px){.counts{gap:7px;font-size:13px;flex-wrap:wrap}.counts>div{padding:10px;flex-basis:40%}}
 </style>

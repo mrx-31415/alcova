@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use utoipa::ToSchema;
 
 pub const WHAT: &str = "Copy from Stash";
+pub const SYNC: &str = "Sync with Stash";
 const KINDS: [(&str, &str, &str); 4] = [("tag", "tags", "m_tag"), ("studio", "studios", "m_studio"), ("performer", "performers", "m_performer"), ("scene", "scenes", "m_scene")];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -47,7 +48,7 @@ fn now_of(a: &App) -> Option<Copying> { NOW.lock().unwrap().get(&a.data).cloned(
 /// The copy that runs now, or else the last one, unless it was undone.
 pub fn state(a: &App) -> Result<Option<Copying>> {
     if let Some(n) = now_of(a) { return Ok(Some(n)); }
-    let waiting = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE kind='stash' AND state IN ('waiting','running')")?.exists([])?))?;
+    let waiting = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE kind='stash' AND state IN ('waiting','running') AND json_extract(options,'$.sync') IS NULL")?.exists([])?))?;
     if waiting { return Ok(Some(Copying { state: "waiting".into(), at: db::now(), ..Default::default() })); }
     let last: Option<Copying> = a.db.setting("stash_copy")?;
     Ok(match last {
@@ -60,7 +61,7 @@ pub fn state(a: &App) -> Result<Option<Copying>> {
 pub fn start(a: &App, job: &Job) -> Result<()> {
     if now_of(a).is_some() { return Ok(()); }
     a.db.write(|c| {
-        if c.prepare_cached("SELECT 1 FROM jobs WHERE kind='stash' AND state IN ('waiting','running')")?.exists([])? { return Ok(()); }
+        if c.prepare_cached("SELECT 1 FROM jobs WHERE kind='stash' AND state IN ('waiting','running') AND json_extract(options,'$.sync') IS NULL")?.exists([])? { return Ok(()); }
         work::add(c, &work::NewJob { kind: "stash", item: 0, options: serde_json::to_value(job)?, priority: 60, delay_s: 0 })?;
         Ok(())
     })?;
@@ -84,7 +85,8 @@ pub fn tally(c: &Connection, run: i64) -> Result<Brought> {
     n.filters = c.query_row("SELECT count(*) FROM stash_added WHERE run_id=?1 AND what='filter'", [run], |r| r.get(0))?;
     Ok(n)
 }
-pub fn is_copy(c: &Connection, run: i64) -> Result<bool> { Ok(c.query_row("SELECT what=?2 FROM runs WHERE id=?1", params![run, WHAT], |r| r.get(0)).optional()?.unwrap_or(false)) }
+/// A copy from Stash, or a sync with it: undone as a whole.
+pub fn is_copy(c: &Connection, run: i64) -> Result<bool> { Ok(c.query_row("SELECT what IN (?2,?3) FROM runs WHERE id=?1", params![run, WHAT, SYNC], |r| r.get(0)).optional()?.unwrap_or(false)) }
 
 fn show(a: &App, f: impl FnOnce(&mut Copying)) {
     let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { f(n); (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
@@ -95,6 +97,7 @@ fn show(a: &App, f: impl FnOnce(&mut Copying)) {
 
 /// The job: reads Stash, makes and checks the copy, and adds it.
 pub fn work(a: &Arc<App>, job: i64, options: Value) -> Result<()> {
+    if crate::stash_sync::is_sync(&options) { return crate::stash_sync::work(a, job); }
     let o: Job = serde_json::from_value(options)?;
     NOW.lock().unwrap().insert(a.data.clone(), Copying { state: "running".into(), phase: Some("reading".into()), at: db::now(), ..Default::default() });
     let done = copy(a, job, &o);
@@ -111,57 +114,76 @@ pub fn work(a: &Arc<App>, job: i64, options: Value) -> Result<()> {
     Ok(())
 }
 
-fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
-    let saved: Saved = a.db.setting("stash")?.context("Connect to Stash first")?;
-    ensure!(a.db.read(|c| copied(c, &saved.id))?.is_none(), "Stash is copied already. Undo that copy under Changes to copy it again.");
-    let viewer = Viewer { person: o.who, libraries: o.libraries.clone() };
-    let archive_dir = a.data.join("archive");
-    std::fs::create_dir_all(&archive_dir)?;
+/// Stash read and turned into Alcova's tables, checked against it value by value.
+pub(crate) struct Staged { pub part: PathBuf, pub snapshot: PathBuf, pub report: stash::Report }
+impl Staged {
+    /// Takes away the staged tables, and the snapshot unless it is kept as a record.
+    pub(crate) fn done(&self, keep: bool) {
+        for end in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{end}", self.part.display())); }
+        if !keep { let _ = std::fs::remove_file(&self.snapshot); }
+    }
+}
+pub(crate) type Say<'a> = &'a (dyn Fn(&'static str, usize, usize) + Sync);
+
+/// Reads all of Stash: from its database file when Alcova can, else from a backup Stash makes, else through its web API.
+/// The first copy keeps what it read in `archive`, with the pictures; a sync reads into `dir` and only pictures Alcova lacks.
+pub(crate) fn read(a: &App, job: i64, saved: &Saved, dir: &Path, sync: bool, route: &dyn Fn(&'static str), say: Say) -> Result<Staged> {
+    std::fs::create_dir_all(dir)?;
     let at = db::now();
-    let archive = archive_dir.join(format!("stash-{at}.sqlite"));
-    let part = archive_dir.join(format!("stash-{at}.alcova.part"));
+    let snapshot = dir.join(format!("stash-{at}.sqlite"));
+    let part = dir.join(format!("stash-{at}.alcova.part"));
     let took = std::time::Instant::now();
     let file = saved.readable_database();
     let mut pictures = file.as_ref().and_then(|_| saved.pictures_folder());
     let mut unpacked = None;
-    let route = match &file {
+    let ours = a.data.join("pictures");
+    let how = match &file {
         // Work from a complete copy, so a running Stash can't change things halfway.
-        Some(d) => { show(a, |n| n.route = Some("file".into())); db::copy(&db::read_only(d)?, &archive)?; "file" }
+        Some(d) => { route("file"); db::copy(&db::read_only(d)?, &snapshot)?; "file" }
         None => {
-            show(a, |n| n.route = Some("download".into()));
-            let s = stash_live::connect(a, &saved)?;
-            let progress = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
+            route("download");
+            let s = stash_live::connect(a, saved)?;
             // Stash's own backup is the whole database, as the move reads it. A Stash too old for the move is read through its web API.
-            let backup = crate::stash_api::backup(&s, &archive_dir, &format!("stash-{at}"), &progress)?;
+            let backup = crate::stash_api::backup(&s, dir, &format!("stash-{at}"), sync.then_some(ours.as_path()), say)?;
             let fits = |b: &crate::stash_api::Backup| db::read_only(&b.database).and_then(|c| Ok(c.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?)).is_ok_and(|v| v >= stash::STASH_TABLES);
             match backup {
                 Some(b) if fits(&b) => { unpacked = b.pictures.clone(); pictures = b.pictures; "download" }
                 b => {
                     if let Some(b) = b { let _ = std::fs::remove_file(&b.database); if let Some(p) = b.pictures { let _ = std::fs::remove_dir_all(p); } }
-                    show(a, |n| n.route = Some("api".into()));
-                    crate::stash_api::snapshot(&s, &archive, &progress)?;
+                    route("api");
+                    crate::stash_api::snapshot(&s, &snapshot, say)?;
                     "api"
                 }
             }
         }
     };
-    work::step(a, job, "reading Stash", Some(took.elapsed().as_secs_f64()), Some(match route { "file" => "from its database file", "download" => "from its own backup", _ => "through its web API" }));
+    work::step(a, job, "reading Stash", Some(took.elapsed().as_secs_f64()), Some(match how { "file" => "from its database file", "download" => "from its own backup", _ => "through its web API" }));
     let took = std::time::Instant::now();
-    show(a, |n| { n.phase = Some("checking".into()); n.done = 0; n.of = 0; });
-    let options = Options { database: archive.clone(), pictures, map: saved.map(), leave: saved.leave.clone(), owner: "Stash".into() };
-    let staged = stash::stage(&options, &a.data.join("pictures"), &archive, &part, &|_| ());
-    // The pictures are Alcova's own now, or the copy failed: either way the unpacked ones are done with.
+    say("checking", 0, 0);
+    let options = Options { database: snapshot.clone(), pictures, map: saved.map(), leave: saved.leave.clone(), owner: "Stash".into() };
+    let staged = stash::stage(&options, &ours, &snapshot, &part, &|_| ());
+    // The pictures are Alcova's own now, or it failed: either way the unpacked ones are done with.
     if let Some(p) = unpacked { let _ = std::fs::remove_dir_all(p); }
-    let report = match staged { Ok(r) => r, Err(e) => { let _ = std::fs::remove_file(&part); let _ = std::fs::remove_file(&archive); return Err(e); } };
+    let report = match staged { Ok(r) => r, Err(e) => { let _ = std::fs::remove_file(&part); let _ = std::fs::remove_file(&snapshot); return Err(e); } };
     work::step(a, job, "checking every value", Some(took.elapsed().as_secs_f64()), Some(&format!("{} comparisons", report.checks)));
+    Ok(Staged { part, snapshot, report })
+}
+
+fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
+    let saved: Saved = a.db.setting("stash")?.context("Connect to Stash first")?;
+    ensure!(a.db.read(|c| copied(c, &saved.id))?.is_none(), "Stash is copied already. Undo that copy under Changes to copy it again.");
+    let viewer = Viewer { person: o.who, libraries: o.libraries.clone() };
+    let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
+    let staged = read(a, job, &saved, &a.data.join("archive"), false, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
+    let (part, report) = (&staged.part, &staged.report);
     let took = std::time::Instant::now();
     show(a, |n| n.phase = Some("saving".into()));
     let skip: Vec<String> = saved.folders.iter().filter(|f| !f.copy).map(|f| f.here.clone()).collect();
-    let merged = a.db.write_beside(&part, |c| merge(c, a, &viewer, &saved, &skip));
-    for end in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{end}", part.display())); }
-    let (run, counts) = merged?;
+    let merged = a.db.write_beside(part, |c| merge(c, a, &viewer, &saved, &skip, part, &Mode::Copy));
+    staged.done(true);
+    let (run, counts, _) = merged?;
     work::step(a, job, "adding the copy", Some(took.elapsed().as_secs_f64()), Some(&format!("{} new scenes, {} here already", counts.scenes.new, counts.scenes.existing)));
-    let left_out = left_out(&report, &counts);
+    let left_out = left_out(report, &counts);
     show(a, |n| { n.run = Some(run); n.counts = Some(counts); n.left_out = left_out; n.phase = Some("finishing".into()); });
     let took = std::time::Instant::now();
     a.names_changed()?;
@@ -172,6 +194,7 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
         Ok(new.len())
     })?;
     work::step(a, job, "finishing", Some(took.elapsed().as_secs_f64()), Some(&format!("pictures to make for {made} scenes")));
+    if saved.sync.on { crate::stash_sync::schedule(a, saved.sync.every_minutes.max(5) * 60)?; }
     a.work.changed();
     Ok(())
 }
@@ -232,24 +255,50 @@ fn added(c: &Connection, run: i64, what: &str, key: Value) -> Result<()> {
 }
 fn ids(c: &Connection, sql: &str) -> Result<Vec<i64>> { Ok(c.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?) }
 
-/// Adds the checked copy at `part` to the library in use. Answers the run, to undo it, and what came.
-fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: &[String]) -> Result<(i64, Brought)> {
-    let done = (|| -> Result<(i64, Brought)> {
+/// The first copy, or a sync: then what is linked already is compared with what both sides last agreed on.
+pub(crate) enum Mode { Copy, Sync { owner: i64, upto: i64 } }
+/// What a sync did, besides what it brought that is new.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Default, Debug, PartialEq)]
+pub struct Synced {
+    /** Fields brought up to date from Stash */ pub updated: i64,
+    /** Fields both sides changed, waiting for someone's choice */ pub choices: i64,
+    /** Things no longer in Stash, marked so; nothing here is deleted */ pub gone: i64,
+    /** Things back in Stash after being gone */ pub back: i64,
+    /** Plays and Os that happened since */ pub plays: i64,
+    /** The newest play or O seen in Stash */ #[serde(skip)] pub upto: i64,
+    /** Other writes, such as what both sides now agree on */ #[serde(skip)] pub other: i64,
+}
+impl Synced { pub fn nothing(&self, n: &Brought) -> bool { self.updated + self.choices + self.gone + self.back + self.plays + self.other == 0 && n.scenes.new + n.scenes.existing + n.performers.new + n.performers.existing + n.studios.new + n.studios.existing + n.tags.new + n.tags.existing + n.moments.new + n.moments.existing == 0 } }
+/// A sync that found nothing to change, so it writes nothing.
+#[derive(Debug)]
+pub(crate) struct Unchanged;
+impl std::fmt::Display for Unchanged { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("nothing changed") } }
+impl std::error::Error for Unchanged {}
+
+/// Adds the checked tables at `part` to the library in use. Answers the run, to undo it, and what came.
+pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: &[String], part: &Path, mode: &Mode) -> Result<(i64, Brought, Synced)> {
+    let sync = matches!(mode, Mode::Sync { .. });
+    let done = (|| -> Result<(i64, Brought, Synced)> {
         c.execute_batch("PRAGMA defer_foreign_keys=ON")?;
-        let run = lookup::new_run(c, Some(who.person), WHAT)?;
+        let run = lookup::new_run(c, Some(who.person), if sync { SYNC } else { WHAT })?;
+        let mut synced = Synced::default();
         let r = Run { c, id: run, from: "stash" };
         let stash = saved.id.as_str();
         let mut n = Brought::default();
         for (_, _, map) in KINDS.iter().chain([("moment", "markers", "m_moment"), ("file", "files", "m_file"), ("folder", "folders", "m_folder")].iter()) {
             c.execute_batch(&format!("DROP TABLE IF EXISTS temp.{map}; CREATE TEMP TABLE {map}(old INTEGER PRIMARY KEY, new INTEGER, made INTEGER NOT NULL DEFAULT 0, how TEXT)"))?;
         }
-        let link = |kind: &str, table: &str| format!("(SELECT l.item FROM main.stash_links l JOIN main.{table} x ON x.id=l.item WHERE l.stash=?1 AND l.kind='{kind}' AND l.stash_id=CAST(t.id AS TEXT))");
+        // What is linked already is the same thing, whatever it is called now. One deleted here since stays away.
+        for (kind, table, map) in &KINDS[..3] {
+            c.execute(&format!("INSERT INTO temp.{map}(old,new,how) SELECT t.id,x.id,iif(x.id IS NULL,'deleted','link') FROM n.{table} t JOIN main.stash_links l ON l.stash=?1 AND l.kind='{kind}' AND l.stash_id=CAST(t.id AS TEXT) LEFT JOIN main.{table} x ON x.id=l.item"), [stash])?;
+        }
         // Tags and studios have names of their own; a performer is the same when name and disambiguation are, and only one is.
-        c.execute(&format!("INSERT INTO temp.m_tag(old,new) SELECT t.id,coalesce({},(SELECT x.id FROM main.tags x WHERE x.name=t.name)) FROM n.tags t", link("tag", "tags")), [stash])?;
-        c.execute(&format!("INSERT INTO temp.m_studio(old,new) SELECT t.id,coalesce({},(SELECT x.id FROM main.studios x WHERE x.name=t.name)) FROM n.studios t", link("studio", "studios")), [stash])?;
-        c.execute(&format!("INSERT INTO temp.m_performer(old,new) SELECT t.id,coalesce({},(SELECT min(x.id) FROM main.performers x WHERE x.name=t.name COLLATE NOCASE AND coalesce(x.disambiguation,'')=coalesce(t.disambiguation,'') HAVING count(*)=1)) FROM n.performers t", link("performer", "performers")), [stash])?;
+        c.execute("INSERT INTO temp.m_tag(old,new) SELECT t.id,(SELECT x.id FROM main.tags x WHERE x.name=t.name) FROM n.tags t WHERE t.id NOT IN (SELECT old FROM temp.m_tag)", [])?;
+        c.execute("INSERT INTO temp.m_studio(old,new) SELECT t.id,(SELECT x.id FROM main.studios x WHERE x.name=t.name) FROM n.studios t WHERE t.id NOT IN (SELECT old FROM temp.m_studio)", [])?;
+        c.execute("INSERT INTO temp.m_performer(old,new) SELECT t.id,(SELECT min(x.id) FROM main.performers x WHERE x.name=t.name COLLATE NOCASE AND coalesce(x.disambiguation,'')=coalesce(t.disambiguation,'') HAVING count(*)=1) FROM n.performers t WHERE t.id NOT IN (SELECT old FROM temp.m_performer)", [])?;
         for (_, table, map) in &KINDS[..3] {
-            c.execute(&format!("UPDATE temp.{map} SET made=1 WHERE new IS NULL"), [])?;
+            c.execute(&format!("UPDATE temp.{map} SET made=1 WHERE new IS NULL AND how IS NULL"), [])?;
+            c.execute(&format!("DELETE FROM temp.{map} WHERE how='deleted'"), [])?;
             number(c, table, map)?;
         }
 
@@ -270,6 +319,15 @@ fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: &[String]) 
             let lib = match library { Some(l) => l, None => {
                 let name = saved.library.trim();
                 ensure!(!name.is_empty(), "Name the library for Stash's folders");
+                // A folder Stash has since the copy goes in the library made for Stash's folders then.
+                if sync && let Some(l) = c.query_row("SELECT id FROM libraries WHERE name=?1", [name], |r| r.get::<_, i64>(0)).optional()? {
+                    c.execute("INSERT INTO roots(library_id,path) VALUES(?1,?2)", params![l, p])?;
+                    let root = c.last_insert_rowid();
+                    added(c, run, "root", json!({"id": root}))?;
+                    target.insert(*id, (root, String::new(), true));
+                    library = Some(l);
+                    continue;
+                }
                 crate::admin::free(c, name, 0)?;
                 c.execute("INSERT INTO libraries(name) VALUES(?1)", [name])?;
                 let l = c.last_insert_rowid();
@@ -309,7 +367,13 @@ fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: &[String]) 
                 JOIN main.fingerprints q ON q.type='oshash' AND q.value=p.value JOIN main.files f ON f.id=q.file_id AND f.size=t.size AND abs(coalesce(f.duration,0)-coalesce(t.duration,0))<=1
                 JOIN main.scene_files x ON x.file_id=f.id WHERE s.scene_id=?1")?;
             let mut put = c.prepare("INSERT INTO temp.m_scene(old,new,made,how) VALUES(?1,?2,?3,?4)")?;
+            let mut linked = c.prepare("SELECT (SELECT id FROM main.scenes WHERE id=l.item) FROM main.stash_links l WHERE l.stash=?1 AND l.kind='scene' AND l.stash_id=?2")?;
             for s in staged {
+                match linked.query_row(params![stash, s.to_string()], |r| r.get::<_, Option<i64>>(0)).optional()? {
+                    Some(Some(x)) => { put.execute(params![s, x, false, "link"])?; continue; }
+                    Some(None) => continue,
+                    None => {}
+                }
                 let all: Vec<(bool, Option<i64>, Option<bool>)> = files.query_map([s], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
                 let placed: Vec<_> = all.iter().filter(|f| f.0).collect();
                 if !all.is_empty() && placed.is_empty() { n.scenes.skipped += 1; continue; }
@@ -338,7 +402,7 @@ fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: &[String]) 
             let made = bring(c, table, map, refs, "m.made")?;
             let tally = match *kind { "tag" => &mut n.tags, "studio" => &mut n.studios, _ => &mut n.performers };
             tally.new = made as i64;
-            tally.existing = one(c, &format!("SELECT count(*) FROM temp.{map} WHERE NOT made"))?;
+            tally.existing = one(c, &format!("SELECT count(*) FROM temp.{map} WHERE NOT made AND how IS NULL"))?;
         }
         bring(c, "files", "m_file", &[("folder_id", "m_folder")], "m.made")?;
         c.execute("INSERT INTO main.fingerprints SELECT m.new,p.type,p.value FROM n.fingerprints p JOIN temp.m_file m ON m.old=p.file_id WHERE m.made", [])?;
@@ -350,11 +414,13 @@ fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: &[String]) 
             c.execute(&format!("INSERT OR IGNORE INTO main.{t}({a2},{b2}) SELECT x.new,y.new FROM n.{t} t JOIN temp.{ma} x ON x.old=t.{a2} JOIN temp.{mb} y ON y.old=t.{b2} WHERE x.made"), [])?;
         }
         // Moments: those of new scenes, and on scenes here those that aren't here at the same second with the same tag.
+        c.execute("INSERT INTO temp.m_moment(old,new,how) SELECT t.id,x.id,iif(x.id IS NULL,'deleted','link') FROM n.markers t JOIN main.stash_links l ON l.stash=?1 AND l.kind='moment' AND l.stash_id=CAST(t.id AS TEXT) LEFT JOIN main.markers x ON x.id=l.item", [stash])?;
         c.execute("INSERT INTO temp.m_moment(old,new) SELECT t.id,(SELECT x.id FROM main.markers x WHERE x.scene_id=s.new AND abs(x.seconds-t.seconds)<0.05 AND x.tag_id IS (SELECT new FROM temp.m_tag WHERE old=t.tag_id) LIMIT 1)
-            FROM n.markers t JOIN temp.m_scene s ON s.old=t.scene_id", [])?;
+            FROM n.markers t JOIN temp.m_scene s ON s.old=t.scene_id WHERE t.id NOT IN (SELECT old FROM temp.m_moment)", [])?;
+        c.execute("DELETE FROM temp.m_moment WHERE how='deleted'", [])?;
         c.execute("UPDATE temp.m_moment SET made=1 WHERE new IS NULL", [])?;
         number(c, "markers", "m_moment")?;
-        n.moments = Tally { new: bring(c, "markers", "m_moment", &[("scene_id", "m_scene"), ("tag_id", "m_tag")], "m.made")? as i64, existing: one(c, "SELECT count(*) FROM temp.m_moment WHERE NOT made")?, skipped: one(c, "SELECT count(*) FROM n.markers WHERE id NOT IN (SELECT old FROM temp.m_moment)")? };
+        n.moments = Tally { new: bring(c, "markers", "m_moment", &[("scene_id", "m_scene"), ("tag_id", "m_tag")], "m.made")? as i64, existing: one(c, "SELECT count(*) FROM temp.m_moment WHERE NOT made AND how IS NULL")?, skipped: one(c, "SELECT count(*) FROM n.markers WHERE id NOT IN (SELECT old FROM temp.m_moment)")? };
         c.execute("INSERT OR IGNORE INTO main.marker_tags SELECT x.new,y.new FROM n.marker_tags t JOIN temp.m_moment x ON x.old=t.marker_id JOIN temp.m_tag y ON y.old=t.tag_id WHERE x.made", [])?;
 
         // Things only brought for new items; those here already are filled in below, where that can be undone.
@@ -367,33 +433,42 @@ fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: &[String]) 
             for (table, cols) in [("ratings", "rating"), ("favorites", "")] {
                 let more = if cols.is_empty() { String::new() } else { format!(",t.{cols}") };
                 let more_cols = if cols.is_empty() { String::new() } else { format!(",{cols}") };
-                c.execute(&format!("INSERT INTO stash_added SELECT {run},'{table}',json_object('kind','{kind}','item',m.new) FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made
+                // What is linked already is compared field by field below.
+                c.execute(&format!("INSERT INTO stash_added SELECT {run},'{table}',json_object('kind','{kind}','item',m.new) FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'
                     AND NOT EXISTS(SELECT 1 FROM main.{table} x WHERE x.person_id=?1 AND x.kind='{kind}' AND x.item=m.new)"), [who.person])?;
-                c.execute(&format!("INSERT OR IGNORE INTO main.{table}(person_id,kind,item{more_cols}) SELECT ?1,t.kind,m.new{more} FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}'"), [who.person])?;
+                c.execute(&format!("INSERT OR IGNORE INTO main.{table}(person_id,kind,item{more_cols}) SELECT ?1,t.kind,m.new{more} FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND m.how IS NOT 'link'"), [who.person])?;
             }
-            c.execute(&format!("INSERT INTO stash_added SELECT {run},'custom_fields',json_object('kind','{kind}','item',m.new,'field',t.field) FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made
+            c.execute(&format!("INSERT INTO stash_added SELECT {run},'custom_fields',json_object('kind','{kind}','item',m.new,'field',t.field) FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'
                 AND NOT EXISTS(SELECT 1 FROM main.custom_fields x WHERE x.kind='{kind}' AND x.item=m.new AND x.field=t.field)"), [])?;
-            c.execute(&format!("INSERT OR IGNORE INTO main.custom_fields SELECT t.kind,m.new,t.field,t.value FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made"), [])?;
+            c.execute(&format!("INSERT OR IGNORE INTO main.custom_fields SELECT t.kind,m.new,t.field,t.value FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'"), [])?;
         }
         // Plays and where someone stopped belong to the person who copies.
+        // Plays and Os are events: a sync adds those that happened since the newest it saw, and never changes a count.
+        let upto = match mode { Mode::Sync { upto, .. } => *upto, Mode::Copy => i64::MIN };
         let before: i64 = one(c, "SELECT coalesce(max(id),0) FROM main.history")?;
         c.execute("INSERT INTO main.history(person_id,scene_id,what,at) SELECT ?1,s.new,h.what,h.at FROM n.history h JOIN temp.m_scene s ON s.old=h.scene_id
-            WHERE s.made OR NOT EXISTS(SELECT 1 FROM main.history x WHERE x.person_id=?1 AND x.scene_id=s.new AND x.what=h.what AND x.at=h.at) ORDER BY h.id", [who.person])?;
+            WHERE (s.made OR NOT EXISTS(SELECT 1 FROM main.history x WHERE x.person_id=?1 AND x.scene_id=s.new AND x.what=h.what AND x.at=h.at)) AND (s.how IS NOT 'link' OR h.at>?2) ORDER BY h.id", params![who.person, upto])?;
         c.execute(&format!("INSERT INTO stash_added SELECT {run},'history',json_object('id',h.id) FROM main.history h JOIN temp.m_scene s ON s.new=h.scene_id AND NOT s.made WHERE h.id>?1"), [before])?;
         n.history = one(c, &format!("SELECT count(*) FROM main.history WHERE id>{before}"))?;
-        c.execute(&format!("INSERT INTO stash_added SELECT {run},'progress',json_object('scene',s.new) FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id WHERE NOT s.made AND NOT EXISTS(SELECT 1 FROM main.progress x WHERE x.person_id=?1 AND x.scene_id=s.new)"), [who.person])?;
-        c.execute("INSERT OR IGNORE INTO main.progress SELECT ?1,s.new,p.resume_at,p.watched,p.updated_at FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id", [who.person])?;
-        n.filters = filters(c, run, who.person)?;
+        synced.upto = one::<Option<i64>>(c, "SELECT max(at) FROM n.history")?.unwrap_or(0).max(upto);
+        synced.plays = one(c, &format!("SELECT count(*) FROM main.history h JOIN temp.m_scene s ON s.new=h.scene_id AND s.how='link' WHERE h.id>{before}"))?;
+        c.execute(&format!("INSERT INTO stash_added SELECT {run},'progress',json_object('scene',s.new) FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id WHERE NOT s.made AND s.how IS NOT 'link' AND NOT EXISTS(SELECT 1 FROM main.progress x WHERE x.person_id=?1 AND x.scene_id=s.new)"), [who.person])?;
+        c.execute("INSERT OR IGNORE INTO main.progress SELECT ?1,s.new,p.resume_at,p.watched,p.updated_at FROM n.progress p JOIN temp.m_scene s ON s.old=p.scene_id WHERE s.how IS NOT 'link'", [who.person])?;
+        if !sync { n.filters = filters(c, run, who.person)?; }
 
         // Things here already: what is empty is filled in, through the run, so undo puts back what was there.
         fill(&r, c)?;
         for (kind, _, map) in KINDS.iter().chain([("moment", "markers", "m_moment")].iter()) {
-            c.execute(&format!("INSERT OR REPLACE INTO main.stash_links SELECT ?1,'{kind}',CAST(old AS TEXT),new,?2,made FROM temp.{map} WHERE new IS NOT NULL"), params![stash, run])?;
+            c.execute(&format!("INSERT OR IGNORE INTO main.stash_links(stash,kind,stash_id,item,run_id,made) SELECT ?1,'{kind}',CAST(old AS TEXT),new,?2,made FROM temp.{map} WHERE new IS NOT NULL AND how IS NOT 'link'"), params![stash, run])?;
         }
-        let touched = ids(c, "SELECT new FROM temp.m_scene")?;
+        // Each field of what is linked: what both sides agree on now, or brought up to date, or left for someone's choice.
+        crate::stash_sync::agree(c, &r, a, who, stash, part, match mode { Mode::Sync { owner, .. } => *owner, Mode::Copy => who.person }, &mut synced)?;
+        if sync { crate::stash_sync::gone(c, run, stash, &mut synced)?; }
+        let touched = ids(c, &format!("SELECT new FROM temp.m_scene WHERE how IS NOT 'link' UNION SELECT item FROM main.changes WHERE run_id={run} AND kind='scene'"))?;
         for s in &touched { scenes::words_changed(c, *s)?; }
         check(c)?;
-        Ok((run, n))
+        if sync && synced.nothing(&n) { return Err(Unchanged.into()); }
+        Ok((run, n, synced))
     })();
     for (_, _, map) in KINDS.iter().chain([("moment", "markers", "m_moment"), ("file", "files", "m_file"), ("folder", "folders", "m_folder")].iter()) {
         let _ = c.execute_batch(&format!("DROP TABLE IF EXISTS temp.{map}"));
@@ -451,7 +526,7 @@ fn fill(r: &Run, c: &Connection) -> Result<()> {
     let list = |sql: &str, id: i64| -> Result<Vec<Value>> {
         Ok(c.prepare_cached(sql)?.query_map([id], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?.collect::<rusqlite::Result<_>>()?)
     };
-    let pairs = |map: &str| -> Result<Vec<(i64, i64)>> { Ok(c.prepare(&format!("SELECT old,new FROM temp.{map} WHERE NOT made"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?) };
+    let pairs = |map: &str| -> Result<Vec<(i64, i64)>> { Ok(c.prepare(&format!("SELECT old,new FROM temp.{map} WHERE NOT made AND how IS NOT 'link'"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?) };
     let fields = |kind: &str, item: i64, old: i64, names: &[&str], table: &str, refs: &[(&str, &str)]| -> Result<()> {
         for f in names {
             if !matches!(lookup::get(c, kind, item, f)?, Value::Null) && lookup::get(c, kind, item, f)?.as_str() != Some("") { continue; }
@@ -506,8 +581,16 @@ fn check(c: &Connection) -> Result<()> {
 
 // Undo ------------------------------------------------------------------------------------------
 
-/// Takes away everything a copy brought, and puts back what it filled in.
+/// Takes away everything a copy or a sync brought, and puts back what it filled in or changed. A copy goes with the
+/// syncs after it, newest first.
 pub fn undo(a: &App, run: i64) -> Result<usize> {
+    let (copy, stash): (bool, Option<String>) = a.db.read(|c| Ok((c.query_row("SELECT what=?2 FROM runs WHERE id=?1", params![run, WHAT], |r| r.get(0))?,
+        c.query_row("SELECT stash FROM stash_links WHERE run_id=?1 UNION SELECT json_extract(value,'$.id') FROM server_settings WHERE name='stash' LIMIT 1", [run], |r| r.get(0)).optional()?)))?;
+    if copy {
+        let later = a.db.read(|c| ids(c, &format!("SELECT id FROM runs WHERE what='{SYNC}' AND undone_at IS NULL AND id>{run} ORDER BY id DESC")))?;
+        for s in later { undo(a, s)?; }
+        crate::stash_sync::stop(a)?;
+    }
     type Row = (String, i64, String, String, Option<String>);
     let filled: Vec<Row> = a.db.read(|c| Ok(c.prepare("SELECT kind,item,field,before,before_source FROM changes WHERE run_id=?1 AND kind<>'scene'")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?))?;
     lookup::undo(a, run, None, None)?;
@@ -547,6 +630,14 @@ pub fn undo(a: &App, run: i64) -> Result<usize> {
         for t in made("tag")? {
             if !c.prepare_cached("SELECT 1 FROM scene_tags WHERE tag_id=?1 UNION ALL SELECT 1 FROM markers WHERE tag_id=?1 UNION ALL SELECT 1 FROM marker_tags WHERE tag_id=?1 UNION ALL SELECT 1 FROM performer_tags WHERE tag_id=?1")?.exists([t])? {
                 forget(c, "tag", t)?; c.execute("DELETE FROM tags WHERE id=?1", [t])?;
+            }
+        }
+        if let Some(stash) = &stash {
+            crate::stash_sync::undo(c, stash, &added)?;
+            if copy { for t in ["stash_agreed", "stash_choices"] { c.execute(&format!("DELETE FROM {t} WHERE stash=?1"), [stash])?; } c.execute("DELETE FROM server_settings WHERE name IN ('stash_sync','stash_sync_upto')", [])?; }
+            // What a sync brought that is gone again starts from nothing next time.
+            for kind in ["scene", "performer", "studio", "tag", "moment"] {
+                c.execute(&format!("DELETE FROM stash_agreed WHERE stash=?1 AND kind='{kind}' AND item IN (SELECT item FROM stash_links WHERE run_id=?2 AND kind='{kind}' AND made)"), params![stash, run])?;
             }
         }
         c.execute("DELETE FROM stash_links WHERE run_id=?1", [run])?;

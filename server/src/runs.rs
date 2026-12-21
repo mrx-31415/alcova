@@ -54,7 +54,7 @@ pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        crate::stash_copy::WHAT => "Copied from Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -80,7 +80,7 @@ type States = BTreeMap<i64, &'static str>;
 fn info(a: &App, c: &Connection, who: &Who, run: i64) -> Result<Option<(RunInfo, States, States)>> {
     let Some((what, by, at, undone)): Option<(String, Option<String>, i64, Option<i64>)> = rusqlite::OptionalExtension::optional(c.query_row("SELECT r.what,p.name,r.at,r.undone_at FROM runs r LEFT JOIN people p ON p.id=r.person_id WHERE r.id=?1", [run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))))? else { return Ok(None) };
     // A copy is all of Stash's library, which only an administrator oversees.
-    let copy = if what == crate::stash_copy::WHAT { if !who.admin { return Ok(None); } Some(crate::stash_copy::tally(c, run)?) } else { None };
+    let copy = if what == crate::stash_copy::WHAT || what == crate::stash_copy::SYNC { if !who.admin { return Ok(None); } Some(crate::stash_copy::tally(c, run)?) } else { None };
     let all = states(c, run)?;
     let people = people_states(c, run)?;
     let tags: i64 = c.query_row("SELECT count(DISTINCT item) FROM changes WHERE run_id=?1 AND kind='tag' AND NOT (field='aliases' AND EXISTS(SELECT 1 FROM changes g WHERE g.run_id=?1 AND g.kind='tag' AND g.field='gone'))", [run], |r| r.get(0))?;

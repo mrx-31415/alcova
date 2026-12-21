@@ -135,10 +135,18 @@ pub fn same(c: &Connection, kind: &str, service: &str, n: &Named) -> Result<Opti
 
 const COLUMNS: [&str; 9] = ["title", "date", "production_date", "code", "director", "details", "studio_id", "cover", "organized"];
 pub(crate) const TAG: [&str; 4] = ["name", "details", "picture", "category_id"];
+const STUDIO: [&str; 4] = ["name", "parent_id", "details", "picture"];
+const MOMENT: [&str; 4] = ["title", "seconds", "end_seconds", "tag_id"];
 const PERSON: [&str; 19] = ["name", "disambiguation", "weight_kg", "details", "gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "measurements", "breast_type", "tattoos", "piercings", "picture"];
 pub(crate) fn one(c: &Connection, sql: &str, item: i64) -> Result<Value> {
-    Ok(c.prepare_cached(sql)?.query_row([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Null => Value::Null, rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?)
+    Ok(c.prepare_cached(sql)?.query_row([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Null => Value::Null, rusqlite::types::ValueRef::Integer(i) => json!(i), rusqlite::types::ValueRef::Real(x) => json!(x), _ => json!(r.get::<_, String>(0)?) }))?)
 }
+/// A value as SQLite takes it.
+fn param(v: &Value) -> rusqlite::types::Value {
+    match v { Value::Null => rusqlite::types::Value::Null, Value::Bool(b) => (*b as i64).into(), Value::Number(n) => n.as_i64().map(Into::into).unwrap_or_else(|| n.as_f64().unwrap_or_default().into()), Value::String(s) => s.clone().into(), x => x.to_string().into() }
+}
+/// Someone's own rating or favourite, as `rating@3`: the person they belong to after the `@`.
+fn whose<'a>(field: &'a str) -> Option<(&'a str, i64)> { let (f, p) = field.split_once('@')?; Some((f, p.parse().ok()?)).filter(|(f, _)| matches!(*f, "rating" | "favorite")) }
 /// What a field holds now, as JSON. Lists are in a fixed order, so they can be compared.
 pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Value> {
     let many = |sql: &str| -> Result<Value> { Ok(c.prepare_cached(sql)?.query_map([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?.collect::<rusqlite::Result<Vec<_>>>()?.into()) };
@@ -154,6 +162,11 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         (_, "services") => many(&format!("SELECT service||' '||id FROM external_ids WHERE kind='{kind}' AND item=?1 ORDER BY 1")),
         ("scene", f) if COLUMNS.contains(&f) => one(c, &format!("SELECT {f} FROM scenes WHERE id=?1"), item),
         ("performer", f) if PERSON.contains(&f) => one(c, &format!("SELECT {f} FROM performers WHERE id=?1"), item),
+        ("studio", f) if STUDIO.contains(&f) => one(c, &format!("SELECT {f} FROM studios WHERE id=?1"), item),
+        ("moment", "tags") => many("SELECT tag_id FROM marker_tags WHERE marker_id=?1 ORDER BY 1"),
+        ("moment", f) if MOMENT.contains(&f) => one(c, &format!("SELECT {f} FROM markers WHERE id=?1"), item),
+        (_, f) if let Some((what, person)) = whose(f) => one(c, &if what == "rating" { format!("SELECT (SELECT rating FROM ratings WHERE person_id={person} AND kind='{kind}' AND item=?1)") }
+            else { format!("SELECT iif(EXISTS(SELECT 1 FROM favorites WHERE person_id={person} AND kind='{kind}' AND item=?1),1,NULL)") }, item),
         _ => anyhow::bail!("no field {kind}.{field}"),
     }
 }
@@ -175,6 +188,16 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
         }
         (_, "services") => each(&format!("DELETE FROM external_ids WHERE kind='{kind}' AND item=?1"), &format!("INSERT INTO external_ids(kind,item,service,id,updated_at) SELECT '{kind}',?1,substr(?2,1,instr(?2,' ')-1),substr(?2,instr(?2,' ')+1),unixepoch() WHERE ?3>=0")),
         ("scene", f) if COLUMNS.contains(&f) => { let sql = format!("UPDATE scenes SET {f}=?2,updated_at=?3 WHERE id=?1"); match v.as_i64() { Some(n) => c.execute(&sql, params![item, n, now()])?, None => c.execute(&sql, params![item, v.as_str(), now()])? }; Ok(()) }
+        ("studio", f) if STUDIO.contains(&f) => { c.execute(&format!("UPDATE studios SET {f}=?2,updated_at=?3 WHERE id=?1"), params![item, param(v), now()])?; Ok(()) }
+        ("moment", "tags") => each("DELETE FROM marker_tags WHERE marker_id=?1", "INSERT OR IGNORE INTO marker_tags SELECT ?1,id FROM tags WHERE id=?2 AND ?3>=0"),
+        ("moment", f) if MOMENT.contains(&f) => { c.execute(&format!("UPDATE markers SET {f}=?2 WHERE id=?1"), params![item, param(v)])?; Ok(()) }
+        (_, f) if let Some((what, person)) = whose(f) => {
+            if what == "rating" && !v.is_null() { c.execute(&format!("INSERT OR REPLACE INTO ratings(person_id,kind,item,rating) VALUES({person},'{kind}',?1,?2)"), params![item, param(v)])?; }
+            else if what == "rating" { c.execute(&format!("DELETE FROM ratings WHERE person_id={person} AND kind='{kind}' AND item=?1"), [item])?; }
+            else if v.is_null() { c.execute(&format!("DELETE FROM favorites WHERE person_id={person} AND kind='{kind}' AND item=?1"), [item])?; }
+            else { c.execute(&format!("INSERT OR IGNORE INTO favorites(person_id,kind,item) VALUES({person},'{kind}',?1)"), [item])?; }
+            Ok(())
+        }
         // When someone last changed a person is left to Run, which knows whether it made them.
         ("performer", f) if PERSON.contains(&f) => {
             let sql = format!("UPDATE performers SET {f}=?2 WHERE id=?1");

@@ -19,6 +19,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(start))
+        .routes(routes!(sync_settings, sync_now)).routes(routes!(choices, choose)).routes(routes!(gone))
 }
 
 fn stash_endpoint(address: &str) -> R<String> {
@@ -145,6 +146,9 @@ pub struct Saved {
     pub id: String,
     pub address: Option<String>, pub database: Option<String>, pub pictures: Option<String>,
     #[serde(default)] pub folders: Vec<Mapping>, #[serde(default)] pub library: String, #[serde(default)] pub leave: Vec<String>,
+    /// Who copied, and the libraries they could see then: a sync brings what it brings for them.
+    #[serde(default)] pub owner: Option<i64>, #[serde(default)] pub libraries: Option<Vec<i64>>,
+    #[serde(default)] pub sync: crate::stash_sync::Every,
 }
 impl Saved {
     /// Stash's database, if this program may read it.
@@ -168,12 +172,14 @@ struct StashConnection {
     folders: Vec<Mapping>, library: String, /** Text in tags' descriptions that leaves them behind */ leave: Vec<String>,
     /** The copy that runs, or the last one */ copy: Option<Copying>,
     /** The copy in place, for `/runs/{id}/undo` */ copied: Option<i64>,
+    /** Keeping in step, once Stash is copied */ sync: Option<crate::stash_sync::SyncState>,
 }
 fn current(a: &App) -> Result<StashConnection> {
     let s: Saved = a.db.setting("stash")?.unwrap_or_default();
     let copied = if s.id.is_empty() { None } else { a.db.read(|c| stash_copy::copied(c, &s.id))? };
     let route = if s.readable_database().is_some() { Some("file") } else if s.address.is_some() { Some("download") } else { None };
-    Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied,
+    let sync = if copied.is_some() { Some(crate::stash_sync::state(a, &s)?) } else { None };
+    Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync,
         library: if s.library.is_empty() { "Stash".into() } else { s.library }, address: s.address, database: s.database, pictures: s.pictures, folders: s.folders, leave: s.leave })
 }
 
@@ -353,10 +359,69 @@ async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashC
         if !b.folders.is_empty() && b.folders.iter().all(|f| !f.copy) { return Err(Problem::field("folders", "Choose at least one folder").into()); }
         let running = stash_copy::state(&a)?.is_some_and(|c| c.state == "running" || c.state == "waiting");
         if !running {
-            (s.folders, s.library, s.leave) = (b.folders, library, b.leave);
+            (s.folders, s.library, s.leave, s.owner, s.libraries) = (b.folders, library, b.leave, Some(who.id), who.viewer.libraries.clone());
             a.db.write(|c| db::set_setting(c, "stash", &s))?;
             stash_copy::start(&a, &stash_copy::Job { who: who.id, libraries: who.viewer.libraries.clone() })?;
         }
         Ok(Json(current(&a)?))
     }).await
+}
+
+// Keeping in step ------------------------------------------------------------------------------
+
+fn synced_stash(a: &App) -> R<Saved> {
+    let s: Saved = a.db.setting("stash")?.ok_or_else(Problem::not_found)?;
+    if a.db.read(|c| stash_copy::copied(c, &s.id))?.is_none() { return Err(Problem::not_found()); }
+    Ok(s)
+}
+/// Whether a sync starts by itself, and how often. Turning it off keeps everything that came
+#[utoipa::path(put, path = "/stash/sync", tag = "Server", request_body = crate::stash_sync::Every, responses((status = 200, body = crate::stash_sync::SyncState)))]
+async fn sync_settings(State(a): S, who: Who, Json(b): Json<crate::stash_sync::Every>) -> R<Json<crate::stash_sync::SyncState>> {
+    who.must_administer()?;
+    blocking(move || {
+        let mut s = synced_stash(&a)?;
+        if !(5..=7 * 24 * 60).contains(&b.every_minutes) { return Err(Problem::field("every_minutes", "Every 5 minutes to once a week").into()); }
+        s.sync = b;
+        a.db.write(|c| db::set_setting(c, "stash", &s))?;
+        crate::stash_sync::stop(&a)?;
+        if s.sync.on { crate::stash_sync::schedule(&a, s.sync.every_minutes * 60)?; }
+        Ok(Json(crate::stash_sync::state(&a, &s)?))
+    }).await
+}
+/// Sync now, also when syncing by itself is off
+#[utoipa::path(post, path = "/stash/sync", tag = "Server", responses((status = 200, body = crate::stash_sync::SyncState)))]
+async fn sync_now(State(a): S, who: Who) -> R<Json<crate::stash_sync::SyncState>> {
+    who.must_administer()?;
+    blocking(move || {
+        let s = synced_stash(&a)?;
+        crate::stash_sync::schedule(&a, 0)?;
+        Ok(Json(crate::stash_sync::state(&a, &s)?))
+    }).await
+}
+/// Fields changed both here and in Stash since they last agreed, for someone to choose
+#[utoipa::path(get, path = "/stash/choices", tag = "Server", responses((status = 200, body = Vec<crate::stash_sync::StashChoice>)))]
+async fn choices(State(a): S, who: Who) -> R<Json<Vec<crate::stash_sync::StashChoice>>> {
+    who.must_administer()?;
+    blocking(move || { let s = synced_stash(&a)?; Ok(Json(crate::stash_sync::waiting(&a, &who.viewer, &s.id)?)) }).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"kind": "scene", "item": 12, "field": "title", "keep": "stash"}))]
+struct Choose { kind: String, item: i64, field: String, /** `stash` brings Stash's value here; `alcova` keeps this one */ keep: String }
+/// Choose between Alcova's value and Stash's. Stash's is brought here as a change that can be undone
+#[utoipa::path(post, path = "/stash/choices", tag = "Server", request_body = Choose, responses((status = 204, description = "Chosen"), (status = 404, description = "Nothing to choose there")))]
+async fn choose(State(a): S, who: Who, Json(b): Json<Choose>) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || {
+        let s = synced_stash(&a)?;
+        let stash_side = match b.keep.as_str() { "stash" => true, "alcova" => false, _ => return Err(Problem::field("keep", "Either stash or alcova").into()) };
+        if !crate::stash_sync::choose(&a, &who.viewer, &s.id, &b.kind, b.item, &b.field, stash_side)? { return Err(Problem::not_found().into()); }
+        Ok(StatusCode::NO_CONTENT)
+    }).await
+}
+/// What was linked to Stash and isn't there any more. It stays here
+#[utoipa::path(get, path = "/stash/gone", tag = "Server", responses((status = 200, body = Vec<crate::stash_sync::StashGone>)))]
+async fn gone(State(a): S, who: Who) -> R<Json<Vec<crate::stash_sync::StashGone>>> {
+    who.must_administer()?;
+    blocking(move || { let s = synced_stash(&a)?; Ok(Json(crate::stash_sync::gone_list(&a, &who.viewer, &s.id)?)) }).await
 }

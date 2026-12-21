@@ -220,3 +220,13 @@ away as a whole.
 Without access to Stash's files, Alcova asks Stash for a backup of its database and downloads it, rather than reading everything
 through the web API: the backup is Stash's whole database at one moment, so the copy is checked against the very file the move
 reads. The web API is only for a Stash that can't make one.
+
+## Keeping in step with Stash compares each field with what both last agreed (2026-12-21)
+Each sync reads all of Stash the way the first copy does, through the same mapping and the same comparison of every value, rather than
+asking Stash what changed: Stash keeps no reliable record of edits or deletions, and one way in means one set of rules. Items stay
+linked by their Stash id. For each linked field Alcova keeps the value both sides last agreed on. Only Stash changed it: it comes. Only
+Alcova changed it: it stays, ready to be sent back once Alcova writes to Stash. Both changed it: neither is overwritten and someone
+chooses. Choosing either side makes Stash's value the agreed one, so the question doesn't come back. A tag or studio renamed in Stash to
+a name taken here is a choice too. What is gone from Stash is marked, like a missing file, and never deleted. Plays and Os are events
+with a time, so only those newer than the last sync come, and plays on both sides all stay. A sync with no change writes nothing, and
+one that stops halfway keeps nothing. Each sync with changes is its own run, so it can be undone without undoing the copy.
