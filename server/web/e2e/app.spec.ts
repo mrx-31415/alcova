@@ -394,7 +394,7 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `
   await open(page)
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: /New scenes/ }).click()
+  if (phone(page)) { await page.getByRole('button', { name: 'Menu' }).click(); await page.locator('#menu').getByRole('link', { name: /New scenes/ }).click() } else await page.locator('#bar .pages').getByRole('link', { name: /^New/ }).click()
   await expect(page.getByRole('heading', { name: 'New scenes' })).toBeVisible()
   await expect(page.locator('.npart', { hasText: 'Not looked up yet' }).locator('.nw')).toHaveCount(1)
   // One scene at a time: this client's file is opened from the list of all that wait.
