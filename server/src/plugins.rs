@@ -44,6 +44,11 @@ struct RawManifest {
     manifest: u32, id: String, name: String, version: String, protocol: u32, command: String,
     adds: Vec<String>, reads: Vec<String>, #[serde(default)] store: Option<String>, #[serde(default)] sites: Vec<String>, #[serde(default)] gpu: bool,
     #[serde(default)] settings: toml::Table,
+    /// What it runs on, which a worker machine sets up first: `python-3.12`, or none for a program of its own
+    #[serde(default)] runtime: Option<String>,
+    /// A script in its folder that prepares it, such as downloading its models. Run on a worker machine after the
+    /// runtime, again whenever the plugin changes
+    #[serde(default)] setup: Option<String>,
     /// A short line under a setting, saying what it does
     #[serde(default)] help: std::collections::BTreeMap<String, String>,
 }
@@ -73,7 +78,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value> }
+pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub runtime: Option<String>, pub setup: Option<String> }
 
 fn size(s: &str) -> Option<u64> {
     let (n, unit) = s.trim().split_once(' ')?;
@@ -100,7 +105,11 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if let Some(k) = m.help.keys().find(|k| !settings.contains_key(*k)) { return Err(format!("There is help for {k}, which isn't a setting")) }
     if let Some(k) = m.help.iter().find(|(_, h)| h.chars().count() > 120 || h.chars().any(char::is_control)).map(|h| h.0) { return Err(format!("The help for {k} must be one line of at most 120 characters")) }
     let help = m.help.into_iter().map(|(k, h)| (k, Value::String(h))).collect();
-    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings, help })
+    if let Some(r) = &m.runtime && !r.strip_prefix("python-").is_some_and(|v| !v.is_empty() && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))) {
+        return Err(format!("Runtime {r} is unknown: use python-3.12, or leave it out"))
+    }
+    if let Some(s) = &m.setup && !plain_name(s) { return Err("Its setup must be a file in its folder".into()) }
+    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings, help, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -154,7 +163,7 @@ pub fn sync(a: &App) -> Result<Vec<(String, Result<Manifest, String>)>> {
     Ok(found)
 }
 
-fn manifest(a: &App, id: &str) -> Result<Option<Manifest>> {
+pub fn manifest(a: &App, id: &str) -> Result<Option<Manifest>> {
     Ok(sync(a)?.into_iter().find(|f| f.0 == id).and_then(|f| f.1.ok()))
 }
 
@@ -342,21 +351,21 @@ impl Running {
 }
 
 #[cfg(not(test))]
-fn limits() -> worker::Limits { worker::Limits::default() }
+pub(crate) fn limits() -> worker::Limits { worker::Limits::default() }
 #[cfg(test)]
-fn limits() -> worker::Limits {
+pub(crate) fn limits() -> worker::Limits {
     worker::Limits { ready: Duration::from_secs(3), idle: Duration::from_millis(1500), grace: Duration::from_millis(300), deadline: Duration::from_secs(20), max_messages: 1000, starts: 100, ..Default::default() }
 }
 
 #[cfg(not(test))]
-fn command(dir: &std::path::Path, name: &str) -> Result<(PathBuf, Vec<String>)> {
+pub(crate) fn command(dir: &std::path::Path, name: &str) -> Result<(PathBuf, Vec<String>)> {
     let p = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     if !p.exists() { bail!("its program {} isn't there", p.display()) }
     Ok((std::fs::canonicalize(p)?, vec![]))
 }
 /// Tests run inside a program of their own, where one of the tests plays the plugin.
 #[cfg(test)]
-fn command(_: &std::path::Path, _: &str) -> Result<(PathBuf, Vec<String>)> {
+pub(crate) fn command(_: &std::path::Path, _: &str) -> Result<(PathBuf, Vec<String>)> {
     Ok((std::env::current_exe()?, ["plugin_tests::fake_portrait_plugin", "--exact", "--ignored", "--nocapture", "-q"].map(String::from).to_vec()))
 }
 

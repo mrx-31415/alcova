@@ -10,11 +10,17 @@
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
-  // Other computers that take plugins' heavy jobs. A machine's key is shown once, when it is added.
-  let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['WorkerKey'] | null>(null)
+  // Other computers that take plugins' heavy jobs. A machine joins with a setup line that works once, run on it.
+  let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['Joining'] | null>(null)
+  const line = (j: Schemas['Joining']) => `curl -fsSL ${location.origin}${j.path} | sh`
+  // A line with this computer's own name in it would only work here.
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  const system = (w: Schemas['Worker']) => { const s = w.system as { os?: string; arch?: string; gpu?: string | null }; return s.os ? [s.os[0].toUpperCase() + s.os.slice(1), s.arch, s.gpu ?? 'no graphics card'].join(', ') : '' }
+  const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.job ? 'Working on a job' : `${w.state ?? 'Joined'} · ${w.seen_at ? `seen ${ago(w.seen_at)}` : 'not seen yet'}`
   const readMachines = async () => { machines = await api.get<Schemas['Worker'][]>('/workers') }
   readMachines().catch(e => (wrong = e.message))
-  const addMachine = () => save(async () => { made = await api.post<Schemas['WorkerKey']>('/workers', { name: machine }); machine = ''; await readMachines() })
+  const addMachine = () => save(async () => { made = await api.post<Schemas['Joining']>('/workers', { name: machine }); machine = ''; await readMachines() })
+  const again = (w: Schemas['Worker']) => save(async () => { made = await api.post<Schemas['Joining']>(`/workers/${w.id}/join`, {}) })
   const removeMachine = (w: Schemas['Worker']) => save(async () => { await api.delete(`/workers/${w.id}`); if (made?.id === w.id) made = null; await readMachines(); note = `${w.name} was removed` })
   const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash', plugin: 'Plugin work finished' }
   const secs = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString()) + ' s'
@@ -92,9 +98,9 @@
   <h2>Worker machines</h2>
   <div class="sets">
     <div class="set1 tall"><div><h3>Other computers</h3><p>They take plugins' heavy jobs, such as ones for a graphics card. Each plugin picks the machines it uses.</p></div>
-      {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div><span><b>{w.name}</b><small>{w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="do" onclick={() => removeMachine(w)}>Remove</button></div>{/each}</div>{/if}
+      {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div class="wrap1"><span><b>{w.name}</b><small>{status(w)}</small>{#if system(w)}<small>{system(w)}</small>{/if}</span><span class="buttons"><button class="do" onclick={() => again(w)}>Set up again</button><button class="do" onclick={() => removeMachine(w)}>Remove</button></span></div>{/each}</div>{/if}
       <form class="mkkey" onsubmit={e => { e.preventDefault(); addMachine() }}><input aria-label="Name" placeholder="Name" required bind:value={machine} /><button class="do">Add worker machine</button></form>
-      {#if made}<p class="mock" role="status">The key for {made.name}, shown only now: <code class="key1">{made.key}</code></p>{/if}
+      {#if made}<div class="mock" role="status"><p>On {made.name}, run this in a terminal within 10 minutes. It works once:</p><code class="key1">{line(made)}</code>{#if local}<p>This page was opened as {location.hostname}, which only works on this computer: open Alcova by its address on the network to get a line for another one.</p>{/if}</div>{/if}
     </div>
   </div>
 {/if}

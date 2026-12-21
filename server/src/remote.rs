@@ -26,9 +26,13 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub const LEASE: i64 = 60;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(remove))
+    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
+        .routes(routes!(script)).routes(routes!(program)).routes(routes!(join)).routes(routes!(hello)).routes(routes!(package))
         .routes(routes!(claim)).routes(routes!(file, put_file)).routes(routes!(progress)).routes(routes!(result)).routes(routes!(fail))
 }
+
+/// How long a setup line works.
+const JOINING: i64 = 600;
 
 // The administrator's side ---------------------------------------------------------------------
 
@@ -42,30 +46,59 @@ pub struct Worker {
     pub seen_at: Option<i64>,
     /// The job it holds, if any
     pub job: Option<i64>,
+    /// Whether it has joined with its setup line
+    pub joined: bool,
+    /// What it is doing, in a few words, as it said last
+    #[schema(example = "Ready")] pub state: Option<String>,
+    /// Its system, processor and graphics card, as it said
+    #[schema(value_type = Object, example = json!({"os": "linux", "arch": "x86_64", "cpus": 16, "gpu": "NVIDIA GeForce RTX 2070"}))] pub system: Value,
 }
 /// The worker machines
 #[utoipa::path(get, path = "/workers", tag = "Server", responses((status = 200, body = Vec<Worker>)))]
 async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
     who.must_administer()?;
-    blocking(move || Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id FROM workers w LEFT JOIN job_leases l ON l.worker_id=w.id ORDER BY w.id")?
-        .query_map([], |r| Ok(Worker { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, seen_at: r.get(3)?, job: r.get(4)? }))?.collect::<rusqlite::Result<_>>()?))?))).await
+    blocking(move || Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id,w.hash IS NOT NULL,w.state,w.system FROM workers w LEFT JOIN job_leases l ON l.worker_id=w.id ORDER BY w.id")?
+        .query_map([], |r| Ok(Worker { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, seen_at: r.get(3)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() }))?.collect::<rusqlite::Result<_>>()?))?))).await
 }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct NewWorker { #[schema(example = "Upstairs")] name: String }
-/// A new worker machine's key, shown this once.
+/// A machine's setup line: run on it, it fetches the worker program from this server and joins.
 #[derive(Serialize, ToSchema)]
-struct WorkerKey { id: i64, name: String, /** Give it to the worker machine. It is shown only now */ key: String }
-/// Add a worker machine. Its key is good for the jobs of the plugins that pick it, and nothing else
-#[utoipa::path(post, path = "/workers", tag = "Server", request_body = NewWorker, responses((status = 200, body = WorkerKey)))]
-async fn add(State(a): S, who: Who, Json(b): Json<NewWorker>) -> R<Json<WorkerKey>> {
+struct Joining {
+    id: i64, name: String,
+    /// Used once, until `until`
+    #[schema(example = "K7Q4MX2P")] code: String,
+    until: i64,
+    /// Where the script is, from this server's address as the asker sees it: `curl -fsSL <it> | sh`
+    #[schema(example = "/api/v1/work/join/K7Q4MX2P")] path: String,
+}
+fn code(a: &App, worker: i64, name: String) -> Result<Joining> {
+    // Short enough to type; tried at most once per request, and good for ten minutes.
+    let code: String = crate::auth::secret().chars().filter(|c| c.is_ascii_alphanumeric()).take(10).collect();
+    let until = now() + JOINING;
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET join_hash=?2,join_until=?3 WHERE id=?1", params![worker, hex(&code), until])?))?;
+    Ok(Joining { id: worker, name, path: format!("/api/v1/work/join/{code}"), code, until })
+}
+/// Add a worker machine. It joins with the setup line in the answer
+#[utoipa::path(post, path = "/workers", tag = "Server", request_body = NewWorker, responses((status = 200, body = Joining)))]
+async fn add(State(a): S, who: Who, Json(b): Json<NewWorker>) -> R<Json<Joining>> {
     who.must_administer()?;
     let name = crate::api::named(&b.name)?;
     blocking(move || {
-        let key = format!("alcova-worker-{}", crate::auth::secret());
-        let wid = a.db.write(|c| { c.execute("INSERT INTO workers(name,hash,created_at) VALUES(?1,?2,?3)", params![name, hex(&key), now()])?; Ok(c.last_insert_rowid()) })?;
-        Ok(Json(WorkerKey { id: wid, name, key }))
+        let wid = a.db.write(|c| { c.execute("INSERT INTO workers(name,created_at) VALUES(?1,?2)", params![name, now()])?; Ok(c.last_insert_rowid()) })?;
+        Ok(Json(code(&a, wid, name)?))
+    }).await
+}
+/// A new setup line for a machine, to set it up again. Its key keeps working until the machine joins again
+#[utoipa::path(post, path = "/workers/{id}/join", tag = "Server", params(("id" = i64, Path)), responses((status = 200, body = Joining)))]
+async fn again(State(a): S, who: Who, Path(worker): Path<i64>) -> R<Json<Joining>> {
+    who.must_administer()?;
+    blocking(move || {
+        let name: Option<String> = a.db.read(|c| Ok(c.query_row("SELECT name FROM workers WHERE id=?1", [worker], |r| r.get(0)).optional()?))?;
+        let Some(name) = name else { return Err(Problem::not_found().into()) };
+        Ok(Json(code(&a, worker, name)?))
     }).await
 }
 /// Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue
@@ -80,6 +113,167 @@ async fn remove(State(a): S, who: Who, Path(worker): Path<i64>) -> R<StatusCode>
             Ok(held)
         }).map(|held| { if let Some(j) = held { a.work.now.lock().unwrap().remove(&j); } a.work.changed(); StatusCode::NO_CONTENT })
     }).await
+}
+
+// Joining --------------------------------------------------------------------------------------
+//
+// The setup line fetches a script, the script fetches this server's own program and runs `alcova worker join`,
+// which trades the one-time code for the machine's key. Nothing has to be copied by hand.
+
+/// The machine waiting to join with this code, if the code still works.
+fn joining(a: &App, code: &str) -> Result<i64> {
+    let w: Option<i64> = a.db.read(|c| Ok(c.query_row("SELECT id FROM workers WHERE join_hash=?1 AND join_until>=?2", params![hex(code), now()], |r| r.get(0)).optional()?))?;
+    w.ok_or_else(|| Problem::new(StatusCode::GONE, "gone", "This setup line was used or is too old. Make a new one under Background work").into())
+}
+/// The address the asker used for this server, so the script points the machine back the same way.
+fn origin(h: &HeaderMap) -> String {
+    let host = h.get(header::HOST).and_then(|v| v.to_str().ok()).filter(|v| v.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))).unwrap_or("localhost");
+    let https = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
+    format!("{}://{host}", if https { "https" } else { "http" })
+}
+/// The setup script for a worker machine. Run with `curl -fsSL <url> | sh`
+#[utoipa::path(get, path = "/work/join/{code}", tag = "Workers", params(("code" = String, Path)), responses((status = 200, content_type = "text/x-shellscript", body = String), (status = 410, description = "Used or too old")))]
+async fn script(State(a): S, h: HeaderMap, Path(code): Path<String>) -> R<Response> {
+    let c = code.clone();
+    blocking(move || joining(&a, &c)).await?;
+    if !code.bytes().all(|b| b.is_ascii_alphanumeric()) { return Err(Problem::not_found()) }
+    let body = include_str!("join.sh").replace("@SERVER@", &origin(&h)).replace("@CODE@", &code);
+    Ok(([(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], body).into_response())
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+struct Which {
+    /** A setup code that still works, for a machine that has no key yet */ code: Option<String>,
+    /** The machine's system and processor, such as linux and x86_64. Another than this server's can't have its program */
+    os: Option<String>, arch: Option<String>,
+}
+/// This server's own program, for a worker machine of the same system. With a worker's key, or a setup code
+#[utoipa::path(get, path = "/work/program", tag = "Workers", params(Which), responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>), (status = 410, description = "The code was used or is too old"), (status = 422, description = "A machine of another system")))]
+async fn program(State(a): S, h: HeaderMap, axum::extract::Query(q): axum::extract::Query<Which>, req: axum::extract::Request) -> R<Response> {
+    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+    if q.os.as_deref().is_some_and(|o| o != os) || q.arch.as_deref().is_some_and(|r| r != arch) {
+        return Err(Problem::new(StatusCode::UNPROCESSABLE_ENTITY, "other_system", format!("This Alcova runs on {os} {arch}, so it can only hand out its program for that")))
+    }
+    blocking(move || match &q.code { Some(c) => joining(&a, c).map(|_| ()), None => worker(&a, &h).map(|_| ()) }).await?;
+    crate::api::send(std::env::current_exe().map_err(anyhow::Error::from)?, Some("application/octet-stream"), req, "private, no-store").await
+}
+
+/// What a machine says about itself.
+#[derive(Deserialize, Serialize, ToSchema, Default, Clone, Debug, PartialEq)]
+pub struct System {
+    #[schema(example = "linux")] pub os: String,
+    #[schema(example = "x86_64")] pub arch: String,
+    pub cpus: u32,
+    /// Its graphics card, if one can be used
+    #[serde(default)] #[schema(example = "NVIDIA GeForce RTX 2070")] pub gpu: Option<String>,
+}
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Join { pub code: String, pub system: System }
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct Joined { /** The machine's key. Kept on the machine, never shown */ pub key: String, pub name: String }
+/// Trade a setup code for the machine's key. A code works once
+#[utoipa::path(post, path = "/work/join", tag = "Workers", request_body = Join, responses((status = 200, body = Joined), (status = 410, description = "The code was used or is too old")))]
+async fn join(State(a): S, Json(b): Json<Join>) -> R<Json<Joined>> {
+    blocking(move || {
+        let id = joining(&a, &b.code)?;
+        let key = format!("alcova-worker-{}", crate::auth::secret());
+        // An old key of a machine set up again stops working: the machine has a new one.
+        let name: String = a.db.write(|c| Ok(c.query_row("UPDATE workers SET hash=?2,join_hash=NULL,join_until=NULL,system=?3,state='Joined',seen_at=?4 WHERE id=?1 AND join_hash IS NOT NULL RETURNING name", params![id, hex(&key), serde_json::to_string(&b.system)?, now()], |r| r.get(0))?))?;
+        tracing::info!("worker machine {name} joined");
+        Ok(Json(Joined { key, name }))
+    }).await
+}
+
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Hello { pub system: System, /** What it is doing, in a few words */ #[schema(example = "Ready")] pub state: String }
+/// A plugin a machine is to have ready: its package and how to prepare it.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug, PartialEq)]
+pub struct Wanted {
+    #[schema(example = "moving-portraits")] pub id: String,
+    pub version: String,
+    /// The package's hash. A new one means fetching it and preparing it again
+    pub hash: String,
+    #[schema(example = "python-3.12")] pub runtime: Option<String>,
+    #[schema(example = "setup.sh")] pub setup: Option<String>,
+}
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct Welcome {
+    /// The plugins that picked it and are on
+    pub plugins: Vec<Wanted>,
+    /// The hash of this server's program. A machine with another one fetches it and starts again
+    pub program: String,
+}
+/// Say how the machine is. The answer says which plugins to have ready
+#[utoipa::path(post, path = "/work/hello", tag = "Workers", security(("worker" = [])), request_body = Hello, responses((status = 200, body = Welcome)))]
+async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcome>> {
+    blocking(move || {
+        let (wid, _) = worker(&a, &h)?;
+        let state: String = b.state.chars().filter(|c| !c.is_control()).take(120).collect();
+        a.db.write(|c| Ok(c.execute("UPDATE workers SET system=?2,state=?3,seen_at=?4 WHERE id=?1", params![wid, serde_json::to_string(&b.system)?, state, now()])?))?;
+        let ids: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT p.id FROM plugin_workers pw JOIN plugins p ON p.id=pw.plugin WHERE pw.worker=?1 AND p.state='on' ORDER BY p.id")?.query_map([wid], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+        let mut plugins = vec![];
+        for id in ids {
+            let Some(m) = plugins::manifest(&a, &id)? else { continue };
+            plugins.push(Wanted { hash: package_hash(&plugins::folder(&a, &id))?, id, version: m.version, runtime: m.runtime, setup: m.setup });
+        }
+        Ok(Json(Welcome { plugins, program: program_hash()?.to_string() }))
+    }).await
+}
+
+/// The files of a plugin's folder that make its package: not its environment, models, work, store or links, which
+/// each machine makes or downloads itself, nor what Alcova keeps of it (media).
+fn package_files(dir: &std::path::Path) -> Result<Vec<(String, std::path::PathBuf)>> {
+    const SKIP: &[&str] = &["venv", ".venv", "models", "work", "store", "media", "cache", "__pycache__", "node_modules"];
+    let mut out = vec![];
+    let mut todo = vec![(String::new(), dir.to_path_buf())];
+    while let Some((rel, d)) = todo.pop() {
+        for e in std::fs::read_dir(&d)? {
+            let e = e?;
+            let name = e.file_name().to_string_lossy().into_owned();
+            let t = e.file_type()?;
+            if t.is_symlink() || name.starts_with('.') || name.ends_with(".part") || name.ends_with(".pyc") { continue }
+            let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            if t.is_dir() { if !SKIP.contains(&name.as_str()) { todo.push((r, e.path())) } } else if t.is_file() { out.push((r, e.path())) }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+fn package_hash(dir: &std::path::Path) -> Result<String> {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    for (r, p) in package_files(dir)? {
+        h.update(r.as_bytes()); h.update([0]);
+        h.update(std::fs::read(&p)?); h.update([0]);
+    }
+    Ok(h.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect())
+}
+pub(crate) fn program_hash() -> Result<&'static str> {
+    static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(h) = HASH.get() { return Ok(h) }
+    use sha2::Digest;
+    let h: String = sha2::Sha256::digest(std::fs::read(std::env::current_exe()?)?).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    Ok(HASH.get_or_init(|| h))
+}
+/// A plugin's package, as a zip, for a machine it picked
+#[utoipa::path(get, path = "/work/plugins/{id}", tag = "Workers", security(("worker" = [])), params(("id" = String, Path)), responses((status = 200, content_type = "application/zip", body = Vec<u8>), (status = 404, description = "Not a plugin that picked this machine")))]
+async fn package(State(a): S, h: HeaderMap, Path(id): Path<String>) -> R<Response> {
+    let zip = blocking(move || {
+        let (wid, _) = worker(&a, &h)?;
+        let picked = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_workers pw JOIN plugins p ON p.id=pw.plugin WHERE pw.worker=?1 AND pw.plugin=?2 AND p.state='on'")?.exists(params![wid, id])?))?;
+        if !picked { return Err(Problem::not_found().into()) }
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (r, p) in package_files(&plugins::folder(&a, &id))? {
+            let mut o = zip::write::SimpleFileOptions::default();
+            #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; o = o.unix_permissions(std::fs::metadata(&p)?.permissions().mode() & 0o755); }
+            z.start_file(r, o)?;
+            std::io::copy(&mut std::fs::File::open(&p)?, &mut z)?;
+        }
+        Ok(z.finish()?.into_inner())
+    }).await?;
+    Ok(([(header::CONTENT_TYPE, "application/zip"), (header::CACHE_CONTROL, "no-store")], zip).into_response())
 }
 
 // The worker's side ----------------------------------------------------------------------------

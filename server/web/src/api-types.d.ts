@@ -1700,6 +1700,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/hello": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how the machine is. The answer says which plugins to have ready */
+        post: operations["hello"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trade a setup code for the machine's key. A code works once */
+        post: operations["join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/join/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The setup script for a worker machine. Run with `curl -fsSL <url> | sh` */
+        get: operations["script"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A plugin's package, as a zip, for a machine it picked */
+        get: operations["package"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/program": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This server's own program, for a worker machine of the same system. With a worker's key, or a setup code */
+        get: operations["program"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{lease}/error": {
         parameters: {
             query?: never;
@@ -1782,7 +1867,7 @@ export interface paths {
         /** The worker machines */
         get: operations["list"];
         put?: never;
-        /** Add a worker machine. Its key is good for the jobs of the plugins that pick it, and nothing else */
+        /** Add a worker machine. It joins with the setup line in the answer */
         post: operations["add"];
         delete?: never;
         options?: never;
@@ -1802,6 +1887,23 @@ export interface paths {
         post?: never;
         /** Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue */
         delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{id}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A new setup line for a machine, to set it up again. Its key keeps working until the machine joins again */
+        post: operations["again"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2374,6 +2476,14 @@ export interface components {
             /** Format: int64 */
             until: number;
         };
+        Hello: {
+            /**
+             * @description What it is doing, in a few words
+             * @example Ready
+             */
+            state: string;
+            system: components["schemas"]["System"];
+        };
         Hit: {
             /** @description The other name that matched */
             also?: string | null;
@@ -2436,6 +2546,33 @@ export interface components {
             recent: components["schemas"]["Done"][];
             running: components["schemas"]["Running"][];
             waiting: components["schemas"]["Waiting"][];
+        };
+        Join: {
+            code: string;
+            system: components["schemas"]["System"];
+        };
+        Joined: {
+            /** @description The machine's key. Kept on the machine, never shown */
+            key: string;
+            name: string;
+        };
+        /** @description A machine's setup line: run on it, it fetches the worker program from this server and joins. */
+        Joining: {
+            /**
+             * @description Used once, until `until`
+             * @example K7Q4MX2P
+             */
+            code: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * @description Where the script is, from this server's address as the asker sees it: `curl -fsSL <it> | sh`
+             * @example /api/v1/work/join/K7Q4MX2P
+             */
+            path: string;
+            /** Format: int64 */
+            until: number;
         };
         Key: {
             /** Format: int64 */
@@ -4115,6 +4252,20 @@ export interface components {
              */
             updated: number;
         };
+        /** @description What a machine says about itself. */
+        System: {
+            /** @example x86_64 */
+            arch: string;
+            /** Format: int32 */
+            cpus: number;
+            /**
+             * @description Its graphics card, if one can be used
+             * @example NVIDIA GeForce RTX 2070
+             */
+            gpu?: string | null;
+            /** @example linux */
+            os: string;
+        };
         Tag: components["schemas"]["TagCard"] & {
             can_edit: boolean;
             child_names: components["schemas"]["Named"][];
@@ -4295,6 +4446,18 @@ export interface components {
             /** @description Also bring up to date what came from that database before. What someone typed always stays */
             refresh?: boolean;
         };
+        /** @description A plugin a machine is to have ready: its package and how to prepare it. */
+        Wanted: {
+            /** @description The package's hash. A new one means fetching it and preparing it again */
+            hash: string;
+            /** @example moving-portraits */
+            id: string;
+            /** @example python-3.12 */
+            runtime?: string | null;
+            /** @example setup.sh */
+            setup?: string | null;
+            version: string;
+        };
         /**
          * @example {
          *       "position": 95.5,
@@ -4317,6 +4480,12 @@ export interface components {
              * @description Seconds watched since the last report
              */
             watched?: number;
+        };
+        Welcome: {
+            /** @description The plugins that picked it and are on */
+            plugins: components["schemas"]["Wanted"][];
+            /** @description The hash of this server's program. A machine with another one fetches it and starts again */
+            program: string;
         };
         /**
          * @example {
@@ -4388,6 +4557,8 @@ export interface components {
              * @description The job it holds, if any
              */
             job?: number | null;
+            /** @description Whether it has joined with its setup line */
+            joined: boolean;
             /** @example Upstairs */
             name: string;
             /**
@@ -4395,14 +4566,13 @@ export interface components {
              * @description When it last asked for work or said how far it is
              */
             seen_at?: number | null;
-        };
-        /** @description A new worker machine's key, shown this once. */
-        WorkerKey: {
-            /** Format: int64 */
-            id: number;
-            /** @description Give it to the worker machine. It is shown only now */
-            key: string;
-            name: string;
+            /**
+             * @description What it is doing, in a few words, as it said last
+             * @example Ready
+             */
+            state?: string | null;
+            /** @description Its system, processor and graphics card, as it said */
+            system: Record<string, never>;
         };
     };
     responses: never;
@@ -8328,6 +8498,199 @@ export interface operations {
             };
         };
     };
+    hello: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Hello"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Welcome"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Join"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Joined"];
+                };
+            };
+            /** @description The code was used or is too old */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    script: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/x-shellscript": string;
+                };
+            };
+            /** @description Used or too old */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    package: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": number[];
+                };
+            };
+            /** @description Not a plugin that picked this machine */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    program: {
+        parameters: {
+            query?: {
+                /** @description A setup code that still works, for a machine that has no key yet */
+                code?: string | null;
+                /** @description The machine's system and processor, such as linux and x86_64. Another than this server's can't have its program */
+                os?: string | null;
+                arch?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description The code was used or is too old */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A machine of another system */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     fail: {
         parameters: {
             query?: never;
@@ -8595,7 +8958,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkerKey"];
+                    "application/json": components["schemas"]["Joining"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -8626,6 +8989,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    again: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Joining"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

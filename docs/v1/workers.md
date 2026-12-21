@@ -17,18 +17,17 @@ the media a plugin adds of [X10](plugin-media.md), the portraits of
    worker sees only what the job it holds needs.
 3. **Any system.** A Linux server with a Windows worker, or the other way round. Nothing in the bridge depends on
    both being the same.
-4. **Almost nothing to set up.** From a bare computer to its first job: **one download, and one paste.** Everything
+4. **Almost nothing to set up.** From a bare computer to its first job: **one line, pasted once.** Everything
    else is Alcova's job. This is tested, not hoped for (see [The bootstrapping test](#the-bootstrapping-test)).
 
 ## For the person setting it up
 
-1. In Alcova: Settings, Background work, **Add worker machine**. Alcova shows a download for each system and a line
-   with a pairing link that works once and for ten minutes:
-   `alcova worker https://alcova.example:8600/pair/K7Q-4MX`.
-2. On the other computer: download, and run that line. On Windows, opening the program and pasting the link does
-   the same.
-3. Alcova asks: "Upstairs (Windows, x86-64, NVIDIA) wants to take jobs". Allow, and pick the plugins it takes jobs
-   for. A plugin's own page lists the machines too, as switches.
+1. In Alcova: Settings, Background work, **Add worker machine**, with a name. Alcova shows a line that works once and
+   for ten minutes: `curl -fsSL http://alcova.example:8600/api/v1/work/join/K7Q4MX2P | sh`. Making it is the
+   administrator's say-so, so there is nothing to allow afterwards.
+2. On the other computer: paste that line into a terminal. It fetches the program from Alcova itself, so there is no
+   separate download. (Windows will get the same as a PowerShell line.)
+3. On each plugin's page, switch on the machines it may use.
 
 Then, by itself: the worker keeps its key, offers to start with the computer, fetches the plugin and what it runs
 on, downloads its models, and takes jobs. Background work shows each machine as **Setting up** (with what it is
@@ -143,7 +142,7 @@ Each is its own pull request, and everything works after each.
 | Stage | Issue | What |
 |---|---|---|
 | 1 | [X12](https://github.com/mrx-31415/alcova/issues/101) (#119) | Kinds own their inputs and results; named files fetched by hash, in ranges; a worker that knows no kinds. The portrait clip is the first kind |
-| 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status under Background work; running here through the same path |
+| 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) (Linux done, over plain requests; the WebSocket and running here through it to come) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status under Background work; running here through the same path |
 | 3 | [X14](https://github.com/mrx-31415/alcova/issues/122) | Plugins and their runtimes delivered to workers, pinned by hash; models downloaded and cached; updates with Alcova; the bootstrapping test |
 | 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (Wake-on-LAN); a Windows worker for real; AutoSeek's moments as the second kind |
 

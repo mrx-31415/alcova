@@ -3,7 +3,15 @@
 CREATE TABLE workers (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
-  hash TEXT NOT NULL UNIQUE,
+  -- The key's hash, once the machine has joined with its one-time code.
+  hash TEXT UNIQUE,
+  -- The code in the setup line, by its hash, and until when it works. Used once.
+  join_hash TEXT UNIQUE,
+  join_until INTEGER,
+  -- What the machine said about itself: its system, processor and graphics card, as JSON.
+  system TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(system)),
+  -- What it is doing, in a few words, such as "Setting up moving-portraits".
+  state TEXT,
   created_at INTEGER NOT NULL,
   seen_at INTEGER
 ) STRICT;

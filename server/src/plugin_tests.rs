@@ -81,6 +81,11 @@ fn fake_portrait_plugin() {
             "fails" => error("the model found nothing it could read"),
             "crash" => std::process::exit(3),
             "hang" => { std::thread::sleep(std::time::Duration::from_secs(30)); continue }
+            // Works on, saying so, until it is cancelled.
+            "busy" => loop {
+                if rx.recv_timeout(std::time::Duration::from_millis(100)).is_ok_and(|l| l.contains("\"cancel\"")) { break json!({"type": "cancelled", "job": job}).to_string() }
+                say(&json!({"type": "progress", "job": job, "done": 0.5}).to_string());
+            },
             "garbage" => "this is not json".into(),
             "flood" => format!("{{\"type\":\"progress\",\"job\":\"{job}\",\"done\":0.6,\"note\":\"{}\"}}", "x".repeat(70 << 10)),
             "chatty" => { for _ in 0..1100 { say(&json!({"type": "progress", "job": job, "done": 0.5}).to_string()) } result(Value::Null) }
@@ -240,6 +245,9 @@ async fn only_administrators_see_and_change_plugins() {
     let l = admin.ask("GET", "/plugins", None).await.json();
     assert!(l[0]["problem"].as_str().unwrap().contains("missing field"), "{l}");
     assert!(l[2]["problem"].as_str().unwrap().contains("the manifest says other"), "{l}");
+    install(&a, "named", &manifest("named", "0.1.0", "runtime = \"python-latest\""));
+    let l = admin.ask("GET", "/plugins", None).await.json();
+    assert!(l[2]["problem"].as_str().unwrap().contains("Runtime python-latest is unknown"), "{l}");
     assert_eq!(admin.ask("PUT", "/plugins/broken", Some(json!({"on": true}))).await.status, 400);
 }
 
@@ -511,7 +519,7 @@ fn a_clip(t: &Path, extra: &[&str]) -> Vec<u8> {
     assert!(ok.success());
     std::fs::read(out).unwrap()
 }
-/// Adds a worker machine and lets the plugin pick it. Its key.
+/// Adds a worker machine, lets the plugin pick it, and joins with its setup code as the machine would. Its key.
 async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
     let r = c.ask("POST", "/workers", Some(json!({"name": name}))).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
@@ -519,7 +527,15 @@ async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
     let mut picked: Vec<Value> = c.ask("GET", "/plugins", None).await.json().as_array().unwrap().iter().find(|p| p["id"] == plugin).unwrap()["workers"].as_array().unwrap().clone();
     picked.push(made["id"].clone());
     assert_eq!(c.ask("PUT", &format!("/plugins/{plugin}"), Some(json!({"workers": picked}))).await.status, 200);
-    made["key"].as_str().unwrap().to_string()
+    join(c, made["code"].as_str().unwrap()).await
+}
+async fn join(c: &Client<'_>, code: &str) -> String {
+    let r = Client::new(c.app).ask("POST", "/work/join", Some(json!({"code": code, "system": {"os": "linux", "arch": "x86_64", "cpus": 4}}))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()["key"].as_str().unwrap().to_string()
+}
+fn worker_list(a: &App) -> Vec<(String, bool, Option<String>)> {
+    a.db.read(|c| Ok(c.prepare("SELECT name,hash IS NOT NULL,state FROM workers ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap()
 }
 async fn claim(c: &Client<'_>, key: &str) -> Value {
     let r = c.as_worker(key, "POST", "/work/claim", None).await;
@@ -737,3 +753,278 @@ async fn a_worker_key_is_good_for_its_plugins_jobs_and_nothing_else() {
     assert_eq!(heard.json()["cancel"], true);
 }
 
+
+#[tokio::test]
+async fn a_worker_machine_joins_once_with_its_setup_line_and_gets_only_its_plugins() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    install(&a, "other", &manifest("other", "0.1.0", ""));
+    let admin = Client::signed_in(&a, "One").await;
+    let member = Client::signed_in(&a, "Two").await;
+    let made = admin.ask("POST", "/workers", Some(json!({"name": "Upstairs"}))).await.json();
+    let (id, code) = (made["id"].as_i64().unwrap(), made["code"].as_str().unwrap().to_string());
+    assert_eq!(made["path"], format!("/api/v1/work/join/{code}"));
+    assert_eq!(worker_list(&a), [("Upstairs".into(), false, None)]);
+    // The setup line's script points back at the address it was fetched from, with the code.
+    let w = Client::new(&a);
+    let script = w.send("GET", &format!("/api/v1/work/join/{code}"), None, &[("host", "localhost:8600")]).await;
+    let text = String::from_utf8(script.body.clone()).unwrap();
+    assert!(text.starts_with("#!/bin/sh") && text.contains("SERVER='http://localhost:8600'") && text.contains(&format!("CODE='{code}'")), "{text}");
+    assert_eq!(w.send("GET", "/api/v1/work/join/wrong", None, &[]).await.status, 410);
+    // The program comes with the code, for this server's own system only.
+    let program = format!("/api/v1/work/program?code={code}&os={}&arch={}", std::env::consts::OS, std::env::consts::ARCH);
+    let head = w.send("GET", &program, None, &[("range", "bytes=0-3")]).await;
+    assert_eq!((head.status.as_u16(), head.body.as_slice()), (206, &std::fs::read(std::env::current_exe().unwrap()).unwrap()[..4]));
+    assert_eq!(w.send("GET", &format!("/api/v1/work/program?code={code}&os=plan9"), None, &[]).await.status, 422);
+    assert_eq!(w.send("GET", "/api/v1/work/program", None, &[]).await.status, 401);
+    assert_eq!(w.send("GET", "/api/v1/work/program?code=wrong", None, &[]).await.status, 410);
+    // The code works once.
+    let key = join(&admin, &code).await;
+    assert_eq!(w.ask("POST", "/work/join", Some(json!({"code": code, "system": {"os": "linux", "arch": "x86_64", "cpus": 4}}))).await.status, 410);
+    assert_eq!(worker_list(&a), [("Upstairs".into(), true, Some("Joined".into()))]);
+    let listed = admin.ask("GET", "/workers", None).await.json();
+    assert_eq!((listed[0]["joined"].as_bool(), listed[0]["system"]["cpus"].as_i64()), (Some(true), Some(4)));
+    // Until a plugin picks it and is on, it has nothing to set up.
+    let hi = |key: String, state: &'static str| { let w = Client::new(&a); async move { w.as_worker(&key, "POST", "/work/hello", Some(json!({"system": {"os": "linux", "arch": "x86_64", "cpus": 4, "gpu": "Made-up card"}, "state": state}).to_string().into_bytes())).await } };
+    let welcome = hi(key.clone(), "Ready").await.json();
+    assert_eq!((welcome["plugins"].as_array().unwrap().len(), welcome["program"].as_str().unwrap().len()), (0, 32));
+    assert_eq!(worker_list(&a)[0].2.as_deref(), Some("Ready"));
+    admin.ask("PUT", "/plugins/fake", Some(json!({"workers": [id], "place": "away"}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let dir = a.data.join("plugins/fake");
+    for (f, body) in [("venv/bin/python", "x"), ("models/m.onnx", "x"), ("work/job-1/out", "x"), ("store/kept", "x"), ("media/ab/made.mp4", "x"), (".hidden", "x"), ("sub/keep.txt", "one"), ("sub/a.part", "x")] {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), body).unwrap();
+    }
+    #[cfg(unix)] std::os::unix::fs::symlink(t.path(), dir.join("linked")).unwrap();
+    let wanted = hi(key.clone(), "Ready").await.json()["plugins"].clone();
+    assert_eq!((wanted[0]["id"].as_str(), wanted[0]["version"].as_str(), wanted[0]["runtime"].is_null()), (Some("fake"), Some("0.1.0"), true));
+    // Its package is the plugin's own files: not its environment, models, work, store, media, hidden files or links.
+    let zip = w.as_worker(&key, "GET", "/work/plugins/fake", None).await;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(zip.body)).unwrap();
+    assert_eq!(z.file_names().map(|n| n.unwrap().to_string()).collect::<std::collections::BTreeSet<_>>(), ["plugin.toml", "sub/keep.txt"].map(String::from).into());
+    assert_eq!(std::io::read_to_string(z.by_name("sub/keep.txt").unwrap()).unwrap(), "one");
+    std::fs::write(dir.join("sub/keep.txt"), "two").unwrap();
+    assert_ne!(hi(key.clone(), "Ready").await.json()["plugins"][0]["hash"], wanted[0]["hash"]);
+    assert_eq!(w.as_worker(&key, "GET", "/work/plugins/other", None).await.status, 404);
+    // Set up again: the old key works until the machine joins with the new line, and then never again.
+    assert_eq!(member.ask("POST", &format!("/workers/{id}/join"), None).await.status, 403);
+    assert_eq!(admin.ask("POST", "/workers/99/join", None).await.status, 404);
+    let again = admin.ask("POST", &format!("/workers/{id}/join"), None).await.json();
+    assert_eq!(hi(key.clone(), "Ready").await.status, 200);
+    let new = join(&admin, again["code"].as_str().unwrap()).await;
+    assert_eq!(hi(key, "Ready").await.status, 401);
+    assert_eq!(hi(new, "Ready").await.status, 200);
+    // A line that is too old doesn't work.
+    let late = admin.ask("POST", &format!("/workers/{id}/join"), None).await.json();
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET join_until=0", [])?)).unwrap();
+    assert_eq!(w.ask("POST", "/work/join", Some(json!({"code": late["code"], "system": {"os": "linux", "arch": "x86_64", "cpus": 4}}))).await.status, 410);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_own_supervisor() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    install(&a, "fake", &manifest("fake", "0.1.0", "setup = \"setup.sh\""));
+    let dir = a.data.join("plugins/fake");
+    let script = |body: &str| {
+        std::fs::write(dir.join("setup.sh"), format!("#!/bin/sh\n{body}\n")).unwrap();
+        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(dir.join("setup.sh"), std::fs::Permissions::from_mode(0o755)).unwrap(); }
+    };
+    script("echo downloading; echo 'no models here' >&2; exit 3");
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    let base = served(&a).await;
+    let home = t.path().join("machine");
+    let m = std::sync::Arc::new(std::sync::Mutex::new(crate::machine::Machine::new(&home, crate::machine::Server::new(&base, &key))));
+    let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
+    // Its setup fails: the machine says so in plain words, and takes no job of it.
+    assert_eq!(round(0).await.unwrap(), 0);
+    let state = worker_list(&a)[0].2.clone().unwrap();
+    assert!(state.starts_with("Needs attention: fake couldn't be set up") && state.contains("no models here"), "{state}");
+    assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
+    // Mended on the server: the machine sees the new package, sets it up and does the job, kept as if made here.
+    script("echo ready > prepared");
+    assert_eq!(round(1).await.unwrap(), 1);
+    let here = home.join("plugins/fake");
+    assert!(here.join("prepared").exists() && here.join(".package").exists() && !here.join("venv").exists());
+    assert_eq!(failures(&a), Vec::<String>::new());
+    let made: i64 = a.db.read(|c| Ok(c.query_row("SELECT item_id FROM plugin_media WHERE plugin='fake'", [], |r| r.get(0))?)).unwrap();
+    assert!(clip_of(&admin, made).await["type"].as_str().unwrap().starts_with("video/mp4"));
+    assert_eq!(worker_list(&a)[0].2.as_deref(), Some("Ready"));
+    // The photo it fetched is kept by its hash, so a second job of the same photo doesn't fetch it again.
+    let photo: String = a.db.read(|c| Ok(c.query_row("SELECT photo FROM plugin_media WHERE plugin='fake'", [], |r| r.get(0))?)).unwrap();
+    assert!(home.join(format!("cache/files/{photo}")).exists());
+}
+
+/// The app on a port of its own, for the worker program, which speaks HTTP. Its address.
+async fn served(a: &Arc<App>) -> String {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let r = crate::serve::router(a.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    base
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_says_what_went_wrong_and_gives_back_what_it_cannot_finish() {
+    use crate::machine::{Machine, Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg"), "mode": "fails"})).await;
+    let base = served(&a).await;
+    let home = t.path().join("machine");
+    // Joining keeps the key in the machine's folder, for itself only; the code works once.
+    let made = admin.ask("POST", "/workers", Some(json!({"name": "Upstairs"}))).await.json();
+    admin.ask("PUT", "/plugins/fake", Some(json!({"workers": [made["id"]]}))).await;
+    let code = made["code"].as_str().unwrap().to_string();
+    let (h, b, c) = (home.clone(), base.clone(), code.clone());
+    assert!(!tokio::task::spawn_blocking(move || crate::machine::join(&h, &b, &c, false).unwrap()).await.unwrap());
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(home.join("worker.json")).unwrap().permissions().mode() & 0o077, 0); }
+    // An address that isn't Alcova says what it answered.
+    let (h, b, c) = (t.path().join("elsewhere"), format!("{base}/api/v1/elsewhere"), code.clone());
+    let elsewhere = tokio::task::spawn_blocking(move || crate::machine::join(&h, &b, &c, false).unwrap_err().to_string()).await.unwrap();
+    assert!(elsewhere.starts_with("The server said 4"), "{elsewhere}");
+    let (h, b) = (t.path().join("again"), base.clone());
+    let again = tokio::task::spawn_blocking(move || crate::machine::join(&h, &b, &code, false).unwrap_err().to_string()).await.unwrap();
+    assert!(again.contains("used or is too old"), "{again}");
+    // A machine Alcova doesn't know is told so in words.
+    let (h, b) = (t.path().join("stranger"), base.clone());
+    let stranger = tokio::task::spawn_blocking(move || Machine::new(&h, Server::new(&b, "alcova-worker-wrong")).round(Some(0)).unwrap_err().to_string()).await.unwrap();
+    assert!(stranger.contains("doesn't know this machine"), "{stranger}");
+    // Working on, it stops then; while the server is away, it waits a little and tries again.
+    let (h, b) = (t.path().join("stranger"), base.clone());
+    assert!(!tokio::task::spawn_blocking(move || Machine::new(&h, Server::new(&b, "alcova-worker-wrong")).keep_on()).await.unwrap());
+    let h = t.path().join("stranger");
+    let began = std::time::Instant::now();
+    assert!(tokio::task::spawn_blocking(move || Machine::new(&h, Server::new("http://127.0.0.1:1", "alcova-worker-wrong")).keep_on()).await.unwrap());
+    assert!(began.elapsed() >= std::time::Duration::from_millis(200));
+    let m = std::sync::Arc::new(std::sync::Mutex::new(Machine::of(&home).unwrap()));
+    let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
+    // The plugin fails: the job fails with its words.
+    assert_eq!(round(1).await.unwrap(), 1);
+    assert_eq!(failures(&a), ["the model found nothing it could read"]);
+    // A job Alcova can't prepare fails there, and one with nothing to make is done: neither reaches the machine.
+    let key = serde_json::from_str::<Value>(&std::fs::read_to_string(home.join("worker.json")).unwrap()).unwrap()["key"].as_str().unwrap().to_string();
+    for (change, why) in [("UPDATE jobs SET options=json_set(options,'$.kind','other') WHERE kind='plugin'", Some("doesn't know the kind other")),
+                          ("UPDATE jobs SET item=999999 WHERE kind='plugin'", None)] {
+        plugins::passes(&a).unwrap();
+        a.db.write(|c| Ok(c.execute(change, [])?)).unwrap();
+        assert!(claim(&Client::new(&a), &key).await.is_null());
+        let failed = failures(&a);
+        assert!(failed.iter().any(|f| why.is_some_and(|w| f.contains(w))) == why.is_some(), "{failed:?}");
+    }
+    // Alcova refuses a clip it can't use, and one that goes silent is stopped: both fail, with their reasons.
+    for (mode, why) in [("crash", "It stopped"), ("long", "8.0 seconds long"), ("hang", "stopped answering"), ("unasked-cancel", "cancelled")] {
+        a.db.write(|c| Ok(c.execute("UPDATE plugins SET settings=json_set(settings,'$.mode',?1) WHERE id='fake'", [mode])?)).unwrap();
+        plugins::passes(&a).unwrap();
+        assert_eq!(round(1).await.unwrap(), 1);
+        let failed = failures(&a);
+        assert!(failed.len() == 1 && failed[0].contains(why), "{failed:?}");
+    }
+    // A job of a plugin it hasn't set up is handed back as failed, with the reason.
+    let what = { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().job(&json!({"lease": "none", "plugin": "elsewhere"}))).await.unwrap() };
+    assert!(what.contains("elsewhere isn't set up here"), "{what}");
+    // A long job: the plugin is set to run here only meanwhile, and the machine stops at the next word.
+    let long = |a: &Arc<App>| { a.db.write(|c| Ok(c.execute("UPDATE plugins SET settings=json_set(settings,'$.mode','busy') WHERE id='fake'", [])?)).unwrap(); plugins::passes(a).unwrap(); };
+    long(&a);
+    let working = round(1);
+    let held = || a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM job_leases", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    for _ in 0..600 { if held() == 1 { break } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
+    assert_eq!(working.await.unwrap(), 1);
+    let failed = failures(&a);
+    assert!(failed.iter().any(|f| f.contains("cancelled")), "{failed:?} {:?}", waiting(&a));
+    // Another long one, whose lease runs out meanwhile: what the machine says after is dropped, and the job waits again.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await;
+    long(&a);
+    let working = round(1);
+    for _ in 0..600 { if held() == 1 { break } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+    a.db.write(|c| Ok(c.execute("UPDATE job_leases SET until=0", [])?)).unwrap();
+    crate::remote::lapsed(&a).unwrap();
+    assert_eq!(working.await.unwrap(), 1);
+    assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
+    assert!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM plugin_media", [], |r| r.get::<_, i64>(0))?)).unwrap() == 0);
+    // A file comes in parts, and carries on from a part fetched before.
+    let key = Machine::of(&home).map(|_| std::fs::read_to_string(home.join("worker.json")).unwrap()).unwrap();
+    let key = serde_json::from_str::<Value>(&key).unwrap()["key"].as_str().unwrap().to_string();
+    let job = claim(&Client::new(&a), &key).await;
+    let f = job["files"]["photo"].clone();
+    let original = std::fs::read(crate::stash::picture(&a.data.join("pictures"), f["hash"].as_str().unwrap())).unwrap();
+    let cache = t.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join(format!("{}.part", f["hash"].as_str().unwrap())), &original[..3]).unwrap();
+    let (b, k, c2, f2) = (base.clone(), key.clone(), cache.clone(), f.clone());
+    let got = tokio::task::spawn_blocking(move || crate::machine::fetch(&Server::new(&b, &k), &f2, &c2, 7).unwrap()).await.unwrap();
+    assert_eq!(std::fs::read(&got).unwrap(), original);
+    // Fetched once: asked again, it is there.
+    let (b, k, c2) = (base.clone(), key.clone(), cache.clone());
+    assert_eq!(tokio::task::spawn_blocking(move || crate::machine::fetch(&Server::new(&b, &k), &f, &c2, 7).unwrap()).await.unwrap(), got);
+    // A plugin in Python needs uv, which the setup line brings: without it, the machine says so.
+    install(&a, "fake", &manifest("fake", "0.1.0", "runtime = \"python-3.12\""));
+    assert_eq!(round(0).await.unwrap(), 0);
+    let state = worker_list(&a)[0].2.clone().unwrap();
+    assert!(state.contains("uv is missing"), "{state}");
+    // With uv, the plugin gets its Python and then runs its setup with that first on its path. A failing step is
+    // shown in its own last words; a new version is tried again at once.
+    #[cfg(unix)] {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = |p: &Path, text: &str| { std::fs::write(p, text).unwrap(); std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap(); };
+        std::fs::create_dir_all(home.join("uv")).unwrap();
+        exe(&home.join("uv/uv"), "#!/bin/sh\n[ -e \"$(dirname \"$0\")/fail\" ] && { echo 'No Python 3.12 found' >&2; exit 1; }\nfor a; do v=$a; done\nmkdir -p \"$v/bin\"\n");
+        std::fs::write(home.join("uv/fail"), "").unwrap();
+        let plugin = a.data.join("plugins/fake");
+        let version = |v: &str, setup: &str| {
+            exe(&plugin.join("setup.sh"), setup);
+            install(&a, "fake", &manifest("fake", v, "runtime = \"python-3.12\"\nsetup = \"setup.sh\""));
+        };
+        let state = || worker_list(&a)[0].2.clone().unwrap();
+        version("0.1.1", "#!/bin/sh\n");
+        assert_eq!(round(0).await.unwrap(), 0);
+        assert!(state().contains("Python 3.12: No Python 3.12 found"), "{}", state());
+        std::fs::remove_file(home.join("uv/fail")).unwrap();
+        version("0.1.2", "#!/bin/sh\necho 'the models are missing'\nexit 1\n");
+        assert_eq!(round(0).await.unwrap(), 0);
+        assert!(state().contains("setup.sh: the models are missing"), "{}", state());
+        version("0.1.3", "#!/bin/sh\ncase \"$PATH\" in \"$VIRTUAL_ENV/bin\":*) touch set-up;; *) exit 1;; esac\n");
+        assert_eq!(round(0).await.unwrap(), 0);
+        assert!(home.join("plugins/fake/set-up").exists(), "{}", state());
+    }
+    // A new program is fetched whole, ready to start.
+    let program = { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().fetch_program().unwrap()).await.unwrap() };
+    assert_eq!(std::fs::metadata(&program).unwrap().len(), std::fs::metadata(std::env::current_exe().unwrap()).unwrap().len());
+}
+
+#[test]
+fn a_worker_machine_keeps_its_folder_where_the_system_keeps_a_users_data() {
+    use std::ffi::OsString;
+    let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|p| p.0 == k).map(|p| OsString::from(p.1));
+    let home = |pairs| crate::machine::home_in(&env(pairs));
+    assert_eq!(home(&[("ALCOVA_WORKER_HOME", "/w"), ("HOME", "/h")]).unwrap(), Path::new("/w"));
+    assert_eq!(home(&[("XDG_DATA_HOME", "/d"), ("HOME", "/h")]).unwrap(), Path::new("/d/alcova-worker"));
+    assert_eq!(home(&[("HOME", "/h")]).unwrap(), Path::new("/h/.local/share/alcova-worker"));
+    assert!(home(&[]).is_err());
+}
+
+#[test]
+fn a_worker_machine_runs_as_a_users_service_that_starts_again() {
+    use crate::machine::service_in;
+    let t = tempfile::tempdir().unwrap();
+    let said = std::sync::Mutex::new(vec![]);
+    let units = t.path().join("units");
+    let system = |fails: &'static str| { let said = &said; move |args: &[&str]| { said.lock().unwrap().push(args.join(" ")); !args.contains(&fails) } };
+    // Without a user's systemd it does nothing, and the caller works in the foreground.
+    assert!(!service_in(t.path(), &units, "someone", &system("show-environment")).unwrap());
+    assert!(!units.exists());
+    assert!(!service_in(t.path(), &units, "someone", &system("restart")).unwrap());
+    said.lock().unwrap().clear();
+    assert!(service_in(t.path(), &units, "someone", &system("enable-linger")).unwrap());
+    assert_eq!(*said.lock().unwrap(), ["systemctl --user show-environment", "systemctl --user daemon-reload", "systemctl --user enable alcova-worker.service",
+        "systemctl --user restart alcova-worker.service", "loginctl enable-linger someone"]);
+    let unit = std::fs::read_to_string(units.join("alcova-worker.service")).unwrap();
+    assert!(unit.contains("worker run") && unit.contains("Restart=on-failure"), "{unit}");
+}

@@ -351,7 +351,9 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
-    ("get", "/workers", "", ""), ("post", "/workers", "", r#"{"name":"b"}"#), ("delete", "/workers/{id}", "/workers/0", ""),
+    ("get", "/workers", "", ""), ("post", "/workers", "", r#"{"name":"b"}"#), ("delete", "/workers/{id}", "/workers/0", ""), ("post", "/workers/{id}/join", "/workers/0/join", ""),
+    ("get", "/work/join/{code}", "/work/join/none", ""), ("get", "/work/program", "", ""), ("post", "/work/join", "", r#"{"code":"none","system":{"os":"linux","arch":"x86_64","cpus":1}}"#),
+    ("post", "/work/hello", "", r#"{"system":{"os":"linux","arch":"x86_64","cpus":1},"state":"Ready"}"#), ("get", "/work/plugins/{id}", "/work/plugins/none", ""),
     ("post", "/work/claim", "", ""), ("get", "/work/{lease}/files/{name}", "/work/none/files/photo", ""), ("put", "/work/{lease}/files/{name}", "/work/none/files/a", ""),
     ("post", "/work/{lease}/progress", "/work/none/progress", r#"{"done":0.5}"#), ("post", "/work/{lease}/result", "/work/none/result", "{}"),
     ("post", "/work/{lease}/error", "/work/none/error", r#"{"message":"x"}"#),
@@ -565,7 +567,8 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
 async fn strangers_get_nothing() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 20);
-    let open = ["get /status", "post /setup", "post /sessions", "get /media/{ticket}"];
+    // A worker machine joins with the one-time code of its setup line, before it has a key.
+    let open = ["get /status", "post /setup", "post /sessions", "get /media/{ticket}", "get /work/join/{code}", "post /work/join"];
     for c in CALLS {
         let (path, body) = call(c, 1);
         let m = c.0.to_uppercase();

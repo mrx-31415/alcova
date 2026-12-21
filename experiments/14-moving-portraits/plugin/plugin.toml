@@ -6,6 +6,10 @@ name = "Moving portraits"
 version = "0.1.1"
 protocol = 1
 command = "portraits"
+# On a worker machine: Alcova sets up this Python, then runs setup.sh, which installs the packages and fetches the
+# models, each checked against its hash.
+runtime = "python-3.12"
+setup = "setup.sh"
 adds = ["portrait-clip"]
 reads = ["performer.photo"]
 # Each photo's analysis (depth, matte, background), so a changed setting renders again without the models.
