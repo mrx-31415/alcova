@@ -88,7 +88,7 @@ pub(crate) fn service_in(home: &Path, units: &Path, user: &str, run: &dyn Fn(&[&
     if !run(&["systemctl", "--user", "show-environment"]) { return Ok(false) }
     std::fs::create_dir_all(units)?;
     std::fs::write(units.join("alcova-worker.service"), format!(
-        "[Unit]\nDescription=Alcova worker machine\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" worker run\nEnvironment=ALCOVA_WORKER_HOME={}\nRestart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=Alcova worker machine\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" worker run\nEnvironment=ALCOVA_WORKER_HOME={}\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
         home.join("alcova").display(), home.display()))?;
     let ok = |args: &[&str]| run(&[&["systemctl", "--user"], args].concat());
     if !(ok(&["daemon-reload"]) && ok(&["enable", "alcova-worker.service"]) && ok(&["restart", "alcova-worker.service"])) { return Ok(false) }
@@ -109,6 +109,11 @@ pub(crate) struct Server { base: String, auth: String, http: ureq::Agent }
 struct Gone;
 impl std::fmt::Display for Gone { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("the job isn't this machine's any more") } }
 impl std::error::Error for Gone {}
+/// Alcova removed this machine: working on would only ask again and again.
+#[derive(Debug)]
+struct Removed;
+impl std::fmt::Display for Removed { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("Alcova doesn't know this machine any more. Run a new setup line from Background work") } }
+impl std::error::Error for Removed {}
 
 impl Server {
     pub(crate) fn new(base: &str, key: &str) -> Server { Server { base: base.trim_end_matches('/').into(), auth: format!("Worker {key}"), http: agent() } }
@@ -116,7 +121,7 @@ impl Server {
     fn check(r: ureq::http::Response<ureq::Body>) -> Result<ureq::http::Response<ureq::Body>> {
         match r.status().as_u16() {
             200..=299 => Ok(r),
-            401 => bail!("Alcova doesn't know this machine any more. Run a new setup line from Background work"),
+            401 => Err(Removed.into()),
             410 => Err(Gone.into()),
             s => { let mut r = r; bail!("the server said {s}: {}", r.body_mut().read_to_string().unwrap_or_default()) }
         }
@@ -137,10 +142,12 @@ impl Server {
 /// A plugin kept ready on this machine.
 struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker> }
 
-/// Works until stopped.
+/// Works until stopped, or until the machine is removed in Alcova.
 pub fn run(home: &Path) -> Result<()> {
     let mut m = Machine::of(home)?;
-    loop { m.keep_on() }
+    while m.keep_on() {}
+    println!("Removed in Alcova: stopping.");
+    Ok(())
 }
 
 pub(crate) struct Machine {
@@ -165,11 +172,14 @@ impl Machine {
     /// Says how it is, gets ready what changed, then works until it is time to say how it is again. `jobs` stops
     /// after that many, for tests. The jobs it did.
     /// One round, and a pause after a failed one, such as while the server is away.
-    pub(crate) fn keep_on(&mut self) {
+    /// False once the machine was removed.
+    pub(crate) fn keep_on(&mut self) -> bool {
         if let Err(e) = self.round(None) {
+            if e.is::<Removed>() { return false }
             eprintln!("{e:#}");
             std::thread::sleep(if cfg!(test) { WAIT } else { Duration::from_secs(15) });
         }
+        true
     }
 
     pub(crate) fn round(&mut self, jobs: Option<usize>) -> Result<usize> {

@@ -107,3 +107,28 @@ test('the menu opens under the More button, wherever the button is, and each pag
   const icon = (name: string) => menu.getByRole('link', { name }).locator('use').getAttribute('href')
   expect(await icon('Library health')).not.toEqual(await icon('Changes'))
 })
+
+test('a worker machine joins with the program itself, and stops once removed', async ({ page, browserName }, info) => {
+  test.skip(browserName !== 'chromium', 'one browser is enough: this is the program, not the page')
+  // Without plugins to work for, it says hello every 30 seconds: then it hears it was removed.
+  test.setTimeout(90_000)
+  const { spawn } = await import('node:child_process')
+  const { mkdtempSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  await open(page)
+  const origin = new URL(page.url()).origin
+  const made = await (await page.request.post('/api/v1/workers', { headers: { origin }, data: { name: `Test machine ${info.project.name}` } })).json()
+  const env = { ...process.env, ALCOVA_WORKER_HOME: mkdtempSync(join(tmpdir(), 'alcova-worker-')), ALCOVA_WORKER_NO_SERVICE: '1' }
+  const program = spawn(process.env.ALCOVA ?? '../../target/release/alcova', ['worker', 'join', origin, made.code], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  program.stdout.on('data', (d) => (said += d))
+  program.stderr.on('data', (d) => (said += d))
+  const ended = new Promise<number | null>((done) => program.on('exit', done))
+  const mine = async () => ((await (await page.request.get('/api/v1/workers')).json()) as { id: number, state: string | null }[]).find((w) => w.id === made.id)
+  await expect.poll(async () => (await mine())?.state, { timeout: 20_000 }).toBeTruthy()
+  expect(said).toContain(`Joined as Test machine ${info.project.name}`)
+  await page.request.delete(`/api/v1/workers/${made.id}`, { headers: { origin } })
+  expect(await ended).toBe(0)
+  expect(said).toContain('Removed in Alcova: stopping.')
+})

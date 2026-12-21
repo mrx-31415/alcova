@@ -245,6 +245,9 @@ async fn only_administrators_see_and_change_plugins() {
     let l = admin.ask("GET", "/plugins", None).await.json();
     assert!(l[0]["problem"].as_str().unwrap().contains("missing field"), "{l}");
     assert!(l[2]["problem"].as_str().unwrap().contains("the manifest says other"), "{l}");
+    install(&a, "named", &manifest("named", "0.1.0", "runtime = \"python-latest\""));
+    let l = admin.ask("GET", "/plugins", None).await.json();
+    assert!(l[2]["problem"].as_str().unwrap().contains("Runtime python-latest is unknown"), "{l}");
     assert_eq!(admin.ask("PUT", "/plugins/broken", Some(json!({"on": true}))).await.status, 400);
 }
 
@@ -889,16 +892,26 @@ async fn a_worker_machine_says_what_went_wrong_and_gives_back_what_it_cannot_fin
     let (h, b) = (t.path().join("stranger"), base.clone());
     let stranger = tokio::task::spawn_blocking(move || Machine::new(&h, Server::new(&b, "alcova-worker-wrong")).round(Some(0)).unwrap_err().to_string()).await.unwrap();
     assert!(stranger.contains("doesn't know this machine"), "{stranger}");
-    // Working on, it waits a little after such a round and tries again.
+    // Working on, it stops then; while the server is away, it waits a little and tries again.
     let (h, b) = (t.path().join("stranger"), base.clone());
+    assert!(!tokio::task::spawn_blocking(move || Machine::new(&h, Server::new(&b, "alcova-worker-wrong")).keep_on()).await.unwrap());
+    let h = t.path().join("stranger");
     let began = std::time::Instant::now();
-    tokio::task::spawn_blocking(move || Machine::new(&h, Server::new(&b, "alcova-worker-wrong")).keep_on()).await.unwrap();
+    assert!(tokio::task::spawn_blocking(move || Machine::new(&h, Server::new("http://127.0.0.1:1", "alcova-worker-wrong")).keep_on()).await.unwrap());
     assert!(began.elapsed() >= std::time::Duration::from_millis(200));
     let m = std::sync::Arc::new(std::sync::Mutex::new(Machine::of(&home).unwrap()));
     let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
     // The plugin fails: the job fails with its words.
     assert_eq!(round(1).await.unwrap(), 1);
     assert_eq!(failures(&a), ["the model found nothing it could read"]);
+    // Alcova refuses a clip it can't use, and one that goes silent is stopped: both fail, with their reasons.
+    for (mode, why) in [("long", "8.0 seconds long"), ("hang", "stopped answering")] {
+        a.db.write(|c| Ok(c.execute("UPDATE plugins SET settings=json_set(settings,'$.mode',?1) WHERE id='fake'", [mode])?)).unwrap();
+        plugins::passes(&a).unwrap();
+        assert_eq!(round(1).await.unwrap(), 1);
+        let failed = failures(&a);
+        assert!(failed.len() == 1 && failed[0].contains(why), "{failed:?}");
+    }
     // A job of a plugin it hasn't set up is handed back as failed, with the reason.
     let what = { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().job(&json!({"lease": "none", "plugin": "elsewhere"}))).await.unwrap() };
     assert!(what.contains("elsewhere isn't set up here"), "{what}");
@@ -999,5 +1012,5 @@ fn a_worker_machine_runs_as_a_users_service_that_starts_again() {
     assert_eq!(*said.lock().unwrap(), ["systemctl --user show-environment", "systemctl --user daemon-reload", "systemctl --user enable alcova-worker.service",
         "systemctl --user restart alcova-worker.service", "loginctl enable-linger someone"]);
     let unit = std::fs::read_to_string(units.join("alcova-worker.service")).unwrap();
-    assert!(unit.contains("worker run") && unit.contains("Restart=always"), "{unit}");
+    assert!(unit.contains("worker run") && unit.contains("Restart=on-failure"), "{unit}");
 }
