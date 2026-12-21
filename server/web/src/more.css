@@ -153,5 +153,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 @media (prefers-reduced-motion:reduce){.meter>i{transition:none}.meter.busy>i{animation:none;width:100%;opacity:.4}}
 .lines .batch{padding:8px 0}.lines .batch+.batch{border-top:1px solid var(--line)}
 .plugin1 small.new1{color:var(--accent);font-weight:600}.plugin1 h3 small{color:var(--dim);font-weight:450}
-/* A setting that only exists because a plugin is on */
-.set1 h3 .by{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:600;background:var(--up);color:var(--dim);vertical-align:2px}.set1 h3 a.by:hover{background:var(--accent);color:var(--on)}
+/* A setting that only exists because a plugin is on: tinted, with an accent edge, and the plugin's name as its badge */
+.set1.plugged{margin:0 -18px;padding:13px 18px 13px 15px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 9%,transparent)}.set1.plugged:last-child{border-radius:0 0 16px 16px}.set1.plugged:first-child{border-radius:16px 16px 0 0}
+.set1 h3 .by{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:6px;font-size:12px;font-weight:650;background:var(--accent);color:var(--on);vertical-align:2px;white-space:nowrap}.set1 h3 a.by:hover{filter:brightness(1.15)}
+@media(max-width:760px){.set1.plugged{margin:0 -14px;padding-right:14px;padding-left:11px}}
