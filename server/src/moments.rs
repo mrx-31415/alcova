@@ -2,7 +2,7 @@
 use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::media::MomentWanted;
-use crate::problem::{Json, Path, Problem, R};
+use crate::problem::{Json, Path, Problem, Query, R};
 use crate::scenes::{self, Card, Facet, Facets, Ref, SceneQuery};
 use crate::{App, work};
 use anyhow::{Result, ensure};
@@ -39,6 +39,11 @@ pub fn files(a: &App, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<Path
         if p.is_file() { Some(p) } else if seconds.fract() == 0.0 { stash_file(a, hash, seconds as i64, end) } else { None }
     };
     (find("jpg"), find("mp4"))
+}
+/// The pictures of a scene's moments that still lack the widths cards ask for.
+pub fn without_card_sizes(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<PathBuf>> {
+    let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(all.into_iter().filter_map(|t| files(a, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
 }
 /// What the moments of a scene lack: a picture always, a clip if previews are made.
 pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<MomentWanted>> {
@@ -129,10 +134,17 @@ fn file_of(a: &App, who: &Who, id: i64, clip: bool) -> Result<PathBuf> {
     Ok(if clip { k } else { p }.ok_or_else(Problem::not_found)?)
 }
 /// A picture of the moment, if one was made
-#[utoipa::path(get, path = "/moments/{id}/picture", tag = "Moments", params(("id" = i64, Path)), responses((status = 200, description = "The picture", content_type = "image/jpeg")))]
-async fn picture(State(a): S, who: Who, Path(id): Path<i64>, req: Request) -> R<Response> {
-    let p = blocking(move || file_of(&a, &who, id, false)).await?;
-    crate::api::send(p, Some("image/jpeg"), req, "private, max-age=86400").await
+#[utoipa::path(get, path = "/moments/{id}/picture", tag = "Moments", params(("id" = i64, Path), crate::api::MaybeWidth), responses((status = 200, description = "The picture, as JPEG, or WebP when a width is given", content_type = "image/jpeg")))]
+async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(w): Query<crate::api::MaybeWidth>, req: Request) -> R<Response> {
+    let Some(w) = w.w else {
+        let p = blocking(move || file_of(&a, &who, id, false)).await?;
+        return crate::api::send(p, Some("image/jpeg"), req, "private, max-age=86400").await;
+    };
+    if !crate::pictures::WIDTHS.contains(&w) { return Err(Problem::field("w", "The width is 480, 960 or 1440")); }
+    // Made small one at a time, like covers. Scrolled past, the request is dropped while it waits.
+    let turn = a.drawing.clone().acquire_owned().await.map_err(anyhow::Error::from)?;
+    let p = blocking(move || { let _turn = turn; let f = file_of(&a, &who, id, false)?; crate::pictures::sized(&a, &f, w) }).await?;
+    crate::api::send(p.path, Some(p.kind), req, "private, max-age=86400").await
 }
 /// A few silent seconds from the moment, if they were made
 #[utoipa::path(get, path = "/moments/{id}/clip", tag = "Moments", params(("id" = i64, Path)), responses((status = 200, description = "The clip", content_type = "video/mp4")))]

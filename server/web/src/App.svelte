@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import PeoplePanel from './PeoplePanel.svelte'
   import { picked } from './lib/people.svelte'
   import { picked as tagsPicked } from './lib/tags.svelte'
@@ -15,6 +16,7 @@
   import Changes from './Changes.svelte'
   import { chosen, parts } from './lib/filter'
   import { app, device } from './lib/state.svelte'
+  import { forget, listen as warmLinks } from './lib/pages'
   import Door from './Door.svelte'
   import Find from './Find.svelte'
   import Icon from './Icon.svelte'
@@ -25,6 +27,10 @@
   import Scenes from './Scenes.svelte'
   import ReviewTour from './ReviewTour.svelte'
   import Settings from './Settings.svelte'
+  // A page starts loading when its link is pressed, a few hundred milliseconds before it opens.
+  warmLinks()
+  // When the library changes, by a scan or someone else, pages are asked again.
+  $effect(() => { void app.revision; forget() })
   const root = document.documentElement
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.
@@ -38,12 +44,21 @@
   $effect(() => { q = app.view.q })
   const type = () => { clearTimeout(wait); wait = window.setTimeout(() => { if (app.page === 'scenes' || app.page === 'moments') { app.view.q = q.trim(); app.changed() } else app.words(q.trim()) }, 160) }
   const sfw = () => device.set('sfw', !device.sfw)
-  // The list stays behind the other pages, and comes back where it was.
-  let y = 0
-  const list = (_: HTMLElement) => { const f = () => { if (app.page === 'scenes') y = scrollY }; addEventListener('scroll', f, { passive: true }); return { destroy: () => removeEventListener('scroll', f) } }
-  let last = app.page
-  $effect.pre(() => { if (app.page !== last && last === 'scenes') y = scrollY })
-  $effect(() => { const p = app.page; if (p !== last) { last = p; scrollTo(0, p === 'scenes' ? y : 0) } })
+  // Once opened, a list stays behind the other pages, and comes back at once where it was.
+  const LISTS = ['scenes', 'performers', 'moments', 'tags', 'studios']
+  const here = $derived(app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit ? 'tags/tidy' : app.page)
+  const opened = $state<Record<string, boolean>>({ scenes: true })
+  $effect(() => { if (LISTS.includes(here)) opened[here] = true })
+  // Pressing its link starts making it, a little before the page changes.
+  $effect(() => {
+    const f = (e: PointerEvent) => { const h = (e.target as Element | null)?.closest?.('a[href^="#/"]')?.getAttribute('href')?.slice(2); if (h && LISTS.includes(h)) opened[h] = true }
+    addEventListener('pointerdown', f, { capture: true, passive: true }); return () => removeEventListener('pointerdown', f, { capture: true })
+  })
+  const ys: Record<string, number> = {}
+  $effect(() => { const f = () => { if (LISTS.includes(here)) ys[here] = scrollY }; addEventListener('scroll', f, { passive: true }); return () => removeEventListener('scroll', f) })
+  let last = untrack(() => here)
+  $effect.pre(() => { if (here !== last && LISTS.includes(last)) ys[last] = scrollY })
+  $effect(() => { const p = here; if (p !== last) { last = p; scrollTo(0, ys[p] ?? 0) } })
   function keys(e: KeyboardEvent) {
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS') { e.preventDefault(); sfw(); return }
     if (!inside || app.finding) return
@@ -75,8 +90,12 @@
     <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} />{:else}<Panel {total} />{/if}</aside>
     <main id="main">
       <ReviewTour />
-      <div use:list hidden={app.page !== 'scenes'}><Scenes bind:total /></div>
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performers'}<Performers bind:total={peopleTotal} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'moments'}<Moments bind:total={momentsTotal} />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tags'}<Tags bind:total={tagsTotal} />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'studios'}<Studios />{:else if app.page === 'health'}<Health />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      <div hidden={here !== 'scenes'}><Scenes bind:total /></div>
+      {#if opened.performers}<div hidden={here !== 'performers'}><Performers bind:total={peopleTotal} visible={here === 'performers'} /></div>{/if}
+      {#if opened.moments}<div hidden={here !== 'moments'}><Moments bind:total={momentsTotal} visible={here === 'moments'} /></div>{/if}
+      {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
+      {#if opened.studios}<div hidden={here !== 'studios'}><Studios visible={here === 'studios'} /></div>{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health'}<Health />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

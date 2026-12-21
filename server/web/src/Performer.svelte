@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask, known, scenesOf } from './lib/pages'
   import PerformerEditor from './PerformerEditor.svelte'
   import Rating from './Rating.svelte'
   import { api, type Schemas } from './lib/api'
@@ -16,9 +17,12 @@
   const country = (c: string) => { try { return /^[A-Z]{2}$/.test(c) ? land.of(c) ?? c : c } catch { return c } }
   const query = () => ({ filter: { field: 'performers', op: 'any', value: [id] }, sort: 'date', desc: true })
   $effect(() => {
-    const me = id
-    api.get<Schemas['Performer']>('/performers/' + me).then(r => { if (me === id) { p = r; wrong = '' } }).catch(e => (wrong = (e as Error).message))
-    api.post<Schemas['Page']>('/scenes/query', { ...query(), limit: 60 }).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {})
+    const me = id, was = known<Schemas['Performer']>('/performers/' + me), had = known<Schemas['Page']>('/scenes/query', scenesOf('performers', me))
+    // Seen a moment ago: shown at once, and asked again.
+    if (was) p = was
+    if (had) { scenes = had.items; total = had.total }
+    ask<Schemas['Performer']>('/performers/' + me).then(r => { if (me === id) { p = r; wrong = '' } }).catch(e => (wrong = (e as Error).message))
+    ask<Schemas['Page']>('/scenes/query', scenesOf('performers', me)).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {})
   })
   async function more() {
     if (busy || scenes.length >= total) return

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
   import { blank, CUPS, isAny, LACKS, MOMENT_HAS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
@@ -12,15 +13,24 @@
   type Counts = Schemas['Facets']
   let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([])
   const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length)), many = $derived(view.sets.length > 1)
+  // The last counts of each page, so coming back to it shows them at once.
   let turn = 0
+  const counted = new Map<string, { key: string; got?: [Counts['tags'], Counts['performers'], Counts['studios']] }>()
   // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
   $effect(() => {
-    void app.revision; void app.page
+    const page = app.page, revision = app.revision
     const ask = (skip?: 'tags' | 'performers' | 'studio') => JSON.stringify({ filter: node(set, skip), q: view.q, limit: 5000 })
-    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }, me = ++turn
+    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }
+    // Counting is the heaviest question: only while the counts can be seen, and only again when something changed.
+    if (page !== 'scenes' && page !== 'moments') return
+    const key = JSON.stringify([revision, edits(), want]), was = counted.get(page)
+    if (was?.key === key) { if (was.got) [tags, performers, studios] = was.got; return }
+    const it: { key: string; got?: [Counts['tags'], Counts['performers'], Counts['studios']] } = { key }
+    counted.set(page, it)
+    const me = ++turn
     const made = new Map<string, Promise<Counts>>()
     const get = (q: string) => made.get(q) ?? made.set(q, api.post<Counts>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', JSON.parse(q))).get(q)!
-    Promise.all([get(want.tags), get(want.performers), get(want.studio)]).then(([t, p, s]) => { if (me === turn) { tags = t.tags; performers = p.performers; studios = s.studios } }).catch(() => {})
+    Promise.all([get(want.tags), get(want.performers), get(want.studio)]).then(([t, p, s]) => { it.got = [t.tags, p.performers, s.studios]; if (me === turn) [tags, performers, studios] = it.got }).catch(() => { if (counted.get(page) === it) counted.delete(page) })
   })
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
 </script>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
+  import { ask, known, mostOften, scenesOf } from './lib/pages'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
@@ -14,18 +15,31 @@
   let people = $state<Schemas['Facet'][]>([]), faces = $state<Record<number, string | null>>({})
   const of = (i: number, children = true) => ({ field: 'studio', op: 'any', value: [i], children })
   const query = () => ({ filter: of(id, below), sort: 'date', desc: true })
+  async function faces1(me: number) {
+    const f = await ask<Schemas['Facets']>('/scenes/facets', mostOften(me))
+    if (me !== id) return
+    people = f.performers
+    for (const p of f.performers) {
+      const was = known<Schemas['Performer']>('/performers/' + p.id)
+      if (was) faces[p.id] = was.picture ?? null
+      ask<Schemas['Performer']>('/performers/' + p.id).then(x => { if (me === id) faces[p.id] = x.picture ?? null }).catch(() => {})
+    }
+  }
   async function read() {
     try {
-      const me = id, got = await api.get<Schemas['Studio']>('/studios/' + id)
+      const me = id
+      s ??= known<Schemas['Studio']>('/studios/' + id) ?? null
+      // Who is most often in it is asked alongside, not after.
+      const f = known<Schemas['Facets']>('/scenes/facets', mostOften(id))
+      if (f) people = f.performers
+      faces1(me).catch(() => {})
+      const got = await ask<Schemas['Studio']>('/studios/' + id)
       if (me !== id) return
       s = got; wrong = ''
-      const f = await api.post<Schemas['Facets']>('/scenes/facets', { filter: of(id), limit: 6 })
-      if (me === id) people = f.performers
-      for (const p of f.performers) api.get<Schemas['Performer']>('/performers/' + p.id).then(x => { if (me === id) faces[p.id] = x.picture ?? null }).catch(() => {})
     } catch (e) { wrong = (e as Error).message }
   }
   $effect(() => { void id; untrack(read) })
-  $effect(() => { void below; const me = id; api.post<Schemas['Page']>('/scenes/query', { ...query(), limit: 60 }).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
+  $effect(() => { const me = id, q = scenesOf('studio', me, below), had = known<Schemas['Page']>('/scenes/query', q); if (had && !untrack(() => scenes.length)) { scenes = had.items; total = had.total } ask<Schemas['Page']>('/scenes/query', q).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
   async function more() {
     if (busy || scenes.length >= total) return
     busy = true

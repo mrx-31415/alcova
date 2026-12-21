@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { since } from './lib/pages'
   import { untrack } from 'svelte'
   import { api } from './lib/api'
   import { num } from './lib/format'
@@ -9,12 +10,17 @@
   import Icon from './Icon.svelte'
   import TagAct from './TagAct.svelte'
   /** Every tag: in groups by category, or as the tree they make. */
-  let { total = $bindable(null) }: { total?: number | null } = $props()
+  let { total = $bindable(null), visible = true }: { total?: number | null; visible?: boolean } = $props()
   let wrong = $state(''), choosing = $state(false), sel = $state<number[]>([]), act = $state<'merge' | 'move' | 'category' | 'delete' | null>(null), all12 = $state<string[]>([])
   $effect(() => untrack(() => { load(true).catch(e => (wrong = (e as Error).message)) }))
   const list = $derived(store.all ? chosen().sort(order) : [])
   $effect(() => { total = store.all ? list.length : null })
+  $effect(() => { if (!visible) choosing = false })
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
+  // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
+  const changed = since(() => app.revision)
+  $effect(() => { if (!visible) return; untrack(() => { if (changed()) { load(true).catch(e => (wrong = (e as Error).message)) } }) })
+
   // Groups: by category, the biggest first, without one last.
   const groups = $derived.by(() => { const g = new Map<string, typeof list>(); for (const t of list) { const k = t.category ?? 'Other'; g.set(k, [...(g.get(k) ?? []), t]) } return [...g].sort((a, b) => Number(a[0] === 'Other') - Number(b[0] === 'Other') || b[1].length - a[1].length) })
   // The tree: from the top down, under StashDB's groups and categories when there are any. With words or choices, those

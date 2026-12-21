@@ -2,6 +2,7 @@
   import Rating from './Rating.svelte'
   import { api, picture, type Schemas } from './lib/api'
   import { player, type Player } from './lib/player'
+  import { ask } from './lib/pages'
   import { play } from './lib/stream'
   import { day, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
@@ -21,11 +22,12 @@
   async function load(i: number) {
     s = null; rest = []; problem = ''; sheet = null
     try {
-      const x = await api.get<S>('/scenes/' + i)
-      if (i !== id) return
-      if (x.sprites) sheet = await new Promise(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth / 9, h: im.naturalHeight / 9 }); im.onerror = () => ok(null); im.src = x.sprites!; setTimeout(() => ok(null), 1500) })
+      const x = await ask<S>('/scenes/' + i)
       if (i !== id) return
       s = x
+      // The page doesn't wait for the sheet of small pictures: the player gets it when it is here.
+      if (x.sprites) new Promise<{ w: number; h: number } | null>(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth / 9, h: im.naturalHeight / 9 }); im.onerror = () => ok(null); im.src = x.sprites! })
+        .then(d => { if (i !== id || !d) return; sheet = d; view?.sprite({ url: x.sprites!, ...d }) })
       const who = x.cast.some(p => p.gender !== 'MALE') ? x.cast.filter(p => p.gender !== 'MALE') : x.cast
       if (who.length) { const r = await api.post<Schemas['Page']>('/scenes/query', { filter: { field: 'performers', op: 'any', value: who.map(p => p.id) }, sort: 'date', desc: true, limit: 25 }); if (i === id) rest = r.items.filter(c => c.id !== i).slice(0, 24) }
     } catch (e) { if (i === id) problem = (e as Error).message }
