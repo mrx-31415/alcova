@@ -22,7 +22,7 @@ the media a plugin adds of [X10](plugin-media.md), the portraits of
 
 ## For the person setting it up
 
-1. In Alcova: Settings, Plugins, a plugin, **Add a computer**. Alcova shows a download for each system and a line
+1. In Alcova: Settings, Plugins, a plugin, **Add worker machine**. Alcova shows a download for each system and a line
    with a pairing link that works once and for ten minutes:
    `alcova worker https://alcova.example:8600/pair/K7Q-4MX`.
 2. On the other computer: download, and run that line. On Windows, opening the program and pasting the link does
