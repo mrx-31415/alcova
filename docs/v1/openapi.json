@@ -11666,7 +11666,8 @@
               "send",
               "not_sent",
               "choices",
-              "gone"
+              "gone",
+              "waiting"
             ],
             "properties": {
               "choices": {
@@ -11729,6 +11730,11 @@
               "send": {
                 "$ref": "#/components/schemas/Sending",
                 "description": "Sending what changes here back to Stash"
+              },
+              "waiting": {
+                "type": "integer",
+                "description": "Changes here Stash doesn't have yet: with sending on, the next sync sends them",
+                "minimum": 0
               }
             }
           }

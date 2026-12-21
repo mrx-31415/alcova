@@ -99,6 +99,17 @@
   async function choose(c: Schemas['StashChoice'], keep: 'stash' | 'alcova') {
     try { await api.post('/stash/choices', { kind: c.kind, item: c.item, field: c.field, keep }); await load() } catch (e) { error = (e as Error).message }
   }
+  // Whether both hold the same, as far as Alcova knows: what Stash changed since the last sync it learns at the next.
+  const behind = (y: Schemas['SyncState']) => {
+    const n = (k: number, one: string, many: string) => `${num(k)} ${k === 1 ? one : many}`
+    return [
+      !y.last ? 'not synced yet' : !y.last.ok && 'Stash couldn’t be reached at the last sync',
+      y.choices && `${n(y.choices, 'change', 'changes')} to choose below`,
+      y.waiting && (y.send.on ? n(y.waiting, 'change here goes', 'changes here go') + ' with the next sync' : n(y.waiting, 'change here isn’t', 'changes here aren’t') + ' in Stash'),
+      y.send.on && y.last_send?.error && 'the last send stopped',
+      y.send.on && y.not_sent.length && `${n(y.not_sent.length, 'change', 'changes')} not sent`,
+    ].filter(Boolean) as string[]
+  }
   const said = (l: Schemas['LastSync']) => {
     const n = l.synced, b = l.brought
     if (!n || !b) return 'Nothing changed in Stash.'
@@ -152,7 +163,11 @@
 
 {#if sync && !running}
   <div class="sets"><div class="set1 tall">
-    <div class="row"><div><h3>Keep in sync</h3><p class="copyHelp">Changes in Stash come here. Stash is only read.</p></div>
+    {#if !sync.now}
+      {@const why = behind(sync)}
+      <p class="insync" class:out={why.length}><b>{why.length ? 'Not in sync' : 'In sync'}</b>{why.length ? `: ${why.join(', ')}.` : sync.last ? ` as of the sync ${ago(sync.last.at)}.` : ''}</p>
+    {/if}
+    <div class="row"><div><h3>Keep in sync</h3><p class="copyHelp">Alcova checks Stash for changes and brings them here.</p></div>
       <button class="flip" role="switch" aria-checked={sync.on} aria-label="Keep in sync" onclick={() => every(!sync.on, sync.every_minutes)}><i></i></button></div>
     {#if sync.on}
       <label class="how">How often
@@ -179,8 +194,8 @@
     {/if}
     {#if sync.on && sync.next_at && !sync.now}<p class="copyHelp">Next sync {sync.next_at <= Date.now() / 1000 + 30 ? 'soon' : `at ${new Date(sync.next_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}.</p>{/if}
     <div class="buttons"><button class="do main" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync now'}</button></div>
-    <div class="row send"><div><h3>Send changes to Stash</h3><p class="copyHelp">{sync.send.on ? 'What you change here goes to Stash after each sync. What Stash changed too stays a choice.' : 'What you change here stays here.'}</p></div>
-      <button class="flip" role="switch" aria-checked={sync.send.on || !!dry} aria-label="Send changes to Stash" disabled={busy || checking || !s?.address} onclick={() => (sync.send.on ? sending(false) : dry ? (dry = undefined) : lookFirst())}><i></i></button></div>
+    <div class="row send"><div><h3>Two-way sync</h3><p class="copyHelp">{sync.send.on ? 'What you change here goes to Stash after each sync, through Stash’s API. When both changed the same thing, you choose.' : 'What you change here stays in Alcova. Turn on to send it to Stash too.'}</p></div>
+      <button class="flip" role="switch" aria-checked={sync.send.on || !!dry} aria-label="Two-way sync" disabled={busy || checking || !s?.address} onclick={() => (sync.send.on ? sending(false) : dry ? (dry = undefined) : lookFirst())}><i></i></button></div>
     {#if !s?.address}<p class="copyHelp">Sending needs Stash’s address and API key.</p>{/if}
     {#if checking}<p role="status">Checking with Stash what would go…</p>{/if}
     {#if dry && !sync.send.on}
@@ -345,6 +360,8 @@
   .buttons{margin-top:16px}
   .row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%}
   .row h3{margin:0}
+  .insync{margin:0 0 14px;padding:8px 12px;border-radius:12px;background:color-mix(in srgb,#3fb950 18%,var(--up))}
+  .insync.out{background:color-mix(in srgb,#d29922 22%,var(--up))}
   .row.send{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
   .dry{margin-top:10px;width:100%}
   .how{display:block;margin-top:10px}

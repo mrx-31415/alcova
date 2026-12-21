@@ -396,10 +396,12 @@ test('Stash is connected, previewed, copied in the background, and the copy is u
   await expect(page.getByText(/^Next sync/)).toHaveCount(0)
   await expect(page.getByLabel('How often')).toHaveCount(0)
   // Sending back: a dry run of what changed here, and only then does it go to Stash.
-  const send = page.getByRole('switch', { name: 'Send changes to Stash' })
+  const send = page.getByRole('switch', { name: 'Two-way sync' })
   await expect(send).toHaveAttribute('aria-checked', 'false')
   const tag = (await (await page.request.get('/api/v1/tags')).json()).tags[0]
   expect(await page.evaluate(async ([id, name]) => (await fetch(`/api/v1/tags/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })).status, [tag.id, tag.name + ' sent'])).toBe(200)
+  await page.reload()
+  await expect(page.getByText('Not in sync: 1 change here isn’t in Stash.')).toBeVisible()
   await send.click()
   const dry = page.getByLabel('What would go to Stash')
   await expect(dry.getByText(`${tag.name} → ${tag.name} sent`)).toBeVisible()
@@ -407,6 +409,7 @@ test('Stash is connected, previewed, copied in the background, and the copy is u
   await page.getByRole('button', { name: 'Send these, and keep sending' }).click()
   await expect(send).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByText(/^Sent 1 change /)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/^In sync as of the sync /)).toBeVisible()
   await send.click()
   await expect(send).toHaveAttribute('aria-checked', 'false')
   await noSideScroll(page)

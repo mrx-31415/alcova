@@ -42,6 +42,7 @@ pub struct SyncState {
     /** When the next one starts by itself */ pub next_at: Option<i64>,
     /** Fields waiting for someone's choice */ pub choices: i64,
     /** Things linked to Stash that are no longer there */ pub gone: i64,
+    /** Changes here Stash doesn't have yet: with sending on, the next sync sends them */ pub waiting: usize,
 }
 
 /// The sync that runs now, by data folder: tests run several servers in one program.
@@ -85,7 +86,14 @@ pub fn state(a: &App, s: &Saved) -> Result<SyncState> {
         c.query_row("SELECT count(*) FROM stash_links WHERE stash=?1 AND gone_at IS NOT NULL", [&s.id], |r| r.get(0))?,
     )))?;
     let not_sent = a.db.read(|c| crate::stash_send::not_sent(c, &s.id))?;
-    Ok(SyncState { every: s.sync.clone(), send: s.send.clone(), last_send: a.db.setting("stash_send")?, not_sent, now: NOW.lock().unwrap().get(&a.data).cloned(), last: a.db.setting("stash_sync")?, next_at, choices, gone })
+    let last_send: Option<crate::stash_send::LastSend> = a.db.setting("stash_send")?;
+    // Edits before the last turn of sending were sent, or are a choice or not sent; with sending off, all since the copy.
+    let edited = match (&last_send, s.send.on) {
+        (Some(l), true) => Some(l.at),
+        _ => a.db.read(|c| Ok(c.query_row("SELECT max(r.at) FROM runs r WHERE r.id=?1", [stash_copy::copied(c, &s.id)?], |r| r.get::<_, Option<i64>>(0))?))?,
+    };
+    let waiting = match (edited, owner(a, s)) { (Some(e), Ok(o)) => a.db.read(|c| crate::stash_send::waiting(c, &s.id, o, &s.send, e))?, _ => 0 };
+    Ok(SyncState { every: s.sync.clone(), send: s.send.clone(), last_send, not_sent, waiting, now: NOW.lock().unwrap().get(&a.data).cloned(), last: a.db.setting("stash_sync")?, next_at, choices, gone })
 }
 
 /// The job: one sync, then the next one is planned. A Stash that can't be read is only noted.

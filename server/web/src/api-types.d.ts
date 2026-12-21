@@ -4079,6 +4079,8 @@ export interface components {
             now?: components["schemas"]["Copying"] | null;
             /** @description Sending what changes here back to Stash */
             send: components["schemas"]["Sending"];
+            /** @description Changes here Stash doesn't have yet: with sending on, the next sync sends them */
+            waiting: number;
         };
         /** @description What a sync did, besides what it brought that is new. */
         Synced: {

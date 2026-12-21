@@ -281,3 +281,22 @@ async fn moments_references_other_names_and_favourites_go_too() {
     assert!(s.there("SELECT group_concat(alias) FROM performer_aliases WHERE performer_id=1").as_str().unwrap().contains("Called here"));
     assert_eq!(s.send().sent, 0, "and once only");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_status_counts_what_stash_doesnt_have_yet() {
+    let s = set_up().await;
+    let one = Client::signed_in(&s.a, "One").await;
+    let waiting = || async { one.ask("GET", "/stash", None).await.json()["sync"]["waiting"].clone() };
+    assert_eq!(waiting().await, 0, "right after the copy");
+    let (tag, scene) = (s.item("tag", "1"), s.item("scene", "1"));
+    ok(&one, "PATCH", &format!("/tags/{tag}"), json!({"name": "Counted"})).await;
+    assert_eq!(waiting().await, 1);
+    ok(&one, "PUT", &format!("/me/ratings/scene/{scene}"), json!({"rating": 37})).await;
+    assert_eq!(waiting().await, 2, "a rating makes no run, and counts too");
+    s.turn_on();
+    let last = s.send();
+    s.a.db.write(|c| db::set_setting(c, "stash_send", &last)).unwrap();
+    assert_eq!((last.sent, waiting().await), (2, json!(0)));
+    ok(&one, "POST", &format!("/runs/{}/undo", last.run.unwrap()), json!({})).await;
+    assert_eq!(waiting().await, 2, "undone after it was sent: the old name and rating go next");
+}
