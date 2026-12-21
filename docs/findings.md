@@ -21,6 +21,7 @@ v0.32.1 unless noted.
 | 7 | Can awkward files play without a graphics card? | Yes, except full-size 4K conversion |
 | 8 | Can plugins change the interface without slowing it? | Yes, even when they misbehave |
 | 13 | Can plugins run inside the server, without a process each? | Yes, as WebAssembly: 2 µs a call, each failure stays in the plugin |
+| 14 | Can a badge plugin see only what it was granted, and fail safely? | Yes: 29 µs a badge, refused cases never reach it |
 
 ## 1. Core: scanning, queue, browsing
 
@@ -246,4 +247,63 @@ Rust's own library expects a few WASI basics, so the host provides them, with no
 or arguments granted. Not tried: plugins in other languages (Go, JavaScript and Python can all build components,
 with larger files), calls that wait on the network inside a plugin, and running without the compiler (wasmtime's
 interpreter, smaller and slower).
+
+## 14. A badge plugin with least privilege
+[The trial](../experiments/12-wasm-plugins/README.md#a-badge-with-least-privilege), extended for
+[X1](https://github.com/mrx-31415/alcova/issues/37): a plugin puts a short label on a scene card. It gets its own
+interface, [`wit-badge/badge.wit`](../experiments/12-wasm-plugins/wit-badge/badge.wit), with nothing to call:
+no other scenes, settings, fetch, log or edits. It receives a projection of one scene with only the fields its
+manifest asked for and the person granted, and returns plain text of at most 24 characters with a meaning
+(plain, good, bad). Same machine and wasmtime 51 as section 13.
+
+```sh
+cd experiments/12-wasm-plugins
+cargo build --release --target wasm32-wasip2 -p quick-rate -p misbehave -p badge-length -p badge-misbehave -p badge-greedy
+cargo test --release -p host
+cargo run --release -p host
+```
+
+The tests and the run both fail with an error status if any row below stops holding.
+
+| | |
+|---|---|
+| Size of a badge plugin | 80–82 KB |
+| Reading 7 manifests, compiling and checking the 2 valid components | 92 ms; 21–29 ms a component |
+| One badge: a new instance, the projection, the call and the label check | 27–31 µs (the trial's new instance and call: 30 µs) |
+| A scene the person can't see, refused before the plugin | 9 ns |
+
+| Fixture | What happened |
+|---|---|
+| Visible scene, plugin chosen and granted | The label and meaning, from exactly one instance and one call |
+| A missing scene and a hidden one | The same built-in badge and the same reason; no instance. The host doesn't tell them apart |
+| No provider chosen, a grant missing or partial, or a grant for another plugin | Built-in badge, no instance |
+| Manifest for another interface version, an unknown read (`scene.rating`), an unknown field (`default = true`), a path for a file, or two plugins with one ID | Refused when loading, before compiling; both plugins of a duplicate ID go, so the order of installing never decides |
+| A component that imports Alcova's action host (other scenes, fetch, log) or sockets | Refused when loading, before running. Without that check the badge linker still can't link it |
+| A plugin that asks for tags and duration, on a scene with a title, a file and a rating | It sees tags and duration only. The interface has no field for anything else |
+| Panic, endless loop, memory past 64 MB, a 4 MB label, a newline, a right-to-left override or an empty label | Built-in badge after 0.2 ms, 41–45 ms, 24 ms, 3.5–3.9 ms; the next call from a fresh store works |
+| One plugin, two accounts | Every call starts at the plugin's first call; one person's grant and scenes never reach the other's calls |
+
+A badge gets 5 ticks of the shared 10 ms clock (40–50 ms), not the second an action gets: it is drawn on
+every card. At 30 µs a card, 50 cards cost 1.5 ms on one core.
+
+**What this does not show.** Native workers (heavy work, section 13's other kind) have none of this: a process
+the server starts can read any file and reach any site its user can, unless the operating system confines it
+(namespaces and seccomp on Linux, AppContainer on Windows, the sandbox on macOS). That is
+[X5](https://github.com/mrx-31415/alcova/issues/41)'s question. Nor does it show plugins in other languages,
+async hosts, or what a real server's grant screen looks like.
+
+**Still to decide before plugins reach the real app:**
+- Where grants live and who gives them: per person, per server or both; and taking one back while a list is open.
+- How a component is installed and updated without a public index ([X3](https://github.com/mrx-31415/alcova/issues/39)),
+  and whether its compiled form is kept on disk (0.3 ms to load instead of 25 ms to compile).
+- A label is copied out of the plugin before it is checked, so one call can make the host hold up to the plugin's
+  64 MB. Bounded, but a lower limit needs reading the result before lifting it.
+- Pooling instances (2 µs a call instead of 30 µs) would keep a plugin's memory between calls; only per person, if ever.
+- Whether a badge may say why it refused, and what the log keeps: today a refused badge is quiet.
+- The rest of the interface as data (actions, forms, settings) through the same manifest, grants and checks.
+
+**Recommendation.** Keep the badge's shape for every read-only slot: a separate interface with no imports,
+a projection built from manifest reads that the person granted, everything refused before an instance exists,
+and a fresh store per call. It costs about as much as the trial's calls. Do not load plugins in the server
+until grants, installation and native confinement are decided.
 

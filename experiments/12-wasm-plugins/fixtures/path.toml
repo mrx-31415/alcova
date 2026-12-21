@@ -1,0 +1,7 @@
+manifest = 1
+id = "badge-path"
+version = "0.1.0"
+interface = "alcova:badge@0.1.0"
+component = "../release/badge_length.wasm"
+slots = ["scene-badge"]
+reads = ["scene.duration"]

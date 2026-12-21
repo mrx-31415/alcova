@@ -1,0 +1,8 @@
+# A valid manifest for a component that imports more than a badge is offered.
+manifest = 1
+id = "badge-greedy"
+version = "0.1.0"
+interface = "alcova:badge@0.1.0"
+component = "badge_greedy.wasm"
+slots = ["scene-badge"]
+reads = ["scene.title"]
