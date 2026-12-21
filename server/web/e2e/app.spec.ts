@@ -755,10 +755,11 @@ test('saved filters keep editable choices across reloads', async ({ page }, info
 test('a plugin says what it may do before it is on, and the portraits it makes move as this device chooses', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
   const asks = { adds: ['portrait-clip'], reads: ['performer.photo'], store: 10_000_000, sites: [], gpu: false }
-  let p = { id: 'portraits', name: 'Moving portraits', version: '1.0.0', state: 'off', asks, granted: null as typeof asks | null, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: { fps: 15 }, help: { fps: 'Frames a second' }, selection: { query: { sort: 'scenes' }, limit: null as number | null } }
+  let p = { id: 'portraits', name: 'Moving portraits', version: '1.0.0', state: 'off', asks, granted: null as typeof asks | null, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: { fps: 15 }, help: { fps: 'Frames a second' }, place: 'here', workers: [] as { id: number; name: string; created_at: number; seen_at: number | null; job: number | null }[], selection: { query: { sort: 'scenes' }, limit: null as number | null } }
   await page.route('**/api/v1/plugins**', async route => {
     const r = route.request()
-    if (r.method() === 'PUT') { const b = r.postDataJSON(); if (b.on != null) p = { ...p, state: b.on ? 'on' : 'off', granted: b.on ? asks : p.granted }; if (b.selection) p = { ...p, selection: b.selection } }
+    if (r.method() === 'POST' && r.url().endsWith('/workers')) { p = { ...p, workers: [{ id: 1, name: r.postDataJSON().name, created_at: 0, seen_at: null, job: null }] }; return route.fulfill({ json: { id: 1, name: r.postDataJSON().name, key: 'alcova-worker-made-up' } }) }
+    if (r.method() === 'PUT') { const b = r.postDataJSON(); if (b.on != null) p = { ...p, state: b.on ? 'on' : 'off', granted: b.on ? asks : p.granted }; if (b.selection) p = { ...p, selection: b.selection }; if (b.place) p = { ...p, place: b.place } }
     await route.fulfill({ json: r.method() === 'GET' ? [p] : p })
   })
   // Everyone hears which plugins are on, so the setting it needs shows, marked as the plugin's.
@@ -782,6 +783,11 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   await expect(row.getByRole('button', { name: 'Turn off' })).toBeVisible()
   await row.getByRole('spinbutton', { name: 'At most this many performers' }).fill('20'); await row.getByRole('spinbutton', { name: 'At most this many performers' }).press('Tab')
   await expect.poll(() => p.selection.limit).toBe(20)
+  // Its heavy work can go to a worker machine, which gets a key of its own, shown once.
+  await row.getByRole('group', { name: 'Where it runs' }).getByRole('button', { name: 'Elsewhere' }).click()
+  await expect(row).toContainText('Only on the worker machines below')
+  await row.getByRole('textbox', { name: 'Name of the worker machine' }).fill('Graphics card box'); await row.getByRole('button', { name: 'Add worker machine' }).click()
+  await expect(row).toContainText('alcova-worker-made-up'); await expect(row).toContainText('Not seen yet'); await noSideScroll(page)
 
   // While it works, its own picture and note show under Background work.
   await page.goto('/#/settings/work')

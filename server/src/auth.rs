@@ -109,6 +109,8 @@ pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> 
     }
     // A video address carries its own proof, so that players outside the browser work.
     if !path.starts_with("/api/v1/") || path.starts_with("/api/v1/media/") { return next.run(req).await; }
+    // A worker on another computer shows its own key, which is good for its plugin's jobs and nothing else.
+    if path.starts_with("/api/v1/work/") { return next.run(req).await; }
     let reads = matches!(*req.method(), Method::GET | Method::HEAD);
     if !reads && h.get(header::AUTHORIZATION).is_none() {
         let from = h.get(header::ORIGIN).and_then(|o| o.to_str().ok()).and_then(|o| o.split_once("://")).map(|o| o.1);

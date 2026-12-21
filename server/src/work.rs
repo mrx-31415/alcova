@@ -17,7 +17,7 @@ use utoipa::ToSchema;
 
 /// What there is to do, and how many at once.
 const KINDS: [(&str, usize); 11] = [("stash", 1), ("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1)];
-const TRIES: i64 = 3;
+pub const TRIES: i64 = 3;
 
 // Settings -------------------------------------------------------------------------------------
 
@@ -116,7 +116,7 @@ impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
-            DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'"))?))?;
+            DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
         Ok(Self { wake: Default::default(), now: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
@@ -131,13 +131,16 @@ pub fn playing(a: &App) -> bool { a.plays.lock().unwrap().values().any(|p| p.at.
 /// The hour on the clock of this computer.
 fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%H','now','localtime') AS INT)", [], |r| r.get(0))?) }
 
+/// A plugin's job that waits for one of its workers: it runs only there, or a worker asked for work in the last two
+/// minutes and gets it first.
+pub const FOR_WORKERS: &str = "kind='plugin' AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers w WHERE w.plugin=p.id AND w.seen_at>unixepoch()-120)))";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
     if s.paused { return Ok(None); }
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
-    let some = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2")?.exists(params![kind, now()])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
+    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS})"))?.exists(params![kind, now()])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
     if !some { return Ok(None); }
-    a.db.write(|c| Ok(c.prepare_cached("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts")?
+    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
         .query_row(params![kind, now()], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
 }
 /// Does one piece of work of this kind, if there is one.
@@ -149,8 +152,22 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "stash" => crate::stash_copy::work(a, j.id, j.options.clone()), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    close(a, &j, took.elapsed().as_secs_f64(), only, done)?;
+    Ok(true)
+}
+
+/// A job a worker on another computer took, as the queue knows it.
+pub struct Taken { pub id: i64, pub item: i64, pub options: Value, pub attempts: i64 }
+/// Ends a plugin job a worker took, as if it had run here.
+pub fn close_taken(a: &App, t: Taken, seconds: f64, done: Result<()>) -> Result<()> {
+    let only = t.options["only"].as_str().map(String::from);
+    close(a, &Job { id: t.id, kind: "plugin", item: t.item, options: t.options, attempts: t.attempts }, seconds, only, done)
+}
+
+fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>) -> Result<()> {
+    let kind = j.kind;
     let parts = a.work.now.lock().unwrap().remove(&j.id).map(|n| n.parts).unwrap_or_default();
-    tell(a, &j, took.elapsed().as_secs_f64(), parts, &done);
+    tell(a, j, seconds, parts, &done);
     a.db.write(|c| {
         match &done {
             Ok(()) => { c.prepare_cached("DELETE FROM jobs WHERE id=?1")?.execute([j.id])?; }
@@ -171,7 +188,7 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let _ = a.work.events.send(Event::Work);
     // Its pictures have a fingerprint now, or never will.
     if j.kind == "pictures" { lookup::pictures_done(a, j.item)?; }
-    Ok(true)
+    Ok(())
 }
 
 /// How long it took, in the log and for the Work page.
@@ -226,6 +243,7 @@ pub fn start(a: &Arc<App>) {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
         if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
+        if let Err(e) = crate::remote::lapsed(&a) { tracing::error!("workers: {e:#}"); }
         std::thread::sleep(Duration::from_secs(30));
     });
 }

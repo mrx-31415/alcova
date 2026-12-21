@@ -21,6 +21,7 @@ mod phash;
 mod pictures;
 mod play;
 mod plugins;
+mod remote;
 mod problem;
 mod scan;
 mod scenes;

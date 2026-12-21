@@ -580,3 +580,53 @@ Creating items and deleting them weren't tried.
 
 Start with fields, lists, ratings and favourites, plays and Os. Creating and deleting items in Stash come after,
 each with its own confirmation, once the field sends have run on a real Stash for a while.
+## 18. Plugin work on another computer
+[The trial](../experiments/16-remote-worker/README.md), for [X12](https://github.com/mrx-31415/alcova/issues/101): a
+plugin's jobs taken by a worker elsewhere, such as a computer with a graphics card that is only on now and then. The
+server side is in Alcova ([Workers on other computers](v1/plugin-media.md#workers-on-other-computers)); the worker is
+a small program that runs the plugin's own folder unchanged and talks to Alcova over HTTP. After review it knows no
+kinds of job: a job names its files, and the worker hands back the plugin's files and its result line, which the
+kind checks. This is stage 1 of [workers](v1/workers.md).
+
+```sh
+cd experiments/16-remote-worker
+python3 check.py ../../target/release/alcova
+```
+
+With experiment 14's moving-portraits plugin behind the worker and Alcova on loopback, same machine as section 12:
+
+| | |
+|---|---|
+| Set to run elsewhere, before a worker comes | The job waits; nothing runs here |
+| A worker comes, takes the job and hands back the clip | 10.0 s, model loading included (25.2 s on a busier machine after the rework). The clip was checked and served like one made here: 112 KB, H.264, 342×512, 4.46 s |
+| The worker is killed holding a job, set to run elsewhere | The job stays with the dead worker until its lease runs out (60 s), then waits again |
+| The same, set to "either" | Made here 130 s (142 s after the rework) after the worker died: the lease ran out, and the server waited until no worker had asked for two minutes |
+
+The server's tests play the worker directly:
+
+| The worker… | What happened |
+|---|---|
+| Takes a job | Gets its kind, the plugin's input and settings, a lease token, and the file it reads (`photo`) by hash and size; the file only through the token, whole or in ranges, and no other name. Its progress and notes show under Background work |
+| Hands back a clip | The file, then the result line naming it: checked and kept as if made here; the job ends. A second result, or more progress, is answered 410 |
+| Sleeps past its lease | The job waits again. Its late progress and clip are answered 410 and dropped; another worker takes the job with a new token |
+| Is removed while it holds a job | The job waits again, and its key opens nothing |
+| Sends a clip of 500 KB, a file that isn't a clip, one with sound, or a result naming a path | 413 or 422 with the reason; the job fails with it |
+| Sends progress that goes back | 400; the job fails ("broke the rules") |
+| Ends with an error, or with nothing to make | The error is the job's failure, control characters taken out; "nothing" ends it well |
+| Uses its key as an API key, on any other request, or on another plugin's lease | 401 for the first two, 410 for the lease. Another plugin's worker gets none of this plugin's jobs |
+| Hears the plugin was turned off or set to run here | `cancel` in the answer to its next progress, and the job ends as cancelled |
+
+**Found along the way**
+- A lease of 60 seconds needs word from the worker at least that often, and a plugin loading its models says nothing
+  for longer (37 s on a busy machine in section 16). The worker sends the last progress again every 20 seconds.
+- A worker that is about keeps "either" jobs from running here for two minutes after it last asked, so a job lost to
+  a dead worker takes about two and a half minutes to run here. Shorter means work started here while the worker
+  only waits between polls; a worker that says goodbye when it stops would end that wait at once.
+- Worker requests skip the browser checks (session, origin): they carry their own key in a header a page from another
+  site can't send, and the key opens only these requests.
+- Progress pictures stay local for now: a worker sends notes, not pictures.
+
+**Recommendation.** Keep this design: one key per worker and plugin, leases renewed by progress, everything checked
+by the server, and the same plugin folder on both sides, so there is nothing new for a plugin to support. Before
+shipping: confine the worker program on its computer as section 15 lists, let a worker say goodbye, and send its
+progress pictures. Running the soft smile on the GPU box is the first real use.

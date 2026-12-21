@@ -501,3 +501,219 @@ fn a_worker_that_keeps_crashing_rests_and_a_long_job_is_stopped() {
     assert!(matches!(job(&mut w, "nothing"), Status::Unavailable(m) if m.contains("rests for now")));
     assert_eq!(w.starts, 2);
 }
+
+// Workers on other computers ---------------------------------------------------------------------
+
+/// A clip as a worker would make it, for the photos of the made-up library.
+fn a_clip(t: &Path, extra: &[&str]) -> Vec<u8> {
+    let out = t.join(format!("made-{}.mp4", rand::random::<u32>()));
+    let ok = std::process::Command::new(which("ffmpeg")).args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=512x342:rate=15:duration=3"]).args(extra).arg(&out).status().unwrap();
+    assert!(ok.success());
+    std::fs::read(out).unwrap()
+}
+async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
+    let r = c.ask("POST", &format!("/plugins/{plugin}/workers"), Some(json!({"name": name}))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()["key"].as_str().unwrap().to_string()
+}
+async fn claim(c: &Client<'_>, key: &str) -> Value {
+    let r = c.as_worker(key, "POST", "/work/claim", None).await;
+    if r.status == 204 { return Value::Null }
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()
+}
+fn waiting(a: &App) -> Vec<(i64, String)> {
+    a.db.read(|c| Ok(c.prepare("SELECT item,state FROM jobs WHERE kind='plugin' ORDER BY item")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap()
+}
+/// Hands back a clip as the plugin's file and then its result, as a worker does. The status of the last answer.
+async fn hand_back(w: &Client<'_>, key: &str, job: &Value, clip: Vec<u8>) -> (u16, String) {
+    let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+    let r = w.as_worker(key, "PUT", &format!("{lease}/files/clip.mp4"), Some(clip)).await;
+    if r.status != 204 { return (r.status.as_u16(), String::from_utf8_lossy(&r.body).into()) }
+    let r = w.as_worker(key, "POST", &format!("{lease}/result"), Some(json!({"media": {"file": "clip.mp4"}}).to_string().into_bytes())).await;
+    (r.status.as_u16(), String::from_utf8_lossy(&r.body).into())
+}
+fn performer_of(a: &App, lease: &Value) -> i64 {
+    a.db.read(|c| Ok(c.query_row("SELECT j.item FROM job_leases l JOIN jobs j ON j.id=l.job_id WHERE l.token=?1", [lease["lease"].as_str().unwrap()], |r| r.get(0))?)).unwrap()
+}
+
+#[tokio::test]
+async fn a_worker_elsewhere_takes_a_job_says_how_far_and_hands_back_a_clip() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    // Only on its workers: nothing here takes it, and it waits.
+    run(&a);
+    assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
+    let key = new_worker(&admin, "fake", "Graphics card box").await;
+    let w = Client::new(&a);
+    let job = claim(&w, &key).await;
+    let performer = performer_of(&a, &job);
+    // It gets its kind, the input, the settings and the files the job reads by name and hash: nothing else of the library.
+    assert_eq!(job["kind"], "portrait-clip");
+    assert_eq!(job["input"].as_object().unwrap().keys().collect::<Vec<_>>(), ["kind", "photo_hash"]);
+    assert_eq!(job["settings"]["mode"], "good");
+    assert_eq!(job["files"].as_object().unwrap().keys().collect::<Vec<_>>(), ["photo"]);
+    let hash = job["input"]["photo_hash"].as_str().unwrap();
+    assert_eq!(job["files"]["photo"]["hash"], hash);
+    let original = std::fs::read(crate::stash::picture(&a.data.join("pictures"), hash)).unwrap();
+    assert_eq!(job["files"]["photo"]["bytes"], original.len());
+    let url = job["files"]["photo"]["url"].as_str().unwrap().to_string();
+    let photo = w.as_worker(&key, "GET", url.trim_start_matches("/api/v1"), None).await;
+    assert_eq!(photo.body, original);
+    // A large file is fetched in parts.
+    let auth = format!("Worker {key}");
+    let part = w.send("GET", &url, None, &[("authorization", &auth), ("range", "bytes=10-19")]).await;
+    assert_eq!((part.status.as_u16(), part.body.as_slice()), (206, &original[10..20]));
+    assert_eq!(w.as_worker(&key, "GET", &format!("/work/{}/files/video", job["lease"].as_str().unwrap()), None).await.status, 404);
+    let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+    // Its progress shows under Background work, with the worker's name until it says something of its own.
+    let running = admin.ask("GET", "/jobs", None).await.json()["running"][0].clone();
+    assert_eq!((running["kind"].as_str(), running["note"].as_str()), (Some("plugin"), Some("On Graphics card box")));
+    let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5, "note": "Painting"}).to_string().into_bytes())).await;
+    assert_eq!(heard.json()["cancel"], false);
+    assert_eq!(admin.ask("GET", "/jobs", None).await.json()["running"][0]["note"], "Painting");
+    let workers = admin.ask("GET", "/plugins", None).await.json()[0]["workers"].clone();
+    assert_eq!((workers[0]["name"].as_str(), workers[0]["job"].is_i64(), workers[0]["seen_at"].is_i64()), (Some("Graphics card box"), true, true));
+    // The clip is checked and kept as if it had been made here.
+    let r = hand_back(&w, &key, &job, a_clip(t.path(), &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35"])).await;
+    assert_eq!(r.0, 204, "{}", r.1);
+    assert!(clip_of(&admin, performer).await["type"].as_str().unwrap().starts_with("video/mp4"));
+    assert!(waiting(&a).is_empty());
+    assert!(admin.ask("GET", "/jobs", None).await.json()["running"].as_array().unwrap().is_empty());
+    // Handing it over twice, or taking it again: the job is done.
+    assert_eq!(w.as_worker(&key, "POST", &format!("{lease}/result"), Some(b"{}".to_vec())).await.status, 410);
+    assert!(claim(&w, &key).await.is_null());
+}
+
+#[tokio::test]
+async fn a_worker_that_goes_away_loses_its_job_and_the_server_makes_it_itself() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "either", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    let (one, two) = (new_worker(&admin, "fake", "one").await, new_worker(&admin, "fake", "two").await);
+    let w = Client::new(&a);
+    // A worker that asked lately is about: the job waits for it rather than running here.
+    assert!(claim(&w, &one).await.is_null());
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    run(&a);
+    assert_eq!(waiting(&a).len(), 1);
+    let first = claim(&w, &one).await;
+    let performer = performer_of(&a, &first);
+    // It sleeps: its lease runs out, and the job waits again for whoever comes next.
+    a.db.write(|c| Ok(c.execute("UPDATE job_leases SET until=0", [])?)).unwrap();
+    crate::remote::lapsed(&a).unwrap();
+    assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
+    let old = format!("/work/{}", first["lease"].as_str().unwrap());
+    let second = claim(&w, &two).await;
+    assert_ne!(second["lease"], first["lease"]);
+    // The first wakes up and goes on: it hears that the job is no longer its own, whatever it says.
+    let late = w.as_worker(&one, "POST", &format!("{old}/progress"), Some(json!({"done": 0.9}).to_string().into_bytes())).await;
+    assert_eq!((late.status.as_u16(), late.code().as_str()), (410, "gone"));
+    assert_eq!(hand_back(&w, &one, &first, a_clip(t.path(), &["-c:v", "libx264", "-pix_fmt", "yuv420p"])).await.0, 410);
+    assert!(clip_of(&admin, performer).await.is_null());
+    // The second is shut down mid-job too, and no worker has been about since: the server makes it itself.
+    a.db.write(|c| Ok(c.execute_batch("UPDATE job_leases SET until=0; UPDATE plugin_workers SET seen_at=0")?)).unwrap();
+    crate::remote::lapsed(&a).unwrap();
+    run(&a);
+    assert_eq!(failures(&a), Vec::<String>::new());
+    assert!(clip_of(&admin, performer).await.is_object());
+    // A worker removed while it holds a job gives the job back.
+    a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media", [])?)).unwrap();
+    plugins::passes(&a).unwrap();
+    let third = claim(&w, &one).await;
+    assert!(third.is_object());
+    let id = admin.ask("GET", "/plugins", None).await.json()[0]["workers"][0]["id"].as_i64().unwrap();
+    assert_eq!(admin.ask("DELETE", &format!("/plugins/fake/workers/{id}"), None).await.status, 204);
+    assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
+    assert_eq!(w.as_worker(&one, "POST", "/work/claim", None).await.status, 401);
+}
+
+#[tokio::test]
+async fn what_a_worker_returns_is_checked_like_what_a_plugin_here_makes() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let key = new_worker(&admin, "fake", "box").await;
+    let w = Client::new(&a);
+    let h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35"];
+    let again = |a: &Arc<App>| { a.db.write(|c| Ok(c.execute("UPDATE jobs SET state='waiting',attempts=0 WHERE kind='plugin'", [])?)).unwrap(); };
+    for (what, body, status, why) in [
+        ("too large", vec![0u8; 500 << 10], 413, "more than 400 KB"),
+        ("not a file it made", vec![], 422, "no file"),
+        ("not a clip", b"not a video".to_vec(), 422, "couldn't be read"),
+        ("with sound", a_clip(t.path(), &["-f", "lavfi", "-i", "anullsrc", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]), 422, "sound"),
+    ] {
+        let job = claim(&w, &key).await;
+        let r = if body.is_empty() {
+            let r = w.as_worker(&key, "POST", &format!("/work/{}/result", job["lease"].as_str().unwrap()), Some(json!({"media": {"file": "../elsewhere.mp4"}}).to_string().into_bytes())).await;
+            (r.status.as_u16(), String::from_utf8_lossy(&r.body).into())
+        } else { hand_back(&w, &key, &job, body).await };
+        assert_eq!(r.0, status, "{what}: {}", r.1);
+        let f = failures(&a);
+        assert!(f.len() == 1 && f[0].contains(why), "{what}: {f:?}");
+        again(&a);
+        plugins::passes(&a).unwrap();
+    }
+    // Progress that goes back breaks the rules; an error ends it with the reason; "nothing" ends it well.
+    let job = claim(&w, &key).await;
+    let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+    w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.6}).to_string().into_bytes())).await;
+    assert_eq!(w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.2}).to_string().into_bytes())).await.status, 400);
+    assert!(failures(&a)[0].contains("progress 0.2"));
+    plugins::passes(&a).unwrap();
+    let job = claim(&w, &key).await;
+    w.as_worker(&key, "POST", &format!("/work/{}/error", job["lease"].as_str().unwrap()), Some(json!({"message": "out of graphics memory\u{7}"}).to_string().into_bytes())).await;
+    assert_eq!(failures(&a), ["out of graphics memory"]);
+    plugins::passes(&a).unwrap();
+    let job = claim(&w, &key).await;
+    let nothing = json!({"media": null}).to_string().into_bytes();
+    assert_eq!(w.as_worker(&key, "POST", &format!("/work/{}/result", job["lease"].as_str().unwrap()), Some(nothing)).await.status, 204);
+    assert_eq!(failures(&a), Vec::<String>::new());
+    assert!(waiting(&a).is_empty());
+    // A clip that is fine still counts after all that.
+    a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media", [])?)).unwrap();
+    plugins::passes(&a).unwrap();
+    let job = claim(&w, &key).await;
+    assert_eq!(hand_back(&w, &key, &job, a_clip(t.path(), &h264)).await.0, 204);
+}
+
+#[tokio::test]
+async fn a_worker_key_is_good_for_its_plugins_jobs_and_nothing_else() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    install(&a, "other", &manifest("other", "0.1.0", "").replace("adds = [\"portrait-clip\"]", "adds = [\"portrait-clip\"]"));
+    let admin = Client::signed_in(&a, "One").await;
+    let member = Client::signed_in(&a, "Two").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let (key, theirs) = (new_worker(&admin, "fake", "box").await, new_worker(&admin, "other", "theirs").await);
+    assert_eq!(member.ask("POST", "/plugins/fake/workers", Some(json!({"name": "mine"}))).await.status, 403);
+    assert_eq!(admin.ask("POST", "/plugins/none/workers", Some(json!({"name": "x"}))).await.status, 404);
+    let w = Client::new(&a);
+    // Not a key for anything else: not as an API key, and not with its own scheme either.
+    let bearer = Client { key: Some(key.clone()), ..Client::new(&a) };
+    assert_eq!(bearer.ask("GET", "/plugins", None).await.status, 401);
+    assert_eq!(w.as_worker(&key, "GET", "/plugins", None).await.status, 401);
+    assert_eq!(w.as_worker(&key, "GET", "/performers/1", None).await.status, 401);
+    assert_eq!(w.as_worker("alcova-worker-wrong", "POST", "/work/claim", None).await.status, 401);
+    // Another plugin's worker gets none of this plugin's jobs, and nothing with this worker's lease.
+    assert!(claim(&w, &theirs).await.is_null());
+    let job = claim(&w, &key).await;
+    let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+    assert_eq!(w.as_worker(&theirs, "GET", &format!("{lease}/files/photo"), None).await.status, 410);
+    assert_eq!(w.as_worker(&theirs, "POST", &format!("{lease}/result"), Some(b"{}".to_vec())).await.status, 410);
+    // Back to running here only: the worker hears to stop at its next word.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
+    let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5}).to_string().into_bytes())).await;
+    assert_eq!(heard.json()["cancel"], true);
+    assert!(failures(&a)[0].contains("cancelled"));
+    plugins::passes(&a).unwrap();
+    assert!(claim(&w, &key).await.is_null());
+}
+

@@ -81,7 +81,7 @@ fn size(s: &str) -> Option<u64> {
     let by = match unit.trim() { "KB" => 1e3, "MB" => 1e6, "GB" => 1e9, "TB" => 1e12, _ => return None };
     (n >= 0.0).then(|| (n * by) as u64)
 }
-fn plain_name(s: &str) -> bool { !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\', ':']) }
+pub fn plain_name(s: &str) -> bool { !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\', ':']) }
 
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let m: RawManifest = toml::from_str(text).map_err(|e| e.message().to_string())?;
@@ -189,6 +189,9 @@ pub struct Plugin {
     pub selection: Selection,
     /// What it made that is kept, and the space it takes
     pub media: u64, pub media_bytes: u64, pub store_bytes: u64,
+    pub place: Place,
+    /// Computers that may take its jobs
+    pub workers: Vec<crate::remote::Worker>,
 }
 
 fn bytes_in(dir: &std::path::Path) -> u64 {
@@ -197,8 +200,8 @@ fn bytes_in(dir: &std::path::Path) -> u64 {
 }
 
 fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
-    let row: Option<(String, String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,granted,settings,selection FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
-    let (state, granted, chosen, selection) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into(), "{}".into()));
+    let row: Option<(String, String, String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,granted,settings,selection,place FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?))?;
+    let (state, granted, chosen, selection, place) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into(), "{}".into(), "here".into()));
     let (media, media_bytes): (i64, i64) = a.db.read(|c| Ok(c.query_row("SELECT count(*),coalesce(sum(bytes),0) FROM plugin_media WHERE plugin=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?))?;
     let (media, media_bytes) = (media as u64, media_bytes as u64);
     let granted: Option<Permissions> = (state != "off").then(|| serde_json::from_str(&granted).ok()).flatten();
@@ -207,6 +210,7 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
         asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(),
         selection: serde_json::from_str(&selection).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
+        place: Place::of(&place), workers: crate::remote::workers(a, id)?,
     })
 }
 
@@ -226,6 +230,16 @@ pub struct Change {
     /// Only keys its manifest has. Those left out stay as they are; `null` brings back its default
     #[serde(default)] #[schema(value_type = Option<Object>)] pub settings: Option<Map<String, Value>>,
     #[serde(default)] pub selection: Option<Selection>,
+    #[serde(default)] pub place: Option<Place>,
+}
+
+/// Where a plugin's jobs run.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Place { /** On this server only */ Here, /** Only on its workers. Jobs wait while none is about */ Away, /** On a worker while one is about, and here otherwise */ Either }
+impl Place {
+    pub fn word(self) -> &'static str { match self { Self::Here => "here", Self::Away => "away", Self::Either => "either" } }
+    fn of(s: &str) -> Self { match s { "away" => Self::Away, "either" => Self::Either, _ => Self::Here } }
 }
 
 /// Turn a plugin on or off, or change its settings or which performers it makes clips for
@@ -256,6 +270,7 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
                 c.execute("UPDATE plugins SET settings=?2,changed_at=?3 WHERE id=?1", params![id, Value::Object(chosen).to_string(), now()])?;
             }
             if let Some(s) = &b.selection { c.execute("UPDATE plugins SET selection=?2,chosen_by=?3,changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(s)?, who.id, now()])?; }
+            if let Some(p) = b.place { c.execute("UPDATE plugins SET place=?2,changed_at=?3 WHERE id=?1", params![id, p.word(), now()])?; }
             Ok(())
         })?;
         if b.on == Some(false) { a.plugins.stop(&id); }
@@ -399,18 +414,61 @@ pub fn judge(f: &ClipFacts, photo: (i64, i64)) -> Result<(), String> {
 }
 
 /// Runs the plugin for one performer and keeps what it returns, if it keeps to the rules.
-pub fn make(a: &App, job: i64, performer: i64, options: &Value) -> Result<()> {
+// Kinds ------------------------------------------------------------------------------------------
+//
+// A kind says what a job of it needs and how its result is checked and kept. Jobs run here or on a worker elsewhere
+// through the same two steps, so neither knows any kind. See docs/v1/workers.md.
+
+/// A job ready to run, wherever. None when there is nothing to do: the plugin is off, or what it made is current.
+pub struct Prepared {
+    pub plugin: String, pub m: Manifest,
+    /// The plugin's input besides its files and folders
+    pub fields: Map<String, Value>,
+    /// The files it reads, by name: the path here, and the hash a worker fetches it by
+    pub files: Vec<Input>,
+    pub settings: Value,
+    /// What the kind needs to take the result, kept with the job meanwhile
+    pub ctx: Value,
+}
+pub struct Input { pub name: String, pub path: PathBuf, pub hash: String, pub bytes: u64 }
+/// The most a result's files may take in all, by kind.
+pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, _ => 0 } }
+pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
+
+pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), k => bail!("Alcova doesn't know the kind {k}") }
+}
+/// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
+pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), k => bail!("Alcova doesn't know the kind {k}") }
+}
+
+fn portrait_job(a: &App, performer: i64, options: &Value) -> Result<Option<Prepared>> {
     let id = options["plugin"].as_str().unwrap_or_default().to_string();
-    let Some(m) = manifest(a, &id)? else { return Ok(()) };
+    let Some(m) = manifest(a, &id)? else { return Ok(None) };
     let row: Option<(String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,base,settings FROM plugins WHERE id=?1", [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
-    let Some((state, base, chosen)) = row else { return Ok(()) };
-    if state != "on" || !m.permissions.adds.iter().any(|k| k == PORTRAIT) { return Ok(()) }
+    let Some((state, base, chosen)) = row else { return Ok(None) };
+    if state != "on" || !m.permissions.adds.iter().any(|k| k == PORTRAIT) { return Ok(None) }
     let photo: Option<(String, i64, i64)> = a.db.read(|c| Ok(c.query_row("SELECT p.picture,coalesce(x.width,0),coalesce(x.height,0) FROM performers p LEFT JOIN pictures x ON x.hash=p.picture WHERE p.id=?1 AND p.picture IS NOT NULL", [performer], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
-    let Some((photo, pw, ph)) = photo else { return Ok(()) };
+    let Some((photo, pw, ph)) = photo else { return Ok(None) };
     let current = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3 AND photo=?4 AND base=?5")?.exists(params![performer, id, PORTRAIT, photo, base])?))?;
-    if current { return Ok(()) }
+    if current { return Ok(None) }
     let original = crate::stash::picture(&a.data.join("pictures"), &photo);
-    if !original.exists() { return Ok(()) }
+    let Ok(meta) = std::fs::metadata(&original) else { return Ok(None) };
+    let settings = Value::Object(settings_of(&m, &serde_json::from_str(&chosen).unwrap_or_default()));
+    let fields = json!({"kind": PORTRAIT, "photo_hash": photo}).as_object().cloned().unwrap_or_default();
+    // A picture is kept under the hash of its bytes already.
+    let files = vec![Input { name: "photo".into(), path: original, hash: photo.clone(), bytes: meta.len() }];
+    Ok(Some(Prepared { plugin: id, m, fields, files, settings, ctx: json!({"photo": photo, "base": base, "size": [pw, ph]}) }))
+}
+fn portrait_result(a: &App, id: &str, performer: i64, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
+    let (photo, base) = (ctx["photo"].as_str().unwrap_or_default(), ctx["base"].as_str().unwrap_or_default());
+    let size = (ctx["size"][0].as_i64().unwrap_or(0), ctx["size"][1].as_i64().unwrap_or(0));
+    keep(a, id, performer, photo, size, base, dir, result)
+}
+
+pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
+    let Some(Prepared { plugin: id, m, fields, files, settings, ctx }) = prepare(a, item, options)? else { return Ok(()) };
     let dir = folder(a, &id);
     std::fs::create_dir_all(dir.join("store"))?;
     let w = a.plugins.get(a, &m)?;
@@ -418,8 +476,11 @@ pub fn make(a: &App, job: i64, performer: i64, options: &Value) -> Result<()> {
     let out = dir.join("work").join(w.next_job());
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out)?;
-    let input = json!({"kind": PORTRAIT, "photo": std::fs::canonicalize(&original)?, "photo_hash": photo, "out": std::fs::canonicalize(&out)?, "store": std::fs::canonicalize(dir.join("store"))?});
-    let settings = Value::Object(settings_of(&m, &serde_json::from_str(&chosen).unwrap_or_default()));
+    let mut input = fields;
+    for f in &files { input.insert(f.name.clone(), json!(std::fs::canonicalize(&f.path)?)); }
+    input.insert("out".into(), json!(std::fs::canonicalize(&out)?));
+    input.insert("store".into(), json!(std::fs::canonicalize(dir.join("store"))?));
+    let input = Value::Object(input);
     // Turned off while it works: the job is cancelled at its next step.
     let on = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false);
     let mut shown: Option<std::time::Instant> = None;
@@ -439,7 +500,12 @@ pub fn make(a: &App, job: i64, performer: i64, options: &Value) -> Result<()> {
         on(a)
     });
     drop(w);
-    let kept = keep(a, &id, performer, &photo, (pw, ph), &base, &out, status);
+    let kept = match status {
+        Status::Done(v) => accept(a, &id, item, kind_of(options), &ctx, &v, &out),
+        Status::Failed(e) | Status::Unavailable(e) => Err(anyhow!("{e}")),
+        Status::TimedOut(e) => Err(anyhow!("{e}")),
+        Status::Cancelled => Err(anyhow!("It was cancelled")),
+    };
     let _ = std::fs::remove_dir_all(&out);
     kept
 }
@@ -475,13 +541,7 @@ pub fn makers(a: &App) -> Result<Vec<Maker>> {
     Ok(all)
 }
 
-fn keep(a: &App, id: &str, performer: i64, photo: &str, size: (i64, i64), base: &str, out: &std::path::Path, status: Status) -> Result<()> {
-    let result = match status {
-        Status::Done(v) => v,
-        Status::Failed(e) | Status::Unavailable(e) => bail!("{e}"),
-        Status::TimedOut(e) => bail!("{e}"),
-        Status::Cancelled => bail!("It was cancelled"),
-    };
+fn keep(a: &App, id: &str, performer: i64, photo: &str, size: (i64, i64), base: &str, out: &std::path::Path, result: &Value) -> Result<()> {
     let forget = |a: &App| a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3", params![performer, id, PORTRAIT])?));
     // Nothing for this one, such as no face found: the photo stays.
     if result["media"].is_null() { forget(a)?; return Ok(()) }
