@@ -3,6 +3,8 @@
   import { api, type Schemas } from './lib/api'
   import { ago } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import { THEMES, type Theme } from './lib/themes'
+  import { onDestroy, untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import Libraries from './Libraries.svelte'
   import ConfigFile from './ConfigFile.svelte'
@@ -22,6 +24,16 @@
   async function read() { try { if (here === 'devices') sessions = await api.get('/sessions'); else keys = await api.get('/me/keys') } catch (e) { wrong = (e as Error).message } }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; try { await f(); note = done } catch (e) { wrong = (e as Error).message } }
   const leave = () => save(async () => { await api.delete('/sessions/current'); location.hash = '#/scenes'; await app.enter() })
+
+  /** A theme being tried: the whole app shows it, and nothing is kept until "Use this". */
+  let trying = $state<Theme | null>(null)
+  const root = document.documentElement, themeName = (id: Theme) => THEMES.find(t => t.id === id)!.name
+  const themeGroups = [["Alcova's own", THEMES.filter(t => t.own)], ['Inspired by code editors', THEMES.filter(t => !t.own)]] as const
+  function tryTheme(id: Theme) { trying = id === device.theme ? null : id; root.dataset.theme = trying ?? device.theme }
+  function keepTheme() { if (trying) device.set('theme', trying); trying = null }
+  function backTheme() { trying = null; root.dataset.theme = device.theme }
+  $effect(() => { if (here !== 'look' && untrack(() => trying)) backTheme() })
+  onDestroy(() => { if (trying) root.dataset.theme = device.theme })
 </script>
 {#snippet flip(label: string, help: string, on: boolean, set: (v: boolean) => void)}<div class="set1"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => set(!on)}><i></i></button></div>{/snippet}
 {#snippet pick(label: string, opts: string[][], now: string, set: (v: string) => void, from?: Schemas['Maker'])}<div class="set1" class:tall={opts.length > 2} class:plugged={from}><div><h3>{label}{#if from}{#if app.me?.administrator}<a class="by" href="#/settings/plugins" title="Made by the {from.name} plugin"><Icon name="plug" />{from.name}</a>{:else}<small class="by" title="Made by the {from.name} plugin"><Icon name="plug" />{from.name}</small>{/if}{/if}</h3></div><div class="seg" role="group" aria-label={label}>{#each opts as [v, t] (v)}<button aria-pressed={v === now} onclick={() => set(v)}>{t}</button>{/each}</div></div>{/snippet}
@@ -30,7 +42,7 @@
   <nav class="snav" aria-label="Settings">{#each shown as [p, l] (p)}<div><h4>{p}</h4>{#each l as [id, t] (id)}<a href="#/settings/{id}" aria-current={id === here ? 'page' : undefined}>{t}</a>{/each}</div>{/each}<p class="about">Alcova {app.status?.version}<br /><a href="https://github.com/mrx-31415/alcova" target="_blank" rel="noreferrer noopener">Source code, free under the AGPL</a></p></nav>
   <div class="sbody"><section>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
-    {#if here === 'look'}<h2>Look</h2><div class="sets">{@render pick('Colours', [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']], device.mode, v => device.set('mode', v))}{@render flip('Enable scene previews', '', device.previews, v => device.set('previews', v))}{@render flip('Play scenes automatically', '', device.autoplay, v => device.set('autoplay', v))}{#each portraitMakers as m (m.plugin)}{@render pick('Moving portraits', [['always', 'Always'], ['hover', 'On hover or focus'], ['never', 'Never']], device.portraits, v => device.set('portraits', v), m)}{/each}</div>
+    {#if here === 'look'}<h2>Look</h2>{#if trying}<div class="trying" role="status"><span>Trying {themeName(trying)}. Nothing is kept until you choose Use this.</span><button class="do" onclick={backTheme}>Cancel</button><button class="do main" onclick={keepTheme}>Use this</button></div>{/if}<div class="sets">{@render pick('Colours', [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']], device.mode, v => device.set('mode', v))}<div class="set1 tall"><div><h3>Theme</h3><p>Colours, and a little of the shape. Tap one to try it.</p></div><div class="tpick">{#each themeGroups as [label, list] (label)}<h4 class="tgroup">{label}</h4><div class="themes">{#each list as t (t.id)}<button class="theme1" data-theme={t.id} data-mode={device.dark ? 'dark' : 'light'} aria-pressed={(trying ?? device.theme) === t.id} onclick={() => tryTheme(t.id)}><span class="dots" aria-hidden="true"><i></i><i></i><i></i><s></s></span><b>{t.name}</b><small>{t.hint}</small></button>{/each}</div>{/each}</div></div>{@render flip('Enable scene previews', '', device.previews, v => device.set('previews', v))}{@render flip('Play scenes automatically', '', device.autoplay, v => device.set('autoplay', v))}{#each portraitMakers as m (m.plugin)}{@render pick('Moving portraits', [['always', 'Always'], ['hover', 'On hover or focus'], ['never', 'Never']], device.portraits, v => device.set('portraits', v), m)}{/each}</div>
     {:else if here === 'sfw'}<h2>SFW mode</h2><div class="sets">{@render flip('SFW mode', 'Covers pictures and turns the sound off. Alt and S does the same anywhere.', device.sfw, v => device.set('sfw', v))}{@render pick('Pictures', [['blur', 'Blurred'], ['hide', 'Hidden']], device.sfwPics, v => device.set('sfwPics', v))}{@render flip('Cover titles and names too', '', device.sfwWords, v => device.set('sfwWords', v))}{@render flip('Show what the mouse is on', '', device.sfwPeek, v => device.set('sfwPeek', v))}{@render flip('Start in SFW mode', 'Each new tab opens covered.', device.sfwStart, v => device.set('sfwStart', v))}</div>
     {:else if here === 'review-tour' && app.me?.administrator}
       <h2>Review tour</h2>

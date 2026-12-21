@@ -98,6 +98,10 @@ Three directions were tried with a real library; this is what was chosen from th
 - **Dark by default, with a light version.** Deep petrol with one lilac accent. Covers bring the other colours.
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
+- **Themes** (Settings, Look) are chosen per device, apart from dark or light. Each has three accents: the main one, a
+  second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the
+  bar's glass, heading width and glow, a backdrop glow or grid, and the font, but never where things are: card layouts
+  are a setting of their own. Status colours are named by meaning (`--good`, `--warn`, `--bad`, `--info`).
 - **Photos are plain rounded rectangles.** Arches were a nice idea and looked worse. The arch stays in the logo.
 - Filters stay open at the side on wide screens and are a sheet on phones, which have a bar at the bottom.
 - **Two kinds of search.** The one at the top of a page searches that page. "Search everything", at the bottom on
