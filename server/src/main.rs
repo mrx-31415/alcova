@@ -133,7 +133,10 @@ fn main() -> Result<()> {
     match args.command {
         Command::Serve { listen, set_up_again } => return serve::run(&args.data, listen, set_up_again),
         Command::Openapi => println!("{}", serve::description()),
-        Command::Worker { what: WorkerCommand::Join { server, code } } => return machine::join(&machine::home()?, &server, &code),
+        Command::Worker { what: WorkerCommand::Join { server, code } } => {
+            let home = machine::home()?;
+            if !machine::join(&home, &server, &code, true)? { return machine::run(&home) }
+        }
         Command::Worker { what: WorkerCommand::Run } => return machine::run(&machine::home()?),
         Command::Play => return play::helper(),
         Command::Look => return media::helper(),

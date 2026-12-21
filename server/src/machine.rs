@@ -25,10 +25,17 @@ const PART: u64 = 8 << 20;
 const RETRY: Duration = Duration::from_secs(600);
 
 /// The folder it keeps everything in.
-pub fn home() -> Result<PathBuf> {
-    if let Some(d) = std::env::var_os("ALCOVA_WORKER_HOME") { return Ok(d.into()) }
-    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")));
-    Ok(base.ok_or_else(|| anyhow!("no home folder"))?.join("alcova-worker"))
+pub fn home() -> Result<PathBuf> { home_in(&|k| std::env::var_os(k)) }
+
+/// The folder by the environment's variables, as `var` reads them.
+pub(crate) fn home_in(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Result<PathBuf> {
+    if let Some(d) = var("ALCOVA_WORKER_HOME") { return Ok(d.into()) }
+    Ok(in_home(var, "XDG_DATA_HOME", ".local/share")?.join("alcova-worker"))
+}
+
+/// The folder an XDG variable names, or its default in the home folder.
+fn in_home(var: &dyn Fn(&str) -> Option<std::ffi::OsString>, xdg: &str, default: &str) -> Result<PathBuf> {
+    var(xdg).map(PathBuf::from).or_else(|| var("HOME").map(|h| Path::new(&h).join(default))).ok_or_else(|| anyhow!("no home folder"))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,8 +52,9 @@ pub fn system() -> System {
     System { os: std::env::consts::OS.into(), arch: std::env::consts::ARCH.into(), cpus: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1), gpu }
 }
 
-/// Joins with the setup line's code, keeps the key, and starts working: as a service where there is one.
-pub fn join(home: &Path, server: &str, code: &str) -> Result<()> {
+/// Joins with the setup line's code and keeps the key. With `service`, also installs a service that works from now on;
+/// true if it did, and otherwise the caller works.
+pub fn join(home: &Path, server: &str, code: &str, service: bool) -> Result<bool> {
     let server = server.trim_end_matches('/').to_string();
     std::fs::create_dir_all(home)?;
     let http = agent();
@@ -61,27 +69,31 @@ pub fn join(home: &Path, server: &str, code: &str) -> Result<()> {
     std::fs::write(&file, serde_json::to_string_pretty(&Config { server, key: j.key, name: j.name.clone() })?)?;
     crate::system::only_for_me(&file)?;
     println!("Joined as {}.", j.name);
-    if service(home)? { println!("It runs as a service now, also after a restart. Alcova shows how it is, under Background work."); return Ok(()) }
+    if service && install_service(home)? { println!("It runs as a service now, also after a restart. Alcova shows how it is, under Background work."); return Ok(true) }
     println!("Working. Alcova shows how it is, under Background work. Stop with Ctrl-C.");
-    run(home)
+    Ok(false)
 }
 
 /// Installs and starts a user service, so it starts with the machine and again if it stops. False where there is none.
-fn service(home: &Path) -> Result<bool> {
+fn install_service(home: &Path) -> Result<bool> {
     if std::env::var_os("ALCOVA_WORKER_NO_SERVICE").is_some() || std::env::consts::OS != "linux" { return Ok(false) }
-    let ok = |args: &[&str]| std::process::Command::new("systemctl").arg("--user").args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
-    if !ok(&["show-environment"]) { return Ok(false) }
-    let units = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".config"))).ok_or_else(|| anyhow!("no home folder"))?.join("systemd/user");
-    std::fs::create_dir_all(&units)?;
-    let program = home.join("alcova");
+    let units = in_home(&|k| std::env::var_os(k), "XDG_CONFIG_HOME", ".config")?.join("systemd/user");
+    let run = |args: &[&str]| std::process::Command::new(args[0]).args(&args[1..]).stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    service_in(home, &units, &std::env::var("USER").unwrap_or_default(), &run)
+}
+
+/// The service's unit in `units`, started with systemd's commands through `run`, which says whether one succeeded.
+pub(crate) fn service_in(home: &Path, units: &Path, user: &str, run: &dyn Fn(&[&str]) -> bool) -> Result<bool> {
+    if !run(&["systemctl", "--user", "show-environment"]) { return Ok(false) }
+    std::fs::create_dir_all(units)?;
     std::fs::write(units.join("alcova-worker.service"), format!(
         "[Unit]\nDescription=Alcova worker machine\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" worker run\nEnvironment=ALCOVA_WORKER_HOME={}\nRestart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
-        program.display(), home.display()))?;
+        home.join("alcova").display(), home.display()))?;
+    let ok = |args: &[&str]| run(&[&["systemctl", "--user"], args].concat());
     if !(ok(&["daemon-reload"]) && ok(&["enable", "alcova-worker.service"]) && ok(&["restart", "alcova-worker.service"])) { return Ok(false) }
     // Without lingering, a user's services stop when they log out. Allowed for oneself on most systems.
-    let user = std::env::var("USER").unwrap_or_default();
-    let linger = std::process::Command::new("loginctl").args(["enable-linger", &user]).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
-    if !linger { println!("Note: it stops when you log out. `sudo loginctl enable-linger {user}` keeps it running.") }
+    if !run(&["loginctl", "enable-linger", user]) { println!("Note: it stops when you log out. `sudo loginctl enable-linger {user}` keeps it running.") }
     Ok(true)
 }
 
@@ -127,15 +139,8 @@ struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker> }
 
 /// Works until stopped.
 pub fn run(home: &Path) -> Result<()> {
-    let c = config(home)?;
-    let s = Server::new(&c.server, &c.key);
-    let mut m = Machine { home: home.to_path_buf(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system() };
-    loop {
-        if let Err(e) = m.round(None) {
-            eprintln!("{e:#}");
-            std::thread::sleep(if cfg!(test) { WAIT } else { Duration::from_secs(15) });
-        }
-    }
+    let mut m = Machine::of(home)?;
+    loop { m.keep_on() }
 }
 
 pub(crate) struct Machine {
@@ -145,8 +150,12 @@ pub(crate) struct Machine {
     state: String, system: System,
 }
 impl Machine {
-    #[cfg(test)]
     pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system() } }
+    /// The machine as it joined: its server and key from its folder.
+    pub(crate) fn of(home: &Path) -> Result<Machine> {
+        let c = config(home)?;
+        Ok(Machine::new(home, Server::new(&c.server, &c.key)))
+    }
 
     fn hello(&mut self, state: &str) -> Result<Welcome> {
         self.state = state.into();
@@ -155,6 +164,14 @@ impl Machine {
 
     /// Says how it is, gets ready what changed, then works until it is time to say how it is again. `jobs` stops
     /// after that many, for tests. The jobs it did.
+    /// One round, and a pause after a failed one, such as while the server is away.
+    pub(crate) fn keep_on(&mut self) {
+        if let Err(e) = self.round(None) {
+            eprintln!("{e:#}");
+            std::thread::sleep(if cfg!(test) { WAIT } else { Duration::from_secs(15) });
+        }
+    }
+
     pub(crate) fn round(&mut self, jobs: Option<usize>) -> Result<usize> {
         let w = self.hello(&self.state.clone())?;
         if w.program != crate::remote::program_hash()? && !cfg!(test) { return self.update() }
@@ -180,15 +197,21 @@ impl Machine {
 
     /// Fetches this server's program in place of its own and starts it. The service would start it again too.
     fn update(&mut self) -> Result<usize> {
+        let program = self.fetch_program()?;
+        println!("The server has a new program: starting it");
+        #[cfg(unix)] { use std::os::unix::process::CommandExt; return Err(std::process::Command::new(&program).args(["worker", "run"]).exec().into()) }
+        #[cfg(not(unix))] std::process::exit(0)
+    }
+
+    /// The server's program in place of its own.
+    pub(crate) fn fetch_program(&self) -> Result<PathBuf> {
         let program = self.home.join("alcova");
         let part = self.home.join("alcova.part");
         let mut f = std::fs::File::create(&part)?;
         std::io::copy(&mut self.s.get("/work/program", None)?.body_mut().with_config().limit(u64::MAX).reader(), &mut f)?;
         #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))?; }
         std::fs::rename(&part, &program)?;
-        println!("The server has a new program: starting it");
-        #[cfg(unix)] { use std::os::unix::process::CommandExt; return Err(std::process::Command::new(&program).args(["worker", "run"]).exec().into()) }
-        #[cfg(not(unix))] std::process::exit(0)
+        Ok(program)
     }
 
     /// Fetches and sets up what changed; stops what is no longer wanted.
@@ -237,7 +260,7 @@ impl Machine {
     }
 
     /// One job, from its files to the server's answer. What happened, for the log.
-    fn job(&mut self, job: &Value) -> String {
+    pub(crate) fn job(&mut self, job: &Value) -> String {
         match self.try_job(job) {
             Ok(what) => what,
             Err(e) if e.is::<Gone>() => "gone: the server gave it to someone else".into(),
@@ -254,7 +277,7 @@ impl Machine {
         let ready = self.ready.get_mut(&plugin).ok_or_else(|| anyhow!("{plugin} isn't set up here"))?;
         let dir = ready.dir.clone();
         let mut input: Map<String, Value> = job["input"].as_object().cloned().unwrap_or_default();
-        for (name, f) in job["files"].as_object().into_iter().flatten() { input.insert(name.clone(), json!(fetch(&self.s, f, &self.home.join("cache/files"))?)); }
+        for (name, f) in job["files"].as_object().into_iter().flatten() { input.insert(name.clone(), json!(fetch(&self.s, f, &self.home.join("cache/files"), PART)?)); }
         let out = dir.join("work").join(format!("remote-{}", &lease[..lease.len().min(12)]));
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(&out)?;
@@ -350,7 +373,7 @@ impl Beat {
 }
 
 /// A file a job reads, kept under its hash. A part fetched before is carried on from where it stopped.
-fn fetch(s: &Server, f: &Value, cache: &Path) -> Result<PathBuf> {
+pub(crate) fn fetch(s: &Server, f: &Value, cache: &Path, part_size: u64) -> Result<PathBuf> {
     let hash: String = f["hash"].as_str().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(128).collect();
     let bytes = f["bytes"].as_u64().ok_or_else(|| anyhow!("a file without its size"))?;
     if hash.is_empty() { bail!("a file without its hash") }
@@ -361,10 +384,10 @@ fn fetch(s: &Server, f: &Value, cache: &Path) -> Result<PathBuf> {
     let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0).min(bytes);
     let url = f["url"].as_str().ok_or_else(|| anyhow!("a file without its address"))?;
     while have < bytes {
-        let upto = (have + PART).min(bytes) - 1;
+        let upto = (have + part_size).min(bytes) - 1;
         let mut r = s.get(url, Some(format!("bytes={have}-{upto}")))?;
         let whole = r.status().as_u16() == 200;
-        let body = r.body_mut().with_config().limit(PART + 1).read_to_vec()?;
+        let body = r.body_mut().with_config().limit(part_size.max(bytes) + 1).read_to_vec()?;
         if whole { have = 0 }
         use std::io::{Seek, Write};
         let mut out = std::fs::OpenOptions::new().create(true).write(true).truncate(whole || have == 0).open(&part)?;
