@@ -87,3 +87,23 @@ test('the API explorer lists every request and runs one', async ({ page, request
   await page.getByRole('button', { name: /^Send/ }).first().click()
   expect((await (await answer).json()).signed_in).toBe(true)
 })
+
+test('the menu opens under the More button, wherever the button is, and each page in it has its own icon', async ({ page }) => {
+  await open(page)
+  const more = page.getByRole('button', { name: 'More' }), menu = page.locator('#menu')
+  // Narrower, Moments and Tags move into the menu, and the button moves left.
+  for (const width of [1280, 900]) {
+    await page.setViewportSize({ width, height: 800 })
+    await more.click(); await expect(menu).toBeVisible()
+    const b = (await more.boundingBox())!, m = (await menu.boundingBox())!
+    expect(Math.abs(m.x - b.x)).toBeLessThanOrEqual(1)
+    expect(m.y - (b.y + b.height)).toBeGreaterThanOrEqual(0); expect(m.y - (b.y + b.height)).toBeLessThanOrEqual(16)
+    // Nothing in it that the top bar shows already.
+    const bar = await page.locator('#bar .pages a:visible').allInnerTexts(), listed = await menu.locator('a:visible span').allInnerTexts()
+    expect(listed.filter(t => bar.some(b => b.startsWith(t.split(' ')[0])))).toEqual([])
+    await page.keyboard.press('Escape'); await expect(menu).toBeHidden()
+  }
+  await more.click()
+  const icon = (name: string) => menu.getByRole('link', { name }).locator('use').getAttribute('href')
+  expect(await icon('Library health')).not.toEqual(await icon('Changes'))
+})

@@ -70,6 +70,13 @@
   $effect(() => { addEventListener('sfw', sfw); return () => removeEventListener('sfw', sfw) })
   const working = $derived(app.me?.administrator && !!app.jobs?.running.length)
   const shut = () => document.getElementById('menu')?.hidePopover()
+  // On wide screens the menu opens under the More button, wherever that is. On phones it sits above the dock.
+  const place = (e: ToggleEvent) => {
+    const m = e.currentTarget as HTMLElement, b = document.querySelector<HTMLElement>('.menub')
+    if (e.newState !== 'open' || !b?.offsetParent) { m.style.left = m.style.top = ''; return }
+    const r = b.getBoundingClientRect(), w = parseFloat(getComputedStyle(m).width) || 230
+    m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; m.style.top = r.bottom + 8 + 'px'
+  }
 </script>
 <svelte:window onkeydowncapture={keys} />
 {#snippet workLink(label: boolean)}
@@ -109,15 +116,15 @@
     <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
   </nav>
   {#if app.finding}<Find />{/if}
-  <div id="menu" popover>
-    {#if app.me?.can_edit}<a href="#/new" onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
+  <div id="menu" popover onbeforetoggle={place}>
+    {#if app.me?.can_edit}<a href="#/new" class:phone1={!!app.fresh} onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
     <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
     <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
     <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
     <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
-    <a class="narrow1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
-    {#if app.me?.can_edit}<a href="#/health" onclick={shut}><Icon name="check" /><span>Library health</span></a>{/if}
-    {#if app.me?.can_edit}<a href="#/changes" onclick={shut}><Icon name="check" /><span>Changes</span></a>{/if}
+    <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
+    {#if app.me?.can_edit}<a href="#/health" onclick={shut}><Icon name="health" /><span>Library health</span></a>{/if}
+    {#if app.me?.can_edit}<a href="#/changes" onclick={shut}><Icon name="history" /><span>Changes</span></a>{/if}
     <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
   </div>
 {/if}

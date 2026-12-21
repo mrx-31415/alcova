@@ -104,6 +104,8 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .svc1{color:var(--dim);margin:6px 0 4px}.svc1 .lnk{margin-left:6px}
 .tidyrow.tick{min-height:44px;cursor:pointer}.tidyrow .theirs1{font-weight:620}
 @media(min-width:1080px){#menu .narrow1{display:none}}
+/* What the top bar shows on wider screens isn't in the menu as well. */
+@media(min-width:761px){#menu .phone1{display:none}}
 .tidyrow>input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);margin:0 4px 0 0;flex:none}
 .ext1{color:var(--accent);text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}.ext1:hover{text-decoration-thickness:2px}
 /* Editing a moment: the scene plays above the times; on a phone the steps share one row */
