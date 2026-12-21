@@ -9,9 +9,10 @@
   import Log from './Log.svelte'
   import Metadata from './Metadata.svelte'
   import Work from './Work.svelte'
+  import Plugins from './Plugins.svelte'
   import { startTour } from './ReviewTour.svelte'
-  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['people', 'Performers'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['metadata', 'Metadata'], ['work', 'Background work'], ['log', 'Log'], ['config', 'Config file'], ['access', 'Signing in'], ['review-tour', 'Review tour'], ['api', 'API']]]] as const
-  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'metadata', 'work', 'log', 'config', 'review-tour'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
+  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['people', 'Performers'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['metadata', 'Metadata'], ['work', 'Background work'], ['plugins', 'Plugins'], ['log', 'Log'], ['config', 'Config file'], ['access', 'Signing in'], ['review-tour', 'Review tour'], ['api', 'API']]]] as const
+  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'metadata', 'work', 'plugins', 'log', 'config', 'review-tour'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
   let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
   let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
   $effect(() => { note = wrong = ''; made = null; if (here === 'devices') read(); if (here === 'keys') read() })
@@ -26,7 +27,7 @@
   <nav class="snav" aria-label="Settings">{#each shown as [p, l] (p)}<div><h4>{p}</h4>{#each l as [id, t] (id)}<a href="#/settings/{id}" aria-current={id === here ? 'page' : undefined}>{t}</a>{/each}</div>{/each}<p class="about">Alcova {app.status?.version}<br /><a href="https://github.com/mrx-31415/alcova" target="_blank" rel="noreferrer noopener">Source code, free under the AGPL</a></p></nav>
   <div class="sbody"><section>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
-    {#if here === 'look'}<h2>Look</h2><div class="sets">{@render pick('Colours', [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']], device.mode, v => device.set('mode', v))}{@render flip('Enable scene previews', '', device.previews, v => device.set('previews', v))}{@render flip('Play scenes automatically', '', device.autoplay, v => device.set('autoplay', v))}</div>
+    {#if here === 'look'}<h2>Look</h2><div class="sets">{@render pick('Colours', [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']], device.mode, v => device.set('mode', v))}{@render flip('Enable scene previews', '', device.previews, v => device.set('previews', v))}{@render flip('Play scenes automatically', '', device.autoplay, v => device.set('autoplay', v))}{@render pick('Moving portraits', [['always', 'Always'], ['hover', 'On hover or focus'], ['never', 'Never']], device.portraits, v => device.set('portraits', v))}</div>
     {:else if here === 'sfw'}<h2>SFW mode</h2><div class="sets">{@render flip('SFW mode', 'Covers pictures and turns the sound off. Alt and S does the same anywhere.', device.sfw, v => device.set('sfw', v))}{@render pick('Pictures', [['blur', 'Blurred'], ['hide', 'Hidden']], device.sfwPics, v => device.set('sfwPics', v))}{@render flip('Cover titles and names too', '', device.sfwWords, v => device.set('sfwWords', v))}{@render flip('Show what the mouse is on', '', device.sfwPeek, v => device.set('sfwPeek', v))}{@render flip('Start in SFW mode', 'Each new tab opens covered.', device.sfwStart, v => device.set('sfwStart', v))}</div>
     {:else if here === 'review-tour' && app.me?.administrator}
       <h2>Review tour</h2>
@@ -48,6 +49,7 @@
     {:else if here === 'libraries' && app.me?.administrator}<Libraries />
     {:else if here === 'metadata' && app.me?.administrator}<Metadata />
     {:else if here === 'work' && app.me?.administrator}<Work />
+    {:else if here === 'plugins' && app.me?.administrator}<Plugins />
     {:else if here === 'log' && app.me?.administrator}<Log />
     {:else if here === 'config' && app.me?.administrator}<ConfigFile />
     {:else if here === 'access' && app.me?.administrator}<h2>Signing in</h2><div class="sets">{@render flip('Ask for a password', 'Without it, everyone who can reach this server uses it as you. Only possible with one person.', !!app.status?.sign_in, v => save(async () => { await api.put('/server/sign-in', { required: v }); await app.enter() }))}</div>

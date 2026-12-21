@@ -383,7 +383,7 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'work', 'log', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'work', 'plugins', 'log', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
@@ -750,4 +750,41 @@ test('saved filters keep editable choices across reloads', async ({ page }, info
   await page.request.delete('/api/v1/me/filters/' + (await created.json()).id, {
     headers: { origin: new URL(page.url()).origin },
   })
+})
+
+test('a plugin says what it may do before it is on, and the portraits it makes move as this device chooses', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  const asks = { adds: ['portrait-clip'], reads: ['performer.photo'], store: 10_000_000, sites: [], gpu: false }
+  let p = { id: 'portraits', name: 'Moving portraits', version: '1.0.0', state: 'off', asks, granted: null as typeof asks | null, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: { fps: 15 }, selection: { query: { sort: 'scenes' }, limit: null as number | null } }
+  await page.route('**/api/v1/plugins**', async route => {
+    const r = route.request()
+    if (r.method() === 'PUT') { const b = r.postDataJSON(); if (b.on != null) p = { ...p, state: b.on ? 'on' : 'off', granted: b.on ? asks : p.granted }; if (b.selection) p = { ...p, selection: b.selection } }
+    await route.fulfill({ json: r.method() === 'GET' ? [p] : p })
+  })
+  await page.goto('/#/settings/plugins')
+  const row = page.locator('[data-plugin="portraits"]')
+  await expect(row).toContainText("Reads performers' photos"); await expect(row).toContainText('Reaches no other sites'); await noSideScroll(page)
+  await row.getByRole('button', { name: 'Allow and turn on' }).click()
+  await expect(row.getByRole('button', { name: 'Turn off' })).toBeVisible()
+  await row.getByRole('spinbutton', { name: 'At most this many performers' }).fill('20'); await row.getByRole('spinbutton', { name: 'At most this many performers' }).press('Tab')
+  await expect.poll(() => p.selection.limit).toBe(20)
+
+  // A scene's own file plays the part of the first performer's clip.
+  const type = 'video/mp4; codecs="avc1.640033"'
+  const plan = await page.evaluate(async () => (await fetch('/api/v1/scenes/4/playback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hevc: false, ac3: false, height: 0, direct: true }) })).json())
+  expect(plan.how, JSON.stringify(plan)).toBe('direct')
+  await page.route('**/api/v1/performers/query', async route => {
+    const r = await route.fetch(), j = await r.json()
+    if (j.items[0]) j.items[0].clip = { src: plan.url, type }
+    await route.fulfill({ response: r, json: j })
+  })
+  await page.goto('/#/settings/look'); await page.getByRole('button', { name: 'Never' }).click()
+  await page.goto('/#/performers'); const first = page.locator('.person').first()
+  await expect(first.locator('.photo')).toBeVisible(); await first.hover()
+  await expect(first.locator('video')).toHaveCount(0)
+  await page.goto('/#/settings/look'); await page.getByRole('button', { name: 'Always' }).click()
+  await page.goto('/#/performers'); await expect(first.locator('.photo')).toBeVisible()
+  if (await page.evaluate(t => !!document.createElement('video').canPlayType(t), type)) await expect(first.locator('video.clip.on')).toBeVisible()
+  else await expect(first.locator('video')).toHaveCount(0)
+  await noSideScroll(page)
 })

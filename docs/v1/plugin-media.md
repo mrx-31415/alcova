@@ -91,11 +91,14 @@ For this kind of plugin the list grows:
 | Sites | `sites = ["models.example.org"]` | Which sites it may reach, and only those. None by default |
 | Graphics card | `gpu = true` | That it may use one when there is one |
 
-- **Installing** shows the list in plain words. Installing gives all of it, or the plugin isn't installed. A
-  permission that only makes a plugin better, such as the graphics card, can be marked optional and turned off.
-- **Upgrading** to a version that asks for something new waits for the administrator, and the installed version keeps
-  working meanwhile. A version that asks for less goes ahead by itself.
-- **Taking a permission back** turns off what needed it, as turning the plugin off does.
+- **Installing** shows the list in plain words. Turning a plugin on gives all of it, or it stays off. Until
+  [X3](https://github.com/mrx-31415/alcova/issues/39), installing is putting its folder in `data/plugins/<id>/`, where
+  it shows under Settings, Plugins, off. Optional permissions, such as a graphics card that only makes it faster, can
+  come later.
+- **Upgrading** to a version that asks for something new waits for the administrator. The new version's files have
+  replaced the old ones, so nothing can keep running meanwhile: the plugin is off, and what it made isn't shown,
+  until the administrator agrees. A version that asks for less goes ahead by itself.
+- **Taking permissions back** is turning the plugin off.
 - **Enforcement.** For WebAssembly plugins the server enforces every permission itself, as the badge trial shows. For
   worker plugins today it is the server's word against the program's: the input, the store folder and what is kept
   are the server's to give, but sites, other files and the graphics card need the operating system's confinement
@@ -112,8 +115,9 @@ a filter and a sort, the same as on the Performers page, with an optional limit 
 with the plugin's settings as the query itself, not as a link to a saved filter, so editing or removing a saved
 filter changes nothing here. `my.` fields, such as favourites, mean the administrator who chose it.
 
-A pass runs when the plugin is turned on, its settings, version or selection change, or a photo changes. It goes
-through the selection in its order and asks for every performer without a current clip. A performer who leaves the
+A pass runs when the plugin is turned on, its settings or selection change, or a photo is uploaded, and every five
+minutes for what changed otherwise, such as a new version or a photo from a database. It goes through the selection
+in its order and asks for every performer without a current clip. A performer who leaves the
 selection keeps their clip until a cleanup.
 
 ## Storage and staleness
@@ -121,7 +125,7 @@ selection keeps their clip until a cleanup.
 ```sql
 CREATE TABLE plugin_media(
   item_kind TEXT NOT NULL, item_id INTEGER NOT NULL, plugin TEXT NOT NULL, kind TEXT NOT NULL,
-  source TEXT NOT NULL,                    -- fingerprint of what it was made from
+  photo TEXT NOT NULL, base TEXT NOT NULL, -- the photo's hash, and the plugin's fingerprint, when it was made
   hash TEXT NOT NULL, type TEXT NOT NULL,  -- md5 of the kept file; its full media type, codec included
   bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
   made_at INTEGER NOT NULL,
@@ -131,8 +135,9 @@ CREATE TABLE plugin_media(
 Files live in `data/plugins/<id>/media/<hash[..2]>/<hash>.<mp4|webm>`, beside the plugin's store, so removing a plugin
 removes one folder. They sit with the data, not in `cache/`, because remaking them takes minutes, not milliseconds.
 
-**The fingerprint** is a hash of the photo's hash, the plugin's ID and version, its settings in canonical JSON and
-the contract version. A clip is current only when its `source` equals the fingerprint computed now:
+**The fingerprint**, `base` in the `plugins` table, is a hash of the plugin's ID and version, its settings in
+canonical JSON and the contract version. A clip is current only when its `photo` is the performer's photo now and its
+`base` the plugin's, so being stale is a comparison and never a guess:
 
 - A new photo, changed settings or a new plugin version gives another fingerprint. The card shows the photo at once,
   and the next pass asks again.
@@ -181,10 +186,11 @@ screens, "on hover or focus" means the performer page only.
 
 - **Fake plugins:** a fake worker returns a valid clip, a file that is too big, a wrong format (with sound, too long,
   wrong shape, a codec outside the list) and nothing at all. Only the valid clip is kept.
-- **Permissions:** a plugin without network permission can't download into its store. An upgrade that asks for a
-  new permission waits, and the old version keeps working. One that asks for less goes ahead.
+- **Permissions:** a grant covers what was asked and nothing more. Blocking sites waits for the confinement above.
+  An upgrade that asks for a new permission waits, off, and shows nothing until it is allowed. One that asks for less
+  goes ahead.
 - **Store:** a fake plugin caches "nothing" under the photo's hash. A second pass gets a quick answer from the store,
-  and a new photo is looked at again. One plugin can't reach another's store.
+  and a new photo is looked at again. A job is given its own plugin's store and nothing else of the library.
 - **Selection:** a filter, a sort and a limit pick and order the jobs. Favourites mean the administrator's.
 - **Access:** two accounts with different libraries. Each new request is walked as the other person, through `CALLS`.
 - **Staleness:** a new photo, changed settings and a new version each give null at once and lead to one new job.

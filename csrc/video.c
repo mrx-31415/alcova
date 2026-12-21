@@ -310,3 +310,84 @@ int clip_finish(Clip *c) {
     int r = clip_send(c, NULL);
     return r < 0 ? r : av_write_trailer(c->fmt);
 }
+
+// What is in a clip a plugin made. The rules about what is allowed are the caller's.
+typedef struct ClipAbout {
+    char container[16], codec[16];
+    int streams, profile, level, depth, is420, width, height, frames, written;
+    double duration, fps;
+    unsigned char avcc[3]; // profile, compatibility and level from H.264's avcC, for the codec string browsers want
+} ClipAbout;
+
+// Reads a clip, decodes every frame of its video, and, if it is MP4 or WebM, writes the video alone again to `out`,
+// without re-encoding and without metadata. Stops counting past `most_frames`. Returns 0, or a libav error.
+int clip_check(const char *in, const char *out, int most_frames, ClipAbout *a) {
+    AVFormatContext *fmt = NULL, *o = NULL;
+    AVCodecContext *dec = NULL;
+    AVPacket *pkt = NULL;
+    AVFrame *frame = NULL;
+    AVDictionary *opts = NULL;
+    const AVCodec *codec = NULL;
+    int r, vi;
+    av_log_set_level(AV_LOG_FATAL);
+    memset(a, 0, sizeof *a);
+    if ((r = avformat_open_input(&fmt, in, NULL, NULL)) < 0) return r;
+    if ((r = avformat_find_stream_info(fmt, NULL)) < 0) goto done;
+    a->streams = fmt->nb_streams;
+    const char *name = fmt->iformat->name;
+    const char *kind = strstr(name, "mp4") ? "mp4" : strstr(name, "webm") ? "webm" : "";
+    av_strlcpy(a->container, kind, sizeof a->container);
+    if ((vi = r = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0)) < 0) goto done;
+    AVStream *st = fmt->streams[vi];
+    AVCodecParameters *p = st->codecpar;
+    const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(p->format);
+    av_strlcpy(a->codec, avcodec_get_name(p->codec_id), sizeof a->codec);
+    a->profile = p->profile; a->level = p->level; a->width = p->width; a->height = p->height;
+    a->depth = d ? d->comp[0].depth : 0;
+    a->is420 = d && d->nb_components == 3 && d->log2_chroma_w == 1 && d->log2_chroma_h == 1 && !(d->flags & AV_PIX_FMT_FLAG_RGB);
+    a->duration = fmt->duration == AV_NOPTS_VALUE ? 0 : fmt->duration / (double)AV_TIME_BASE;
+    a->fps = st->avg_frame_rate.den ? av_q2d(st->avg_frame_rate) : 0;
+    if (p->codec_id == AV_CODEC_ID_H264 && p->extradata_size >= 4 && p->extradata[0] == 1) memcpy(a->avcc, p->extradata + 1, 3);
+    r = AVERROR(ENOMEM);
+    if (!(dec = avcodec_alloc_context3(codec)) || !(pkt = av_packet_alloc()) || !(frame = av_frame_alloc())) goto done;
+    if ((r = avcodec_parameters_to_context(dec, p)) < 0) goto done;
+    dec->thread_count = 1;
+    if ((r = avcodec_open2(dec, codec, NULL)) < 0) goto done;
+    AVStream *os = NULL;
+    if (*kind) {
+        if ((r = avformat_alloc_output_context2(&o, NULL, kind, out)) < 0) goto done;
+        r = AVERROR(ENOMEM);
+        if (!(os = avformat_new_stream(o, NULL))) goto done;
+        if ((r = avcodec_parameters_copy(os->codecpar, p)) < 0) goto done;
+        os->codecpar->codec_tag = p->codec_id == AV_CODEC_ID_HEVC && !strcmp(kind, "mp4") ? MKTAG('h', 'v', 'c', '1') : 0;
+        os->time_base = st->time_base;
+        if ((r = avio_open(&o->pb, out, AVIO_FLAG_WRITE)) < 0) goto done;
+        if (!strcmp(kind, "mp4")) av_dict_set(&opts, "movflags", "+faststart", 0);
+        if ((r = avformat_write_header(o, &opts)) < 0) goto done;
+    }
+    for (int end = 0; !end && a->frames <= most_frames;) {
+        if ((r = av_read_frame(fmt, pkt)) == AVERROR_EOF) { end = 1; r = avcodec_send_packet(dec, NULL); }
+        else if (r < 0) goto done;
+        else if (pkt->stream_index != vi) { av_packet_unref(pkt); continue; }
+        else r = avcodec_send_packet(dec, pkt);
+        if (r < 0) goto done;
+        while ((r = avcodec_receive_frame(dec, frame)) >= 0) { a->frames++; av_frame_unref(frame); }
+        if (r != AVERROR(EAGAIN) && r != AVERROR_EOF) goto done;
+        if (!end && o) {
+            av_packet_rescale_ts(pkt, st->time_base, os->time_base);
+            pkt->stream_index = 0;
+            pkt->pos = -1;
+            if ((r = av_interleaved_write_frame(o, pkt)) < 0) goto done;
+        } else if (!end) av_packet_unref(pkt);
+    }
+    r = 0;
+    if (o && a->frames <= most_frames) { if ((r = av_write_trailer(o)) < 0) goto done; a->written = 1; }
+done:
+    av_dict_free(&opts);
+    if (o) { avio_closep(&o->pb); avformat_free_context(o); }
+    av_frame_free(&frame);
+    av_packet_free(&pkt);
+    avcodec_free_context(&dec);
+    avformat_close_input(&fmt);
+    return r;
+}

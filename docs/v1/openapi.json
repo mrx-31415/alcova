@@ -2241,6 +2241,52 @@
         }
       }
     },
+    "/api/v1/performers/{id}/clip/{hash}": {
+      "get": {
+        "tags": [
+          "Performers"
+        ],
+        "summary": "A performer's moving portrait, made by a plugin",
+        "operationId": "clip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The clip. It never changes, so keep it",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/performers/{id}/look-up": {
       "post": {
         "tags": [
@@ -2385,6 +2431,161 @@
             "description": "The picture. It never changes, so keep it",
             "content": {
               "image/webp": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins": {
+      "get": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "The plugins in the `plugins` folder beside the database, and what each asks for",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Plugin"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}": {
+      "put": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Turn a plugin on or off, or change its settings or which performers it makes clips for",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Remove a plugin that is off: its folder, with its program, store and what it made",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/media": {
+      "delete": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Delete what a plugin made, to free its space. It makes them again while it is on",
+        "operationId": "free",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
             }
           },
           "default": {
@@ -4712,6 +4913,39 @@
           }
         }
       },
+      "Change": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turning it on grants everything its manifest asks for, also for a new version that asks for more"
+          },
+          "selection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settings": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Only keys its manifest has. Those left out stay as they are; `null` brings back its default"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "on": true
+        }
+      },
       "ChangeLibrary": {
         "type": "object",
         "properties": {
@@ -4851,6 +5085,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "Clip": {
+        "type": "object",
+        "description": "A clip to play where the photo is.",
+        "required": [
+          "src",
+          "type"
+        ],
+        "properties": {
+          "src": {
+            "type": "string",
+            "description": "Where to load it. It never changes, so keep it",
+            "example": "/api/v1/performers/12/clip/9e107d9d372bb6826bd81d3542a419d6"
+          },
+          "type": {
+            "type": "string",
+            "description": "Its type with the codec, for `canPlayType`",
+            "example": "video/mp4; codecs=\"avc1.64001e\""
+          }
+        }
       },
       "ConfigFile": {
         "type": "object",
@@ -7407,6 +7661,17 @@
               "null"
             ]
           },
+          "clip": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Clip",
+                "description": "A moving portrait to play where the photo is, made by a plugin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "country": {
             "type": [
               "string",
@@ -7745,6 +8010,50 @@
           }
         }
       },
+      "Permissions": {
+        "type": "object",
+        "description": "What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics\ncard need the operating system's confinement, which worker plugins don't have yet.",
+        "properties": {
+          "adds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it may add, such as `portrait-clip`",
+            "default": []
+          },
+          "gpu": {
+            "type": "boolean",
+            "description": "Whether it may use a graphics card",
+            "default": false
+          },
+          "reads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What a job's input may hold, such as `performer.photo`",
+            "default": []
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The sites it may reach",
+            "default": []
+          },
+          "store": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The most its own store may hold, in bytes, if it keeps one",
+            "minimum": 0
+          }
+        }
+      },
       "PersonCard": {
         "type": "object",
         "required": [
@@ -7769,6 +8078,17 @@
               "null"
             ],
             "description": "The other name the words fit, when it wasn't the name"
+          },
+          "clip": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Clip",
+                "description": "A moving portrait to play where the photo is, made by a plugin"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "died": {
             "type": "boolean"
@@ -8060,6 +8380,92 @@
           "url": {
             "type": "string",
             "description": "Where the video is. It works without signing in, for a day, also in other players. If `how` isn't `direct`, add `?start=` with the second to start from"
+          }
+        }
+      },
+      "Plugin": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "settings",
+          "selection",
+          "media",
+          "media_bytes",
+          "store_bytes"
+        ],
+        "properties": {
+          "asks": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Permissions",
+                "description": "What its manifest asks for"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "granted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Permissions",
+                "description": "What was granted when it was turned on"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What it made that is kept, and the space it takes",
+            "minimum": 0
+          },
+          "media_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is wrong with its manifest, if anything. Such a plugin can't be turned on"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/Selection"
+          },
+          "settings": {
+            "type": "object",
+            "description": "Its defaults, with what was changed on top"
+          },
+          "state": {
+            "type": "string",
+            "description": "Off until it is turned on. `waiting` is a new version that asks for more than was granted",
+            "example": "off"
+          },
+          "store_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -8894,6 +9300,59 @@
             "$ref": "#/components/schemas/Card"
           }
         }
+      },
+      "Selection": {
+        "type": "object",
+        "description": "Which performers get clips and in which order they are made, chosen like on the Performers page.",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "At most this many, from the start of that order",
+            "minimum": 0
+          },
+          "query": {
+            "$ref": "#/components/schemas/PeopleQuery",
+            "description": "Which performers, and in which order. `my.` fields, such as favourites, mean the administrator who chose it",
+            "default": {
+              "active": null,
+              "age": null,
+              "alive": null,
+              "breast_type": null,
+              "breasts": null,
+              "build": null,
+              "bust": null,
+              "butt": null,
+              "country": null,
+              "cup": null,
+              "desc": null,
+              "ethnicity": null,
+              "eyes": null,
+              "favorites": false,
+              "gender": null,
+              "hair": null,
+              "height_cm": null,
+              "hips": null,
+              "limit": null,
+              "linked": null,
+              "offset": 0,
+              "photo": null,
+              "piercings": null,
+              "q": "",
+              "rating": null,
+              "scenes": null,
+              "shape": null,
+              "sort": null,
+              "tags": null,
+              "tattoos": null,
+              "waist": null,
+              "weight_kg": null
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "Service": {
         "type": "object",

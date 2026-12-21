@@ -1,0 +1,52 @@
+<script lang="ts">
+  import { api, type Schemas } from './lib/api'
+  import { bytes, num } from './lib/format'
+  import { body, people, SORTS } from './lib/people.svelte'
+  /** Plugins the administrator put in the server's plugins folder: what each may do, what it made, and which performers it makes it for. */
+  type Plugin = Schemas['Plugin']
+  let all = $state<Plugin[] | null>(null), wrong = $state(''), note = $state(''), busy = $state(false), sure = $state('')
+  const read = async () => { all = await api.get<Plugin[]>('/plugins') }
+  async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; busy = true; try { await f(); note = done } catch (e) { wrong = (e as Error).message } finally { busy = false } }
+  save(read)
+  const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); all = all!.map(x => (x.id === id ? p : x)) }, done)
+  const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers' }
+  const READS: Record<string, string> = { 'performer.photo': "Performers' photos" }
+  function may(p: Schemas['Permissions']) {
+    return [...p.adds.map(a => `Adds ${(KINDS[a] ?? a).toLowerCase()}`), ...p.reads.map(r => `Reads ${(READS[r] ?? r).toLowerCase()}`), ...(p.store ? [`Keeps up to ${bytes(p.store)} of its own`] : []),
+      ...(p.sites.length ? [`Reaches ${p.sites.join(', ')}`] : ['Reaches no other sites']), ...(p.gpu ? ['Uses the graphics card'] : [])]
+  }
+  const more = (p: Plugin) => p.asks && p.granted ? may(p.asks).filter(x => !may(p.granted!).includes(x)) : []
+  const sortName = (s?: string | null) => SORTS.find(([k]) => k === s)?.[1] ?? 'Scenes'
+  function chosen(p: Plugin) {
+    const q = p.selection.query as Record<string, unknown>, set = Object.entries(q).filter(([k, v]) => !['sort', 'desc', 'q'].includes(k) && v != null && v !== false && !(Array.isArray(v) && !v.length))
+    return `${q.q ? `Named like “${q.q}”, ` : ''}${set.length ? `${set.length} ${set.length === 1 ? 'filter' : 'filters'}, ` : 'Everyone with a photo, '}by ${sortName(q.sort as string).toLowerCase()}${q.desc ? ', reversed' : ''}`
+  }
+  const settings = (p: Plugin) => Object.entries(p.settings as Record<string, unknown>)
+</script>
+<h2>Plugins</h2>
+{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
+{#if all}
+  <div class="sets">
+    {#if !all.length}<div class="set1 tall"><div><h3>No plugins yet</h3><p>Put a plugin's folder in the plugins folder of the server's data. It shows here, off until you turn it on.</p></div></div>{/if}
+    {#each all as p (p.id)}
+      <div class="set1 tall plugin1" data-plugin={p.id}>
+        <div><h3>{p.name ?? p.id}{#if p.version} <small>{p.version}</small>{/if}</h3>
+          {#if p.problem}<p class="wrong">{p.problem}</p>{:else if p.state === 'waiting'}<p>This version asks for more than you allowed. It is off until you agree.</p>{:else}<p>{p.state === 'on' ? 'On' : 'Off'}{p.media ? `. Made ${num(p.media)}, ${bytes(p.media_bytes)}` : ''}{p.store_bytes ? `. Keeps ${bytes(p.store_bytes)} of its own` : ''}</p>{/if}</div>
+        {#if p.asks}<div class="lines"><div><span><b>{p.state === 'on' ? 'May' : 'Turning it on allows it to'}</b>{#each may(p.asks) as m (m)}<small class:new1={more(p).includes(m)}>{m}</small>{/each}</span>
+          {#if p.state === 'on'}<button class="do" disabled={busy} onclick={() => put(p.id, { on: false })}>Turn off</button>{:else}<button class="do main" disabled={busy} onclick={() => put(p.id, { on: true }, 'On. It starts with the first performers by itself.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button>{/if}</div></div>
+          {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
+            <button class="do" disabled={busy} title="Filter and sort the performers list first" onclick={() => put(p.id, { selection: { query: { ...body(), photo: true }, limit: p.selection.limit } }, 'It uses the performers list as it is now')}>Use the list as it is now</button></div>
+            <div><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}
+          {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{k.replaceAll('_', ' ')}</b></span>
+            {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={k} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
+            {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={k} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}
+        {/if}
+        <div class="buttons">
+          {#if p.media}<button class="do" disabled={busy} onclick={() => save(async () => { await api.delete(`/plugins/${p.id}/media`); await read() }, 'Deleted. It makes them again while it is on.')}>Free {bytes(p.media_bytes)}</button>{/if}
+          {#if p.state !== 'on'}{#if sure === p.id}<button class="do" onclick={() => (sure = '')}>Keep</button><button class="do danger" onclick={() => save(async () => { await api.delete('/plugins/' + p.id); sure = ''; await read() }, 'Removed, with its folder')}>Remove its folder</button>{:else}<button class="do" onclick={() => (sure = p.id)}>Remove</button>{/if}{/if}
+        </div>
+      </div>
+    {/each}
+  </div>
+  <p class="mock">Performers: {people.q ? `named like “${people.q}”, ` : ''}by {sortName(people.sort).toLowerCase()}. Change the list in <a href="#/performers">Performers</a>, then come back.</p>
+{/if}

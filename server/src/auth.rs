@@ -60,7 +60,7 @@ pub fn password_fits(password: &str, stored: Option<&str>) -> bool {
     ok && stored.is_some()
 }
 
-fn person(c: &Connection, id: i64, scope: Scope, session: Option<Vec<u8>>) -> Result<Option<Who>> {
+pub(crate) fn person(c: &Connection, id: i64, scope: Scope, session: Option<Vec<u8>>) -> Result<Option<Who>> {
     let Some((admin, can_edit)) = c.prepare_cached("SELECT role='admin',can_edit FROM people WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else { return Ok(None) };
     // Administrators too: a library that isn't for them stays out of sight until they are added to it.
     let seen: Vec<i64> = c.prepare_cached("SELECT id FROM libraries l WHERE everyone OR EXISTS(SELECT 1 FROM library_people WHERE library_id=l.id AND person_id=?1)")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;

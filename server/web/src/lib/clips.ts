@@ -13,7 +13,7 @@ function next() {
     const done = () => { if (c.busy) { c.busy = false; loading--; next() } }
     v.addEventListener('playing', () => { v.classList.add('on'); done() }, { once: true })
     v.addEventListener('error', () => { v.remove(); done() }, { once: true })
-    v.src = c.url; c.box.querySelector('.len')?.before(v); v.play().catch(() => {})
+    v.src = c.url; const len = c.box.querySelector('.len'); if (len) len.before(v); else c.box.append(v); v.play().catch(() => {})
   }
 }
 export function start(box: HTMLElement, url: string, wait: number) {
