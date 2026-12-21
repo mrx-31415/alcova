@@ -221,7 +221,9 @@ and tests. X2–X6 consume that result. A production loader, durable grants, rev
 native confinement still need design review before any installation feature can ship.
 X10 lets a plugin add a picture or clip to a performer or scene, which Alcova stores, checks and serves under the
 photo's access rules. X11 tests it with moving performer portraits, and X12 lets heavy plugin work run on another
-computer with a graphics card.
+computer with a graphics card. [Workers](v1/workers.md) is the design X12 starts: one bridge for every plugin's
+jobs, here or on any computer and system, set up with one download and one pairing link. X13–X15 are its next
+stages.
 
 | Issue | Package | Deliverable | After | Codex | Effort | Claude | Effort |
 |---|---|---|---|---|---|---|---|
@@ -237,6 +239,9 @@ computer with a graphics card.
 | [X10](https://github.com/mrx-31415/alcova/issues/99) | Let a plugin add a picture or clip to a performer or scene | Decision and build | [X1](https://github.com/mrx-31415/alcova/issues/37), [X5](https://github.com/mrx-31415/alcova/issues/41) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [X11](https://github.com/mrx-31415/alcova/issues/100) | Test moving performer portraits as a plugin | Experiment | [X10](https://github.com/mrx-31415/alcova/issues/99) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [X12](https://github.com/mrx-31415/alcova/issues/101) | Let a worker on another computer take a plugin's heavy jobs | Experiment | [X5](https://github.com/mrx-31415/alcova/issues/41) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [X13](https://github.com/mrx-31415/alcova/issues/121) | Run workers with one download and a pairing link | Build | [X12](https://github.com/mrx-31415/alcova/issues/101) | — | — | Opus 5.5 | medium |
+| [X14](https://github.com/mrx-31415/alcova/issues/122) | Deliver plugins and their runtimes to workers | Build | [X13](https://github.com/mrx-31415/alcova/issues/121) | — | — | Opus 5.5 | medium |
+| [X15](https://github.com/mrx-31415/alcova/issues/123) | Confine workers, wake them, and prove Windows and a second kind | Experiment and build | [X14](https://github.com/mrx-31415/alcova/issues/122) | — | — | Opus 5.5 | high |
 
 ## Decisions reserved for the maintainer
 

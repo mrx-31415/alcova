@@ -1,0 +1,154 @@
+# Workers: plugin work on any computer
+
+A plugin's heavy work, such as making moving portraits with a generative model or finding events in videos, should
+run where it runs best: on the server, or on another computer with a graphics card that is only sometimes on. This
+is the design for one bridge that carries that work, which every plugin uses without doing anything of its own.
+
+It builds on what was tried: the worker protocol of [X5](../findings.md#15-plugin-work-in-a-supervised-process),
+the media a plugin adds of [X10](plugin-media.md), the portraits of
+[X11](../findings.md#16-moving-portraits-as-a-plugin), and the leases of
+[X12](https://github.com/mrx-31415/alcova/issues/101).
+
+## Goals
+
+1. **One path.** A plugin's job runs the same way here and elsewhere. Running here is a worker on the same computer.
+   So every plugin can run elsewhere, and the two can't drift apart.
+2. **Nothing is trusted that comes back.** The server checks every result as it checks a result from here, and a
+   worker sees only what the job it holds needs.
+3. **Any system.** A Linux server with a Windows worker, or the other way round. Nothing in the bridge depends on
+   both being the same.
+4. **Almost nothing to set up.** From a bare computer to its first job: **one download, and one paste.** Everything
+   else is Alcova's job. This is tested, not hoped for (see [The bootstrapping test](#the-bootstrapping-test)).
+
+## For the person setting it up
+
+1. In Alcova: Settings, Plugins, a plugin, **Add worker machine**. Alcova shows a download for each system and a line
+   with a pairing link that works once and for ten minutes:
+   `alcova worker https://alcova.example:8600/pair/K7Q-4MX`.
+2. On the other computer: download, and run that line. On Windows, opening the program and pasting the link does
+   the same.
+3. Alcova asks: "Graphics card box (Windows, x86-64, NVIDIA) wants to take jobs". Allow.
+
+Then, by itself: the worker keeps its key, offers to start with the computer, fetches the plugin and what it runs
+on, downloads its models, and takes jobs. The plugin's page shows each computer as **Setting up** (with what it is
+doing, such as "downloading models, 60%"), **Ready**, **Working**, **Asleep** or **Needs attention**, with the
+reason in plain words. Nothing has to be read in a terminal.
+
+What can't be automatic is said plainly, never failed on silently:
+- **A graphics driver.** Without one the worker says "The graphics card needs its driver" and works on the
+  processor meanwhile.
+- **Firewalls.** The worker only connects to Alcova, never the other way round, so usually nothing needs opening.
+
+## The layers
+
+### 1. Jobs: kinds own their inputs and results
+
+Alcova defines what a job of each kind needs and how its result is checked. A plugin serves kinds its manifest
+names, within its permissions. The first kind is the portrait clip of X10; the next is AutoSeek's moments.
+
+| Part of a kind | Portrait clip | Moments (planned) |
+|---|---|---|
+| Fields of the job | `kind`, the photo's hash | `kind`, the scene's length |
+| Files of the job | `photo` | `video` |
+| Its result | `media: {file}` or `null` | `moments: [...]` |
+| The check | The media helper's clip rules ([plugin-media](plugin-media.md#format-and-limits)) | Times within the video, labels, at most 1,000 |
+
+The kind, not the bridge, knows any of this. A new kind needs only its two parts.
+
+### 2. The channel: protocol 1, carried
+
+The worker protocol stays as it is: `start`, `progress` (with `note` and `picture`), `cancel`, `result`, `error`.
+Here it runs over a plugin's stdin and stdout. Between computers the same messages run over one WebSocket per
+worker, which the worker opens to Alcova: progress, pictures and cancels arrive as they happen, and a worker
+behind a router needs no open port.
+
+A job is held with a **lease**. Every message renews it. A worker that sleeps, is shut down or loses the network
+loses the job when the lease runs out: it waits again, and fails after three tries. Whatever the old worker sends
+about it later is dropped. X12 tried this with plain requests and it held: a dead worker's job ran here 130 s
+later, and late and second results were refused.
+
+### 3. Data: named files, by hash
+
+A job lists its files by name. The worker fetches each one by its hash, in parts and resumable, and keeps it in a
+cache, so a model or a photo is sent once. A large file such as a scene's video is read in ranges, so work starts
+before all of it arrived. The plugin gets local paths, made by the worker in its own system's form: the server never
+sends a path.
+
+What a job may have is what its grant says: `reads = ["scene.video"]` is that scene's file, and nothing else of
+the library. Results come back the same way: files by name, then the plugin's result line, which the kind checks.
+
+### 4. Code: plugins and their runtimes, delivered
+
+The worker gets each plugin from Alcova, the same version as the server's, checked against its hash. A worker never
+runs anything that wasn't installed and allowed on the server, and never something sent with a job.
+
+A plugin says what it runs on, and the worker sets that up in its own cache, outside the system:
+
+```toml
+platforms = ["linux-x86_64", "linux-aarch64", "macos-arm64", "windows-x86_64"]
+runtime = "python-3.11"            # set up with uv; "none" for a plugin that is one program
+requirements = "requirements.txt"
+models = "models.txt"              # file, hash, address and licence, downloaded from the sites the manifest lists
+gpu = true                         # used when there is one; the worker says when there isn't
+
+[command]                          # only when it differs per system
+windows = "portraits.cmd"
+```
+
+A worker tells Alcova its system, processor and graphics card when it connects. It gets only the jobs of plugins
+that support it. A Python plugin with ONNX models is the same everywhere; a plugin with a program of its own carries
+one per system (`bin/windows-x86_64/…`), each under its own hash.
+
+When Alcova is updated, its workers update themselves to the same version, and their plugins with them.
+
+## Trust
+
+| | Trusts | Because |
+|---|---|---|
+| The server | Nothing a worker returns | Every result goes through its kind's check, as a result from here does |
+| A worker | The server's plugins | They are pinned by hash and were allowed by an administrator. A worker's key is shown once, kept by the worker, and good for its plugins' jobs only |
+| A plugin on a worker | Nothing | It gets the job's files and its own folders, an empty environment (on Windows the few variables it needs), and is stopped with everything it started |
+
+Confining a plugin on its computer (files, network, memory) is as findings section 15 lists, per system, and matters
+more on a worker: there the plugin runs next to someone's own files. Memory gets a cap, which section 16 showed a
+need for: the soft smile held 4.8 GB.
+
+## Any system
+
+Nothing in the bridge depends on the server and the worker being the same: the channel is JSON over a WebSocket,
+files are bytes by hash, and paths are made on the worker.
+
+- **The worker is part of Alcova:** `alcova worker`, built for every system Alcova is, so nothing else needs
+  installing. On Windows it stops a plugin with a job object; on Linux and Mac with its process group.
+- **What differs per system** is said in the manifest (above), never guessed.
+- **What stays the plugin's** is running on that system: experiment 14's portraits need a Windows launcher and a
+  bundled encoder, and PyTorch for the smile has builds with CUDA for Windows.
+
+## The bootstrapping test
+
+The promise is a test, in CI, on every system there is a runner for:
+
+1. Start Alcova with the test plugin (a program of its own, and a small Python one), made-up library.
+2. On a clean machine or container with nothing but the downloaded `alcova`: run the pairing line Alcova shows.
+3. Allow the worker in Alcova. Without anything else, the worker sets the plugins up and finishes a job of each,
+   and the plugin's page goes from Setting up to Ready to Working and back.
+
+It fails if a step needs anything else: a package, a path, an environment variable or a file edited by hand.
+
+## Stages
+
+Each is its own pull request, and everything works after each.
+
+| Stage | Issue | What |
+|---|---|---|
+| 1 | [X12](https://github.com/mrx-31415/alcova/issues/101) (#119) | Kinds own their inputs and results; named files fetched by hash, in ranges; a worker that knows no kinds. The portrait clip is the first kind |
+| 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status on the plugin's page; running here through the same path |
+| 3 | [X14](https://github.com/mrx-31415/alcova/issues/122) | Plugins and their runtimes delivered to workers, pinned by hash; models downloaded and cached; updates with Alcova; the bootstrapping test |
+| 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (Wake-on-LAN); a Windows worker for real; AutoSeek's moments as the second kind |
+
+## Not in scope
+
+- Running anything that isn't an installed, allowed plugin.
+- Graphics drivers and CUDA: the worker finds them or says they're missing.
+- Finding workers on the network, or spreading one job over several: a worker is added by hand and takes one job at
+  a time.
