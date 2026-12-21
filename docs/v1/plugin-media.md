@@ -1,0 +1,205 @@
+# Pictures and clips made by plugins
+
+**Proposed, for review** ([X10](https://github.com/mrx-31415/alcova/issues/99)). Nothing here is built yet. It builds on
+the badge contract ([findings 14](../findings.md#14-a-badge-plugin-with-least-privilege)) and on the worker protocol
+([X5](https://github.com/mrx-31415/alcova/issues/41)). Read the [plugin decisions](../decisions.md#plugins) first.
+
+A plugin makes something to look at for an item. Alcova checks it, keeps it, serves it under the item's own access
+rules and shows it where the photo is. The plugin decides how it is made, and what it remembers to decide that.
+Alcova never runs what a plugin returns: it only stores and plays it.
+
+## What a plugin may add
+
+| Kind | Item | Shown | Who makes it |
+|---|---|---|---|
+| `portrait-clip` | Performer | Where the photo is: cards and the performer page | A worker plugin ([X11](https://github.com/mrx-31415/alcova/issues/100) is the first) |
+
+That is the only kind for now. Scene covers stay in the cover slot. A later kind gets its own row with its own
+limits, and a plugin can only add kinds its manifest names.
+
+## Format and limits
+
+A clip is one file. H.264 in MP4 is the one to make: it plays on every phone, browser and TV, mostly in hardware.
+The other codecs are accepted for plugins that want smaller files, but a device that can't play one shows the photo.
+
+| | `portrait-clip` |
+|---|---|
+| Container | MP4 (WebM for VP9 and AV1) |
+| Video | H.264 (recommended), HEVC, VP9 or AV1. 8 or 10 bits, 4:2:0 |
+| Other streams | None: no sound, subtitles or data |
+| Size in pixels | Longest side 256–512, both sides even, the photo's shape within 2% |
+| Length | 2–6 seconds |
+| Frames per second | 10–30 |
+| File | At most 400 KB |
+| Loop | The plugin makes the end meet the start. Alcova doesn't check the seam |
+
+Its shape matches the photo's, so the switch from photo to clip doesn't jump. **These limits are a starting point:**
+X11 measures real portraits, and the numbers are set from that before this is built.
+
+**Checking.** Checks run in the media helper process, like everything that opens a file with ffmpeg, so a bad file
+ends only the helper. The file size comes first, before the file is opened. Then the streams, codec, size, length and
+frame rate are read and every frame is decoded once. A 4-second 512-pixel H.264 clip of 100 frames took 0.08–0.09 s
+on one core, including the start of ffmpeg. Then the file is copied into a new file without re-encoding, which drops
+metadata and, for MP4, puts the index first for quick starts. What is kept is that copy.
+
+The codec string a browser needs (such as `avc1.64001e`) is read from the file, never taken from the plugin. A file
+that fails a check is deleted, and the log says why and which plugin made it.
+
+## How a plugin hands it over
+
+It hands the clip over through a worker job, with protocol 1 from X5 plus a few input and result fields:
+
+```json
+{"type":"start","job":"job-7","input":{"kind":"portrait-clip","photo":"/abs/photo.jpg","photo_hash":"9e10…","out":"/abs/out/job-7/"},"settings":{"strength":0.6}}
+{"type":"result","job":"job-7","media":{"file":"clip.mp4"}}
+```
+
+- `photo` is the performer's photo, readable and nothing else. `photo_hash` is its hash, for the plugin's own cache.
+  The photo is the only part of the library the job gets: no name, no scenes and no other performers.
+- `out` is an empty folder for this job. `file` is a name in it, never a path. Anything else in the folder is deleted
+  after the job.
+- `"media": null` means "nothing for this one", such as no face found. The plain photo stays.
+
+The time and output limits of X5 apply. A late result after a cancel is ignored, as are proposals.
+
+## A plugin's own store
+
+Each plugin has a folder of its own that it keeps between jobs: `data/plugins/<id>/store/`. Only that plugin reads and
+writes it, and it is passed to the worker at start. It holds the plugin's cache and anything else it works out, such
+as models it has downloaded once it was allowed to, or "no face in the photo with hash 9e10…". The plugin's settings
+stay with Alcova, which shows them as forms and passes them with each job, so they are backed up and shown like
+other settings.
+
+**Whether something is worth trying again is the plugin's to decide, from its store.** Alcova doesn't remember that
+a plugin made nothing. It asks again whenever a pass runs, and a plugin that cached its answer under the photo's
+hash answers in microseconds. A new photo has a new hash, so the plugin looks at it again by itself.
+
+A store's size is shown under Settings, Plugins with the plugin's media. Removing the plugin removes its store.
+Backups include it unless the plugin marks it as cache, which can be thrown away.
+
+## Permissions
+
+A plugin asks for what it needs in its manifest, and the administrator sees the list when installing it. The badge
+manifest's `reads` ([findings 14](../findings.md#14-a-badge-plugin-with-least-privilege)) is the first part of this.
+For this kind of plugin the list grows:
+
+| Permission | Example in the manifest | Says |
+|---|---|---|
+| Read | `reads = ["performer.photo"]` | What the job's input may hold |
+| Add | `adds = ["portrait-clip"]` | Which kinds it may add |
+| Store | `store = "50 GB"` | That it keeps a store, and its most |
+| Sites | `sites = ["models.example.org"]` | Which sites it may reach, and only those. None by default |
+| Graphics card | `gpu = true` | That it may use one when there is one |
+
+- **Installing** shows the list in plain words. Installing gives all of it, or the plugin isn't installed. A
+  permission that only makes a plugin better, such as the graphics card, can be marked optional and turned off.
+- **Upgrading** to a version that asks for something new waits for the administrator, and the installed version keeps
+  working meanwhile. A version that asks for less goes ahead by itself.
+- **Taking a permission back** turns off what needed it, as turning the plugin off does.
+- **Enforcement.** For WebAssembly plugins the server enforces every permission itself, as the badge trial shows. For
+  worker plugins today it is the server's word against the program's: the input, the store folder and what is kept
+  are the server's to give, but sites, other files and the graphics card need the operating system's confinement
+  ([findings 15](../findings.md#15-plugin-work-in-a-supervised-process)). Until that is in place, installing a worker
+  plugin says so, and sites are a promise, not a wall.
+
+This covers the plugins of this document. Installing and updating in general, and where plugins come from, are
+[X3](https://github.com/mrx-31415/alcova/issues/39)'s.
+
+## Which performers
+
+The administrator chooses, per plugin, which performers get clips and in which order they are made. The selection is
+a filter and a sort, the same as on the Performers page, with an optional limit such as "the first 500". It is kept
+with the plugin's settings as the query itself, not as a link to a saved filter, so editing or removing a saved
+filter changes nothing here. `my.` fields, such as favourites, mean the administrator who chose it.
+
+A pass runs when the plugin is turned on, its settings, version or selection change, or a photo changes. It goes
+through the selection in its order and asks for every performer without a current clip. A performer who leaves the
+selection keeps their clip until a cleanup.
+
+## Storage and staleness
+
+```sql
+CREATE TABLE plugin_media(
+  item_kind TEXT NOT NULL, item_id INTEGER NOT NULL, plugin TEXT NOT NULL, kind TEXT NOT NULL,
+  source TEXT NOT NULL,                    -- fingerprint of what it was made from
+  hash TEXT NOT NULL, type TEXT NOT NULL,  -- md5 of the kept file; its full media type, codec included
+  bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, duration_ms INTEGER NOT NULL,
+  made_at INTEGER NOT NULL,
+  PRIMARY KEY(item_kind, item_id, plugin, kind));
+```
+
+Files live in `data/plugins/<id>/media/<hash[..2]>/<hash>.<mp4|webm>`, beside the plugin's store, so removing a plugin
+removes one folder. They sit with the data, not in `cache/`, because remaking them takes minutes, not milliseconds.
+
+**The fingerprint** is a hash of the photo's hash, the plugin's ID and version, its settings in canonical JSON and
+the contract version. A clip is current only when its `source` equals the fingerprint computed now:
+
+- A new photo, changed settings or a new plugin version gives another fingerprint. The card shows the photo at once,
+  and the next pass asks again.
+- A stale clip is never served, not even while the new one is being made: the photo is the fallback.
+- Jobs share the plugin's job lane, at low priority, one at a time per worker. With X12 a remote worker can take them.
+
+## Serving
+
+`PersonCard` and the performer page get `clip`, either null or:
+
+```json
+"clip": {"src": "/performers/12/clip/9e10…", "type": "video/mp4; codecs=\"avc1.64001e\""}
+```
+
+It is null when there is no clip, it is stale, the plugin is off, or the person can't see the performer.
+
+`GET /performers/{id}/clip/{hash}` sends it. The visibility check is the photo's: the performer must be one
+the person can see. Otherwise the answer is 404, as for anything they can't see. A hash that isn't the current
+clip's is a 404 too, so an old link never brings back a stale clip. The answer never changes for a
+given hash, so it is cached for good, as pictures are.
+
+The request goes in `CALLS` in `server/src/tests.rs`, so the stranger and other-library checks cover it.
+
+## Turning off and removing
+
+- **Off.** `clip` is null from the next request, because the query only joins plugins that are on. Files, rows and
+  the store stay, so turning the plugin back on shows them again without remaking anything.
+- **Removed.** A cleanup job deletes the plugin's rows and its folder, store included. Settings, Plugins shows the
+  space each plugin's media and store take, with a button to free the media.
+
+## In the web app
+
+The device setting **Moving portraits** has three choices: always, on hover or focus, never. Its starting value
+comes from the system, as with moment clips: never for people who ask for less motion or less data. On touch
+screens, "on hover or focus" means the performer page only.
+
+- **A codec it can't play.** The client asks the browser first (`canPlayType` with `type`). If the answer is no, the
+  photo stays and nothing is loaded.
+- **Playing.** The clip plays muted, looped and inline (`muted loop playsinline`), loads only in view, and at most
+  four clips load at a time, shared with moment clips.
+- **The photo stays until the clip plays.** It shows until the first frame is drawn, and again if loading or playing
+  fails. Nothing blinks.
+- **Remote (TV).** Focus counts as hover.
+
+## Tests
+
+- **Fake plugins:** a fake worker returns a valid clip, a file that is too big, a wrong format (with sound, too long,
+  wrong shape, a codec outside the list) and nothing at all. Only the valid clip is kept.
+- **Permissions:** a plugin without network permission can't download into its store. An upgrade that asks for a
+  new permission waits, and the old version keeps working. One that asks for less goes ahead.
+- **Store:** a fake plugin caches "nothing" under the photo's hash. A second pass gets a quick answer from the store,
+  and a new photo is looked at again. One plugin can't reach another's store.
+- **Selection:** a filter, a sort and a limit pick and order the jobs. Favourites mean the administrator's.
+- **Access:** two accounts with different libraries. Each new request is walked as the other person, through `CALLS`.
+- **Staleness:** a new photo, changed settings and a new version each give null at once and lead to one new job.
+  The stale file is never sent.
+- **Off and removed:** off hides the clip at once and on brings it back. Removing frees the folder.
+- **Web:** fallback when the clip is missing, still loading, broken or in a codec the browser can't play, and with
+  reduced motion. The phone, TV and desktop clients in `e2e/app.spec.ts` run with a made-up clip.
+
+## Decided in review
+
+1. **Codecs:** one file per clip. H.264 is recommended, and the other three are accepted.
+2. **Limits:** a starting point, to be set from X11's measurements.
+3. **Setting:** a new device setting with three choices.
+4. **Which performers:** a filter and a sort, chosen per plugin.
+5. **Trying again:** the plugin decides, from a store of its own keyed as it likes, such as by the photo's hash.
+   A new photo means a new look.
+6. **Downloads and other powers:** only with a permission given at installation, and asked again when an upgrade
+   wants more.
