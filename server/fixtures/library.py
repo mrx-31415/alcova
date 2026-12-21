@@ -1,6 +1,6 @@
 """Makes a whole made-up library and moves it into Alcova: python3 library.py ALCOVA_PROGRAM FOLDER
 Every picture and video in it is drawn by ffmpeg; every name is invented."""
-import hashlib,os,random,shutil,sqlite3,subprocess,sys
+import datetime,hashlib,os,random,shutil,sqlite3,subprocess,sys
 program,out=os.path.abspath(sys.argv[1]),os.path.abspath(sys.argv[2]); here=os.path.dirname(os.path.abspath(__file__)); r=random.Random(4)
 if os.path.exists(out):
     assert os.path.exists(out+'/made-up'),f'{out} exists and is not a made-up library'
@@ -22,6 +22,7 @@ covers=[picture(i,1600,900) for i in range(12)]; photos=[picture(100+i,600,800) 
 c=sqlite3.connect(out+'/stash.sqlite'); c.executescript(open(here+'/stash.sql').read()); c.execute('insert into schema_migrations values(86)')
 def add(t,**v): c.execute(f'insert into {t}({",".join(chr(34)+k+chr(34) for k in v)}) values({",".join("?"*len(v))})',list(v.values()))
 T='2024-01-01T00:00:00Z'
+STAMP=int(datetime.datetime.fromisoformat(T.replace('Z','+00:00')).timestamp())
 for h in covers+photos: add('blobs',checksum=h)
 add('folders',id=1,path='/stash'); add('folders',id=2,path='/stash/new',parent_folder_id=1)
 TAGS=['Place','Beach','Forest','City','Mood','Calm','Lively','Rainy','Boat','Bicycle','Picnic','Sunset','Morning','Lighthouse','Red door']
@@ -35,7 +36,8 @@ add('performer_aliases',performer_id=1,alias='Adele Birch')
 A=['Quiet','Golden','Windy','Late','Hidden','First','Long','Bright','Slow','Silver']; B=['Morning','Harbour','Garden','Letter','Window','Summer','Road','Kitchen','Island','Train']
 for i in range(1,151):
     f,v,a,box=KINDS[i-1 if i<=3 else 0]; name=f'{i:03} '+A[i%10].lower()+os.path.splitext(f)[1]; h=f'{i:016x}'
-    os.link(f'{out}/{f}',f'{out}/videos/new/{name}'); add('files',id=i,basename=name,parent_folder_id=2,size=os.path.getsize(f'{out}/{f}'),mod_time=T,created_at=T,updated_at=T)
+    # The time it was changed is the one the library says: a full scan then finds it unchanged, and keeps the made-up lengths.
+    os.link(f'{out}/{f}',f'{out}/videos/new/{name}'); os.utime(f'{out}/videos/new/{name}',(STAMP,STAMP)); add('files',id=i,basename=name,parent_folder_id=2,size=os.path.getsize(f'{out}/{f}'),mod_time=T,created_at=T,updated_at=T)
     add('video_files',file_id=i,duration=24.0 if i<=3 else 24.0+i*20,video_codec=v,format=box,audio_codec=a,width=640,height=2160 if i%25==0 else 1080 if i%2 else 720,frame_rate=24.0,bit_rate=900000); add('files_fingerprints',file_id=i,type='oshash',fingerprint=h)
     if i%2: os.link(out+'/preview.mp4',f'{out}/generated/screenshots/{h}.mp4')
     if i%3: os.link(out+'/sprite.jpg',f'{out}/generated/vtt/{h}_sprite.jpg')
