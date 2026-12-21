@@ -22,6 +22,7 @@ v0.32.1 unless noted.
 | 8 | Can plugins change the interface without slowing it? | Yes, even when they misbehave |
 | 13 | Can plugins run inside the server, without a process each? | Yes, as WebAssembly: 2 µs a call, each failure stays in the plugin |
 | 14 | Can a badge plugin see only what it was granted, and fail safely? | Yes: 29 µs a badge, refused cases never reach it |
+| 15 | Can heavy plugin work run in a watched process without trusting it? | Yes: 1 ms to start, 50 µs a job; the operating system must still confine it |
 
 ## 1. Core: scanning, queue, browsing
 
@@ -306,4 +307,66 @@ async hosts, or what a real server's grant screen looks like.
 a projection built from manifest reads that the person granted, everything refused before an instance exists,
 and a fresh store per call. It costs about as much as the trial's calls. Do not load plugins in the server
 until grants, installation and native confinement are decided.
+
+## 15. Plugin work in a supervised process
+[The trial](../experiments/13-supervised-worker/README.md), for [X5](https://github.com/mrx-31415/alcova/issues/41):
+the other kind of plugin from section 13, a program the server starts and watches, as AutoSeek would be. A fake
+detector stands in for the model. It speaks the protocol, "finds" two events in a made-up 8-second clip, and its
+settings make it misbehave. Same machine as section 12.
+
+```sh
+cd experiments/13-supervised-worker
+cargo test --release
+cargo build --release && ./target/release/trial
+```
+
+| | |
+|---|---|
+| Starting a worker, one job, stopping it | 0.9–1.1 ms |
+| One job on a running worker: start, four progress lines, a result | 46–53 µs |
+| A crash noticed, and the next job on a new worker | 0.3 ms, then 0.9–1.4 ms |
+| A cancel the worker answers | 15 ms (the fake looks every 5 ms) |
+| A cancel it doesn't answer, killed after the grace | 206 ms with a 200 ms grace |
+| A hung worker, found and replaced | 506 ms with 300 ms of silence allowed and 200 ms of grace |
+
+The 18 tests pass on every run, and the trial fails with an error status if an outcome changes:
+
+| The worker… | What happened |
+|---|---|
+| Runs a job | Four progress steps, two proposals, the same process for the next job |
+| Is cancelled | Answers within the grace and is kept |
+| Sends its result after the cancel | The result is ignored and logged; the job stays cancelled |
+| Ignores the cancel | Killed after the grace; the next job starts a new worker |
+| Hangs, or a job runs past its deadline | Timed out. A worker that then answers the cancel is kept, one that doesn't is killed |
+| Crashes | The job fails, and the next job starts a new worker. After 4 starts in a minute it is left off |
+| Writes garbage, a 1 MB line, 100,000 progress lines, progress going back, or a result for a job it wasn't given | Killed at the first such line; the job fails and the next works |
+| Sends its result twice, then an error | The first result counts; the rest arrive during the next job and are ignored and logged |
+| Proposes times before 0, after the end, or ending before they start, empty labels, control characters or the same moment twice | Each refused with the reason; the valid ones stand |
+| Proposes 2,000 moments | The job fails (at most 1,000); the worker is kept |
+| Writes 12 MB to stderr | 50 lines of at most 300 characters are kept |
+| Starts a program of its own, then hangs | Killed with its process group: the child goes too. Without the group kill the child keeps running |
+| Speaks protocol 2, or never says ready | Not used |
+| Reads its environment | Finds none |
+
+Proposals only wait for review. A repeated job lists each moment once, and confirming one hands it back for the
+server's edit path, with its undo. The trial writes no moments.
+
+**What the operating system still has to do.** The supervisor controls what the worker says, not what it does:
+- **Files.** The worker can read and write anything its user can: the library, Alcova's database, the keys.
+  It should see only its own folder, its model files and the job's input, read-only. Linux has Landlock or a mount
+  namespace (bubblewrap), macOS has the sandbox and Windows has an AppContainer.
+- **Network.** It can reach any site. A worker that needs none should run without network (a network namespace on
+  Linux). One that downloads its models needs a separate, explicit step.
+- **Graphics card.** It needs the device files (`/dev/nvidia*`, `/dev/dri`) and the driver's libraries, so a sandbox
+  must let those through. A card's memory can't be capped from outside; only one job at a time per card can be.
+- **Memory and processor.** Nothing caps them here. Address-space limits break GPU drivers, so a cgroup on Linux and
+  a job object on Windows are the tools. Both also stop everything the worker started. The process group used here
+  exists only on Linux and macOS, and Windows needs a job object to stop a worker's own programs.
+- **Environment.** Emptying it works on Linux. On Windows some programs need `SystemRoot` and a few other variables.
+
+**Recommendation.** Keep protocol 1 for every worker plugin. Run each worker's jobs through the server's job lanes,
+one job at a time per worker, so progress, cancel and the log come for free. Treat what a worker returns like
+what a WebAssembly plugin returns: checked by the server, proposed and never applied on its own. Don't ship a
+worker plugin until each system's confinement above is chosen and tested the same way, with a fake worker
+that tries to read the library, reach a site and use too much memory.
 
