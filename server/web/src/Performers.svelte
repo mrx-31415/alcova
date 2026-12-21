@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { since } from './lib/pages'
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
@@ -9,7 +10,7 @@
   import { close, closed } from './lib/seen'
   import Photo from './Photo.svelte'
   /** Everyone in the library, as cards with their photo. The choices are in the filter panel beside it. */
-  let { total = $bindable(null) }: { total?: number | null } = $props()
+  let { total = $bindable(null), visible = true }: { total?: number | null; visible?: boolean } = $props()
   let items = $state<Schemas['PersonCard'][] | null>(null), wrong = $state(''), end = $state<HTMLElement>()
   let descending = $derived(people.desc ?? !['name', 'age'].includes(people.sort))
   let turn = 0, loadingTurn = 0, shownTurn = $state(0)
@@ -34,7 +35,12 @@
   // Choosing several, and finding their details together, as for scenes.
   let choosing = $state(false), chosen = $state<number[]>([]), whole = $state(false), finding = $state(false)
   let shut = $state(false), run = $state<Schemas['PeopleFindState'] | null>(null), said = $state('')
+  $effect(() => { if (!visible) choosing = false })
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
+  // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
+  const changed = since(() => app.revision)
+  $effect(() => { if (!visible) return; untrack(() => { if (changed()) { read() } }) })
+
   function stop() { choosing = false; chosen = []; whole = false }
   function pick(e: MouseEvent) {
     if (!choosing) return

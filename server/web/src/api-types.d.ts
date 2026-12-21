@@ -4676,7 +4676,10 @@ export interface operations {
     };
     picture: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description At most this wide: 480, 960 or 1440. Left out, the picture is sent as it was made */
+                w?: number;
+            };
             header?: never;
             path: {
                 id: number;
@@ -4685,7 +4688,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The picture */
+            /** @description The picture, as JPEG, or WebP when a width is given */
             200: {
                 headers: {
                     [name: string]: unknown;

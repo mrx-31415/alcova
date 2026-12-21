@@ -975,6 +975,18 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     std::fs::create_dir_all(made.parent().unwrap()).unwrap();
     std::fs::write(made, "a picture").unwrap();
     assert_eq!(one.ask("GET", "/moments/900/picture", None).await.status, StatusCode::OK);
+    // Asked at a width, a picture that can't be read is sent as it is, and one that can is made small, then again when it is made anew.
+    assert_eq!(one.ask("GET", "/moments/900/picture?w=480", None).await.body, b"a picture");
+    assert_eq!(one.ask("GET", "/moments/900/picture?w=500", None).await.status, StatusCode::BAD_REQUEST);
+    image::DynamicImage::new_rgb8(1920, 1080).save_with_format(made, image::ImageFormat::Jpeg).unwrap();
+    let small = one.ask("GET", "/moments/900/picture?w=480", None).await.body;
+    assert_eq!((&small[..4], &small[8..12]), (&b"RIFF"[..], &b"WEBP"[..]));
+    assert_eq!(image::load_from_memory(&small).unwrap().width(), 480);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    image::DynamicImage::new_rgb8(800, 450).save_with_format(made, image::ImageFormat::Jpeg).unwrap();
+    assert_eq!(image::load_from_memory(&one.ask("GET", "/moments/900/picture?w=960", None).await.body).unwrap().width(), 800, "never larger");
+    assert_eq!(image::load_from_memory(&one.ask("GET", "/moments/900/picture?w=480", None).await.body).unwrap().width(), 480);
+    std::fs::write(made, "a picture").unwrap();
     assert_eq!(a.db.read(|c| crate::moments::lacking(&a, c, 2, "0123456789abcdef")).unwrap()[1].picture, None);
 
     std::fs::write(clip, "a clip").unwrap();

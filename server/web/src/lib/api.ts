@@ -13,8 +13,8 @@ async function ask<T>(method: string, path: string, body?: unknown, keepalive = 
   try { r = await fetch('/api/v1' + path, { method, keepalive, headers: body === undefined ? {} : { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) }) }
   catch { throw new Problem(0, 'offline', "The server can't be reached", null) }
   const text = await r.text(), data = text ? (() => { try { return JSON.parse(text) } catch { return null } })() : null
-  // Questions with a body, such as a search, change nothing.
-  if (r.ok) { if (method !== 'GET' && !/\/(query|facets)$/.test(path)) on.changed(); return data as T }
+  // Questions with a body, such as a search or a lookup, change nothing.
+  if (r.ok) { if (method !== 'GET' && !/\/(query|facets|names|search|look-up)$/.test(path)) on.changed(); return data as T }
   const e = data?.error
   if (e?.code === 'sign_in') on.stranger()
   throw new Problem(r.status, e?.code ?? 'unknown', e?.message ?? `${r.status} ${r.statusText}`, e?.field ?? null)

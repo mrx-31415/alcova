@@ -522,6 +522,25 @@ test('the changes made are listed, and each run has its own page', async ({ page
   if (await first.count()) { await first.click(); await expect(page.getByRole('group', { name: 'Show' })).toBeVisible(); await noSideScroll(page); await page.getByRole('link', { name: 'All changes' }).click(); await expect(page.locator('main h1:visible')).toHaveText('Changes') }
 })
 
+test('a list opened before comes back at once, and starts loading when its link is pressed', async ({ page }) => {
+  const asked: string[] = []
+  // The first page of each; the next ones load as the list is scrolled.
+  page.on('request', r => { if (/\/api\/v1\/(performers\/query|studios|tags)$/.test(new URL(r.url()).pathname) && !r.postData()?.includes('"offset"')) asked.push(new URL(r.url()).pathname) })
+  await page.goto('/#/performers'); await expect(page.locator('a.person').first()).toBeVisible()
+  await page.goto('/#/scenes'); await expect(page.locator('main .card').first()).toBeVisible()
+  const before = asked.length
+  await page.goto('/#/performers'); await expect(page.locator('a.person').first()).toBeVisible()
+  expect(asked.length, 'nothing changed, so nothing is asked again').toBe(before)
+  // Pressing a link starts the list before the press ends.
+  await page.goto('/#/scenes'); await expect(page.locator('main .card').first()).toBeVisible()
+  const link = page.locator('a[href="#/studios"]').filter({ visible: true }).first()
+  if (await link.count()) {
+    await link.hover(); await page.mouse.down()
+    await expect.poll(() => asked.includes('/api/v1/studios')).toBe(true)
+    await page.mouse.up(); await expect(page.locator('a.stl-card').first()).toBeVisible()
+  }
+})
+
 test('performers are listed, found and rated, and each has a page with their scenes', async ({ page }, info) => {
   await open(page)
   await (phone(page) ? page.locator('#dock') : page.locator('#bar')).getByRole('link', { name: 'Performers' }).click()

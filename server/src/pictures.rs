@@ -25,6 +25,22 @@ pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
     }
 }
 
+/// A picture that is a file of its own, such as a moment's, at most this wide, as WebP. It is made the first time and
+/// kept under the file's place, size and time, so a file made again is made small again. One that can't be read is sent as it is.
+pub fn sized(app: &App, from: &Path, width: u32) -> Result<Picture> {
+    use md5::Digest;
+    let m = std::fs::metadata(from)?;
+    let when = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    let key: String = md5::Md5::digest(format!("{}\0{}\0{when}", from.display(), m.len())).iter().map(|b| format!("{b:02x}")).collect();
+    let small = app.data.join("cache/sized").join(&key[..2]).join(format!("{key}-{width}.webp"));
+    if small.exists() { return Ok(Picture { path: small, kind: "image/webp" }); }
+    match make(from, &small, width) {
+        Ok(()) => Ok(Picture { path: small, kind: "image/webp" }),
+        Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => Ok(Picture { path: from.to_path_buf(), kind: "image/jpeg" }),
+        Err(e) => Err(e),
+    }
+}
+
 /// A picture that was given to us, kept under its hash.
 pub struct Kept { pub hash: String, width: u32, height: u32, bytes: i64 }
 impl Kept {

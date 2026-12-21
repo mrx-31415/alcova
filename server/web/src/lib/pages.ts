@@ -28,7 +28,20 @@ export const scenesOf = (field: 'performers' | 'tags' | 'studio', id: number, be
 
 /** After a change, nothing kept is shown again: it may be what was changed. */
 export const forget = () => kept.clear()
-on.changed = forget
+let changes = 0
+on.changed = () => { changes++; forget() }
+/** For a list kept behind the other pages: whether anything changed since it last looked, here or in the library.
+ * One's own settings count too. */
+export function since(revision: () => number) {
+  let rev = revision(), ch = changes
+  return () => {
+    const r = revision(), c = changes
+    // The library's revision is learnt a moment after the app opens: that first one isn't a change.
+    const was = (rev > 0 && r !== rev) || c !== ch
+    rev = r; ch = c
+    return was
+  }
+}
 
 // The sizes the pages give their pictures, so the browser picks the same file it will show.
 const CARD = '(max-width:760px) 94vw, 400px', PHOTO = '(max-width:760px) 94vw, 380px'

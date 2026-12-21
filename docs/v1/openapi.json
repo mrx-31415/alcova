@@ -1597,11 +1597,22 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "description": "At most this wide: 480, 960 or 1440. Left out, the picture is sent as it was made",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The picture",
+            "description": "The picture, as JPEG, or WebP when a width is given",
             "content": {
               "image/jpeg": {}
             }

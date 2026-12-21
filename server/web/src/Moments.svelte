@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { since } from './lib/pages'
   import { tick, untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { chosen, question } from './lib/filter'
@@ -9,7 +10,7 @@
   import MomentCard from './MomentCard.svelte'
   import MomentEditor from './MomentEditor.svelte'
   /** Every moment, filtered like the scenes: tags are the moments' own. */
-  let { total = $bindable() }: { total: number | null } = $props()
+  let { total = $bindable(), visible = true }: { total: number | null; visible?: boolean } = $props()
   const SORTS = [['created_at', 'Date added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
   let descending = $derived(question(app.moments).desc)
   let items = $state.raw<Schemas['MomentCard'][]>([]), problem = $state(''), end: HTMLElement
@@ -40,6 +41,9 @@
     finally { if (me === turn) busy = false }
   }
   $effect(() => { const q = JSON.stringify(question(app.moments)); void app.revision; untrack(() => { if (q !== asked) first(q) }) })
+  // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
+  const changed = since(() => app.revision)
+  $effect(() => { if (!visible) return; untrack(() => { if (changed()) { if (asked) first(asked) } }) })
   $effect(() => { const w = new IntersectionObserver(near, { rootMargin: '1200px' }); w.observe(end); addEventListener('scroll', near, { passive: true }); return () => { w.disconnect(); removeEventListener('scroll', near) } })
   // Changed in place; one removed leaves until Undo puts it back where it was.
   let editing = $state<Schemas['MomentCard'] | null>(null), gone = $state<{ was: Schemas['MomentEdit']; at: number } | null>(null)
