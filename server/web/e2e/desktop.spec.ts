@@ -131,4 +131,7 @@ test('a worker machine joins with the program itself, and stops once removed', a
   await page.request.delete(`/api/v1/workers/${made.id}`, { headers: { origin } })
   expect(await ended).toBe(0)
   expect(said).toContain('Removed in Alcova: stopping.')
+  // Started again, as its service would, it stops at once.
+  const again = spawn(process.env.ALCOVA ?? '../../target/release/alcova', ['worker', 'run'], { env, stdio: 'ignore' })
+  expect(await new Promise((done) => again.on('exit', done))).toBe(0)
 })

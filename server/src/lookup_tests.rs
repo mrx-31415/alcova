@@ -424,6 +424,24 @@ async fn icons_of_linked_sites_only_when_allowed() {
     assert_eq!(icon("nowhere.example").await.status, StatusCode::NOT_FOUND, "no scene links there");
     let hidden = crate::icons::of(&t.a, &crate::index::Viewer { person: 2, libraries: Some(vec![1]) }, "hidden.example").unwrap();
     assert!(hidden.is_none(), "someone who can't see the scene");
+    // A site without favicon.ico: the icon its front page names; and one that names none has none.
+    let mut png = std::io::Cursor::new(vec![]);
+    image::RgbaImage::new(16, 16).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    let site = Router::new().route("/", get(|| async { axum::response::Html("<html><head><LINK href='/i/me.png' rel=\"icon\"></head></html>") }))
+        .route("/i/me.png", get(move || async move { png }));
+    let plain = Router::new().route("/", get(|| async { "nothing here" }));
+    let mut hosts = vec![];
+    for r in [site, plain] {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        hosts.push(l.local_addr().unwrap().to_string());
+        tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    }
+    t.sql(&format!("INSERT INTO links(kind,item,position,url) VALUES('scene',1,1,'http://{}/a'),('scene',1,2,'http://{}/b')", hosts[0], hosts[1]));
+    let r = icon(&hosts[0]).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 32);
+    assert_eq!(icon(&hosts[1]).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]

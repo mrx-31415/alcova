@@ -885,6 +885,10 @@ async fn a_worker_machine_says_what_went_wrong_and_gives_back_what_it_cannot_fin
     let (h, b, c) = (home.clone(), base.clone(), code.clone());
     assert!(!tokio::task::spawn_blocking(move || crate::machine::join(&h, &b, &c, false).unwrap()).await.unwrap());
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(home.join("worker.json")).unwrap().permissions().mode() & 0o077, 0); }
+    // An address that isn't Alcova says what it answered.
+    let (h, b, c) = (t.path().join("elsewhere"), format!("{base}/api/v1/elsewhere"), code.clone());
+    let elsewhere = tokio::task::spawn_blocking(move || crate::machine::join(&h, &b, &c, false).unwrap_err().to_string()).await.unwrap();
+    assert!(elsewhere.starts_with("The server said 4"), "{elsewhere}");
     let (h, b) = (t.path().join("again"), base.clone());
     let again = tokio::task::spawn_blocking(move || crate::machine::join(&h, &b, &code, false).unwrap_err().to_string()).await.unwrap();
     assert!(again.contains("used or is too old"), "{again}");
@@ -904,8 +908,18 @@ async fn a_worker_machine_says_what_went_wrong_and_gives_back_what_it_cannot_fin
     // The plugin fails: the job fails with its words.
     assert_eq!(round(1).await.unwrap(), 1);
     assert_eq!(failures(&a), ["the model found nothing it could read"]);
+    // A job Alcova can't prepare fails there, and one with nothing to make is done: neither reaches the machine.
+    let key = serde_json::from_str::<Value>(&std::fs::read_to_string(home.join("worker.json")).unwrap()).unwrap()["key"].as_str().unwrap().to_string();
+    for (change, why) in [("UPDATE jobs SET options=json_set(options,'$.kind','other') WHERE kind='plugin'", Some("doesn't know the kind other")),
+                          ("UPDATE jobs SET item=999999 WHERE kind='plugin'", None)] {
+        plugins::passes(&a).unwrap();
+        a.db.write(|c| Ok(c.execute(change, [])?)).unwrap();
+        assert!(claim(&Client::new(&a), &key).await.is_null());
+        let failed = failures(&a);
+        assert!(failed.iter().any(|f| why.is_some_and(|w| f.contains(w))) == why.is_some(), "{failed:?}");
+    }
     // Alcova refuses a clip it can't use, and one that goes silent is stopped: both fail, with their reasons.
-    for (mode, why) in [("long", "8.0 seconds long"), ("hang", "stopped answering")] {
+    for (mode, why) in [("crash", "It stopped"), ("long", "8.0 seconds long"), ("hang", "stopped answering"), ("unasked-cancel", "cancelled")] {
         a.db.write(|c| Ok(c.execute("UPDATE plugins SET settings=json_set(settings,'$.mode',?1) WHERE id='fake'", [mode])?)).unwrap();
         plugins::passes(&a).unwrap();
         assert_eq!(round(1).await.unwrap(), 1);
