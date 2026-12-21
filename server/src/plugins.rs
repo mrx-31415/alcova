@@ -44,6 +44,8 @@ struct RawManifest {
     manifest: u32, id: String, name: String, version: String, protocol: u32, command: String,
     adds: Vec<String>, reads: Vec<String>, #[serde(default)] store: Option<String>, #[serde(default)] sites: Vec<String>, #[serde(default)] gpu: bool,
     #[serde(default)] settings: toml::Table,
+    /// A short line under a setting, saying what it does
+    #[serde(default)] help: std::collections::BTreeMap<String, String>,
 }
 
 /// What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics
@@ -71,7 +73,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value> }
+pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value> }
 
 fn size(s: &str) -> Option<u64> {
     let (n, unit) = s.trim().split_once(' ')?;
@@ -95,7 +97,10 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let store = m.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
     if let Some(s) = m.sites.iter().find(|s| s.is_empty() || s.contains(['/', ':', ' '])) { return Err(format!("The site {s} isn't a host name")) }
     let settings = serde_json::to_value(&m.settings).map_err(|e| e.to_string())?.as_object().cloned().unwrap_or_default();
-    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings })
+    if let Some(k) = m.help.keys().find(|k| !settings.contains_key(*k)) { return Err(format!("There is help for {k}, which isn't a setting")) }
+    if let Some(k) = m.help.iter().find(|(_, h)| h.chars().count() > 120 || h.chars().any(char::is_control)).map(|h| h.0) { return Err(format!("The help for {k} must be one line of at most 120 characters")) }
+    let help = m.help.into_iter().map(|(k, h)| (k, Value::String(h))).collect();
+    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings, help })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -179,6 +184,8 @@ pub struct Plugin {
     pub granted: Option<Permissions>,
     /// Its defaults, with what was changed on top
     #[schema(value_type = Object)] pub settings: Map<String, Value>,
+    /// What a setting does, from its manifest, for some or all of them
+    #[schema(value_type = Object, example = json!({"strength": "0 is still, 2 moves the most"}))] pub help: Map<String, Value>,
     pub selection: Selection,
     /// What it made that is kept, and the space it takes
     pub media: u64, pub media_bytes: u64, pub store_bytes: u64,
@@ -198,7 +205,7 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
     let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
     Ok(Plugin {
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
-        asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(),
+        asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(),
         selection: serde_json::from_str(&selection).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
     })
 }
@@ -415,11 +422,57 @@ pub fn make(a: &App, job: i64, performer: i64, options: &Value) -> Result<()> {
     let settings = Value::Object(settings_of(&m, &serde_json::from_str(&chosen).unwrap_or_default()));
     // Turned off while it works: the job is cancelled at its next step.
     let on = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false);
-    let status = w.run(input, &settings, &mut |done| { if let Some(n) = a.work.now.lock().unwrap().get_mut(&job) { n.done = Some(done); } on(a) });
+    let mut shown: Option<std::time::Instant> = None;
+    let status = w.run(input, &settings, &mut |s| {
+        // A picture costs decoding: at most a few a second, and one that can't be used is only logged.
+        let glimpse = s.picture.filter(|_| shown.is_none_or(|t| t.elapsed() >= GLIMPSE_EVERY)).and_then(|name| {
+            shown = Some(std::time::Instant::now());
+            glimpse(&out, name).inspect_err(|e| tracing::info!("plugin {id} showed a picture that wasn't used: {e:#}")).ok()
+        });
+        if let Some(n) = a.work.now.lock().unwrap().get_mut(&job) {
+            n.done = Some(s.done);
+            if let Some(note) = s.note { n.note = Some(note.chars().filter(|c| !c.is_control()).take(120).collect()) }
+            if let Some(webp) = glimpse { n.glimpse = Some(Arc::new(work::Glimpse { webp, n: n.glimpse.as_ref().map_or(1, |g| g.n + 1) })) }
+        }
+        // Pages look again for what they show; a bare number they read with the next look.
+        if s.note.is_some() || s.picture.is_some() { let _ = a.work.events.send(work::Event::Work); }
+        on(a)
+    });
     drop(w);
     let kept = keep(a, &id, performer, &photo, (pw, ph), &base, &out, status);
     let _ = std::fs::remove_dir_all(&out);
     kept
+}
+
+/// How often a worker's progress picture is taken, and how large its file may be.
+const GLIMPSE_EVERY: Duration = Duration::from_millis(300);
+const GLIMPSE_BYTES: u64 = 8 << 20;
+fn glimpse(out: &std::path::Path, name: &str) -> Result<Vec<u8>> {
+    if !plain_name(name) { bail!("{} isn't a file name in its job's folder", name.chars().take(60).collect::<String>()) }
+    let file = out.join(name);
+    let bytes = std::fs::metadata(&file).map_err(|_| anyhow!("{name} isn't there"))?.len();
+    if bytes > GLIMPSE_BYTES { bail!("{name} is {} MB, more than {}", bytes >> 20, GLIMPSE_BYTES >> 20) }
+    crate::pictures::glimpse(&std::fs::read(&file)?).map_err(|e| anyhow!("{name} isn't a picture: {e}"))
+}
+
+/// A plugin that is on and makes something people see, for marking the settings that need it.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
+pub struct Maker {
+    /// What it makes
+    #[schema(example = "portrait-clip")] pub kind: String,
+    #[schema(example = "moving-portraits")] pub plugin: String,
+    #[schema(example = "Moving portraits")] pub name: String,
+}
+pub fn makers(a: &App) -> Result<Vec<Maker>> {
+    let on: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM plugins WHERE state='on' ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    if on.is_empty() { return Ok(vec![]) }
+    let mut all = vec![];
+    for (id, m) in sync(a)? {
+        let Ok(m) = m else { continue };
+        if !on.contains(&id) { continue }
+        all.extend(m.permissions.adds.iter().map(|k| Maker { kind: k.clone(), plugin: id.clone(), name: m.name.clone() }));
+    }
+    Ok(all)
 }
 
 fn keep(a: &App, id: &str, performer: i64, photo: &str, size: (i64, i64), base: &str, out: &std::path::Path, status: Status) -> Result<()> {

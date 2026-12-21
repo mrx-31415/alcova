@@ -62,6 +62,19 @@ It hands the clip over through a worker job, with protocol 1 from X5 plus a few 
 
 The time and output limits of X5 apply. A late result after a cancel is ignored, as are proposals.
 
+**Showing its work.** A progress line may say what the job is doing, and show a picture of it:
+
+```json
+{"type":"progress","job":"job-7","done":0.4,"note":"Painting out the background","picture":"step.jpg"}
+```
+
+- `note` is one line, cut at 120 characters, with control characters taken out. It stays until the next note.
+- `picture` is a file the plugin wrote in `out`, never a path. JPEG, PNG or WebP of at most 8 MB. The server
+  makes it at most 320 pixels wide, keeps only the latest one in memory, and forgets it when the job ends. At
+  most one picture is taken every 0.3 seconds; one that can't be used is left out and logged, and the job goes on.
+- Both show beside the job under Settings, Background work, to administrators only (`GET /jobs/{id}/glimpse`),
+  since a picture usually shows a performer.
+
 ## A plugin's own store
 
 Each plugin has a folder of its own that it keeps between jobs: `data/plugins/<id>/store/`. Only that plugin reads and
@@ -90,6 +103,10 @@ For this kind of plugin the list grows:
 | Store | `store = "50 GB"` | That it keeps a store, and its most |
 | Sites | `sites = ["models.example.org"]` | Which sites it may reach, and only those. None by default |
 | Graphics card | `gpu = true` | That it may use one when there is one |
+
+Settings are a `[settings]` table of defaults. A `[help]` table may give each one a short line, shown under it on the
+plugin's page: `strength = "0 is still, 2 moves the most"`. Help for a setting that doesn't exist, or longer than
+120 characters, makes the manifest invalid.
 
 - **Installing** shows the list in plain words. Turning a plugin on gives all of it, or it stays off. Until
   [X3](https://github.com/mrx-31415/alcova/issues/39), installing is putting its folder in `data/plugins/<id>/`, where
@@ -181,6 +198,9 @@ screens, "on hover or focus" means the performer page only.
 - **The photo stays until the clip plays.** It shows until the first frame is drawn, and again if loading or playing
   fails. Nothing blinks.
 - **Remote (TV).** Focus counts as hover.
+- **Only while a plugin makes them.** The setting shows only while a plugin that adds `portrait-clip` is on, marked
+  "Plugin" with the plugin's name, linked to its page for administrators. `GET /me` says which plugins are on
+  (`made_by`), and nothing more about them.
 
 ## Tests
 

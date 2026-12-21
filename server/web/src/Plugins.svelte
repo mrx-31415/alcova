@@ -2,13 +2,16 @@
   import { api, type Schemas } from './lib/api'
   import { bytes, num } from './lib/format'
   import { body, people, SORTS } from './lib/people.svelte'
+  import { app } from './lib/state.svelte'
   /** Plugins the administrator put in the server's plugins folder: what each may do, what it made, and which performers it makes it for. */
   type Plugin = Schemas['Plugin']
   let all = $state<Plugin[] | null>(null), wrong = $state(''), note = $state(''), busy = $state(false), sure = $state('')
   const read = async () => { all = await api.get<Plugin[]>('/plugins') }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; busy = true; try { await f(); note = done } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   save(read)
-  const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); all = all!.map(x => (x.id === id ? p : x)) }, done)
+  const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); all = all!.map(x => (x.id === id ? p : x))
+    // Settings that need a plugin show or hide with it.
+    if (change.on != null && app.me) app.me.made_by = (await api.get<Schemas['Me']>('/me')).made_by }, done)
   const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers' }
   const READS: Record<string, string> = { 'performer.photo': "Performers' photos" }
   function may(p: Schemas['Permissions']) {
@@ -37,7 +40,7 @@
           {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
             <button class="do" disabled={busy} title="Filter and sort the performers list first" onclick={() => put(p.id, { selection: { query: { ...body(), photo: true }, limit: p.selection.limit } }, 'It uses the performers list as it is now')}>Use the list as it is now</button></div>
             <div><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}
-          {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{k.replaceAll('_', ' ')}</b></span>
+          {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{k.replaceAll('_', ' ')}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={k} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={k} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}
         {/if}

@@ -89,7 +89,17 @@ fn read<T: std::io::BufRead + std::io::Seek>(r: ImageReader<T>) -> Result<Dynami
 fn make(from: &Path, to: &Path, width: u32) -> Result<()> { shrink(read(ImageReader::open(from)?)?, to, width) }
 /// One from elsewhere, only to look at: made small, and not part of the library.
 pub fn preview(b: &[u8], to: &Path) -> Result<()> { shrink(read(ImageReader::new(std::io::Cursor::new(b)))?, to, WIDTHS[0]) }
-fn shrink(mut im: DynamicImage, to: &Path, width: u32) -> Result<()> {
+/// A picture a plugin showed of its progress: at most 320 pixels wide, as WebP, never written to disk.
+pub fn glimpse(b: &[u8]) -> Result<Vec<u8>> { small(read(ImageReader::new(std::io::Cursor::new(b)))?, 320) }
+fn shrink(im: DynamicImage, to: &Path, width: u32) -> Result<()> {
+    let out = small(im, width)?;
+    let dir = to.parent().context("no folder")?;
+    std::fs::create_dir_all(dir)?;
+    let part = dir.join(format!("{:x}.part", rand::random::<u64>()));
+    std::fs::write(&part, &out)?;
+    Ok(std::fs::rename(part, to)?)
+}
+fn small(mut im: DynamicImage, width: u32) -> Result<Vec<u8>> {
     // Never made larger than it is.
     let k = (width as f64 / im.width() as f64).min(width as f64 * 2.0 / im.height() as f64).min(1.0);
     if k < 1.0 {
@@ -100,12 +110,7 @@ fn shrink(mut im: DynamicImage, to: &Path, width: u32) -> Result<()> {
     }
     let see_through = im.color().has_alpha();
     let im = if see_through { DynamicImage::ImageRgba8(im.into_rgba8()) } else { DynamicImage::ImageRgb8(im.into_rgb8()) };
-    let out = webp::Encoder::from_image(&im).map_err(|e| anyhow::anyhow!("{e}"))?.encode(82.0);
-    let dir = to.parent().context("no folder")?;
-    std::fs::create_dir_all(dir)?;
-    let part = dir.join(format!("{:x}.part", rand::random::<u64>()));
-    std::fs::write(&part, &*out)?;
-    Ok(std::fs::rename(part, to)?)
+    Ok(webp::Encoder::from_image(&im).map_err(|e| anyhow::anyhow!("{e}"))?.encode(82.0).to_vec())
 }
 
 #[cfg(test)]

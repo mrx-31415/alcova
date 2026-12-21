@@ -1,7 +1,7 @@
 venv
-models/
+models
 __pycache__/
-smile/
+smile
 media/
 store/
 work/

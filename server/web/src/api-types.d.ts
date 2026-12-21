@@ -149,6 +149,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{id}/glimpse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last picture a running plugin job showed of its work */
+        get: operations["glimpse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries": {
         parameters: {
             query?: never;
@@ -2409,6 +2426,18 @@ export interface components {
             everyone?: boolean;
             name: string;
         };
+        /** @description A plugin that is on and makes something people see, for marking the settings that need it. */
+        Maker: {
+            /**
+             * @description What it makes
+             * @example portrait-clip
+             */
+            kind: string;
+            /** @example Moving portraits */
+            name: string;
+            /** @example moving-portraits */
+            plugin: string;
+        };
         /** @description How a Stash folder is called here, and whether its scenes come along. */
         Mapping: {
             /** @description Copy what is in it */
@@ -2428,6 +2457,8 @@ export interface components {
             has_password: boolean;
             /** Format: int64 */
             id: number;
+            /** @description Plugins that are on and make what people see, such as moving portraits */
+            made_by: components["schemas"]["Maker"][];
             name: string;
             scope: components["schemas"]["Scope"];
             /** @description Whatever clients keep for this person */
@@ -3004,6 +3035,8 @@ export interface components {
         Plugin: {
             asks?: components["schemas"]["Permissions"] | null;
             granted?: components["schemas"]["Permissions"] | null;
+            /** @description What a setting does, from its manifest, for some or all of them */
+            help: Record<string, never>;
             id: string;
             /**
              * Format: int64
@@ -3175,12 +3208,19 @@ export interface components {
              * @description How many files a scan has looked at so far
              */
             files?: number | null;
+            /**
+             * @description The last picture a plugin showed of its work. It changes with each new one
+             * @example /api/v1/jobs/12/glimpse?n=3
+             */
+            glimpse?: string | null;
             /** Format: int64 */
             id: number;
             /** @description `scan`, `read` or `pictures` */
             kind: string;
             /** @description The file it is about */
             name?: string | null;
+            /** @description What a plugin says it is doing */
+            note?: string | null;
             /** @description A part of the kind's work only: `cards` makes moment pictures small for cards */
             only?: string | null;
             parts: components["schemas"]["Part"][];
@@ -4100,6 +4140,43 @@ export interface operations {
         responses: {
             /** @description It waits for its turn */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    glimpse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            /** @description It isn't running, or showed none */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -5,12 +5,12 @@
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
   let set = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
-  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash' }
+  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash', plugin: 'Plugin work' }
   const waits = (w: Schemas['Waiting']) => w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
-  const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash' }
+  const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash', plugin: 'Plugin work finished' }
   const secs = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString()) + ' s'
   const ready = (r: Schemas['Running']) => [...new Set(r.parts.filter(p => p.seconds != null && p.name !== 'moments').map(p => p.name))]
   const steps = (d: Schemas['Done']) => (d.kind === 'pictures' && d.parts.some(p => p.seconds != null && p.name !== 'moments') ? 'Made together · ' : '') + d.parts.map(p => p.name === 'moments' && p.note ? `${p.note} moments ready` : p.seconds != null ? `${p.name} ${d.kind === 'pictures' ? 'ready after ' : ''}${secs(p.seconds)}` : `${p.name} ${p.note ?? 'skipped'}`).join(' · ')
@@ -50,9 +50,11 @@
           <b>{title(b)}{#if total(b) > 1 && (b.running.length || b.done)}<small class="count">{counted(b)}</small>{:else if b.running[0]?.done != null}<small class="count">{Math.round(b.running[0].done * 100)}%</small>{/if}</b>
           {#if b.running.length || b.done}<i class="meter" class:busy={f == null} role="progressbar" aria-label={title(b)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={f == null ? undefined : Math.round(f * 100)}><i style:width={f == null ? null : `${Math.max(f * 100, 1.5)}%`}></i></i>{/if}
           {#if !b.running.length}<small>{waits({ kind: b.kind, only: b.only, count: b.waiting, done: b.done })}</small>{/if}
-          {#each b.shown as r (r.id)}<span class="now" class:flat={r.kind !== 'pictures' && !r.cover}>
-            {#if r.kind === 'pictures' || r.cover}<span class="pic">{#if r.cover}<img src={picture(r.cover, 480)} alt="" decoding="async" />{/if}</span>{/if}
-            <span class="what">{#if r.title}<b>{r.title}</b>{/if}{#if r.name}<small class="path" title={r.name}>{r.name}</small>{/if}</span>
+          {#each b.shown as r (r.id)}<span class="now" class:flat={r.kind !== 'pictures' && !r.cover && !r.glimpse} class:seen={r.glimpse}>
+            <!-- A plugin's own picture of what it is doing: the old one stays until the new one has loaded. -->
+            {#if r.glimpse}<span class="pic glimpse"><img src={r.glimpse} alt={r.note ?? 'What it is working on'} /></span>
+            {:else if r.kind === 'pictures' || r.cover}<span class="pic">{#if r.cover}<img src={picture(r.cover, 480)} alt="" decoding="async" />{/if}</span>{/if}
+            <span class="what">{#if r.title}<b>{r.title}</b>{/if}{#if r.note}<b class="note">{r.note}</b>{/if}{#if r.name}<small class="path" title={r.name}>{r.name}</small>{/if}</span>
             <span class="how">
               {#if r.kind === 'pictures' && r.pictures}
                 {#each ready(r) as part (part)}<small>{part} ready</small>{/each}

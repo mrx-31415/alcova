@@ -339,7 +339,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"),
     ("post", "/stash/copy", "", r#"{"folders":[{"stash":"/hidden","here":"/hidden"}],"library":"hidden"}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
-    ("get", "/server/folders", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
+    ("get", "/server/folders", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
@@ -521,7 +521,7 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
     ")?)).unwrap();
     for (id, item, library) in [(9101, 1, 1), (9105, 5, 2)] {
         a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", only: None, item, since: 0, done: None, files: None,
-            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![] });
+            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![], note: None, glimpse: None });
         crate::log::done(crate::log::Done { id: id + 300, library: Some(library), kind: "pictures".into(),
             name: None, seconds: 1.0, parts: vec![], ok: library == 1, at: 0 });
     }

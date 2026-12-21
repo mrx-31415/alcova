@@ -78,8 +78,8 @@ class Worker:
                 traceback.print_exc(file=sys.stderr)
                 say({'type': 'error', 'job': job, 'message': f'{type(e).__name__}: {e}'[:300]})
 
-    def step(self, job, done):
-        """Progress, and the place where a cancel takes effect."""
+    def step(self, job, done, note=None, picture=None, out=None):
+        """Progress, and the place where a cancel takes effect. A picture (RGB) is written whole before it is named."""
         while True:
             try:
                 m = self.inbox.get_nowait()
@@ -87,7 +87,17 @@ class Worker:
                 break
             if m is None or (m.get('type') == 'cancel' and m.get('job') == job):
                 raise Cancelled
-        say({'type': 'progress', 'job': job, 'done': round(done, 3)})
+        m = {'type': 'progress', 'job': job, 'done': round(done, 3)}
+        if note:
+            m['note'] = note
+        if picture is not None and out:
+            part = os.path.join(out, 'step.part.jpg')
+            h, w = picture.shape[:2]
+            small = cv2.resize(picture, (320, max(2, round(h * 320 / w)))) if w > 320 else picture
+            if cv2.imwrite(part, cv2.cvtColor(small, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 80]):
+                os.replace(part, os.path.join(out, 'step.jpg'))
+                m['picture'] = 'step.jpg'
+        say(m)
 
     def job(self, job, inp, raw_settings):
         settings = engine.Settings.of(raw_settings)
@@ -98,7 +108,7 @@ class Worker:
             look = engine.load(cached)
             os.utime(cached)
         else:
-            self.step(job, 0.02)
+            self.step(job, 0.02, 'Loading the models' if self.models is None else 'Reading the photo')
             if self.models is None:
                 t = time.time()
                 self.models = engine.Models()
@@ -107,18 +117,23 @@ class Worker:
             bgr = cv2.imread(inp['photo'], cv2.IMREAD_COLOR)
             if bgr is None:
                 raise ValueError("the photo couldn't be read")
-            look = engine.analyse(self.models, bgr, lambda d: self.step(job, 0.1 + 0.6 * d))
+            look = engine.analyse(self.models, bgr, lambda d, note=None, picture=None: self.step(job, 0.1 + 0.6 * d, note, picture, out))
             engine.save(look, cached)
             tidy_store(store)
         self.step(job, 0.75)
         if look.nothing:
             return None
         keys = None
+        if not settings.smile and self.smile is not None:
+            # LivePortrait and PyTorch hold about 3 GB: let them go once the smile is turned off.
+            self.smile = None
+            import gc
+            gc.collect()
         if settings.smile and 'blink' in look.moves:
             keys = self.smile_keys(job, look, store, photo_hash)
         var = engine.Variation(engine.seed_of(photo_hash))
         frames = engine.render(look, settings, var, keys)
-        self.step(job, 0.9)
+        self.step(job, 0.9, 'Encoding the loop', frames[len(frames) // 4], out)
         engine.encode(frames, os.path.join(out, 'clip.mp4'), settings.fps)
         return {'file': 'clip.mp4'}
 

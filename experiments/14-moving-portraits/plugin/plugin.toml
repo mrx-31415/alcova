@@ -18,3 +18,9 @@ head = true
 blink = true
 # Needs the separate download: see README.md.
 smile = false
+
+[help]
+strength = "One scale for all motion: 0 is still, 2 moves the most"
+head = "The head sways, with its hair"
+blink = "One blink in each loop"
+smile = "A soft smile, slower to make. Needs the separate download"

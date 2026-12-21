@@ -47,11 +47,14 @@ pub enum Status {
     Unavailable(String),
 }
 
+/// One progress line: how far, and what the worker says it is doing and shows of it.
+pub struct Step<'a> { pub done: f64, pub note: Option<&'a str>, pub picture: Option<&'a str> }
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 enum Message {
     Ready { protocol: u32 },
-    Progress { job: String, done: f64 },
+    Progress { job: String, done: f64, #[serde(default)] note: Option<String>, #[serde(default)] picture: Option<String> },
     Result { job: String },
     Error { job: String, message: String },
     Cancelled { job: String },
@@ -180,7 +183,7 @@ impl Worker {
     pub fn next_job(&self) -> String { format!("job-{}", self.next) }
 
     /// Runs one job. `progress` hears each step and returns false to cancel.
-    pub fn run(&mut self, input: Value, settings: &Value, progress: &mut dyn FnMut(f64) -> bool) -> Status {
+    pub fn run(&mut self, input: Value, settings: &Value, progress: &mut dyn FnMut(&Step) -> bool) -> Status {
         let id = self.next_job();
         self.next += 1;
         let status = self.work(&id, input, settings, progress);
@@ -189,7 +192,7 @@ impl Worker {
         status
     }
 
-    fn work(&mut self, id: &str, input: Value, settings: &Value, progress: &mut dyn FnMut(f64) -> bool) -> Status {
+    fn work(&mut self, id: &str, input: Value, settings: &Value, progress: &mut dyn FnMut(&Step) -> bool) -> Status {
         if !self.alive() { if let Err(e) = self.spawn() { return Status::Unavailable(e) } }
         if !self.send(json!({"type": "start", "job": id, "input": input, "settings": settings})) {
             self.stop("it stopped reading");
@@ -230,11 +233,11 @@ impl Worker {
                 return broke(self, format!("a line about {}, a job it wasn't given", cut(about, 40)));
             }
             match msg {
-                Message::Progress { done, .. } => {
+                Message::Progress { done, note, picture, .. } => {
                     if cancelling.is_some() { continue }
                     if !(0.0..=1.0).contains(&done) || done < last { return broke(self, format!("progress {done}")) }
                     last = done;
-                    if !progress(done) {
+                    if !progress(&Step { done, note: note.as_deref(), picture: picture.as_deref() }) {
                         self.send(json!({"type": "cancel", "job": id}));
                         cancelling = Some((Status::Cancelled, Instant::now() + l.grace));
                     }
