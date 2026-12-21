@@ -1,7 +1,8 @@
 #!/bin/sh
-# Alcova starts plugins with an empty environment. This plugin brings its own Python, and uses the system's ffmpeg.
+# Alcova starts plugins with an empty environment. This plugin brings its own Python, and uses the system's ffmpeg or,
+# where there is none, its own from setup.sh.
 here=$(dirname "$0")
-PATH=/usr/local/bin:/usr/bin:/bin
+PATH="$here/venv/bin:/usr/local/bin:/usr/bin:/bin"
 OMP_NUM_THREADS=4
 export PATH OMP_NUM_THREADS
 exec "$here/venv/bin/python" -I "$here/portraits.py"
