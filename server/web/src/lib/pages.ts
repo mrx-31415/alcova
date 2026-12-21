@@ -30,6 +30,8 @@ export const scenesOf = (field: 'performers' | 'tags' | 'studio', id: number, be
 export const forget = () => kept.clear()
 let changes = 0
 on.changed = () => { changes++; forget() }
+/** How many changes were made here, one's own settings included. */
+export const edits = () => changes
 /** For a list kept behind the other pages: whether anything changed since it last looked, here or in the library.
  * One's own settings count too. */
 export function since(revision: () => number) {
