@@ -761,10 +761,10 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
     if (r.method() === 'PUT') { const b = r.postDataJSON(); if (b.on != null) p = { ...p, state: b.on ? 'on' : 'off', granted: b.on ? asks : p.granted }; if (b.selection) p = { ...p, selection: b.selection }; if (b.place) p = { ...p, place: b.place }; if (b.workers) p = { ...p, workers: b.workers } }
     await route.fulfill({ json: r.method() === 'GET' ? [p] : p })
   })
-  let machines: { id: number; name: string; created_at: number; seen_at: number | null; job: number | null }[] = []
+  let machines: { id: number; name: string; created_at: number; seen_at: number | null; job: number | null; joined: boolean; state: string | null; system: object }[] = []
   await page.route('**/api/v1/workers', async route => {
     const r = route.request()
-    if (r.method() === 'POST') { machines = [{ id: 1, name: r.postDataJSON().name, created_at: 0, seen_at: null, job: null }]; return route.fulfill({ json: { id: 1, name: r.postDataJSON().name, key: 'alcova-worker-made-up' } }) }
+    if (r.method() === 'POST') { machines = [{ id: 1, name: r.postDataJSON().name, created_at: 0, seen_at: null, job: null, joined: false, state: null, system: {} }]; return route.fulfill({ json: { id: 1, name: r.postDataJSON().name, code: 'MADEUP1234', until: 0, path: '/api/v1/work/join/MADEUP1234' } }) }
     await route.fulfill({ json: machines })
   })
   // Everyone hears which plugins are on, so the setting it needs shows, marked as the plugin's.
@@ -792,11 +792,11 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   await row.getByRole('group', { name: 'Where it runs' }).getByRole('button', { name: 'Elsewhere' }).click()
   await expect(row).toContainText('Only on the worker machines picked below'); await expect(row).toContainText('No worker machines yet')
 
-  // There, while it works, its own picture and note show. A machine added there gets a key of its own, shown once.
+  // There, while it works, its own picture and note show. A machine added there gets a line to run on it, once.
   await page.goto('/#/settings/work')
   await expect(page.getByRole('img', { name: 'Painting out the background' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Name' }).fill('Upstairs'); await page.getByRole('button', { name: 'Add worker machine' }).click()
-  await expect(page.getByRole('status')).toContainText('alcova-worker-made-up'); await expect(page.locator('.sbody')).toContainText('Not seen yet'); await noSideScroll(page)
+  await expect(page.getByRole('status')).toContainText(/curl -fsSL http:\/\/.+\/api\/v1\/work\/join\/MADEUP1234 \| sh/); await expect(page.locator('.sbody')).toContainText('Waiting for its setup line to run'); await noSideScroll(page)
 
   // The plugin picks it.
   await page.goto('/#/settings/plugins')

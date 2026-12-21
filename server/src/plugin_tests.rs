@@ -511,7 +511,7 @@ fn a_clip(t: &Path, extra: &[&str]) -> Vec<u8> {
     assert!(ok.success());
     std::fs::read(out).unwrap()
 }
-/// Adds a worker machine and lets the plugin pick it. Its key.
+/// Adds a worker machine, lets the plugin pick it, and joins with its setup code as the machine would. Its key.
 async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
     let r = c.ask("POST", "/workers", Some(json!({"name": name}))).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
@@ -519,7 +519,15 @@ async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
     let mut picked: Vec<Value> = c.ask("GET", "/plugins", None).await.json().as_array().unwrap().iter().find(|p| p["id"] == plugin).unwrap()["workers"].as_array().unwrap().clone();
     picked.push(made["id"].clone());
     assert_eq!(c.ask("PUT", &format!("/plugins/{plugin}"), Some(json!({"workers": picked}))).await.status, 200);
-    made["key"].as_str().unwrap().to_string()
+    join(c, made["code"].as_str().unwrap()).await
+}
+async fn join(c: &Client<'_>, code: &str) -> String {
+    let r = Client::new(c.app).ask("POST", "/work/join", Some(json!({"code": code, "system": {"os": "linux", "arch": "x86_64", "cpus": 4}}))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()["key"].as_str().unwrap().to_string()
+}
+fn worker_list(a: &App) -> Vec<(String, bool, Option<String>)> {
+    a.db.read(|c| Ok(c.prepare("SELECT name,hash IS NOT NULL,state FROM workers ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap()
 }
 async fn claim(c: &Client<'_>, key: &str) -> Value {
     let r = c.as_worker(key, "POST", "/work/claim", None).await;
@@ -737,3 +745,111 @@ async fn a_worker_key_is_good_for_its_plugins_jobs_and_nothing_else() {
     assert_eq!(heard.json()["cancel"], true);
 }
 
+
+#[tokio::test]
+async fn a_worker_machine_joins_once_with_its_setup_line_and_gets_only_its_plugins() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    install(&a, "other", &manifest("other", "0.1.0", ""));
+    let admin = Client::signed_in(&a, "One").await;
+    let member = Client::signed_in(&a, "Two").await;
+    let made = admin.ask("POST", "/workers", Some(json!({"name": "Upstairs"}))).await.json();
+    let (id, code) = (made["id"].as_i64().unwrap(), made["code"].as_str().unwrap().to_string());
+    assert_eq!(made["path"], format!("/api/v1/work/join/{code}"));
+    assert_eq!(worker_list(&a), [("Upstairs".into(), false, None)]);
+    // The setup line's script points back at the address it was fetched from, with the code.
+    let w = Client::new(&a);
+    let script = w.send("GET", &format!("/api/v1/work/join/{code}"), None, &[("host", "localhost:8600")]).await;
+    let text = String::from_utf8(script.body.clone()).unwrap();
+    assert!(text.starts_with("#!/bin/sh") && text.contains("SERVER='http://localhost:8600'") && text.contains(&format!("CODE='{code}'")), "{text}");
+    assert_eq!(w.send("GET", "/api/v1/work/join/wrong", None, &[]).await.status, 410);
+    // The program comes with the code, for this server's own system only.
+    let program = format!("/api/v1/work/program?code={code}&os={}&arch={}", std::env::consts::OS, std::env::consts::ARCH);
+    let head = w.send("GET", &program, None, &[("range", "bytes=0-3")]).await;
+    assert_eq!((head.status.as_u16(), head.body.as_slice()), (206, &std::fs::read(std::env::current_exe().unwrap()).unwrap()[..4]));
+    assert_eq!(w.send("GET", &format!("/api/v1/work/program?code={code}&os=plan9"), None, &[]).await.status, 422);
+    assert_eq!(w.send("GET", "/api/v1/work/program", None, &[]).await.status, 401);
+    assert_eq!(w.send("GET", "/api/v1/work/program?code=wrong", None, &[]).await.status, 410);
+    // The code works once.
+    let key = join(&admin, &code).await;
+    assert_eq!(w.ask("POST", "/work/join", Some(json!({"code": code, "system": {"os": "linux", "arch": "x86_64", "cpus": 4}}))).await.status, 410);
+    assert_eq!(worker_list(&a), [("Upstairs".into(), true, Some("Joined".into()))]);
+    let listed = admin.ask("GET", "/workers", None).await.json();
+    assert_eq!((listed[0]["joined"].as_bool(), listed[0]["system"]["cpus"].as_i64()), (Some(true), Some(4)));
+    // Until a plugin picks it and is on, it has nothing to set up.
+    let hi = |key: String, state: &'static str| { let w = Client::new(&a); async move { w.as_worker(&key, "POST", "/work/hello", Some(json!({"system": {"os": "linux", "arch": "x86_64", "cpus": 4, "gpu": "Made-up card"}, "state": state}).to_string().into_bytes())).await } };
+    let welcome = hi(key.clone(), "Ready").await.json();
+    assert_eq!((welcome["plugins"].as_array().unwrap().len(), welcome["program"].as_str().unwrap().len()), (0, 32));
+    assert_eq!(worker_list(&a)[0].2.as_deref(), Some("Ready"));
+    admin.ask("PUT", "/plugins/fake", Some(json!({"workers": [id], "place": "away"}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let dir = a.data.join("plugins/fake");
+    for (f, body) in [("venv/bin/python", "x"), ("models/m.onnx", "x"), ("work/job-1/out", "x"), ("store/kept", "x"), ("media/ab/made.mp4", "x"), (".hidden", "x"), ("sub/keep.txt", "one"), ("sub/a.part", "x")] {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), body).unwrap();
+    }
+    #[cfg(unix)] std::os::unix::fs::symlink(t.path(), dir.join("linked")).unwrap();
+    let wanted = hi(key.clone(), "Ready").await.json()["plugins"].clone();
+    assert_eq!((wanted[0]["id"].as_str(), wanted[0]["version"].as_str(), wanted[0]["runtime"].is_null()), (Some("fake"), Some("0.1.0"), true));
+    // Its package is the plugin's own files: not its environment, models, work, store, media, hidden files or links.
+    let zip = w.as_worker(&key, "GET", "/work/plugins/fake", None).await;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(zip.body)).unwrap();
+    assert_eq!(z.file_names().map(|n| n.unwrap().to_string()).collect::<std::collections::BTreeSet<_>>(), ["plugin.toml", "sub/keep.txt"].map(String::from).into());
+    assert_eq!(std::io::read_to_string(z.by_name("sub/keep.txt").unwrap()).unwrap(), "one");
+    std::fs::write(dir.join("sub/keep.txt"), "two").unwrap();
+    assert_ne!(hi(key.clone(), "Ready").await.json()["plugins"][0]["hash"], wanted[0]["hash"]);
+    assert_eq!(w.as_worker(&key, "GET", "/work/plugins/other", None).await.status, 404);
+    // Set up again: the old key works until the machine joins with the new line, and then never again.
+    assert_eq!(member.ask("POST", &format!("/workers/{id}/join"), None).await.status, 403);
+    assert_eq!(admin.ask("POST", "/workers/99/join", None).await.status, 404);
+    let again = admin.ask("POST", &format!("/workers/{id}/join"), None).await.json();
+    assert_eq!(hi(key.clone(), "Ready").await.status, 200);
+    let new = join(&admin, again["code"].as_str().unwrap()).await;
+    assert_eq!(hi(key, "Ready").await.status, 401);
+    assert_eq!(hi(new, "Ready").await.status, 200);
+    // A line that is too old doesn't work.
+    let late = admin.ask("POST", &format!("/workers/{id}/join"), None).await.json();
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET join_until=0", [])?)).unwrap();
+    assert_eq!(w.ask("POST", "/work/join", Some(json!({"code": late["code"], "system": {"os": "linux", "arch": "x86_64", "cpus": 4}}))).await.status, 410);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_own_supervisor() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    install(&a, "fake", &manifest("fake", "0.1.0", "setup = \"setup.sh\""));
+    let dir = a.data.join("plugins/fake");
+    let script = |body: &str| {
+        std::fs::write(dir.join("setup.sh"), format!("#!/bin/sh\n{body}\n")).unwrap();
+        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(dir.join("setup.sh"), std::fs::Permissions::from_mode(0o755)).unwrap(); }
+    };
+    script("echo downloading; echo 'no models here' >&2; exit 3");
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let r = crate::serve::router(a.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    let home = t.path().join("machine");
+    let m = std::sync::Arc::new(std::sync::Mutex::new(crate::machine::Machine::new(&home, crate::machine::Server::new(&base, &key))));
+    let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
+    // Its setup fails: the machine says so in plain words, and takes no job of it.
+    assert_eq!(round(0).await.unwrap(), 0);
+    let state = worker_list(&a)[0].2.clone().unwrap();
+    assert!(state.starts_with("Needs attention: fake couldn't be set up") && state.contains("no models here"), "{state}");
+    assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
+    // Mended on the server: the machine sees the new package, sets it up and does the job, kept as if made here.
+    script("echo ready > prepared");
+    assert_eq!(round(1).await.unwrap(), 1);
+    let here = home.join("plugins/fake");
+    assert!(here.join("prepared").exists() && here.join(".package").exists() && !here.join("venv").exists());
+    assert_eq!(failures(&a), Vec::<String>::new());
+    let made: i64 = a.db.read(|c| Ok(c.query_row("SELECT item_id FROM plugin_media WHERE plugin='fake'", [], |r| r.get(0))?)).unwrap();
+    assert!(clip_of(&admin, made).await["type"].as_str().unwrap().starts_with("video/mp4"));
+    assert_eq!(worker_list(&a)[0].2.as_deref(), Some("Ready"));
+    // The photo it fetched is kept by its hash, so a second job of the same photo doesn't fetch it again.
+    let photo: String = a.db.read(|c| Ok(c.query_row("SELECT photo FROM plugin_media WHERE plugin='fake'", [], |r| r.get(0))?)).unwrap();
+    assert!(home.join(format!("cache/files/{photo}")).exists());
+}

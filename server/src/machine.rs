@@ -1,0 +1,380 @@
+//! `alcova worker`: this program on a worker machine. It joins a server with the one-time code of a setup line, keeps
+//! the plugins that picked it ready, and runs their jobs with the same supervisor the server uses for plugins of its
+//! own. Everything lives in one folder of the user's. See docs/v1/workers.md.
+
+use crate::remote::{Hello, Join, Joined, System, Wanted, Welcome};
+use crate::worker::{self, Status, Step};
+use anyhow::{Context, Result, anyhow, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How often it says how it is, and asks for work while there is none.
+const HELLO: Duration = Duration::from_secs(30);
+const WAIT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(5) };
+/// Progress is sent at most this often, and at least this often while a plugin is quiet, which keeps the lease.
+const EVERY: Duration = Duration::from_secs(1);
+const HEARTBEAT: Duration = Duration::from_secs(20);
+/// Files are fetched in parts of this size, so a large one carries on where it stopped.
+const PART: u64 = 8 << 20;
+/// A plugin that couldn't be set up is tried again after this long, or when it changes.
+const RETRY: Duration = Duration::from_secs(600);
+
+/// The folder it keeps everything in.
+pub fn home() -> Result<PathBuf> {
+    if let Some(d) = std::env::var_os("ALCOVA_WORKER_HOME") { return Ok(d.into()) }
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")));
+    Ok(base.ok_or_else(|| anyhow!("no home folder"))?.join("alcova-worker"))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Config { server: String, key: String, name: String }
+fn config(home: &Path) -> Result<Config> {
+    let t = std::fs::read_to_string(home.join("worker.json")).context("this machine hasn't joined: run the setup line from Alcova, under Background work")?;
+    Ok(serde_json::from_str(&t)?)
+}
+
+pub fn system() -> System {
+    // A card counts when its driver answers; without one the work runs on the processor.
+    let gpu = std::process::Command::new("nvidia-smi").args(["--query-gpu=name", "--format=csv,noheader"]).output().ok()
+        .filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.lines().next().map(|l| l.trim().to_string())).filter(|s| !s.is_empty());
+    System { os: std::env::consts::OS.into(), arch: std::env::consts::ARCH.into(), cpus: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1), gpu }
+}
+
+/// Joins with the setup line's code, keeps the key, and starts working: as a service where there is one.
+pub fn join(home: &Path, server: &str, code: &str) -> Result<()> {
+    let server = server.trim_end_matches('/').to_string();
+    std::fs::create_dir_all(home)?;
+    let http = agent();
+    let mut r = http.post(format!("{server}/api/v1/work/join")).send_json(Join { code: code.into(), system: system() })?;
+    match r.status().as_u16() {
+        200 => {}
+        410 => bail!("This setup line was used or is too old. Make a new one in Alcova, under Background work"),
+        s => bail!("The server said {s}: {}", r.body_mut().read_to_string().unwrap_or_default()),
+    }
+    let j: Joined = r.body_mut().read_json()?;
+    let file = home.join("worker.json");
+    std::fs::write(&file, serde_json::to_string_pretty(&Config { server, key: j.key, name: j.name.clone() })?)?;
+    crate::system::only_for_me(&file)?;
+    println!("Joined as {}.", j.name);
+    if service(home)? { println!("It runs as a service now, also after a restart. Alcova shows how it is, under Background work."); return Ok(()) }
+    println!("Working. Alcova shows how it is, under Background work. Stop with Ctrl-C.");
+    run(home)
+}
+
+/// Installs and starts a user service, so it starts with the machine and again if it stops. False where there is none.
+fn service(home: &Path) -> Result<bool> {
+    if std::env::var_os("ALCOVA_WORKER_NO_SERVICE").is_some() || std::env::consts::OS != "linux" { return Ok(false) }
+    let ok = |args: &[&str]| std::process::Command::new("systemctl").arg("--user").args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    if !ok(&["show-environment"]) { return Ok(false) }
+    let units = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".config"))).ok_or_else(|| anyhow!("no home folder"))?.join("systemd/user");
+    std::fs::create_dir_all(&units)?;
+    let program = home.join("alcova");
+    std::fs::write(units.join("alcova-worker.service"), format!(
+        "[Unit]\nDescription=Alcova worker machine\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" worker run\nEnvironment=ALCOVA_WORKER_HOME={}\nRestart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
+        program.display(), home.display()))?;
+    if !(ok(&["daemon-reload"]) && ok(&["enable", "alcova-worker.service"]) && ok(&["restart", "alcova-worker.service"])) { return Ok(false) }
+    // Without lingering, a user's services stop when they log out. Allowed for oneself on most systems.
+    let user = std::env::var("USER").unwrap_or_default();
+    let linger = std::process::Command::new("loginctl").args(["enable-linger", &user]).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    if !linger { println!("Note: it stops when you log out. `sudo loginctl enable-linger {user}` keeps it running.") }
+    Ok(true)
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(120))).http_status_as_error(false).max_redirects(0)
+        .user_agent(format!("alcova-worker/{}", env!("CARGO_PKG_VERSION"))).build().new_agent()
+}
+
+/// The server, as this machine.
+pub(crate) struct Server { base: String, auth: String, http: ureq::Agent }
+/// The server gave the job to someone else, or the machine was removed.
+#[derive(Debug)]
+struct Gone;
+impl std::fmt::Display for Gone { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("the job isn't this machine's any more") } }
+impl std::error::Error for Gone {}
+
+impl Server {
+    pub(crate) fn new(base: &str, key: &str) -> Server { Server { base: base.trim_end_matches('/').into(), auth: format!("Worker {key}"), http: agent() } }
+    fn url(&self, path: &str) -> String { if path.starts_with("/api/") { format!("{}{path}", self.base) } else { format!("{}/api/v1{path}", self.base) } }
+    fn check(r: ureq::http::Response<ureq::Body>) -> Result<ureq::http::Response<ureq::Body>> {
+        match r.status().as_u16() {
+            200..=299 => Ok(r),
+            401 => bail!("Alcova doesn't know this machine any more. Run a new setup line from Background work"),
+            410 => Err(Gone.into()),
+            s => { let mut r = r; bail!("the server said {s}: {}", r.body_mut().read_to_string().unwrap_or_default()) }
+        }
+    }
+    fn post(&self, path: &str, body: impl Serialize) -> Result<ureq::http::Response<ureq::Body>> {
+        Self::check(self.http.post(self.url(path)).header("authorization", &self.auth).send_json(body)?)
+    }
+    fn get(&self, path: &str, range: Option<String>) -> Result<ureq::http::Response<ureq::Body>> {
+        let mut q = self.http.get(self.url(path)).header("authorization", &self.auth);
+        if let Some(r) = range { q = q.header("range", r) }
+        Self::check(q.call()?)
+    }
+    fn put(&self, path: &str, body: &[u8]) -> Result<ureq::http::Response<ureq::Body>> {
+        Self::check(self.http.put(self.url(path)).header("authorization", &self.auth).header("content-type", "application/octet-stream").send(body)?)
+    }
+}
+
+/// A plugin kept ready on this machine.
+struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker> }
+
+/// Works until stopped.
+pub fn run(home: &Path) -> Result<()> {
+    let c = config(home)?;
+    let s = Server::new(&c.server, &c.key);
+    let mut m = Machine { home: home.to_path_buf(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system() };
+    loop {
+        if let Err(e) = m.round(None) {
+            eprintln!("{e:#}");
+            std::thread::sleep(if cfg!(test) { WAIT } else { Duration::from_secs(15) });
+        }
+    }
+}
+
+pub(crate) struct Machine {
+    home: PathBuf, s: Server, ready: BTreeMap<String, Ready>,
+    /// Plugins that couldn't be set up: the package's hash, when, and why
+    failed: BTreeMap<String, (String, Instant, String)>,
+    state: String, system: System,
+}
+impl Machine {
+    #[cfg(test)]
+    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system() } }
+
+    fn hello(&mut self, state: &str) -> Result<Welcome> {
+        self.state = state.into();
+        Ok(self.s.post("/work/hello", Hello { system: self.system.clone(), state: state.into() })?.body_mut().read_json()?)
+    }
+
+    /// Says how it is, gets ready what changed, then works until it is time to say how it is again. `jobs` stops
+    /// after that many, for tests. The jobs it did.
+    pub(crate) fn round(&mut self, jobs: Option<usize>) -> Result<usize> {
+        let w = self.hello(&self.state.clone())?;
+        if w.program != crate::remote::program_hash()? && !cfg!(test) { return self.update() }
+        self.prepare(&w.plugins)?;
+        let ids: Vec<String> = self.ready.keys().cloned().collect();
+        let state = if !self.failed.is_empty() {
+            format!("Needs attention: {}", self.failed.iter().map(|(id, f)| format!("{id} couldn't be set up ({})", f.2)).collect::<Vec<_>>().join("; "))
+        } else if w.plugins.is_empty() { "Ready. No plugin picked it yet".into() } else { "Ready".into() };
+        if state != self.state { self.hello(&state)?; }
+        let start = Instant::now();
+        let mut done = 0;
+        while start.elapsed() < HELLO && jobs.is_none_or(|n| done < n) {
+            if ids.is_empty() { std::thread::sleep(WAIT); continue }
+            let mut r = self.s.post("/work/claim", json!({"plugins": ids}))?;
+            if r.status().as_u16() == 204 { std::thread::sleep(WAIT); continue }
+            let job: Value = r.body_mut().read_json()?;
+            let what = self.job(&job);
+            println!("job for {}: {what}", job["plugin"].as_str().unwrap_or("?"));
+            done += 1;
+        }
+        Ok(done)
+    }
+
+    /// Fetches this server's program in place of its own and starts it. The service would start it again too.
+    fn update(&mut self) -> Result<usize> {
+        let program = self.home.join("alcova");
+        let part = self.home.join("alcova.part");
+        let mut f = std::fs::File::create(&part)?;
+        std::io::copy(&mut self.s.get("/work/program", None)?.body_mut().with_config().limit(u64::MAX).reader(), &mut f)?;
+        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))?; }
+        std::fs::rename(&part, &program)?;
+        println!("The server has a new program: starting it");
+        #[cfg(unix)] { use std::os::unix::process::CommandExt; return Err(std::process::Command::new(&program).args(["worker", "run"]).exec().into()) }
+        #[cfg(not(unix))] std::process::exit(0)
+    }
+
+    /// Fetches and sets up what changed; stops what is no longer wanted.
+    fn prepare(&mut self, wanted: &[Wanted]) -> Result<()> {
+        self.ready.retain(|id, _| wanted.iter().any(|w| &w.id == id));
+        self.failed.retain(|id, _| wanted.iter().any(|w| &w.id == id));
+        for w in wanted {
+            if self.ready.get(&w.id).is_some_and(|r| r.hash == w.hash) { continue }
+            if self.failed.get(&w.id).is_some_and(|f| f.0 == w.hash && f.1.elapsed() < RETRY) { continue }
+            self.ready.remove(&w.id);
+            self.hello(&format!("Setting up {}", w.id))?;
+            match self.set_up(w) {
+                Ok(dir) => { self.failed.remove(&w.id); self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None }); }
+                Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), format!("{e:#}").chars().take(80).collect())); }
+            }
+        }
+        Ok(())
+    }
+
+    fn set_up(&self, w: &Wanted) -> Result<PathBuf> {
+        let dir = self.home.join("plugins").join(&w.id);
+        std::fs::create_dir_all(&dir)?;
+        if std::fs::read_to_string(dir.join(".package")).ok().as_deref() == Some(&w.hash) { return Ok(dir) }
+        let mut zip = vec![];
+        self.s.get(&format!("/work/plugins/{}", w.id), None)?.body_mut().with_config().limit(1 << 30).reader().read_to_end(&mut zip)?;
+        // Its environment, models and store stay: setting up again only changes what changed.
+        zip::ZipArchive::new(std::io::Cursor::new(zip))?.extract(&dir)?;
+        let mut path = std::env::var_os("PATH").unwrap_or_default();
+        if let Some(r) = &w.runtime {
+            let version = r.strip_prefix("python-").ok_or_else(|| anyhow!("runtime {r} is unknown"))?;
+            let uv = self.home.join("uv").join(format!("uv{}", std::env::consts::EXE_SUFFIX));
+            if !uv.exists() { bail!("uv is missing: run a new setup line from Background work") }
+            let out = std::process::Command::new(&uv).args(["venv", "--seed", "--allow-existing", "--quiet", "--python", version]).arg(dir.join("venv"))
+                .env("UV_PYTHON_INSTALL_DIR", self.home.join("python")).env("UV_CACHE_DIR", self.home.join("cache/uv")).output()?;
+            if !out.status.success() { bail!("Python {version}: {}", last_line(&out.stderr)) }
+            path = std::env::join_paths(std::iter::once(dir.join("venv/bin")).chain(std::env::split_paths(&path)))?;
+        }
+        if let Some(script) = &w.setup {
+            let log = std::fs::File::create(dir.join("setup.log"))?;
+            let ok = std::process::Command::new(dir.join(script)).current_dir(&dir).env("PATH", &path).env("VIRTUAL_ENV", dir.join("venv"))
+                .stdout(log.try_clone()?).stderr(log).status().with_context(|| format!("starting {script}"))?;
+            if !ok.success() { bail!("{script}: {}", last_line(&std::fs::read(dir.join("setup.log")).unwrap_or_default())) }
+        }
+        std::fs::write(dir.join(".package"), &w.hash)?;
+        Ok(dir)
+    }
+
+    /// One job, from its files to the server's answer. What happened, for the log.
+    fn job(&mut self, job: &Value) -> String {
+        match self.try_job(job) {
+            Ok(what) => what,
+            Err(e) if e.is::<Gone>() => "gone: the server gave it to someone else".into(),
+            Err(e) => {
+                let lease = job["lease"].as_str().unwrap_or_default();
+                let _ = self.s.post(&format!("/work/{lease}/error"), json!({"message": format!("{e:#}").chars().take(200).collect::<String>()}));
+                format!("failed: {e:#}")
+            }
+        }
+    }
+    fn try_job(&mut self, job: &Value) -> Result<String> {
+        let lease = job["lease"].as_str().ok_or_else(|| anyhow!("a job without a lease"))?.to_string();
+        let plugin = job["plugin"].as_str().unwrap_or_default().to_string();
+        let ready = self.ready.get_mut(&plugin).ok_or_else(|| anyhow!("{plugin} isn't set up here"))?;
+        let dir = ready.dir.clone();
+        let mut input: Map<String, Value> = job["input"].as_object().cloned().unwrap_or_default();
+        for (name, f) in job["files"].as_object().into_iter().flatten() { input.insert(name.clone(), json!(fetch(&self.s, f, &self.home.join("cache/files"))?)); }
+        let out = dir.join("work").join(format!("remote-{}", &lease[..lease.len().min(12)]));
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir_all(&out)?;
+        std::fs::create_dir_all(dir.join("store"))?;
+        input.insert("out".into(), json!(out));
+        input.insert("store".into(), json!(dir.join("store")));
+        if ready.supervisor.is_none() {
+            let m = crate::plugins::parse_manifest(&std::fs::read_to_string(dir.join("plugin.toml"))?).map_err(|e| anyhow!(e))?;
+            let (program, args) = crate::plugins::command(&dir, &m.command)?;
+            ready.supervisor = Some(worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits()));
+        }
+        let sup = ready.supervisor.as_mut().unwrap();
+        let beat = Beat::start(&self.s, &lease);
+        let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| beat.step(st));
+        let (cancel, gone) = beat.stop();
+        let what = if gone { Err(Gone.into()) } else {
+            match status {
+                Status::Done(v) => {
+                    let mut total = 0;
+                    let most = job["most_bytes"].as_u64().unwrap_or(0);
+                    for e in std::fs::read_dir(&out)?.flatten() {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        if !e.file_type()?.is_file() || name.contains(".part") { continue }
+                        let bytes = std::fs::read(e.path())?;
+                        total += bytes.len() as u64;
+                        // The server refuses more than this anyway; the result names what counts.
+                        if total > most { break }
+                        self.s.put(&format!("/work/{lease}/files/{name}"), &bytes)?;
+                    }
+                    match self.s.post(&format!("/work/{lease}/result"), v) {
+                        Ok(_) => Ok("result kept".into()),
+                        Err(e) if e.is::<Gone>() => Err(e),
+                        Err(e) => Ok(format!("result refused: {e:#}")),
+                    }
+                }
+                Status::Cancelled if cancel => Ok("cancelled".into()),
+                Status::Cancelled => Err(anyhow!("It was cancelled")),
+                Status::Failed(e) | Status::Unavailable(e) => Err(anyhow!("{e}")),
+                Status::TimedOut(e) => Err(anyhow!("{e}")),
+            }
+        };
+        let _ = std::fs::remove_dir_all(&out);
+        what
+    }
+}
+
+/// Says how far a job is while the plugin works, also when it is quiet, which keeps the lease.
+struct Beat { shared: Arc<Mutex<BeatState>>, thread: Option<std::thread::JoinHandle<()>> }
+#[derive(Default)]
+struct BeatState { done: f64, note: Option<String>, new: bool, stop: bool, cancel: bool, gone: bool }
+impl Beat {
+    fn start(s: &Server, lease: &str) -> Beat {
+        let shared = Arc::new(Mutex::new(BeatState { new: true, ..Default::default() }));
+        let (sh, s, path) = (shared.clone(), Server { base: s.base.clone(), auth: s.auth.clone(), http: s.http.clone() }, format!("/work/{lease}/progress"));
+        let thread = std::thread::spawn(move || {
+            let mut sent = Instant::now() - HEARTBEAT;
+            loop {
+                let (body, due) = {
+                    let st = sh.lock().unwrap();
+                    if st.stop { return }
+                    let due = (st.new && sent.elapsed() >= EVERY) || sent.elapsed() >= HEARTBEAT;
+                    (json!({"done": st.done}).as_object().cloned().map(|mut m| { if let Some(n) = &st.note { m.insert("note".into(), json!(n)); } m }), due)
+                };
+                if due {
+                    sh.lock().unwrap().new = false;
+                    sent = Instant::now();
+                    match s.post(&path, body) {
+                        Ok(mut r) => if r.body_mut().read_json::<Value>().is_ok_and(|v| v["cancel"] == true) { sh.lock().unwrap().cancel = true },
+                        Err(e) if e.is::<Gone>() => sh.lock().unwrap().gone = true,
+                        Err(e) => eprintln!("saying how far: {e:#}"),
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        Beat { shared, thread: Some(thread) }
+    }
+    /// Takes a progress line; false stops the job.
+    fn step(&self, st: &Step) -> bool {
+        let mut s = self.shared.lock().unwrap();
+        s.done = s.done.max(st.done);
+        if let Some(n) = st.note { s.note = Some(n.into()); }
+        s.new = true;
+        !(s.cancel || s.gone)
+    }
+    /// Whether the server said to stop, and whether the job went to someone else.
+    fn stop(mut self) -> (bool, bool) {
+        self.shared.lock().unwrap().stop = true;
+        if let Some(t) = self.thread.take() { let _ = t.join(); }
+        let s = self.shared.lock().unwrap();
+        (s.cancel, s.gone)
+    }
+}
+
+/// A file a job reads, kept under its hash. A part fetched before is carried on from where it stopped.
+fn fetch(s: &Server, f: &Value, cache: &Path) -> Result<PathBuf> {
+    let hash: String = f["hash"].as_str().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(128).collect();
+    let bytes = f["bytes"].as_u64().ok_or_else(|| anyhow!("a file without its size"))?;
+    if hash.is_empty() { bail!("a file without its hash") }
+    std::fs::create_dir_all(cache)?;
+    let path = cache.join(&hash);
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes) { return Ok(path) }
+    let part = cache.join(format!("{hash}.part"));
+    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0).min(bytes);
+    let url = f["url"].as_str().ok_or_else(|| anyhow!("a file without its address"))?;
+    while have < bytes {
+        let upto = (have + PART).min(bytes) - 1;
+        let mut r = s.get(url, Some(format!("bytes={have}-{upto}")))?;
+        let whole = r.status().as_u16() == 200;
+        let body = r.body_mut().with_config().limit(PART + 1).read_to_vec()?;
+        if whole { have = 0 }
+        use std::io::{Seek, Write};
+        let mut out = std::fs::OpenOptions::new().create(true).write(true).truncate(whole || have == 0).open(&part)?;
+        out.seek(std::io::SeekFrom::Start(have))?;
+        out.write_all(&body)?;
+        have += body.len() as u64;
+        if body.is_empty() { bail!("the server sent nothing of a file") }
+    }
+    std::fs::rename(&part, &path)?;
+    Ok(path)
+}
+
+fn last_line(b: &[u8]) -> String { String::from_utf8_lossy(b).lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it failed").trim().chars().take(200).collect() }

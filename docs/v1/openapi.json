@@ -5015,6 +5015,268 @@
         ]
       }
     },
+    "/api/v1/work/hello": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Say how the machine is. The answer says which plugins to have ready",
+        "operationId": "hello",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Hello"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Welcome"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/join": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Trade a setup code for the machine's key. A code works once",
+        "operationId": "join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Join"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Joined"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The code was used or is too old"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/join/{code}": {
+      "get": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "The setup script for a worker machine. Run with `curl -fsSL <url> | sh`",
+        "operationId": "script",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/x-shellscript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Used or too old"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/plugins/{id}": {
+      "get": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "A plugin's package, as a zip, for a machine it picked",
+        "operationId": "package",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a plugin that picked this machine"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/program": {
+      "get": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "This server's own program, for a worker machine of the same system. With a worker's key, or a setup code",
+        "operationId": "program",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "A setup code that still works, for a machine that has no key yet",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "os",
+            "in": "query",
+            "description": "The machine's system and processor, such as linux and x86_64. Another than this server's can't have its program",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "arch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The code was used or is too old"
+          },
+          "422": {
+            "description": "A machine of another system"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/work/{lease}/error": {
       "post": {
         "tags": [
@@ -5346,7 +5608,7 @@
         "tags": [
           "Server"
         ],
-        "summary": "Add a worker machine. Its key is good for the jobs of the plugins that pick it, and nothing else",
+        "summary": "Add a worker machine. It joins with the setup line in the answer",
         "operationId": "add",
         "requestBody": {
           "content": {
@@ -5363,7 +5625,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkerKey"
+                  "$ref": "#/components/schemas/Joining"
                 }
               }
             }
@@ -5402,6 +5664,47 @@
         "responses": {
           "204": {
             "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workers/{id}/join": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "A new setup line for a machine, to set it up again. Its key keeps working until the machine joins again",
+        "operationId": "again",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Joining"
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -6895,6 +7198,24 @@
           }
         }
       },
+      "Hello": {
+        "type": "object",
+        "required": [
+          "system",
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "What it is doing, in a few words",
+            "example": "Ready"
+          },
+          "system": {
+            "$ref": "#/components/schemas/System"
+          }
+        },
+        "additionalProperties": false
+      },
       "Hit": {
         "type": "object",
         "required": [
@@ -7107,6 +7428,72 @@
             "items": {
               "$ref": "#/components/schemas/Waiting"
             }
+          }
+        }
+      },
+      "Join": {
+        "type": "object",
+        "required": [
+          "code",
+          "system"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "system": {
+            "$ref": "#/components/schemas/System"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Joined": {
+        "type": "object",
+        "required": [
+          "key",
+          "name"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The machine's key. Kept on the machine, never shown"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Joining": {
+        "type": "object",
+        "description": "A machine's setup line: run on it, it fetches the worker program from this server and joins.",
+        "required": [
+          "id",
+          "name",
+          "code",
+          "until",
+          "path"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Used once, until `until`",
+            "example": "K7Q4MX2P"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where the script is, from this server's address as the asker sees it: `curl -fsSL <it> | sh`",
+            "example": "/api/v1/work/join/K7Q4MX2P"
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -11813,6 +12200,38 @@
           }
         }
       },
+      "System": {
+        "type": "object",
+        "description": "What a machine says about itself.",
+        "required": [
+          "os",
+          "arch",
+          "cpus"
+        ],
+        "properties": {
+          "arch": {
+            "type": "string",
+            "example": "x86_64"
+          },
+          "cpus": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "gpu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its graphics card, if one can be used",
+            "example": "NVIDIA GeForce RTX 2070"
+          },
+          "os": {
+            "type": "string",
+            "example": "linux"
+          }
+        }
+      },
       "Tag": {
         "allOf": [
           {
@@ -12346,6 +12765,42 @@
         },
         "additionalProperties": false
       },
+      "Wanted": {
+        "type": "object",
+        "description": "A plugin a machine is to have ready: its package and how to prepare it.",
+        "required": [
+          "id",
+          "version",
+          "hash"
+        ],
+        "properties": {
+          "hash": {
+            "type": "string",
+            "description": "The package's hash. A new one means fetching it and preparing it again"
+          },
+          "id": {
+            "type": "string",
+            "example": "moving-portraits"
+          },
+          "runtime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "python-3.12"
+          },
+          "setup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "setup.sh"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
       "Watched": {
         "type": "object",
         "required": [
@@ -12377,6 +12832,26 @@
           "position": 95.5,
           "scene": 1,
           "watched": 10
+        }
+      },
+      "Welcome": {
+        "type": "object",
+        "required": [
+          "plugins",
+          "program"
+        ],
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Wanted"
+            },
+            "description": "The plugins that picked it and are on"
+          },
+          "program": {
+            "type": "string",
+            "description": "The hash of this server's program. A machine with another one fetches it and starts again"
+          }
         }
       },
       "Words": {
@@ -12509,7 +12984,9 @@
         "required": [
           "id",
           "name",
-          "created_at"
+          "created_at",
+          "joined",
+          "system"
         ],
         "properties": {
           "created_at": {
@@ -12528,6 +13005,10 @@
             "format": "int64",
             "description": "The job it holds, if any"
           },
+          "joined": {
+            "type": "boolean",
+            "description": "Whether it has joined with its setup line"
+          },
           "name": {
             "type": "string",
             "example": "Upstairs"
@@ -12539,28 +13020,18 @@
             ],
             "format": "int64",
             "description": "When it last asked for work or said how far it is"
-          }
-        }
-      },
-      "WorkerKey": {
-        "type": "object",
-        "description": "A new worker machine's key, shown this once.",
-        "required": [
-          "id",
-          "name",
-          "key"
-        ],
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
           },
-          "key": {
-            "type": "string",
-            "description": "Give it to the worker machine. It is shown only now"
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is doing, in a few words, as it said last",
+            "example": "Ready"
           },
-          "name": {
-            "type": "string"
+          "system": {
+            "type": "object",
+            "description": "Its system, processor and graphics card, as it said"
           }
         }
       }

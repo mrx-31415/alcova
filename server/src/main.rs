@@ -21,6 +21,7 @@ mod phash;
 mod pictures;
 mod play;
 mod plugins;
+mod machine;
 mod remote;
 mod problem;
 mod scan;
@@ -82,6 +83,11 @@ enum Command {
     },
     /// Prints the description of the API (OpenAPI)
     Openapi,
+    /// Takes plugins' heavy jobs from an Alcova server, on a worker machine
+    Worker {
+        #[command(subcommand)]
+        what: WorkerCommand,
+    },
     /// Converts one video for a player; the server starts these itself
     #[command(hide = true)]
     Play,
@@ -109,6 +115,14 @@ enum Command {
     },
 }
 
+#[derive(Subcommand)]
+enum WorkerCommand {
+    /// Joins a server with the code of a setup line, then works. The setup line runs this itself
+    Join { server: String, code: String },
+    /// Works: what the service runs
+    Run,
+}
+
 fn pair(s: &str) -> Result<(String, String), String> {
     let (a, b) = s.split_once('=').ok_or("use /name/in/stash=/name/here")?;
     Ok((a.trim_end_matches('/').into(), b.trim_end_matches(std::path::is_separator).into()))
@@ -119,6 +133,8 @@ fn main() -> Result<()> {
     match args.command {
         Command::Serve { listen, set_up_again } => return serve::run(&args.data, listen, set_up_again),
         Command::Openapi => println!("{}", serve::description()),
+        Command::Worker { what: WorkerCommand::Join { server, code } } => return machine::join(&machine::home()?, &server, &code),
+        Command::Worker { what: WorkerCommand::Run } => return machine::run(&machine::home()?),
         Command::Play => return play::helper(),
         Command::Look => return media::helper(),
         Command::MoveFromStash { database, pictures, map, leave_tags, owner, start } => {

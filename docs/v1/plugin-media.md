@@ -94,23 +94,34 @@ Backups include it unless the plugin marks it as cache, which can be thrown away
 
 Heavy work, such as the soft smile of [experiment 14](../../experiments/14-moving-portraits/README.md), can run on a
 worker machine, such as one with a graphics card that is only on now and then. The plugin is the same folder there,
-run by [a small worker program](../../experiments/16-remote-worker/README.md) that speaks to the plugin as Alcova would
-and to Alcova over HTTP. It knows no kinds of job: a job names its files, and what comes back is the plugin's own
+run by `alcova worker`, this same program, with the supervisor Alcova uses for its own plugins. It knows no kinds of job: a job names its files, and what comes back is the plugin's own
 files and result line, which the job's kind checks here. [Findings 18](../findings.md#18-plugin-work-on-another-computer)
 tried it, and [workers](workers.md) is where it goes next.
 
 **Worker machines** are added under Settings, Background work, with **Add worker machine**, and each plugin picks the
-ones its jobs may go to. **Where it runs** is chosen per plugin under Settings, Plugins: here (the default), elsewhere
+ones its jobs may go to. Adding one shows a line to run in a terminal on that machine, which works once and for ten
+minutes: `curl -fsSL http://alcova.example:8600/api/v1/work/join/K7Q4MX2P | sh`. It fetches this server's own program
+and [uv](https://docs.astral.sh/uv/) into one folder of the user's (`~/.local/share/alcova-worker`), trades the code for
+the machine's key, which stays on the machine, and installs a user service that starts with the machine. Nothing needs
+root. Then the machine says how it is (its system, processor, graphics card and what it does, under Background work),
+fetches the packages of the plugins that picked it, sets each up and takes their jobs. When Alcova changes, the
+machine fetches the new program and starts again. **Set up again** makes a new line; the old key works until it runs.
+Linux only so far; a machine of another system or processor than the server's is told so. **Where it runs** is chosen per plugin under Settings, Plugins: here (the default), elsewhere
 (only on the machines it picked;
 jobs wait while none is on), or either (on a worker while one has asked for work in the last two minutes, here
 otherwise). The same job runs either way, so the local plugin is the slower fallback by itself.
 
-**A machine's key** is shown once, when it is added, and is good for the jobs of the plugins that picked it and
+**A machine's key** is good for the jobs of the plugins that picked it and
 nothing else: it is not an API key and opens no other request. A plugin that no longer picks a machine, or removing
 the machine, takes back the job it holds.
 
 | Request (`Authorization: Worker <key>`) | |
 |---|---|
+| `GET /work/join/{code}` | The setup script, pointing back at the address it was fetched from. No key: the code is the proof, used once |
+| `GET /work/program` | This server's own program, with the code (`?code=`) or a key. Ranges are answered |
+| `POST /work/join` | `{"code": "…", "system": {…}}`: the machine's key, in exchange for the code |
+| `POST /work/hello` | `{"system": {…}, "state": "Ready"}`. The answer lists the plugins that picked it and are on, each with its version, package hash, runtime and setup, and the hash of the server's program |
+| `GET /work/plugins/{id}` | A plugin's package, as a zip: its folder without `venv`, `models`, `work`, `store`, `media`, `cache`, hidden files and links |
 | `POST /work/claim` | `{"plugins": ["moving-portraits"]}`, the plugins this machine has. The next job of those that picked it, or 204: a lease token, the plugin, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. One at a time: asking again gives up the one it holds |
 | `GET /work/{lease}/files/{name}` | A file the job names, and nothing else of the library. Ranges are answered, so a large one comes in parts |
 | `POST /work/{lease}/progress` | `{"done": 0.4, "note": "…"}`. Renews the lease and shows under Background work. The answer says `cancel` when the plugin was turned off or set to run here |
@@ -123,6 +134,11 @@ the machine, takes back the job it holds.
   answered 410 and dropped: a late result, a second one, or one after the job went to another worker.
 - What a worker sends is checked like a plugin's own output: progress that goes back, a clip that is too large, not a
   clip, or breaks the format rules ends the job with the reason, under Background work, Failed.
+- **Setting a plugin up** on a machine: its package is unpacked over what it had, so its environment, models and store
+  stay. A manifest's `runtime = "python-3.12"` makes uv set up that Python in the plugin's `venv` (with pip), and
+  `setup = "setup.sh"` is run next, with the `venv` first on the path, to install packages and fetch models. Whatever
+  fails shows as *Needs attention* with the last line it printed, and is tried again when the plugin changes or after
+  ten minutes.
 - **What stays local:** progress pictures, the plugin's store (each worker keeps its own) and nothing of the library
   but the files of the job it holds. A worker keeps fetched files by hash, so a photo or video comes once.
 
