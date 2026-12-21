@@ -2868,6 +2868,8 @@ export interface components {
             kind: string;
             /** @description The file it is about */
             name?: string | null;
+            /** @description A part of the kind's work only: `cards` makes moment pictures small for cards */
+            only?: string | null;
             parts: components["schemas"]["Part"][];
             pictures?: components["schemas"]["PictureProgress"] | null;
             /** Format: int64 */
@@ -3358,9 +3360,19 @@ export interface components {
             value: string;
         };
         Waiting: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Waiting, those running not counted
+             */
             count: number;
+            /**
+             * Format: int64
+             * @description Ended since there was none of it to do
+             */
+            done: number;
             kind: string;
+            /** @description As for running work */
+            only?: string | null;
         };
         /**
          * @description Fills in what is empty. What is there already stays, except a cover that was only a moment from the file.

@@ -136,3 +136,10 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 #side .sub1{margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
 #side .mown>h4{margin-bottom:2px}
 #side .mown section{padding:6px 0}
+/* Background work: a bar per kind of work, moving smoothly as each piece ends, and what is done now under it. */
+.batch>span{display:grid;gap:6px;width:100%}.batch b{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.batch .count{margin-left:auto;color:var(--dim);font-weight:500;font-variant-numeric:tabular-nums}
+.meter{display:block;height:6px;border-radius:3px;background:var(--up);overflow:hidden}.meter>i{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width .6s cubic-bezier(.2,.7,.3,1)}
+.meter.busy>i{width:35%;animation:meter-busy 1.4s ease-in-out infinite}@keyframes meter-busy{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+.batch .now{display:flex;flex-wrap:wrap;gap:4px 12px}.batch .now small{color:var(--dim)}
+@media (prefers-reduced-motion:reduce){.meter>i{transition:none}.meter.busy>i{animation:none;width:100%;opacity:.4}}
+.lines .batch{padding:8px 0}.lines .batch+.batch{border-top:1px solid var(--line)}

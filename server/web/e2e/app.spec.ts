@@ -457,6 +457,23 @@ test('several scenes can be chosen, and what to find for them', async ({ page })
   await cards.nth(0).locator('.cover').click(); await expect(page.locator('.facts2 h1')).toBeVisible()
 })
 
+test('work of one kind shows as a bar that moves while it works, and waiting work as a line', async ({ page }) => {
+  const snapshot = { running: [
+    { id: 21, kind: 'pictures', only: 'cards', name: 'Paper kite.mp4', since: 1, done: null, files: null, pictures: { moments_made: 1, moments_total: 2 }, parts: [] },
+  ], failed: [], failed_total: 0, waiting: [{ kind: 'pictures', only: 'cards', count: 2, done: 1 }, { kind: 'pictures', only: null, count: 3, done: 0 }], paused: false, recent: [] as object[] }
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: snapshot }))
+  await page.goto('/#/settings/work')
+  const bar = page.getByRole('progressbar', { name: 'Making small moment pictures' })
+  // One ended, one halfway, of four.
+  await expect(bar).toHaveAttribute('aria-valuenow', '38')
+  const active = page.locator('.lines[aria-live]')
+  await expect(active).toContainText('1 of 4 scenes')
+  await expect(active).toContainText('1 of 2 moments ready')
+  await expect(active).toContainText('3 scenes need pictures')
+  await expect(page.getByRole('progressbar')).toHaveCount(1)
+  await noSideScroll(page)
+})
+
 test('work follows the snapshot after reconnect and keeps picture outcomes distinct', async ({ page }) => {
   const snapshot = { running: [
     { id: 11, kind: 'pictures', name: 'Paper kite.mp4', since: 1, done: null, files: null, pictures: null, parts: [] },

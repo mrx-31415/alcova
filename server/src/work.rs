@@ -102,19 +102,19 @@ pub fn add(c: &Connection, j: &NewJob) -> Result<i64> {
 struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i64 }
 /// Something that is being done right now.
 #[derive(Clone)]
-pub struct Now { pub kind: &'static str, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, pub pictures: Option<PictureProgress>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part> }
+pub struct Now { pub kind: &'static str, /** A part of the kind's work only, such as `cards` */ pub only: Option<String>, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, pub pictures: Option<PictureProgress>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part> }
 #[derive(Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
+pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'"))?))?;
-        Ok(Self { wake: Default::default(), now: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
+        Ok(Self { wake: Default::default(), now: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -140,7 +140,8 @@ fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
 /// Does one piece of work of this kind, if there is one.
 fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let Some(j) = claim(a, kind)? else { return Ok(false) };
-    a.work.now.lock().unwrap().insert(j.id, Now { kind, item: j.item, since: now(), done: None, files: None, pictures: None, parts: vec![] });
+    let only = j.options["only"].as_str().map(String::from);
+    a.work.now.lock().unwrap().insert(j.id, Now { kind, only: only.clone(), item: j.item, since: now(), done: None, files: None, pictures: None, parts: vec![] });
     let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
@@ -160,6 +161,9 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
         }
         Ok(())
     })?;
+    // Counted towards its batch, which ends when none of it is left.
+    let left = a.db.read(|c| Ok(c.prepare_cached("SELECT EXISTS(SELECT 1 FROM jobs WHERE kind=?1 AND options=?2 AND state IN ('waiting','running'))")?.query_row(params![kind, j.options.to_string()], |r| r.get::<_, bool>(0))?))?;
+    { let mut b = a.work.batches.lock().unwrap(); let k = (kind.to_string(), only); if left { *b.entry(k).or_default() += 1; } else { b.remove(&k); } }
     let _ = a.work.events.send(Event::Work);
     // Its pictures have a fingerprint now, or never will.
     if j.kind == "pictures" { lookup::pictures_done(a, j.item)?; }
@@ -363,7 +367,10 @@ fn card_sizes(a: &Arc<App>, j: &Job, hash: &str) -> Result<()> {
     if todo.is_empty() { return Ok(()); }
     let start = Instant::now();
     let mut made = 0;
-    for p in &todo { if crate::pictures::make_card_sizes(a, p)? { made += 1; } }
+    // Each one shows on the Work page as it is ready.
+    let progress = |n: usize| { if let Some(x) = a.work.now.lock().unwrap().get_mut(&j.id) { x.pictures = Some(PictureProgress { moments_made: n, moments_total: todo.len() }); } let _ = a.work.events.send(Event::Work); };
+    progress(0);
+    for (i, p) in todo.iter().enumerate() { if crate::pictures::make_card_sizes(a, p)? { made += 1; } progress(i + 1); }
     step(a, j.id, "moment cards", Some(start.elapsed().as_secs_f64()), Some(&format!("{made} of {}", todo.len())));
     Ok(())
 }

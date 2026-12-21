@@ -8431,6 +8431,13 @@
             ],
             "description": "The file it is about"
           },
+          "only": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A part of the kind's work only: `cards` makes moment pictures small for cards"
+          },
           "parts": {
             "type": "array",
             "items": {
@@ -9778,15 +9785,29 @@
         "type": "object",
         "required": [
           "kind",
-          "count"
+          "count",
+          "done"
         ],
         "properties": {
           "count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Waiting, those running not counted"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ended since there was none of it to do"
           },
           "kind": {
             "type": "string"
+          },
+          "only": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As for running work"
           }
         }
       },
