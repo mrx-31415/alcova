@@ -8400,6 +8400,13 @@
           "parts"
         ],
         "properties": {
+          "cover": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its scene's cover"
+          },
           "done": {
             "type": [
               "number",
@@ -8458,6 +8465,13 @@
           "since": {
             "type": "integer",
             "format": "int64"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its scene's own title, if it was given one"
           }
         }
       },

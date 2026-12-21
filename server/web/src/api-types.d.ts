@@ -2852,6 +2852,8 @@ export interface components {
             state: string;
         };
         Running: {
+            /** @description Its scene's cover */
+            cover?: string | null;
             /**
              * Format: double
              * @description From 0 to 1, if known
@@ -2874,6 +2876,8 @@ export interface components {
             pictures?: components["schemas"]["PictureProgress"] | null;
             /** Format: int64 */
             since: number;
+            /** @description Its scene's own title, if it was given one */
+            title?: string | null;
         };
         /**
          * @example {

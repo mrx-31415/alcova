@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Schemas } from './lib/api'
+  import { api, picture, type Schemas } from './lib/api'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   /** What happens in the background, and how much it may do. */
@@ -15,11 +15,18 @@
   const ready = (r: Schemas['Running']) => [...new Set(r.parts.filter(p => p.seconds != null && p.name !== 'moments').map(p => p.name))]
   const steps = (d: Schemas['Done']) => (d.kind === 'pictures' && d.parts.some(p => p.seconds != null && p.name !== 'moments') ? 'Made together · ' : '') + d.parts.map(p => p.name === 'moments' && p.note ? `${p.note} moments ready` : p.seconds != null ? `${p.name} ${d.kind === 'pictures' ? 'ready after ' : ''}${secs(p.seconds)}` : `${p.name} ${p.note ?? 'skipped'}`).join(' · ')
   // Work of one kind is shown together: how far along it is as a bar, and what is being done now under it.
-  type Batch = { kind: string; only: string | null; waiting: number; done: number; running: Schemas['Running'][] }
+  type Batch = { kind: string; only: string | null; waiting: number; done: number; running: Schemas['Running'][]; shown: Schemas['Running'][] }
+  // Between two pieces nothing runs for a moment: the last one stays until the next takes its place, so nothing jumps.
+  const lastSeen = new Map<string, Schemas['Running'][]>()
   const batches = $derived.by(() => {
-    const m = new Map<string, Batch>(), at = (kind: string, only?: string | null) => { const k = kind + ':' + (only ?? ''); return m.get(k) ?? m.set(k, { kind, only: only ?? null, waiting: 0, done: 0, running: [] }).get(k)! }
+    const m = new Map<string, Batch>(), at = (kind: string, only?: string | null) => { const k = kind + ':' + (only ?? ''); return m.get(k) ?? m.set(k, { kind, only: only ?? null, waiting: 0, done: 0, running: [], shown: [] }).get(k)! }
     for (const w of jobs?.waiting ?? []) Object.assign(at(w.kind, w.only), { waiting: w.count, done: w.done })
     for (const r of jobs?.running ?? []) at(r.kind, r.only).running.push(r)
+    for (const [k, b] of m) {
+      if (b.running.length) lastSeen.set(k, b.shown = b.running)
+      else if (b.waiting && b.done) b.shown = lastSeen.get(k) ?? []
+    }
+    for (const k of [...lastSeen.keys()]) if (!m.has(k)) lastSeen.delete(k)
     return [...m.values()]
   })
   const total = (b: Batch) => b.done + b.waiting + b.running.length
@@ -43,13 +50,16 @@
           <b>{title(b)}{#if total(b) > 1 && (b.running.length || b.done)}<small class="count">{counted(b)}</small>{:else if b.running[0]?.done != null}<small class="count">{Math.round(b.running[0].done * 100)}%</small>{/if}</b>
           {#if b.running.length || b.done}<i class="meter" class:busy={f == null} role="progressbar" aria-label={title(b)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={f == null ? undefined : Math.round(f * 100)}><i style:width={f == null ? null : `${Math.max(f * 100, 1.5)}%`}></i></i>{/if}
           {#if !b.running.length}<small>{waits({ kind: b.kind, only: b.only, count: b.waiting, done: b.done })}</small>{/if}
-          {#each b.running as r (r.id)}<span class="now">
-            {#if r.name}<small class="path">{r.name}</small>{/if}
-            {#if r.kind === 'pictures' && r.pictures}
-              {#each ready(r) as part (part)}<small>{part} ready</small>{/each}
-              {#if r.pictures.moments_total}<small>{num(r.pictures.moments_made)} of {num(r.pictures.moments_total)} moments ready</small>{/if}
-            {/if}
-            {#if r.files != null}<small>{num(r.files)} files looked at</small>{/if}
+          {#each b.shown as r (r.id)}<span class="now" class:flat={r.kind !== 'pictures' && !r.cover}>
+            {#if r.kind === 'pictures' || r.cover}<span class="pic">{#if r.cover}<img src={picture(r.cover, 480)} alt="" decoding="async" />{/if}</span>{/if}
+            <span class="what">{#if r.title}<b>{r.title}</b>{/if}{#if r.name}<small class="path" title={r.name}>{r.name}</small>{/if}</span>
+            <span class="how">
+              {#if r.kind === 'pictures' && r.pictures}
+                {#each ready(r) as part (part)}<small>{part} ready</small>{/each}
+                {#if r.pictures.moments_total}<small>{num(r.pictures.moments_made)} of {num(r.pictures.moments_total)} moments ready</small>{/if}
+              {/if}
+              {#if r.files != null}<small>{num(r.files)} files looked at</small>{/if}
+            </span>
           </span>{/each}
         </span></div>
       {/each}

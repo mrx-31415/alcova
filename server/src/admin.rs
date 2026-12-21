@@ -233,7 +233,7 @@ async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<Status
 #[derive(Serialize, ToSchema)]
 struct Jobs { running: Vec<Running>, waiting: Vec<Waiting>, /** At most 100 */ failed: Vec<Failed>, failed_total: i64, paused: bool, /** The last 50 that ended since the server started, newest first */ recent: Vec<crate::log::Done> }
 #[derive(Serialize, ToSchema)]
-struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** A part of the kind's work only: `cards` makes moment pictures small for cards */ only: Option<String>, /** The file it is about */ name: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64>, /** Set once the picture helper is ready to start */ pictures: Option<work::PictureProgress>, parts: Vec<crate::log::Part> }
+struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** A part of the kind's work only: `cards` makes moment pictures small for cards */ only: Option<String>, /** The file it is about */ name: Option<String>, /** Its scene's own title, if it was given one */ title: Option<String>, /** Its scene's cover */ cover: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64>, /** Set once the picture helper is ready to start */ pictures: Option<work::PictureProgress>, parts: Vec<crate::log::Part> }
 #[derive(Serialize, ToSchema)]
 struct Waiting { kind: String, /** As for running work */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64 }
 #[derive(Serialize, ToSchema)]
@@ -252,7 +252,8 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
             let mut running = Vec::new();
             for (id, n) in now {
                 let (name, library) = work::file_of(c, n.kind, n.item)?.map_or((None, None), |(name, library)| (Some(name), Some(library)));
-                if can_see_job(&who.viewer, n.kind, library) { running.push(Running { id, kind: n.kind.into(), only: n.only, name, since: n.since, done: n.done, files: n.files, pictures: n.pictures, parts: if n.kind == "pictures" { n.parts } else { vec![] } }); }
+                let (title, cover) = work::scene_of(c, n.kind, n.item)?.unwrap_or_default();
+                if can_see_job(&who.viewer, n.kind, library) { running.push(Running { id, kind: n.kind.into(), only: n.only, name, title, cover, since: n.since, done: n.done, files: n.files, pictures: n.pictures, parts: if n.kind == "pictures" { n.parts } else { vec![] } }); }
             }
             // Apply the same library scope before aggregating or limiting rows.
             let libraries = who.viewer.libraries.as_ref().map(serde_json::to_string).transpose()?;

@@ -185,6 +185,11 @@ pub fn file_of(c: &Connection, kind: &str, item: i64) -> Result<Option<(String, 
     let file = match kind { "read" => "?1", "pictures" => "(SELECT file_id FROM scenes WHERE id=?1)", _ => return Ok(None) };
     Ok(c.prepare_cached(&format!("SELECT f.name,r.library_id FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.id={file}"))?.query_row([item], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
 }
+/// The scene a job is about, if it has one yet: its own title, if it was given one, and its cover.
+pub fn scene_of(c: &Connection, kind: &str, item: i64) -> Result<Option<(Option<String>, Option<String>)>> {
+    let scene = match kind { "pictures" => "s.id=?1", "read" => "s.file_id=?1", _ => return Ok(None) };
+    Ok(c.prepare_cached(&format!("SELECT nullif(trim(s.title),''),s.cover FROM scenes s WHERE {scene}"))?.query_row([item], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
 /// Notes a step of a job that is running, for the log.
 pub fn step(a: &App, job: i64, name: &str, seconds: Option<f64>, note: Option<&str>) {
     let mut now = a.work.now.lock().unwrap();

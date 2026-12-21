@@ -534,6 +534,8 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
     assert_eq!(visible["running"][0]["id"], 9101);
     assert_eq!(visible["running"][0]["done"], Value::Null);
     assert_eq!(visible["running"][0]["pictures"], json!({"moments_made": 1, "moments_total": 3}));
+    let (title, cover) = a.db.read(|c| Ok(c.query_row("SELECT nullif(trim(title),''),cover FROM scenes WHERE id=1", [], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))?)).unwrap();
+    assert_eq!((&visible["running"][0]["title"], &visible["running"][0]["cover"]), (&json!(title), &json!(cover)), "its scene's own title and cover");
     assert_eq!(visible["waiting"], json!([{"kind": "pictures", "only": null, "count": 1, "done": 0}]));
     // What has ended counts towards its batch; a batch with only running ones left still shows.
     a.work.batches.lock().unwrap().extend([(("pictures".to_string(), None), 7), (("pictures".to_string(), Some("cards".to_string())), 3)]);
