@@ -150,8 +150,8 @@
   p{color:var(--dim);padding:4px 12px 12px}
   form p{padding:6px 0 10px}
   form .actions{margin-top:6px}
-  .danger,[role=alert]{color:light-dark(#a11b31,#ffabab)}
+  .danger,[role=alert]{color:var(--bad)}
   .actions .primary{background:var(--accent);color:var(--on);padding:0 16px}
   .actions .primary:hover{background:var(--accent);filter:brightness(1.07)}
-  .actions .primary.danger{background:#a11b31;color:white}
+  .actions .primary.danger{background:var(--bad);color:var(--on)}
 </style>

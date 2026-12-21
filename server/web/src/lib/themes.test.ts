@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest'
+// @ts-expect-error The web app has no Node types; the tests run in Node.
+import { readFileSync } from 'node:fs'
+import { THEMES, theme } from './themes'
+
+describe('themes', () => {
+  it('keeps a known theme and falls back to Alcova for anything else', () => {
+    expect(theme('ember')).toBe('ember')
+    expect(theme('no-such-theme')).toBe('alcova')
+    expect(theme(undefined)).toBe('alcova')
+    expect(theme('')).toBe('alcova')
+  })
+  it('has colours for every theme, in dark and in light', () => {
+    const read = (f: string): string => readFileSync(new URL(f, import.meta.url), 'utf8'), css = read('../themes.css') + read('../app.css')
+    for (const t of THEMES) {
+      expect(css, t.id).toMatch(new RegExp(`\\[data-theme=${t.id}\\][,{]`))
+      expect(css, t.id).toMatch(new RegExp(`\\[data-theme=${t.id}\\]\\[data-mode=light\\]`))
+    }
+  })
+})

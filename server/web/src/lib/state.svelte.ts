@@ -2,10 +2,13 @@ import { blank, tidy, type Chip, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
+import { theme, type Theme } from './themes'
 
 /** Choices for this device, as the mockup kept them: "on" and "off" in local storage, shared between tabs. */
 const light = matchMedia('(prefers-color-scheme:light)'), root = document.documentElement
 class Device {
+  /** A ready-made theme; dark or light is mode, a choice of its own. */
+  theme = $state<Theme>('alcova')
   mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true); autoplay = $state(false)
   /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
   clips = $state(true)
@@ -15,11 +18,11 @@ class Device {
   constructor() { this.read(); addEventListener('storage', () => this.read()); light.onchange = () => this.read() }
   read() {
     const s = localStorage, yes = (k: string, first: boolean) => (s[k] == null ? first : s[k] === 'on')
-    this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true); this.autoplay = yes('autoplay', false); this.clips = yes('clips', !(matchMedia('(prefers-reduced-motion:reduce)').matches || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData))
+    this.theme = theme(s.theme); this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true); this.autoplay = yes('autoplay', false); this.clips = yes('clips', !(matchMedia('(prefers-reduced-motion:reduce)').matches || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData))
     const less = matchMedia('(prefers-reduced-motion:reduce)').matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData
     this.portraits = ['always', 'hover', 'never'].includes(s.portraits) ? s.portraits : less ? 'never' : 'hover'
     this.dark = this.mode === 'auto' ? !light.matches : this.mode !== 'light'
-    root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.pics = this.sfwPics
+    root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.theme = this.theme; root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }
   set(k: string, v: string | boolean) { localStorage[k] = v === true ? 'on' : v === false ? 'off' : v; this.read() }
