@@ -1,0 +1,20 @@
+# A worker plugin for Alcova (docs/v1/plugin-media.md). Install: run setup.sh here, then copy or link this folder
+# to data/plugins/moving-portraits/ and turn it on under Settings, Plugins.
+manifest = 1
+id = "moving-portraits"
+name = "Moving portraits"
+version = "0.1.0"
+protocol = 1
+command = "portraits"
+adds = ["portrait-clip"]
+reads = ["performer.photo"]
+# Each photo's analysis (depth, matte, background), so a changed setting renders again without the models.
+store = "2 GB"
+
+[settings]
+# One scale for all motion: 0 still, 1 the default, 2 the most.
+strength = 1.0
+head = true
+blink = true
+# Needs the separate download: see README.md.
+smile = false

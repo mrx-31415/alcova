@@ -1,0 +1,21 @@
+{
+ "hair": {
+  "durer": {
+   "excess": 0.63
+  },
+  "mona-lisa": {
+   "excess": 0.38,
+   "one_warp": 0.66
+  },
+  "pearl-earring": {
+   "excess": -0.9,
+   "one_warp": 4.1
+  }
+ },
+ "stretch": {
+  "durer": 0.16,
+  "mona-lisa": 0.166,
+  "pearl-earring": 0.154
+ },
+ "note": "From checks/measure.py on the reference machine (findings 16). Tests allow 0.3 grey levels and 0.02 stretch on top."
+}

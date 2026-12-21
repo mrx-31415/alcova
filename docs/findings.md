@@ -370,3 +370,105 @@ what a WebAssembly plugin returns: checked by the server, proposed and never app
 worker plugin until each system's confinement above is chosen and tested the same way, with a fake worker
 that tries to read the library, reach a site and use too much memory.
 
+
+## 16. Moving portraits as a plugin
+[The plugin](../experiments/14-moving-portraits/README.md), for [X11](https://github.com/mrx-31415/alcova/issues/100):
+a worker plugin that turns a performer's photo into a loop of 3.5 to 5 seconds, with a camera drift with parallax, a
+head sway with the hair, a blink, and optionally a soft smile. It speaks protocol 1 from section 15 and hands its
+clip over as [plugin-made media](v1/plugin-media.md) says. Tested only with four public-domain paintings and cases
+made from them; same machine as section 12, models on 4 threads, no graphics card.
+
+```sh
+cd experiments/14-moving-portraits
+plugin/setup.sh
+plugin/venv/bin/python -I -m unittest discover -s tests -v
+plugin/venv/bin/python -I checks/measure.py --frames report --json report/measure.json portraits/*.jpg
+python3 checks/in_alcova.py ../../target/release/alcova
+```
+
+![Six frames of each loop](../experiments/14-moving-portraits/report/mona-lisa.jpg)
+![](../experiments/14-moving-portraits/report/durer.jpg)
+![](../experiments/14-moving-portraits/report/pearl-earring.jpg)
+
+**Cost per portrait**, with the models loaded once (4.3 s, about 1 GB):
+
+| Portrait | What moved | Analysis | Frames | Encoding | Total | Clip |
+|---|---|---|---|---|---|---|
+| Mona Lisa, 342×512 | everything | 2.8 s | 0.5 s | 0.5 s | 3.8 s | 99 KB, 3.7 s |
+| Dürer, 370×512 | everything | 2.9 s | 0.6 s | 0.5 s | 4.0 s | 79 KB, 4.1 s |
+| Pearl Earring, 432×512 | everything | 3.2 s | 0.8 s | 0.6 s | 4.6 s | 130 KB, 4.3 s |
+| Pollaiuolo, 342×512 (profile) | camera only | 0.4 s | 0.2 s | 0.7 s | 1.2 s | 161 KB, 4.8 s |
+| A changed setting, any of them | | from the store | | | 0.9–1.3 s | |
+| With the soft smile | everything and a smile | | | | 21 s; the first 31 s | 71–115 KB |
+
+The worker's peak memory is 1.7 GB, 4.8 GB with the smile (PyTorch and LivePortrait). Targets were under 10 s,
+under a minute with the smile, and under 200 KB for 4 s at 512 pixels. Each photo's analysis takes 0.7–1.5 MB in
+the store. Inside a real Alcova, from turning the plugin on to a served clip took 10 s, model loading included:
+the server checked the clip, kept it, and served it as `video/mp4; codecs="avc1.640015"`.
+
+**Does the hair move with the face?** Every frame is aligned to the first on the face, and the mean grey-level
+difference left over the hair is measured. The check leaves some on its own (resampling and landmark jitter), more
+the more the face moves, so each loop is compared with a rigid motion of the same size: a rigid zoom of the picture
+for the loop without the sway, and the whole picture swayed as one piece for the loop with it.
+
+| Portrait | No sway | Rigid zoom | With sway | Rigid sway | One warp over everything |
+|---|---|---|---|---|---|
+| Mona Lisa | 2.04 | 1.66 | 4.21 | 3.83 | 4.87 |
+| Dürer | 2.43 | 1.76 | 3.84 | 3.21 | 3.73 |
+| Pearl Earring | 1.48 | 1.42 | 4.62 | 5.52 | 8.72 |
+
+The loops stay within 0.4–0.6 of their rigid baseline. What is left is the background moving behind
+semi-transparent outer strands, which a real camera shows too: it appears without the sway as well (Dürer: +0.7 over
+the zoom). One warp over the whole picture, how the earlier trial started, is clearly worse where the background is
+light (Pearl Earring +4.1, Mona Lisa +0.7). Against Dürer's black background the check can't tell them apart.
+Mutation: a head mask without the hair (the head moves, the hair stays) raises Dürer's excess from 0.63 to 2.93 and
+fails the test.
+
+**Stretch.** The worst local stretch of the person's warp, beyond the frame's own zoom, is 0.15–0.17, in the band
+where the swaying head meets the still body (neck and collar). The smallest local area ratio is 0.84: nothing folds
+or tears. With the hair mutation above the stretch rises to 0.20 and also fails.
+
+**What it skips**, each tested on the paintings or on a case made from them:
+
+| The photo has | What moves |
+|---|---|
+| One face, turned at most 40 degrees (Pearl Earring is at 32) | Everything |
+| Eyes already closed (made by closing Mona Lisa's lids) | All but the blink |
+| A true profile (Pollaiuolo: MediaPipe finds no face) or a face reported as turned further | The camera drift only |
+| Two faces of similar size, side by side | The camera drift only |
+| A face under 12% of the height, or no face (noise) | The camera drift only |
+| A long side under 256 pixels | Nothing |
+
+**The soft smile** is LivePortrait's own expression edit, rendered as two keyframes (neutral and the smile) with no
+head pose, and morphed along optical flow. It peaks half a loop after the blink.
+LivePortrait finds the face with InsightFace, whose weights forbid commercial use. MediaPipe's 478 points replace
+it, and LivePortrait's crop accepts them as they are. A trace of the files opened shows that InsightFace's weights
+are never read, only its Python code (MIT), which FasterLivePortrait imports. The smile needs PyTorch and about
+3 GB more memory, so it stays a separate download.
+
+![The soft smile](../experiments/14-moving-portraits/report/mona-lisa-smile.jpg)
+
+**Found along the way**
+- FasterLivePortrait prints to stdout, which ends a worker under protocol 1 ("not a message"). The worker now keeps
+  a copy of stdout for protocol lines and points descriptor 1 at stderr, so no library can write into the channel.
+- Loading the models takes 4.3 s, and 12 s more with the smile, while the server waits at most 10 s for ready.
+  The worker says it is ready at once and loads with the first job, which reports progress meanwhile.
+- Alcova doesn't tell a plugin how much store it was granted. The plugin repeats its manifest's 2 GB and drops the
+  oldest analyses beyond 1.8 GB. The input should carry the granted size.
+- The seed comes from the photo's hash, as the input carries no performer ID. One photo always moves the same way; a
+  new photo also gets new motion. That is fine, and the plugin learns nothing more about the library.
+- Cubic resizing pushed the filled background's depth outside 0..1, and storing it as 16 bits wrapped the negative
+  values. About five pixels in a thousand then came back more than 10 grey levels off, up to 106. The store test
+  found it.
+- Headwear counts partly as hair (Pearl Earring's turban), so a hanging cloth sways with the head. It reads well.
+- MediaPipe runs on TensorFlow Lite, a second inference stack next to ONNX Runtime. Its face landmarker and
+  segmenter have ONNX ports that weren't tried here.
+- The launcher is a shell script that runs the system's ffmpeg: Linux and macOS only. A release would bundle an
+  encoder and a Windows launcher.
+
+**Recommendation.** Offer the base loop to everyone as a plugin: about 4 s and 100 KB a portrait on a CPU, nothing
+sent anywhere, with skip rules that never make a bad loop. Keep the smile as a separate download for favourites or
+for a worker with a graphics card ([X12](https://github.com/mrx-31415/alcova/issues/101)), because of the 4.8 GB.
+Before shipping: add the granted store size to the job input, port MediaPipe's two models to ONNX for one inference
+stack, bundle an encoder, and confine the worker as section 15 lists, since it reads nothing but the photo and needs
+no network.
