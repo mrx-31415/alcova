@@ -54,7 +54,7 @@ pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }

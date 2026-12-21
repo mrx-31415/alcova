@@ -35,6 +35,9 @@ pub struct LastSync {
 #[derive(Serialize, ToSchema, Clone, Default, Debug)]
 pub struct SyncState {
     #[serde(flatten)] pub every: Every,
+    /** Sending what changes here back to Stash */ pub send: crate::stash_send::Sending,
+    /** How the last turn of sending went */ pub last_send: Option<crate::stash_send::LastSend>,
+    /** Changes that didn't go: refused, referring to something Stash lacks, or waiting */ pub not_sent: Vec<crate::stash_send::NotSent>,
     /** The sync that runs now */ pub now: Option<Copying>, pub last: Option<LastSync>,
     /** When the next one starts by itself */ pub next_at: Option<i64>,
     /** Fields waiting for someone's choice */ pub choices: i64,
@@ -81,7 +84,8 @@ pub fn state(a: &App, s: &Saved) -> Result<SyncState> {
         c.query_row("SELECT count(*) FROM stash_choices WHERE stash=?1", [&s.id], |r| r.get(0))?,
         c.query_row("SELECT count(*) FROM stash_links WHERE stash=?1 AND gone_at IS NOT NULL", [&s.id], |r| r.get(0))?,
     )))?;
-    Ok(SyncState { every: s.sync.clone(), now: NOW.lock().unwrap().get(&a.data).cloned(), last: a.db.setting("stash_sync")?, next_at, choices, gone })
+    let not_sent = a.db.read(|c| crate::stash_send::not_sent(c, &s.id))?;
+    Ok(SyncState { every: s.sync.clone(), send: s.send.clone(), last_send: a.db.setting("stash_send")?, not_sent, now: NOW.lock().unwrap().get(&a.data).cloned(), last: a.db.setting("stash_sync")?, next_at, choices, gone })
 }
 
 /// The job: one sync, then the next one is planned. A Stash that can't be read is only noted.
@@ -98,14 +102,31 @@ pub fn work(a: &Arc<App>, job: i64) -> Result<()> {
         Ok(None) => {}
         Err(e) => { tracing::warn!("syncing with Stash: {e:#}"); last.ok = false; last.error = Some(format!("{e:#}")); }
     }
+    let ok = last.ok;
     a.db.write(|c| db::set_setting(c, "stash_sync", &last))?;
+    // After the sync, so what Stash changed too is a choice by now, and isn't sent.
+    if ok && saved.send.on && saved.address.is_some() {
+        show_sending(a);
+        let sent = owner(a, &saved).and_then(|o| crate::stash_send::send(a, &saved, o)).unwrap_or_else(|e| crate::stash_send::LastSend { at: db::now(), error: Some(format!("{e:#}")), ..Default::default() });
+        work::step(a, job, "sending to Stash", Some(sent.seconds), Some(&format!("{} fields and {} plays sent, {} waiting, {} refused", sent.sent, sent.plays, sent.waiting, sent.refused)));
+        a.db.write(|c| db::set_setting(c, "stash_send", &sent))?;
+        NOW.lock().unwrap().remove(&a.data);
+    }
     if saved.sync.on { schedule(a, saved.sync.every_minutes.max(5) * 60)?; }
     let _ = a.work.events.send(work::Event::Work);
     Ok(())
 }
 
+fn show_sending(a: &App) {
+    NOW.lock().unwrap().insert(a.data.clone(), Copying { state: "running".into(), phase: Some("sending".into()), at: db::now(), ..Default::default() });
+    let _ = a.work.events.send(work::Event::Work);
+}
+/// Whose ratings, favourites and plays go both ways: whoever made the copy. Stash has one person.
+pub(crate) fn owner(a: &App, saved: &Saved) -> Result<i64> {
+    match saved.owner { Some(o) => Ok(o), None => a.db.read(|c| Ok(c.query_row("SELECT r.person_id FROM runs r WHERE r.id=?1", [stash_copy::copied(c, &saved.id)?], |r| r.get::<_, Option<i64>>(0))?))?.context("nobody to sync for") }
+}
 fn sync(a: &Arc<App>, job: i64, saved: &Saved) -> Result<Option<(i64, Brought, Synced)>> {
-    let owner = match saved.owner { Some(o) => o, None => a.db.read(|c| Ok(c.query_row("SELECT r.person_id FROM runs r WHERE r.id=?1", [stash_copy::copied(c, &saved.id)?], |r| r.get::<_, Option<i64>>(0))?))?.context("nobody to sync for")? };
+    let owner = owner(a, saved)?;
     let who = Viewer { person: owner, libraries: saved.libraries.clone() };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
     let staged = stash_copy::read(a, job, saved, &a.data.join("stash-sync"), true, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
@@ -182,7 +203,7 @@ fn agreed(c: &Connection, stash: &str, kind: &str, item: i64, field: &str) -> Re
     Ok(c.prepare_cached("SELECT value FROM stash_agreed WHERE stash=?1 AND kind=?2 AND item=?3 AND field=?4")?.query_row(params![stash, kind, item, field], |r| r.get::<_, String>(0)).optional()?.map(|s| serde_json::from_str(&s)).transpose()?)
 }
 fn set_agreed(c: &Connection, stash: &str, kind: &str, item: i64, field: &str, v: &Value) -> Result<()> {
-    c.prepare_cached("INSERT OR REPLACE INTO stash_agreed VALUES(?1,?2,?3,?4,?5)")?.execute(params![stash, kind, item, field, v.to_string()])?;
+    c.prepare_cached("INSERT OR REPLACE INTO stash_agreed(stash,kind,item,field,value) VALUES(?1,?2,?3,?4,?5)")?.execute(params![stash, kind, item, field, v.to_string()])?;
     Ok(())
 }
 type Choice = (String, String);
@@ -211,7 +232,12 @@ pub(crate) fn agree(c: &Connection, r: &Run, a: &App, who: &Viewer, stash: &str,
             if linked && kind == "scene" && !a.index.can_see(who, item) { continue; }
             for field in &names {
                 let theirs = theirs(&cs, &maps, kind, old, field)?;
-                if !linked { set_agreed(c, stash, kind, item, field, &theirs)?; continue; }
+                if !linked {
+                    set_agreed(c, stash, kind, item, field, &theirs)?;
+                    let ours = lookup::get(c, kind, item, field)?;
+                    if ours != theirs { c.execute("UPDATE stash_agreed SET kept=?5 WHERE stash=?1 AND kind=?2 AND item=?3 AND field=?4", params![stash, kind, item, field, ours.to_string()])?; }
+                    continue;
+                }
                 field_step(c, r, stash, kind, item, field, &theirs, out)?;
             }
         }
@@ -322,7 +348,7 @@ pub struct StashChoice {
 #[derive(Serialize, ToSchema, Clone, Debug)]
 pub struct StashGone { pub kind: String, pub item: i64, pub name: String, pub at: i64 }
 
-fn name_of(c: &Connection, kind: &str, item: i64) -> Result<String> {
+pub(crate) fn name_of(c: &Connection, kind: &str, item: i64) -> Result<String> {
     let sql = match kind {
         "scene" => "SELECT coalesce(s.title,f.name) FROM scenes s LEFT JOIN files f ON f.id=s.file_id WHERE s.id=?1",
         "performer" => "SELECT name FROM performers WHERE id=?1", "studio" => "SELECT name FROM studios WHERE id=?1", "tag" => "SELECT name FROM tags WHERE id=?1",
@@ -331,7 +357,7 @@ fn name_of(c: &Connection, kind: &str, item: i64) -> Result<String> {
     Ok(c.prepare_cached(sql)?.query_row([item], |r| r.get::<_, Option<String>>(0)).optional()?.flatten().unwrap_or_default())
 }
 /// A value in words: the names of what it refers to, and nothing for nothing.
-fn words(c: &Connection, kind: &str, field: &str, v: &Value) -> Result<String> {
+pub(crate) fn words(c: &Connection, kind: &str, field: &str, v: &Value) -> Result<String> {
     let to = refers(kind, field);
     let one = |x: &Value| -> Result<String> { Ok(match (to, x) { (Some(k), Value::Number(n)) => name_of(c, k, n.as_i64().unwrap_or_default())?, (_, Value::String(s)) => s.clone(), (_, Value::Null) => String::new(), (_, x) => x.to_string() }) };
     Ok(match v { Value::Array(l) => l.iter().map(one).collect::<Result<Vec<_>>>()?.join(", "), v => one(v)? })
@@ -381,6 +407,8 @@ pub fn choose(a: &App, who: &Viewer, stash: &str, kind: &str, item: i64, field: 
         note(c, run, "choice", json!({"kind": kind, "item": item, "field": field_full, "ours": waiting.as_ref().map(|w| &w.0), "theirs": waiting.as_ref().map(|w| &w.1)}))?;
         c.execute("DELETE FROM stash_choices WHERE stash=?1 AND kind=?2 AND item=?3 AND field=?4", params![stash, kind, item, field_full])?;
         if stash_side && !taken(c, kind, item, &field_full, &theirs)? { r.set(kind, item, &field_full, theirs)?; }
+        // Alcova's value was chosen: it goes to Stash once sending is on, even if it is one Alcova had from before.
+        if !stash_side { c.execute("UPDATE stash_agreed SET kept=NULL WHERE stash=?1 AND kind=?2 AND item=?3 AND field=?4", params![stash, kind, item, field_full])?; }
         if kind == "scene" { crate::scenes::words_changed(c, item)?; }
         Ok(true)
     })?;

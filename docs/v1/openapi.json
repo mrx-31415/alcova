@@ -4411,6 +4411,74 @@
         }
       }
     },
+    "/api/v1/stash/send": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What sending would change in Stash now, read from Stash and written nowhere: the first 200 changes, and how many\nthere are in all",
+        "operationId": "send_preview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DryRun"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Turn sending changes to Stash on, after its dry run, or off. On, it runs after each sync, and starts with one now",
+        "operationId": "send_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendOn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/sync": {
       "put": {
         "tags": [
@@ -6237,6 +6305,27 @@
           }
         }
       },
+      "DryRun": {
+        "type": "object",
+        "description": "What sending would do now, without writing anything. The first `most` changes are checked with Stash.",
+        "required": [
+          "changes",
+          "total"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Planned"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All there is to send, also beyond those checked"
+          }
+        }
+      },
       "Edited": {
         "type": "object",
         "required": [
@@ -7172,6 +7261,75 @@
           "scenes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LastSend": {
+        "type": "object",
+        "description": "How the last turn of sending went.",
+        "required": [
+          "at",
+          "seconds",
+          "sent",
+          "plays",
+          "already",
+          "waiting",
+          "refused",
+          "skipped"
+        ],
+        "properties": {
+          "already": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changes Stash had already"
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it stopped, if it did"
+          },
+          "plays": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Plays and Os added"
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changes Stash refused, or that refer to something it doesn't have"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`: undoing puts the old values back here, and the next turn sends them"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fields written and read back"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changed in Stash too, or no longer there: not sent"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changes waiting for the next turn: Stash's answer was lost, or it couldn't be reached"
           }
         }
       },
@@ -8265,6 +8423,47 @@
           }
         },
         "additionalProperties": false
+      },
+      "NotSent": {
+        "type": "object",
+        "description": "A change that didn't go, for the list under the sync.",
+        "required": [
+          "kind",
+          "item",
+          "name",
+          "field",
+          "state",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "field": {
+            "type": "string"
+          },
+          "item": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "description": "`refused`, `missing`, `unsure` or `waiting`"
+          }
+        }
       },
       "Order": {
         "type": "object",
@@ -9564,6 +9763,53 @@
           "either"
         ]
       },
+      "Planned": {
+        "type": "object",
+        "description": "One item of a dry run, in words.",
+        "required": [
+          "kind",
+          "item",
+          "name",
+          "field",
+          "stash",
+          "alcova",
+          "then"
+        ],
+        "properties": {
+          "alcova": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "description": "A field, or `play` or `o`"
+          },
+          "item": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`scene`, `performer`, `studio`, `tag` or `moment`"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stash": {
+            "type": "string",
+            "description": "What Stash has now, and what it would get, in words"
+          },
+          "then": {
+            "type": "string",
+            "description": "`send`, `already` (Stash has it), `changed` (Stash changed it too: a choice), `gone`, `reused` (the id names something else now) or `missing` (it refers to something Stash lacks)"
+          }
+        }
+      },
       "Playback": {
         "type": "object",
         "required": [
@@ -10656,6 +10902,38 @@
         },
         "additionalProperties": false
       },
+      "SendOn": {
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Sending": {
+        "type": "object",
+        "description": "Whether changes go to Stash, and since when.",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Plays and Os newer than this go to Stash: from when sending was turned on"
+          }
+        }
+      },
       "Service": {
         "type": "object",
         "required": [
@@ -11385,6 +11663,8 @@
           {
             "type": "object",
             "required": [
+              "send",
+              "not_sent",
               "choices",
               "gone"
             ],
@@ -11409,6 +11689,17 @@
                   }
                 ]
               },
+              "last_send": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LastSend",
+                    "description": "How the last turn of sending went"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "next_at": {
                 "type": [
                   "integer",
@@ -11416,6 +11707,13 @@
                 ],
                 "format": "int64",
                 "description": "When the next one starts by itself"
+              },
+              "not_sent": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NotSent"
+                },
+                "description": "Changes that didn't go: refused, referring to something Stash lacks, or waiting"
               },
               "now": {
                 "oneOf": [
@@ -11427,6 +11725,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "send": {
+                "$ref": "#/components/schemas/Sending",
+                "description": "Sending what changes here back to Stash"
               }
             }
           }
