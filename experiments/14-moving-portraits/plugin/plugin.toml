@@ -3,7 +3,7 @@
 manifest = 1
 id = "moving-portraits"
 name = "Moving portraits"
-version = "0.1.0"
+version = "0.1.1"
 protocol = 1
 command = "portraits"
 adds = ["portrait-clip"]

@@ -250,7 +250,12 @@ def matte(rgb, conf):
     hole to paint out of the background, a little beyond the person."""
     h, w = conf[0].shape
     person = np.clip(1 - conf[0], 0, 1).astype(np.float32)
-    a = cv2.ximgproc.guidedFilter(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), person, max(4, min(h, w) // 64), 1e-3)
+    # The guide in 0..1: with 8-bit grey, OpenCV's filter returns NaN over all or most of some photos at small radii,
+    # which left the person transparent and the clip black.
+    gray = (cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) / 255).astype(np.float32)
+    a = cv2.ximgproc.guidedFilter(gray, person, max(4, min(h, w) // 64), 1e-3)
+    if not np.isfinite(a).all():
+        a = np.where(np.isfinite(a), a, person)
     # the segmenter leaves a faint floor everywhere; without the cut the person shows through the background
     alpha = np.clip((a - 0.1) / 0.8, 0, 1).astype(np.float32)
     k = max(5, int(min(h, w) * 0.04) | 1)

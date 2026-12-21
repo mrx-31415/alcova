@@ -19,6 +19,8 @@ from moving import engine  # noqa: E402
 # The store is ours to keep below what the manifest asks for. Alcova doesn't say how much was granted, so this
 # repeats the manifest; the oldest analyses go first.
 STORE_LIMIT = 1_800_000_000
+# Part of each stored analysis's name. Raised when an older analysis would be wrong now; old ones age out of the store.
+ANALYSIS = 2
 
 out_lock = threading.Lock()
 # Only protocol lines may reach Alcova: libraries that print (FasterLivePortrait does, and C code may write to
@@ -103,7 +105,8 @@ class Worker:
         settings = engine.Settings.of(raw_settings)
         store, out, photo_hash = inp['store'], inp['out'], inp['photo_hash']
         os.makedirs(store, exist_ok=True)
-        cached = os.path.join(store, photo_hash + '.npz')
+        # The version changes when an analysis made before would be wrong now: 2 mends black cut-outs (see matte).
+        cached = os.path.join(store, f'{photo_hash}.{ANALYSIS}.npz')
         if os.path.exists(cached):
             look = engine.load(cached)
             os.utime(cached)
