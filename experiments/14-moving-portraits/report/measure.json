@@ -1,0 +1,114 @@
+{
+ "cpu": "12th Gen Intel(R) Core(TM) i7-1260P, 8 threads, models on 4",
+ "model_load_s": 4.3,
+ "rss_after_load_mb": 1007,
+ "portraits": {
+  "durer": {
+   "size": [
+    370,
+    512
+   ],
+   "moves": [
+    "camera",
+    "layers",
+    "head",
+    "blink"
+   ],
+   "why": [],
+   "frames": 97,
+   "secs": 4.05,
+   "analyse_s": 2.93,
+   "render_s": 0.56,
+   "encode_s": 0.47,
+   "total_s": 3.96,
+   "clip_kb": 79,
+   "hair": {
+    "no_sway": 2.43,
+    "rigid_zoom": 1.76,
+    "loop": 3.84,
+    "rigid_sway": 3.21,
+    "one_warp": 3.73
+   },
+   "stretch": 0.16,
+   "area_ratio": 0.856
+  },
+  "mona-lisa": {
+   "size": [
+    342,
+    512
+   ],
+   "moves": [
+    "camera",
+    "layers",
+    "head",
+    "blink"
+   ],
+   "why": [],
+   "frames": 90,
+   "secs": 3.74,
+   "analyse_s": 2.78,
+   "render_s": 0.5,
+   "encode_s": 0.47,
+   "total_s": 3.75,
+   "clip_kb": 99,
+   "hair": {
+    "no_sway": 2.04,
+    "rigid_zoom": 1.66,
+    "loop": 4.21,
+    "rigid_sway": 3.83,
+    "one_warp": 4.87
+   },
+   "stretch": 0.166,
+   "area_ratio": 0.836
+  },
+  "pearl-earring": {
+   "size": [
+    432,
+    512
+   ],
+   "moves": [
+    "camera",
+    "layers",
+    "head",
+    "blink"
+   ],
+   "why": [],
+   "frames": 104,
+   "secs": 4.33,
+   "analyse_s": 3.23,
+   "render_s": 0.76,
+   "encode_s": 0.63,
+   "total_s": 4.62,
+   "clip_kb": 130,
+   "hair": {
+    "no_sway": 1.48,
+    "rigid_zoom": 1.42,
+    "loop": 4.62,
+    "rigid_sway": 5.52,
+    "one_warp": 8.72
+   },
+   "stretch": 0.154,
+   "area_ratio": 0.85
+  },
+  "pollaiuolo": {
+   "size": [
+    342,
+    512
+   ],
+   "moves": [
+    "camera"
+   ],
+   "why": [
+    "no face"
+   ],
+   "frames": 116,
+   "secs": 4.82,
+   "analyse_s": 0.35,
+   "render_s": 0.17,
+   "encode_s": 0.67,
+   "total_s": 1.18,
+   "clip_kb": 161
+  }
+ },
+ "peak_rss_mb": 1721
+}

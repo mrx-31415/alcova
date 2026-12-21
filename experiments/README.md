@@ -103,6 +103,7 @@ The tests of the extension itself are in [`extension/test/`](../extension/test).
 | [`chaos.py`](08-plugins/chaos.py) | Eleven kinds of misbehaviour, with the grid's response time measured throughout. |
 | [`12-wasm-plugins`](12-wasm-plugins/README.md) | Plugins as WebAssembly inside the server: speed, size, and misbehaviour kept to the plugin. A Rust workspace of its own. |
 | [`13-supervised-worker`](13-supervised-worker/README.md) | Heavy plugin work in a process the server starts and watches: the JSON-lines protocol and every way a worker can fail. A Rust workspace of its own. |
+| [`14-moving-portraits`](14-moving-portraits/README.md) | A worker plugin that makes moving performer portraits: the skip rules, the checks on hair and stretch, cost on a CPU, and a run inside Alcova. Python, with its own environment. |
 
 ## Version 1
 
