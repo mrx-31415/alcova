@@ -218,6 +218,9 @@ runs components and demonstrates failure cases. The new evidence is whether a mi
 granted data, return bounded content and fall back safely. Its separate Cargo workspace needs its own build
 and tests. X2–X6 consume that result. A production loader, durable grants, revocation, release packaging and
 native confinement still need design review before any installation feature can ship.
+X10 lets a plugin add a picture or clip to a performer or scene, which Alcova stores, checks and serves under the
+photo's access rules. X11 tests it with moving performer portraits, and X12 lets heavy plugin work run on another
+computer with a graphics card.
 
 | Issue | Package | Deliverable | After | Codex | Effort | Claude | Effort |
 |---|---|---|---|---|---|---|---|
@@ -230,6 +233,9 @@ native confinement still need design review before any installation feature can 
 | [X7](https://github.com/mrx-31415/alcova/issues/43) | Revalidate point-and-click scraper authoring | Experiment | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [X8](https://github.com/mrx-31415/alcova/issues/44) | Start the Android phone app | Experiment | [P1](https://github.com/mrx-31415/alcova/issues/24) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [X9](https://github.com/mrx-31415/alcova/issues/45) | Start the Android TV app | Experiment | — | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [X10](https://github.com/mrx-31415/alcova/issues/99) | Let a plugin add a picture or clip to a performer or scene | Decision and build | [X1](https://github.com/mrx-31415/alcova/issues/37), [X5](https://github.com/mrx-31415/alcova/issues/41) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [X11](https://github.com/mrx-31415/alcova/issues/100) | Test moving performer portraits as a plugin | Experiment | [X10](https://github.com/mrx-31415/alcova/issues/99) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [X12](https://github.com/mrx-31415/alcova/issues/101) | Let a worker on another computer take a plugin's heavy jobs | Experiment | [X5](https://github.com/mrx-31415/alcova/issues/41) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 
 ## Decisions reserved for the maintainer
 
