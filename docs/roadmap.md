@@ -197,6 +197,7 @@ path and codec slices. They share the advanced editor. Avoid parallel edits to t
 | [P3](https://github.com/mrx-31415/alcova/issues/26) | Locate unnecessary rendering on Back | Experiment | [P1](https://github.com/mrx-31415/alcova/issues/24) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 | [P4](https://github.com/mrx-31415/alcova/issues/27) | Compare compact scene cards | Experiment | [P1](https://github.com/mrx-31415/alcova/issues/24) | `gpt-6.1-terra` | medium | Sonnet 5.5 | medium |
 | [P5](https://github.com/mrx-31415/alcova/issues/28) | Adjust scene card size per device | Build | [P4](https://github.com/mrx-31415/alcova/issues/27) | `gpt-6.2-sol` | low | Sonnet 5.5 | medium |
+| [P6](https://github.com/mrx-31415/alcova/issues/106) | Find where the time goes, and notice slowdowns | Experiment | [P1](https://github.com/mrx-31415/alcova/issues/24) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
 
 ## Playback and appearance
 
