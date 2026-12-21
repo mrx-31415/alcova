@@ -198,8 +198,8 @@ screens, "on hover or focus" means the performer page only.
 - **The photo stays until the clip plays.** It shows until the first frame is drawn, and again if loading or playing
   fails. Nothing blinks.
 - **Remote (TV).** Focus counts as hover.
-- **Only while a plugin makes them.** The setting shows only while a plugin that adds `portrait-clip` is on, marked
-  "Plugin" with the plugin's name, linked to its page for administrators. `GET /me` says which plugins are on
+- **Only while a plugin makes them.** The setting shows only while a plugin that adds `portrait-clip` is on, tinted
+  in the accent colour, with the plugin's name as a badge that links to its page for administrators. `GET /me` says which plugins are on
   (`made_by`), and nothing more about them.
 
 ## Tests

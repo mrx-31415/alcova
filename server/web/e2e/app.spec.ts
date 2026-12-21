@@ -797,7 +797,7 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
     await route.fulfill({ response: r, json: j })
   })
   await page.goto('/#/settings/look')
-  await expect(page.locator('.set1', { hasText: 'Moving portraits' })).toContainText('PluginMade by Moving portraits')
+  await expect(page.locator('.set1', { hasText: 'Moving portraits' }).getByRole('link', { name: 'Moving portraits' })).toHaveAttribute('title', 'Made by the Moving portraits plugin')
   await page.getByRole('button', { name: 'Never' }).click()
   await page.goto('/#/performers'); const first = page.locator('.person').first()
   await expect(first.locator('.photo')).toBeVisible(); await first.hover()
