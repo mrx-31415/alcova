@@ -100,10 +100,12 @@
     try { await api.post('/stash/choices', { kind: c.kind, item: c.item, field: c.field, keep }); await load() } catch (e) { error = (e as Error).message }
   }
   // Whether both hold the same, as far as Alcova knows: what Stash changed since the last sync it learns at the next.
+  // Right after a copy both hold the same, so that counts like a sync until the first one.
+  const agreedAt = $derived(sync?.last?.at ?? (copy?.state === 'done' ? copy.at : undefined))
   const behind = (y: Schemas['SyncState']) => {
     const n = (k: number, one: string, many: string) => `${num(k)} ${k === 1 ? one : many}`
     return [
-      !y.last ? 'not synced yet' : !y.last.ok && 'Stash couldn’t be reached at the last sync',
+      agreedAt == null ? 'not synced yet' : y.last && !y.last.ok && 'Stash couldn’t be reached at the last sync',
       y.choices && `${n(y.choices, 'change', 'changes')} to choose below`,
       y.waiting && (y.send.on ? n(y.waiting, 'change here goes', 'changes here go') + ' with the next sync' : n(y.waiting, 'change here isn’t', 'changes here aren’t') + ' in Stash'),
       y.send.on && y.last_send?.error && 'the last send stopped',
@@ -165,7 +167,7 @@
   <div class="sets"><div class="set1 tall">
     {#if !sync.now}
       {@const why = behind(sync)}
-      <p class="insync" class:out={why.length}><b>{why.length ? 'Not in sync' : 'In sync'}</b>{why.length ? `: ${why.join(', ')}.` : sync.last ? ` as of the sync ${ago(sync.last.at)}.` : ''}</p>
+      <p class="insync" class:out={why.length}><b>{why.length ? 'Not in sync' : 'In sync'}</b>{why.length ? `: ${why.join(', ')}.` : agreedAt != null ? ` as of the ${sync.last ? 'sync' : 'copy'} ${ago(agreedAt)}.` : ''}</p>
     {/if}
     <div class="row"><div><h3>Keep in sync</h3><p class="copyHelp">Alcova checks Stash for changes and brings them here.</p></div>
       <button class="flip" role="switch" aria-checked={sync.on} aria-label="Keep in sync" onclick={() => every(!sync.on, sync.every_minutes)}><i></i></button></div>
