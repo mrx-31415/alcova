@@ -339,13 +339,9 @@ async fn events(State(a): S, who: Who) -> Response {
     let rest = futures_util::stream::unfold((rx, a, who), |(mut rx, a, who)| async move {
         loop {
             let (mut library, mut work) = (false, false);
-            let mut stash = None;
             let mut note = |e: std::result::Result<Event, RecvError>| match e {
                 Ok(Event::Library(_)) => library = true,
                 Ok(Event::Work) => work = true,
-                Ok(Event::Stash { person, id, phase, done, total, new, existing, skipped }) => {
-                    if person == who.id && who.must_administer().is_ok() { stash = Some(json!({ "id":id, "phase":phase, "done":done, "total":total, "new":new, "existing":existing, "skipped":skipped })); }
-                }
                 Err(RecvError::Lagged(_)) => (library, work) = (true, true),
                 Err(RecvError::Closed) => {}
             };
@@ -354,7 +350,6 @@ async fn events(State(a): S, who: Who) -> Response {
             tokio::time::sleep(Duration::from_millis(300)).await;
             while let Ok(e) = rx.try_recv() { note(Ok(e)); }
             let mut say = serde_json::Map::new();
-            if let Some(s) = stash { say.insert("stash".into(), s); }
             if library { say.insert("library".into(), a.revision.load(Relaxed).into()); }
             if work && who.must_edit().is_ok() { say.insert("work".into(), true.into()); }
             if !say.is_empty() { return Some((Value::from(say), (rx, a, who))); }

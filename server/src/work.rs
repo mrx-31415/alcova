@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use utoipa::ToSchema;
 
 /// What there is to do, and how many at once.
-const KINDS: [(&str, usize); 10] = [("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1)];
+const KINDS: [(&str, usize); 11] = [("stash", 1), ("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1)];
 const TRIES: i64 = 3;
 
 // Settings -------------------------------------------------------------------------------------
@@ -106,7 +106,7 @@ pub struct Now { pub kind: &'static str, /** A part of the kind's work only, suc
 #[derive(Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
-pub enum Event { Library(u64), Work, Stash { person: i64, id: u32, phase: &'static str, done: usize, total: usize, new: usize, existing: usize, skipped: usize } }
+pub enum Event { Library(u64), Work }
 
 pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
 impl Work {
@@ -145,7 +145,7 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "stash" => crate::stash_copy::work(a, j.id, j.options.clone()), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
     let parts = a.work.now.lock().unwrap().remove(&j.id).map(|n| n.parts).unwrap_or_default();
     tell(a, &j, took.elapsed().as_secs_f64(), parts, &done);
     a.db.write(|c| {
@@ -436,6 +436,9 @@ pub fn change_settings(a: &App, change: &serde_json::Map<String, Value>) -> Resu
     a.work.changed();
     Ok(new)
 }
+/// Does all work of one kind that is waiting. For tests.
+#[cfg(test)]
+pub fn finish_kind(a: &Arc<App>, kind: &str) { while once(a, KINDS.iter().find(|k| k.0 == kind).unwrap().0).unwrap() {} }
 /// Does all work that is waiting, one after the other. For tests.
 #[cfg(test)]
 pub fn finish(a: &Arc<App>) { while KINDS.iter().any(|k| once(a, k.0).unwrap()) {} }

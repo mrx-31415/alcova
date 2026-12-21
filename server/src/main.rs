@@ -28,6 +28,8 @@ mod serve;
 mod services;
 mod stash;
 mod stash_live;
+mod stash_api;
+mod stash_copy;
 mod system;
 mod studios;
 mod tags;
@@ -40,6 +42,7 @@ mod file_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod plugin_tests;
+mod stash_copy_tests;
 #[cfg(test)]
 mod tests;
 

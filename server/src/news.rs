@@ -148,6 +148,13 @@ struct Undo { /** Only for these scenes. All of them if left out */ #[serde(defa
 async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -> R<Json<HowMany>> {
     who.must_edit()?;
     blocking(move || {
+        // A copy from Stash goes as a whole, as it came.
+        if a.db.read(|c| crate::stash_copy::is_copy(c, id))? {
+            who.must_administer()?;
+            if b.scenes.is_some() || b.performers.is_some() { return Err(Problem::field("scenes", "A copy from Stash is undone as a whole").into()); }
+            let open: bool = a.db.read(|c| Ok(c.query_row("SELECT undone_at IS NULL FROM runs WHERE id=?1", [id], |r| r.get(0))?))?;
+            return Ok(Json(HowMany { scenes: if open { crate::stash_copy::undo(&a, id)? } else { 0 } }));
+        }
         match (&b.scenes, &b.performers) {
             (Some(s), _) => seen(&a, &who, s)?,
             (None, Some(p)) => { found(a.db.read(|c| Ok(p.iter().all(|i| a.index.name(c, &who.viewer, "performers", *i).is_some()).then_some(())))?)?; }

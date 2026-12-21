@@ -27,10 +27,7 @@ class Device {
 export const device = new Device()
 
 const KEPT = 'alcova.scenes', KEPT_MOMENTS = 'alcova.moments'
-type StashProgress = { id: number; phase: 'check' | 'add' | 'save'; done: number; total: number; new: number; existing: number; skipped: number }
-
 class Shown {
-  stash = $state<StashProgress>()
   /** The scenes page: kept for this tab, so a reload shows the same. */
   scenes = $state<View>(blank())
   /** The moments page has its own, kept the same way. */
@@ -121,8 +118,7 @@ class Shown {
     e.onopen = () => { if (this.#events === e) { this.#jobsConnection++; this.refreshJobs() } }
     e.onerror = () => { if (this.#events === e) this.#jobsConnection++ }
     e.onmessage = m => {
-      const d = JSON.parse(m.data) as { library?: number; work?: boolean; stash?: StashProgress }
-      if (d.stash) this.stash = d.stash
+      const d = JSON.parse(m.data) as { library?: number; work?: boolean }
       if (d.work) { this.work++; this.count(); this.refreshJobs() }
       // While many files are read there is something new all the time; every other second is often enough.
       if (d.library != null) { newest = d.library; wait ||= window.setTimeout(() => { wait = 0; if (this.revision !== newest) this.revision = newest }, this.revision ? 1500 : 0) }

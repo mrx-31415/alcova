@@ -5,7 +5,7 @@ program,out=os.path.abspath(sys.argv[1]),os.path.abspath(sys.argv[2]); here=os.p
 if os.path.exists(out):
     assert os.path.exists(out+'/made-up'),f'{out} exists and is not a made-up library'
     shutil.rmtree(out)
-for d in('videos/new','more/deeper','mapped','blobs','generated/screenshots','generated/vtt'): os.makedirs(f'{out}/{d}')
+for d in('videos/new','more/deeper','blobs','generated/screenshots','generated/vtt'): os.makedirs(f'{out}/{d}')
 open(out+'/made-up','w').close()
 def ff(*a): subprocess.run(['ffmpeg','-v','error','-y',*a],check=True,stdin=subprocess.DEVNULL)
 SOUND=['-f','lavfi','-i','sine=frequency=330:duration=24']
@@ -13,8 +13,6 @@ def video(name,*codec,size='640x360'): ff('-f','lavfi','-i',f'testsrc2=size={siz
 H=['-c:v','libx264','-preset','veryfast','-g','48','-pix_fmt','yuv420p']
 # One that plays as it is, one in another container with sound few browsers know, and one nothing plays.
 video('plain.mp4',*H,'-c:a','aac','-movflags','+faststart'); video('sound.mkv',*H,'-c:a','ac3'); video('old.wmv','-c:v','wmv2','-b:v','900k','-c:a','wmav2')
-os.link(out+'/plain.mp4',out+'/mapped/First.mp4')
-os.link(out+'/sound.mkv',out+'/mapped/Second.mkv')
 os.link(out+'/plain.mp4',out+'/more/deeper/Fresh start.mp4') # in no library yet
 KINDS=[('plain.mp4','h264','aac','mp4'),('sound.mkv','h264','ac3','matroska'),('old.wmv','wmv2','wmav2','asf')]
 ff('-i',out+'/plain.mp4','-an','-t','4','-vf','scale=320:-2',out+'/preview.mp4'); ff('-i',out+'/plain.mp4','-vf','fps=81/24,scale=160:90,tile=9x9','-frames:v','1',out+'/sprite.jpg')
@@ -51,6 +49,7 @@ for i in range(1,151):
     for k in range(3 if i%3==1 else 0): add('scene_markers',id=i*10+k,title='',seconds=4.0+6*k,primary_tag_id=k+9,scene_id=i,created_at=T,updated_at=T)
     if i%30==0: add('scenes_view_dates',scene_id=i,view_date='2024-05-01T10:00:00Z')
 add('scene_urls',scene_id=1,position=0,url='https://example.com/one'); add('scene_stash_ids',scene_id=1,endpoint='https://example.com/graphql',stash_id='abc',updated_at=T)
+for k in('performer','studio','tag'): add(f'{k}_stash_ids',**{f'{k}_id':1 if k!='tag' else 2},endpoint='https://example.com/graphql',stash_id=f'{k}-1',updated_at=T) # links to StashDB, which a copy brings along
 add('saved_filters',id=1,name='At the beach',mode='SCENES',find_filter='{"sort":"date","direction":"DESC"}',object_filter='{"tags":{"modifier":"INCLUDES","value":{"items":[{"id":"2"}],"excluded":[],"depth":-1}}}')
 c.commit(); c.close(); os.remove(f'{out}/videos/new/005 first.mp4') # one whose file is gone
 subprocess.run([program,'--data',out+'/data','move-from-stash',out+'/stash.sqlite','--pictures',out+'/blobs','--map',f'/stash={out}/videos','--start'],check=True,stdout=subprocess.DEVNULL)

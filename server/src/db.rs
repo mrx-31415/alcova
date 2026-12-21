@@ -6,7 +6,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql")];
+const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql")];
 
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -37,6 +37,16 @@ impl Db {
         let out = f(&c);
         let mut pool = self.readers.lock().unwrap();
         if pool.len() < 8 { pool.push(c); }
+        out
+    }
+    /// Like `write`, with another database beside ours as `n`, only to read. SQLite attaches outside a transaction.
+    pub fn write_beside<T>(&self, other: &Path, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+        let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let at = crate::system::in_address(other.to_str().context("a folder name that isn't readable text")?);
+        c.execute("ATTACH ?1 AS n", [format!("file:{at}?mode=ro")])?;
+        let out = (|| { let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?; let out = f(&tx)?; tx.commit()?; Ok(out) })();
+        c.flush_prepared_statement_cache();
+        let _ = c.execute_batch("DETACH n");
         out
     }
     /// Everything in `f` happens, or nothing does.

@@ -8,7 +8,7 @@
   import ConfigFile from './ConfigFile.svelte'
   import Log from './Log.svelte'
   import Metadata from './Metadata.svelte'
-  import StashImport from './StashImport.svelte'
+  import StashConnect from './StashConnect.svelte'
   import Work from './Work.svelte'
   import Plugins from './Plugins.svelte'
   import { startTour } from './ReviewTour.svelte'
@@ -48,7 +48,7 @@
       <div class="sets"><div class="set1 tall"><div class="lines">{#each keys as k (k.id)}<div><span><b>{k.name}</b><small>{{ read: 'Can look, not change', edit: 'Can change the library', admin: 'Can do everything you can' }[k.scope]} · {k.used_at ? 'used ' + ago(k.used_at) : 'never used'}</small></span><button class="do" onclick={() => save(async () => { await api.delete('/me/keys/' + k.id); await read() })}>Remove</button></div>{:else}<p>No keys yet.</p>{/each}</div>
         <form class="mkkey" onsubmit={e => { e.preventDefault(); save(async () => { made = await api.post('/me/keys', { name: keyName, scope }); keyName = ''; await read() }) }}><input aria-label="Name of the key" placeholder="What is it for?" bind:value={keyName} required maxlength="60" /><select aria-label="What it may do" bind:value={scope}><option value="read">Can look</option><option value="edit">Can change the library</option><option value="admin">Can do everything</option></select><button class="do">Make key</button></form></div></div>
     {:else if here === 'libraries' && app.me?.administrator}<Libraries />
-    {:else if here === 'stash' && app.me?.administrator}<StashImport />
+    {:else if here === 'stash' && app.me?.administrator}<StashConnect />
     {:else if here === 'metadata' && app.me?.administrator}<Metadata />
     {:else if here === 'work' && app.me?.administrator}<Work />
     {:else if here === 'plugins' && app.me?.administrator}<Plugins />
