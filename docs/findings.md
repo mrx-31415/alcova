@@ -472,3 +472,111 @@ for a worker with a graphics card ([X12](https://github.com/mrx-31415/alcova/iss
 Before shipping: add the granted store size to the job input, port MediaPipe's two models to ONNX for one inference
 stack, bundle an encoder, and confine the worker as section 15 lists, since it reads nothing but the photo and needs
 no network.
+
+## 17. Sending changes back to Stash
+[The prototype](../experiments/15-stash-send/README.md), for [H7](https://github.com/mrx-31415/alcova/issues/23):
+how Alcova could send what changed here back to a connected Stash without overwriting anything, losing a change or
+sending one twice. It builds on the links by Stash id from H8 and on the value both sides last agreed on, per field,
+from the sync in [H9](https://github.com/mrx-31415/alcova/issues/87). Tried only offline, against a writable made-up
+Stash that uses Stash's names for its reads and writes (`findTag`, `tagUpdate`, `sceneUpdate`, `sceneAddPlay` and so
+on) and can be told to fail in each way below. Nothing in the server writes to Stash.
+
+```sh
+cd experiments/15-stash-send
+python3 -m unittest test_send.py -v                          # 17 cases, about 5 s
+python3 report.py ../../target/release/alcova > report.md   # the dry run from a real Alcova
+```
+
+**The dry run.** A new Alcova copies the made-up Stash. Then, in Alcova, a tag is renamed, a scene retitled and
+another rated; in Stash meanwhile the retitled scene gets another title. What sending back would do:
+
+| What | Stash has now | Alcova has | Then |
+|---|---|---|---|
+| scene 1: rating | null | 80 | would be sent |
+| scene 2: title | "Windy Night" | "Windy Evening" | changed in Stash too: needs a choice, nothing sent |
+| tag 1: name | "Beach" | "Beach day" | would be sent |
+
+The dry run made no write, and Stash's database file is byte for byte as it was.
+
+**How it works.** Stash has no conditional writes and no idempotency keys, so the safety is on Alcova's side.
+What is sent is a field whose value here differs from the agreed one, on an item still linked and not gone, with no
+choice waiting. Each send:
+
+1. **Reads the item from Stash just before writing.** Stash still has the agreed value: write. Stash has the new
+   value already: nothing to write, and both agree. Anything else: Stash changed it too, so nothing is written and
+   the next sync asks for a choice. The item is missing: it is gone. Its creation time differs from the one kept
+   when it was linked: the id now names something else, and nothing is ever written to it.
+2. **Journals the write before making it**, with a key of its own, the value before and the value after.
+3. **Writes, then reads it back.** Only a read-back with the new value counts as sent; only then does the agreed
+   value move, so the next sync doesn't take the send for a change in Stash.
+
+The states of one send, and what moves it on:
+
+| State | Means | Next |
+|---|---|---|
+| planned | Changed here since both agreed | read: `send`, `already`, `changed`, `gone` or `reused` |
+| sending | Journaled, being written | answer and read-back with the new value: `sent`; no answer or a 5xx: `unsure`; an error: `refused`; key refused: `waiting` |
+| sent | Stash has the new value; agreed moved | done |
+| already | Stash had the new value | done, agreed moved, no write |
+| unsure | The answer was lost | retry reads first: new value there: `sent`; old value: written again; else `changed` |
+| waiting | The key was refused, or Stash couldn't be read | retry once a key works, from the start |
+| refused | Stash said no, with its reason | shown; not retried |
+| changed | Stash changed it too | a choice at the next sync; not written |
+| gone, reused | No item, or another item, under that id | not written |
+
+**Each way it can fail**, each a test against the made-up Stash:
+
+| What happens | What it does | Test |
+|---|---|---|
+| Stash changed the value between the dry run and sending | Not written; a choice | `a_value_stash_changed_meanwhile_is_not_overwritten` |
+| Stash has the same new value already | No write; both agree | `stash_having_the_same_value_already_needs_no_write` |
+| The id names another item now (Stash restored from an old backup, or the id reused) | Never written | `an_id_that_names_something_else_now_is_never_written` |
+| The item is deleted in Stash | Not written; the sync marks it gone | `an_item_gone_from_stash_is_not_written` |
+| The key stops working | The batch stops; nothing counts as sent; picked up once a key works | `a_lost_key_stops_everything_and_nothing_counts_as_sent` |
+| The answer is lost, but the write landed | `unsure`; the retry finds it there and writes nothing | `a_write_whose_answer_was_lost_is_not_made_twice` |
+| The answer is lost, and the write didn't land | `unsure`; the retry writes it, under the same key | `a_write_that_timed_out_without_landing_is_made_on_retry` |
+| The answer is lost, and Stash then changes the value | A choice; not written | `a_retry_after_stash_changed_the_value_becomes_a_choice` |
+| Stash refuses one value (a tag name it has already) | Kept with Stash's reason; the rest of the batch goes on | `a_refusal_is_kept_with_stashs_reason_and_the_rest_goes` |
+| A batch fails halfway (server errors) | What was sent stays sent; the batch stops; the rest goes later, none twice | `a_batch_that_fails_halfway_keeps_what_was_sent_and_finishes_later` |
+| Plays, with a lost answer in between | Only added, only the owner's, only newer ones; found by time, never twice | `plays_are_only_ever_added_and_never_twice` |
+| Alcova stops while sending | The journal still says `sending`; the retry reads first, as for `unsure` | (same path as `unsure`) |
+
+**Undo and corrections.** Undoing a change in Alcova before it was sent leaves nothing to send, since the value is
+back at the agreed one. Undoing it after it was sent makes a new change, from the sent value back to the old one,
+which goes like any other (`undo_before_sending_sends_nothing_and_after_sending_sends_the_old_value_back`). So undo
+in Alcova never reaches into Stash by itself: it only ever produces a correction that is checked and sent the same
+way.
+
+**How each kind of data would go.** The prototype sends a tag's name, a performer's name, a scene's title and the
+owner's scene rating. The rest follows the same rule, with these differences:
+
+| Data | Stash write | Note |
+|---|---|---|
+| Plain fields of scenes, performers, studios, tags | `sceneUpdate`, `performerUpdate`, `studioUpdate`, `tagUpdate` | As above. |
+| Lists: a scene's tags and performers, other names, links | the same, whole list | Stash replaces the whole list, so the read-before-write compares the whole list too. |
+| Ratings, favourites | `rating100`, `favorite` | The owner's only: Stash has one user (`only_the_owners_rating_is_sent`). |
+| Plays and Os | `sceneAddPlay`, `sceneAddO` with times | Events: only added, checked by their time. Removing is never sent. |
+| Moments: changed | `sceneMarkerUpdate` | As fields. |
+| New moments, new tags | `sceneMarkerCreate`, `tagCreate` | A create can't be checked by its value. Before a retry, look for it by scene, time and tag, or by name, and link what is found. Not tried. |
+| Deletions | `tagDestroy` and others | Only while sending is on, each as its own confirmed step. Not tried. Files are never deleted. |
+
+**Limits.** Stash can't make a write conditional, so between the read and the write, a few milliseconds, an edit in
+Stash can still be overwritten. The journal keeps what was sent and when, so such a case can be found and put right
+by hand.
+Telling a reused id needs the creation time Stash had when the item was linked, which Alcova doesn't keep yet: the
+report takes it from the made-up Stash's database. The made-up Stash follows Stash's names, but its error texts and
+the exact form of its timestamps haven't been checked against a real Stash. Plays are matched to the second.
+Creating items and deleting them weren't tried.
+
+**Recommendation.** Build sending back this way:
+- Keep the journal as a table in Alcova's database, and move the agreed value in the same transaction that marks a
+  send as sent.
+- Keep Stash's creation time in `stash_links` when an item is linked. Fill it in from the next sync's data for links
+  made before.
+- Send as part of the Stash job, straight after a sync, so the read is fresh and the choices are known.
+- Stop the batch on a lost answer, a server error or a refused key, and retry with the next sync.
+- Turning sending on shows this dry run first, with the same words.
+- Show each send under Changes, with what it replaced in Stash.
+
+Start with fields, lists, ratings and favourites, plays and Os. Creating and deleting items in Stash come after,
+each with its own confirmation, once the field sends have run on a real Stash for a while.
