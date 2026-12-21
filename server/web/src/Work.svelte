@@ -5,12 +5,12 @@
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
   let set = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
-  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details' }
+  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash' }
   const waits = (w: Schemas['Waiting']) => w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
-  const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags' }
+  const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash' }
   const secs = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString()) + ' s'
   const ready = (r: Schemas['Running']) => [...new Set(r.parts.filter(p => p.seconds != null && p.name !== 'moments').map(p => p.name))]
   const steps = (d: Schemas['Done']) => (d.kind === 'pictures' && d.parts.some(p => p.seconds != null && p.name !== 'moments') ? 'Made together · ' : '') + d.parts.map(p => p.name === 'moments' && p.note ? `${p.note} moments ready` : p.seconds != null ? `${p.name} ${d.kind === 'pictures' ? 'ready after ' : ''}${secs(p.seconds)}` : `${p.name} ${p.note ?? 'skipped'}`).join(' · ')

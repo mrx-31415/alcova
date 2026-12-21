@@ -20,6 +20,7 @@ pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!
 pub struct RunInfo {
     pub id: i64, /** `Find details`, `Edit`, `New scenes`, `Scene`, `Link …` */ pub what: String, /** For people */ pub name: String,
     /** Who started it, if a person did */ pub by: Option<String>, pub at: i64, /** All of it was undone */ pub undone: bool, pub counts: Counts,
+    /** For a copy from Stash: what it brought, kind by kind */ pub copy: Option<crate::stash_copy::Brought>,
 }
 #[derive(Serialize, ToSchema, Default)]
 pub struct Counts { pub changed: i64, pub suggested: i64, pub nothing: i64, /** Changed, then undone */ pub undone: i64, /** Found, and already as it says */ pub current: i64 }
@@ -53,7 +54,7 @@ pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -78,15 +79,18 @@ fn people_states(c: &Connection, run: i64) -> Result<BTreeMap<i64, &'static str>
 type States = BTreeMap<i64, &'static str>;
 fn info(a: &App, c: &Connection, who: &Who, run: i64) -> Result<Option<(RunInfo, States, States)>> {
     let Some((what, by, at, undone)): Option<(String, Option<String>, i64, Option<i64>)> = rusqlite::OptionalExtension::optional(c.query_row("SELECT r.what,p.name,r.at,r.undone_at FROM runs r LEFT JOIN people p ON p.id=r.person_id WHERE r.id=?1", [run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))))? else { return Ok(None) };
+    // A copy is all of Stash's library, which only an administrator oversees.
+    let copy = if what == crate::stash_copy::WHAT { if !who.admin { return Ok(None); } Some(crate::stash_copy::tally(c, run)?) } else { None };
     let all = states(c, run)?;
     let people = people_states(c, run)?;
     let tags: i64 = c.query_row("SELECT count(DISTINCT item) FROM changes WHERE run_id=?1 AND kind='tag' AND NOT (field='aliases' AND EXISTS(SELECT 1 FROM changes g WHERE g.run_id=?1 AND g.kind='tag' AND g.field='gone'))", [run], |r| r.get(0))?;
     // A run with a scene or performer someone can't see isn't theirs to look at.
-    if (all.is_empty() && people.is_empty() && tags == 0) || !all.keys().all(|s| a.index.can_see(&who.viewer, *s)) || !people.keys().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some()) { return Ok(None); }
+    if (all.is_empty() && people.is_empty() && tags == 0 && copy.is_none()) || !all.keys().all(|s| a.index.can_see(&who.viewer, *s)) || !people.keys().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some()) { return Ok(None); }
     let mut n = Counts::default();
     for s in all.values().chain(people.values()) { match *s { "changed" => n.changed += 1, "suggested" => n.suggested += 1, "nothing" => n.nothing += 1, "current" => n.current += 1, _ => n.undone += 1 } }
     if all.is_empty() && people.is_empty() { if undone.is_some() { n.undone += tags } else { n.changed += tags } }
-    Ok(Some((RunInfo { id: run, name: name_of(&what), what, by, at, undone: undone.is_some(), counts: n }, all, people)))
+    if let Some(k) = &copy { let s = k.scenes.new + k.scenes.existing; if undone.is_some() { n.undone = n.undone.max(s) } else { n.changed = n.changed.max(s) } }
+    Ok(Some((RunInfo { id: run, name: name_of(&what), what, by, at, undone: undone.is_some(), counts: n, copy }, all, people)))
 }
 
 #[derive(Deserialize, IntoParams)]

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { unlinkSync } from 'node:fs'
 import { expect, test, total } from './base'
@@ -344,5 +345,51 @@ test('saved filters open imported scenes and keep each page separate', async ({ 
     await expect(button('Saved filters')).toBeEnabled()
     await expect(button('My list')).toHaveCount(0)
   }
+  await page.close()
+})
+
+test('Stash is connected, previewed, copied in the background, and the copy is undone under Changes', async ({ browser }) => {
+  const page = await browser.newPage({ storageState: 'test-results/signed-in.json', viewport: { width: 390, height: 844 } })
+  const before = await (await page.request.post('/api/v1/scenes/query', { data: { limit: 1 } })).json()
+  await page.goto('/#/settings/stash')
+  await page.getByLabel('Stash address').fill('127.0.0.1:8652/graphql/')
+  await page.getByLabel('API key').fill('wrong')
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByRole('alert')).toContainText('API key')
+  await page.getByLabel('API key').fill('made-up-key')
+  await page.getByRole('button', { name: 'Connect' }).click()
+  // The preview: what is there, where its folder is here, and what stays behind. Nothing is written yet.
+  await expect(page.locator('.counts').getByText('150', { exact: true })).toBeVisible()
+  const here = page.getByLabel('Here', { exact: true })
+  await expect(here).toHaveValue('/stash')
+  await expect(page.getByText(/^0 of \d+ files tried are there/)).toBeVisible()
+  await page.getByRole('button', { name: 'Browse folders' }).click()
+  await page.getByLabel('Folder on the server').fill(resolve('test-library'))
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await page.locator('.folders').getByRole('button', { name: 'videos', exact: true }).click()
+  await page.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(here).toHaveValue(resolve('test-library/videos'))
+  await expect(page.getByText("149 of 150 files tried are there.")).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Stays in Stash' })).toBeVisible()
+  expect((await (await page.request.get('/api/v1/stash')).json()).copied).toBeNull()
+  const secret = await (await page.request.get('/api/v1/stash')).text()
+  expect(secret).not.toContain('made-up-key')
+  await page.getByRole('button', { name: 'Copy everything' }).click()
+  // Leaving and coming back finds the same copy, done or still going, and doesn't start another.
+  await page.goto('/#/settings/look')
+  await page.goto('/#/settings/stash')
+  await expect(page.getByRole('status')).toHaveText('Copied from Stash', { timeout: 30_000 })
+  await page.reload()
+  await expect(page.getByRole('status')).toHaveText('Copied from Stash')
+  expect((await (await page.request.get('/api/v1/stash')).json()).copy.route).toBe('download')
+  const row = page.getByRole('row', { name: /^Scenes/ })
+  await expect(row.getByRole('cell')).toHaveText(['0', '150', '0'])
+  expect((await (await page.request.post('/api/v1/scenes/query', { data: { limit: 1 } })).json()).total).toBe(before.total)
+  await page.getByRole('link', { name: 'Review or undo' }).click()
+  await expect(page.getByText('Brought from Stash')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo all' }).click()
+  await expect(page.getByText('all of it was undone')).toBeVisible()
+  expect((await (await page.request.get('/api/v1/stash')).json()).copied).toBeNull()
+  expect(await page.evaluate(async () => (await fetch('/api/v1/stash/key', { method: 'DELETE' })).status)).toBe(204)
   await page.close()
 })

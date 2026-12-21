@@ -222,7 +222,7 @@ pub fn name(endpoint: &str) -> String {
 // Keys -------------------------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Default)]
-struct Secrets { #[serde(default)] service: Vec<Secret> }
+struct Secrets { #[serde(default, skip_serializing_if = "Option::is_none")] stash: Option<String>, #[serde(default)] service: Vec<Secret> }
 #[derive(Serialize, Deserialize, Clone)]
 struct Secret { endpoint: String, key: String }
 #[derive(Serialize, ToSchema)]
@@ -268,6 +268,15 @@ pub fn set_key(a: &App, endpoint: &str, key: Option<&str>) -> Result<()> {
         (None, Some(k)) => s.service.push(Secret { endpoint: endpoint.into(), key: k.into() }),
         (None, None) => return Ok(()),
     }
+    save(a, &s)
+}
+/// The API key of the connected Stash.
+pub fn stash_key(a: &App) -> Result<Option<String>> { Ok(load(a)?.stash) }
+pub fn set_stash_key(a: &App, key: Option<&str>) -> Result<()> {
+    let _one = ONE.lock().unwrap();
+    let mut s = load(a)?;
+    if s.stash.as_deref() == key { return Ok(()); }
+    s.stash = key.map(String::from);
     save(a, &s)
 }
 /// Puts the services with a key in this order. Those not named keep theirs, after them.

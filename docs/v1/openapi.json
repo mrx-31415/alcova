@@ -3996,6 +3996,178 @@
         ]
       }
     },
+    "/api/v1/stash": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The connected Stash, if there is one, and how its copy goes",
+        "operationId": "connection",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashConnection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Connect to a Stash, or change how. Alcova tries it before keeping it.",
+        "operationId": "connect_stash",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectStash"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashConnection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/copy": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Copy all of Stash, in the background. A copy that runs already is not started again",
+        "operationId": "start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartCopy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashConnection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/key": {
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Forget Stash's API key",
+        "operationId": "forget_key",
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/preview": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What a copy would bring, and what would stay in Stash. Nothing is written.",
+        "operationId": "preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewStash"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/status": {
       "get": {
         "tags": [
@@ -4636,6 +4808,44 @@
           }
         }
       },
+      "Brought": {
+        "type": "object",
+        "required": [
+          "scenes",
+          "performers",
+          "studios",
+          "tags",
+          "moments",
+          "history",
+          "filters"
+        ],
+        "properties": {
+          "filters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "history": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Plays and Os"
+          },
+          "moments": {
+            "$ref": "#/components/schemas/Tally"
+          },
+          "performers": {
+            "$ref": "#/components/schemas/Tally"
+          },
+          "scenes": {
+            "$ref": "#/components/schemas/Tally"
+          },
+          "studios": {
+            "$ref": "#/components/schemas/Tally"
+          },
+          "tags": {
+            "$ref": "#/components/schemas/Tally"
+          }
+        }
+      },
       "ByName": {
         "type": "string",
         "enum": [
@@ -5132,6 +5342,118 @@
           "text": {
             "type": "string",
             "description": "The file as it is"
+          }
+        }
+      },
+      "ConnectStash": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where Stash answers. Needed unless Alcova reads Stash's database file"
+          },
+          "database": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's database file, read instead of the web API when Alcova may read it"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's API key. Kept as it is if left out"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `blobs` folder, if it isn't beside its database"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "address": "stash.local:9999",
+          "key": "…"
+        }
+      },
+      "Copying": {
+        "type": "object",
+        "description": "How the copy goes, or how it went.",
+        "required": [
+          "state",
+          "done",
+          "of",
+          "left_out",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "counts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Brought"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What stayed in Stash, in plain words"
+          },
+          "of": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "phase": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it does now: `reading`, `scenes`, `pictures`, `checking`, `saving`"
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How Stash was read: `file` from its database file, `download` from a backup it made, `api` through its web API"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`"
+          },
+          "state": {
+            "type": "string",
+            "description": "`waiting`, `running`, `done` or `failed`"
           }
         }
       },
@@ -5632,6 +5954,32 @@
             "format": "int64"
           }
         }
+      },
+      "FolderCheck": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Mapping"
+          },
+          {
+            "type": "object",
+            "required": [
+              "tried",
+              "found"
+            ],
+            "properties": {
+              "found": {
+                "type": "integer",
+                "description": "Of those, how many are there",
+                "minimum": 0
+              },
+              "tried": {
+                "type": "integer",
+                "description": "Files looked for here",
+                "minimum": 0
+              }
+            }
+          }
+        ]
       },
       "Found": {
         "type": "object",
@@ -6467,6 +6815,28 @@
         "example": {
           "everyone": true,
           "name": "Home videos"
+        }
+      },
+      "Mapping": {
+        "type": "object",
+        "description": "How a Stash folder is called here, and whether its scenes come along.",
+        "required": [
+          "stash",
+          "here"
+        ],
+        "properties": {
+          "copy": {
+            "type": "boolean",
+            "description": "Copy what is in it"
+          },
+          "here": {
+            "type": "string",
+            "description": "The same folder on this computer"
+          },
+          "stash": {
+            "type": "string",
+            "description": "The folder as Stash calls it"
+          }
         }
       },
       "Matched": {
@@ -8469,6 +8839,22 @@
           }
         }
       },
+      "PluginTags": {
+        "type": "object",
+        "required": [
+          "plugin",
+          "tags"
+        ],
+        "properties": {
+          "plugin": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Power": {
         "type": "string",
         "enum": [
@@ -8476,6 +8862,40 @@
           "half",
           "all"
         ]
+      },
+      "PreviewStash": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "description": "How Stash's folders are called here. The saved ones if left out"
+          },
+          "leave": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "folders": [
+            {
+              "copy": true,
+              "here": "/srv/videos",
+              "stash": "/data"
+            }
+          ]
+        }
       },
       "ProblemBody": {
         "type": "object",
@@ -8657,6 +9077,17 @@
               "null"
             ],
             "description": "Who started it, if a person did"
+          },
+          "copy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Brought",
+                "description": "For a copy from Stash: what it brought, kind by kind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "counts": {
             "$ref": "#/components/schemas/Counts"
@@ -9614,6 +10045,44 @@
           }
         }
       },
+      "StartCopy": {
+        "type": "object",
+        "required": [
+          "folders",
+          "library"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "description": "How Stash's folders are called here, and which come along"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags whose description has one of these are left behind"
+          },
+          "library": {
+            "type": "string",
+            "description": "The name of the library for folders that aren't in one here yet"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "folders": [
+            {
+              "copy": true,
+              "here": "/srv/videos",
+              "stash": "/data"
+            }
+          ],
+          "library": "Stash"
+        }
+      },
       "StartScan": {
         "type": "object",
         "properties": {
@@ -9631,6 +10100,156 @@
         },
         "additionalProperties": false,
         "example": {}
+      },
+      "StashConnection": {
+        "type": "object",
+        "required": [
+          "has_key",
+          "folders",
+          "library",
+          "leave"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "copied": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The copy in place, for `/runs/{id}/undo`"
+          },
+          "copy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Copying",
+                "description": "The copy that runs, or the last one"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "database": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's database file, when Alcova can read it"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            }
+          },
+          "has_key": {
+            "type": "boolean",
+            "description": "The key itself is never told"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Text in tags' descriptions that leaves them behind"
+          },
+          "library": {
+            "type": "string"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `blobs` folder"
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't"
+          }
+        }
+      },
+      "StashCount": {
+        "type": "object",
+        "required": [
+          "what",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "what": {
+            "type": "string"
+          }
+        }
+      },
+      "StashPreview": {
+        "type": "object",
+        "required": [
+          "route",
+          "counts",
+          "folders",
+          "plugin_tags",
+          "left_out",
+          "warnings"
+        ],
+        "properties": {
+          "copied": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A copy in place: undo it before copying again"
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StashCount"
+            }
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderCheck"
+            }
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What stays in Stash, in plain words"
+          },
+          "plugin_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginTags"
+            },
+            "description": "Tags a plugin says it made, which the copy can leave behind"
+          },
+          "route": {
+            "type": "string",
+            "description": "`file` or `download`, as for the connection"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "Status": {
         "type": "object",
@@ -10055,6 +10674,29 @@
           },
           "tags": {
             "$ref": "#/components/schemas/Tags"
+          }
+        }
+      },
+      "Tally": {
+        "type": "object",
+        "description": "New, found here already, and left out, for one kind.",
+        "required": [
+          "new",
+          "existing",
+          "skipped"
+        ],
+        "properties": {
+          "existing": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

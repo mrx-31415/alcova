@@ -8,11 +8,12 @@
   import ConfigFile from './ConfigFile.svelte'
   import Log from './Log.svelte'
   import Metadata from './Metadata.svelte'
+  import StashConnect from './StashConnect.svelte'
   import Work from './Work.svelte'
   import Plugins from './Plugins.svelte'
   import { startTour } from './ReviewTour.svelte'
-  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['people', 'Performers'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['metadata', 'Metadata'], ['work', 'Background work'], ['plugins', 'Plugins'], ['log', 'Log'], ['config', 'Config file'], ['access', 'Signing in'], ['review-tour', 'Review tour'], ['api', 'API']]]] as const
-  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'metadata', 'work', 'plugins', 'log', 'config', 'review-tour'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
+  const PARTS = [['This device', [['look', 'Look'], ['sfw', 'SFW mode']]], ['You', [['account', 'Account'], ['people', 'Performers'], ['devices', 'My devices'], ['keys', 'API keys']]], ['Server', [['libraries', 'Libraries'], ['stash', 'Connect to Stash'], ['metadata', 'Metadata'], ['work', 'Background work'], ['plugins', 'Plugins'], ['log', 'Log'], ['config', 'Config file'], ['access', 'Signing in'], ['review-tour', 'Review tour'], ['api', 'API']]]] as const
+  const shown = $derived(PARTS.map(([p, l]) => [p, l.filter(([id]) => !['access', 'libraries', 'stash', 'metadata', 'work', 'plugins', 'log', 'config', 'review-tour'].includes(id) || app.me?.administrator)] as const)), here = $derived(app.path[1] || 'look')
   let name = $state(app.me?.name ?? ''), old = $state(''), fresh = $state(''), note = $state(''), wrong = $state('')
   let sessions = $state<Schemas['Session'][]>([]), keys = $state<Schemas['Key'][]>([]), made = $state<Schemas['NewKey'] | null>(null), keyName = $state(''), scope = $state<Schemas['Scope']>('read')
   $effect(() => { note = wrong = ''; made = null; if (here === 'devices') read(); if (here === 'keys') read() })
@@ -47,6 +48,7 @@
       <div class="sets"><div class="set1 tall"><div class="lines">{#each keys as k (k.id)}<div><span><b>{k.name}</b><small>{{ read: 'Can look, not change', edit: 'Can change the library', admin: 'Can do everything you can' }[k.scope]} · {k.used_at ? 'used ' + ago(k.used_at) : 'never used'}</small></span><button class="do" onclick={() => save(async () => { await api.delete('/me/keys/' + k.id); await read() })}>Remove</button></div>{:else}<p>No keys yet.</p>{/each}</div>
         <form class="mkkey" onsubmit={e => { e.preventDefault(); save(async () => { made = await api.post('/me/keys', { name: keyName, scope }); keyName = ''; await read() }) }}><input aria-label="Name of the key" placeholder="What is it for?" bind:value={keyName} required maxlength="60" /><select aria-label="What it may do" bind:value={scope}><option value="read">Can look</option><option value="edit">Can change the library</option><option value="admin">Can do everything</option></select><button class="do">Make key</button></form></div></div>
     {:else if here === 'libraries' && app.me?.administrator}<Libraries />
+    {:else if here === 'stash' && app.me?.administrator}<StashConnect />
     {:else if here === 'metadata' && app.me?.administrator}<Metadata />
     {:else if here === 'work' && app.me?.administrator}<Work />
     {:else if here === 'plugins' && app.me?.administrator}<Plugins />

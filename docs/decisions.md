@@ -209,3 +209,14 @@ lands on the right tags, and linking to them never renames a tag.
 ## A file Stash made that this program may not read is missing (2026-12-19)
 Stash's files can be on a share where only root may read them. The list of them made at start skips those, by their
 permission bits (opening each over a network disk took minutes), and logs how many. They are made again like missing ones.
+
+## Connecting to Stash starts with a whole copy made like the move (2026-12-21)
+The first copy from a connected Stash reads its database file when Alcova may, and otherwise its web API, which is written into the
+shape of Stash's own tables. Both then go through the move's mapping and its comparison of every value, so there is one way from Stash
+to Alcova. The checked copy is added to the library in use in one transaction: folders inside a library here keep their scenes, matched
+by place and then by oshash, and only get what they lack. New things keep Stash's numbers where those are free, so a copy into an empty
+Alcova is the same as the move. Each item remembers its Stash id for keeping both in step later, and the copy is one run that undo takes
+away as a whole.
+Without access to Stash's files, Alcova asks Stash for a backup of its database and downloads it, rather than reading everything
+through the web API: the backup is Stash's whole database at one moment, so the copy is checked against the very file the move
+reads. The web API is only for a Stash that can't make one.

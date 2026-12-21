@@ -38,6 +38,7 @@
     <div class="seg wrap" role="group" aria-label="Show">{#each STATES.filter(([k]) => k === '' || n(k)) as [k, t] (k)}<button aria-pressed={only === k} onclick={() => (only = k)}>{t} <span class="cn">{num(n(k))}</span></button>{/each}</div>
     {#if r.run.counts.changed}<button class="do" disabled={busy !== 0} onclick={() => undo()}>Undo all</button>{/if}
   </div>
+  {#if r.run.copy}{@const k = r.run.copy}<p class="chmade"><b>{r.run.undone ? 'Was brought from Stash' : 'Brought from Stash'}</b> {num(k.scenes.new)} new scenes, {num(k.performers.new)} performers, {num(k.studios.new)} studios, {num(k.tags.new)} tags and {num(k.moments.new)} moments. {num(k.scenes.existing)} scenes that were here already got what they lacked. Undo takes all of it away.</p>{/if}
   {#if r.made.length}<p class="chmade"><b>Made in this run</b> {r.made.map(m => m.name).join(', ')}</p>{/if}
   <div class="chs">{#each r.scenes as x (x.scene.id)}
     <article class="chc" data-state={x.state}>

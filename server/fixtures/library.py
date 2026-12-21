@@ -49,6 +49,7 @@ for i in range(1,151):
     for k in range(3 if i%3==1 else 0): add('scene_markers',id=i*10+k,title='',seconds=4.0+6*k,primary_tag_id=k+9,scene_id=i,created_at=T,updated_at=T)
     if i%30==0: add('scenes_view_dates',scene_id=i,view_date='2024-05-01T10:00:00Z')
 add('scene_urls',scene_id=1,position=0,url='https://example.com/one'); add('scene_stash_ids',scene_id=1,endpoint='https://example.com/graphql',stash_id='abc',updated_at=T)
+for k in('performer','studio','tag'): add(f'{k}_stash_ids',**{f'{k}_id':1 if k!='tag' else 2},endpoint='https://example.com/graphql',stash_id=f'{k}-1',updated_at=T) # links to StashDB, which a copy brings along
 add('saved_filters',id=1,name='At the beach',mode='SCENES',find_filter='{"sort":"date","direction":"DESC"}',object_filter='{"tags":{"modifier":"INCLUDES","value":{"items":[{"id":"2"}],"excluded":[],"depth":-1}}}')
 c.commit(); c.close(); os.remove(f'{out}/videos/new/005 first.mp4') # one whose file is gone
 subprocess.run([program,'--data',out+'/data','move-from-stash',out+'/stash.sqlite','--pictures',out+'/blobs','--map',f'/stash={out}/videos','--start'],check=True,stdout=subprocess.DEVNULL)

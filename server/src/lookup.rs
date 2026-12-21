@@ -136,7 +136,7 @@ pub fn same(c: &Connection, kind: &str, service: &str, n: &Named) -> Result<Opti
 const COLUMNS: [&str; 9] = ["title", "date", "production_date", "code", "director", "details", "studio_id", "cover", "organized"];
 pub(crate) const TAG: [&str; 4] = ["name", "details", "picture", "category_id"];
 const PERSON: [&str; 19] = ["name", "disambiguation", "weight_kg", "details", "gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "measurements", "breast_type", "tattoos", "piercings", "picture"];
-fn one(c: &Connection, sql: &str, item: i64) -> Result<Value> {
+pub(crate) fn one(c: &Connection, sql: &str, item: i64) -> Result<Value> {
     Ok(c.prepare_cached(sql)?.query_row([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Null => Value::Null, rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?)
 }
 /// What a field holds now, as JSON. Lists are in a fixed order, so they can be compared.
@@ -187,7 +187,7 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
 }
 fn empty(v: &Value) -> bool { v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty) }
 pub(crate) fn source(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Option<String>> { Ok(c.prepare_cached("SELECT source FROM sources WHERE kind=?1 AND item=?2 AND field=?3")?.query_row(params![kind, item, field], |r| r.get(0)).optional()?) }
-fn set_source(c: &Connection, kind: &str, item: i64, field: &str, from: Option<&str>) -> Result<()> {
+pub(crate) fn set_source(c: &Connection, kind: &str, item: i64, field: &str, from: Option<&str>) -> Result<()> {
     match from { Some(s) => c.execute("INSERT OR REPLACE INTO sources VALUES(?1,?2,?3,?4,?5)", params![kind, item, field, s, now()])?, None => c.execute("DELETE FROM sources WHERE kind=?1 AND item=?2 AND field=?3", params![kind, item, field])? };
     Ok(())
 }

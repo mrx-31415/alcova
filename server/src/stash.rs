@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 /// The version of Stash's tables this was written for and tested with.
-const STASH_TABLES: i64 = 86;
+pub const STASH_TABLES: i64 = 86;
 
 pub struct Options {
     pub database: PathBuf,
@@ -52,7 +52,7 @@ fn one<T: rusqlite::types::FromSql>(c: &Connection, sql: &str) -> Result<T> {
 fn list(c: &Connection, sql: &str) -> Result<Vec<String>> {
     Ok(c.prepare(sql).with_context(|| sql.to_string())?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
-fn here(map: &[(String, String)], path: &str) -> String {
+pub fn here(map: &[(String, String)], path: &str) -> String {
     let fits = |from: &str| path == from || path.strip_prefix(from).is_some_and(|r| r.starts_with('/'));
     match map.iter().filter(|(from, _)| fits(from)).max_by_key(|(from, _)| from.len()) {
         Some((from, to)) => format!("{to}{}", &path[from.len()..]),
@@ -118,8 +118,17 @@ pub fn run(o: &Options, data: &Path, say: &(dyn Fn(String) + Sync)) -> Result<Re
 
 fn fill(o: &Options, data: &Path, archive: &Path, dest: &Path, say: &(dyn Fn(String) + Sync)) -> Result<Report> {
     let part = data.join("alcova.db.part");
-    let _ = std::fs::remove_file(&part);
-    let mut c = Connection::open(&part)?;
+    let report = stage(o, &data.join("pictures"), archive, &part, say)?;
+    std::fs::write(archive.with_extension("report.json"), serde_json::to_string_pretty(&report)?)?;
+    std::fs::rename(&part, dest)?;
+    Ok(report)
+}
+
+/// Makes a whole Alcova database at `part` from a copy of Stash's, with Stash's numbers, and compares every value with
+/// it. The move puts it in place; connecting to Stash copies it into a library that is in use.
+pub fn stage(o: &Options, pictures_in: &Path, archive: &Path, part: &Path, say: &(dyn Fn(String) + Sync)) -> Result<Report> {
+    let _ = std::fs::remove_file(part);
+    let mut c = Connection::open(part)?;
     c.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-200000;")?;
     db::upgrade(&mut c, None)?;
     attach(&c, archive)?;
@@ -132,7 +141,7 @@ fn fill(o: &Options, data: &Path, archive: &Path, dest: &Path, say: &(dyn Fn(Str
     }
     report.left_behind.insert("tags".into(), list(&c, "SELECT name FROM s.tags WHERE id IN gone ORDER BY name")?);
 
-    let lost = pictures(o, &c, &data.join("pictures"), say)?;
+    let lost = pictures(o, &c, pictures_in, say)?;
     say("Moving the library".into());
     let tx = c.transaction()?;
     tx.execute_batch("CREATE TEMP TABLE lost(hash TEXT PRIMARY KEY)")?;
@@ -156,10 +165,19 @@ fn fill(o: &Options, data: &Path, archive: &Path, dest: &Path, say: &(dyn Fn(Str
     c.execute_batch("DETACH s; ANALYZE main; PRAGMA main.journal_mode=WAL;")?;
     c.close().map_err(|(_, e)| e)?;
     // Windows only does this for a file opened for writing.
-    std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
-    std::fs::write(archive.with_extension("report.json"), serde_json::to_string_pretty(&report)?)?;
-    std::fs::rename(&part, dest)?;
+    std::fs::OpenOptions::new().write(true).open(part)?.sync_all()?;
     Ok(report)
+}
+
+/// Stash's tables with rows that have no place here yet, with how many.
+pub fn archived(c: &Connection) -> Result<BTreeMap<String, i64>> {
+    let mut out = BTreeMap::new();
+    for t in list(c, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY 1")? {
+        if MOVED.contains(&t.as_str()) { continue; }
+        let n: i64 = one(c, &format!("SELECT count(*) FROM \"{t}\""))?;
+        if n > 0 { out.insert(t, n); }
+    }
+    Ok(out)
 }
 
 /// Beside our database, the copy of Stash's, in a way that can't write to it.
@@ -376,7 +394,7 @@ pub fn picture(folder: &Path, hash: &str) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A small Stash: only the columns we read, with something odd in most of them.
@@ -402,7 +420,7 @@ mod tests {
         INSERT INTO saved_filters VALUES(1,'F','SCENES','{\"sort\":\"date\"}','{}',NULL),(2,'F','SCENES','{\"sort\":\"date\"}','',NULL),(3,'G','GROUPS','{}','{}',NULL),(4,'W','SCENES','{}','[{\"title\":{\"modifier\":\"EQUALS\",\"value\":\"a\"}}]',NULL);
          INSERT INTO groups VALUES(1,'G');";
 
-    fn small(dir: &Path) -> Options {
+    pub(crate) fn small(dir: &Path) -> Options {
         let c = Connection::open(dir.join("stash.sqlite")).unwrap();
         c.execute_batch(include_str!("../fixtures/stash.sql")).unwrap();
         c.execute_batch(SMALL).unwrap();
@@ -414,7 +432,7 @@ mod tests {
         Options { database: dir.join("stash.sqlite"), pictures: None, map: vec![("/data".into(), format!("{}/videos", dir.display()))], leave: vec!["managed by: some".into()], owner: "Me".into() }
     }
     /// Three pictures: in the folder, in the database, and lost.
-    fn with_pictures(dir: &Path, o: &mut Options) {
+    pub(crate) fn with_pictures(dir: &Path, o: &mut Options) {
         let c = Connection::open(&o.database).unwrap();
         let sum = |b: &[u8]| Md5::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
         let (a, b, gone) = (sum(b"folder"), sum(b"inside"), sum(b"lost"));
