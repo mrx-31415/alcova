@@ -992,6 +992,13 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     let scene = a.db.read(|c| Ok(c.query_row("SELECT scene_id FROM markers WHERE id=900", [], |r| r.get::<_, i64>(0))?)).unwrap();
     let lacks = || a.db.read(|c| crate::moments::without_card_sizes(&a, c, scene, "0123456789abcdef")).unwrap();
     assert_eq!(lacks(), vec![made.clone()]);
+    // At start such a scene gets a job for only that, whatever else it lacks.
+    assert!(crate::work::make_moment_cards(&a).unwrap() >= 1);
+    let only = |c: &rusqlite::Connection| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='pictures' AND item=?1 AND options='{\"only\":\"cards\"}' AND state='waiting'", [scene], |r| r.get::<_, i64>(0))?);
+    assert_eq!(a.db.read(only).unwrap(), 1);
+    crate::work::make_moment_cards(&a).unwrap();
+    assert_eq!(a.db.read(only).unwrap(), 1, "asked twice, still one");
+    a.db.write(|c| { c.execute("DELETE FROM jobs WHERE options='{\"only\":\"cards\"}'", [])?; Ok(()) }).unwrap();
     assert!(crate::pictures::make_card_sizes(&a, made).unwrap());
     assert!(lacks().is_empty());
     assert!(!crate::pictures::make_card_sizes(&a, made).unwrap(), "made once");

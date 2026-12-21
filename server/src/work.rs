@@ -85,6 +85,8 @@ impl Settings {
 pub struct NewJob { pub kind: &'static str, pub item: i64, pub options: Value, pub priority: i64, pub delay_s: i64 }
 pub fn read(file: i64) -> NewJob { NewJob { kind: "read", item: file, options: json!({}), priority: 50, delay_s: 0 } }
 pub fn pictures(scene: i64, priority: i64) -> NewJob { NewJob { kind: "pictures", item: scene, options: json!({}), priority, delay_s: 0 } }
+/// Only the moment pictures made small for cards: quick, and never sets off heavier work.
+fn moment_cards(scene: i64) -> NewJob { NewJob { kind: "pictures", item: scene, options: json!({"only": "cards"}), priority: 5, delay_s: 0 } }
 #[derive(Serialize, Deserialize)]
 pub struct Scan { pub mode: Mode, #[serde(default)] pub path: Option<PathBuf>, #[serde(default)] pub force: bool }
 pub fn scan(s: &Scan, delay_s: i64) -> Result<NewJob> { Ok(NewJob { kind: "scan", item: 0, options: serde_json::to_value(s)?, priority: if s.path.is_some() || s.force { 80 } else { 50 }, delay_s }) }
@@ -307,6 +309,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let Some((path, file, duration, hash, phash, cover)): Option<Row> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {},f.id,f.duration,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash'),s.cover IS NOT NULL {} AND f.missing_since IS NULL", scenes::PATH, scenes::FILE))?
         .query_row([j.item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))? else { return Ok(()) };
     let hash = hash.filter(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit())).context("the file is too small to be a video")?;
+    if j.options["only"] == "cards" { return card_sizes(a, j, &hash); }
     let s = a.work.settings();
     let place = |on: bool, has: Option<PathBuf>, what: &str, end: &str| -> Result<Option<PathBuf>> {
         if !on || has.is_some() { return Ok(None); }
@@ -376,8 +379,8 @@ fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
 
 /// Makes what is missing for scenes that were here before Alcova could, after everything newer.
 pub fn make_missing(a: &App) -> Result<usize> { queue_lacking(a, false) }
-/// At start, the moments of scenes that lack nothing else get the sizes cards ask for, after everything newer.
-/// What else is missing waits until it is asked for, so starting never sets off heavier work.
+/// At start, moment pictures get the sizes cards ask for, after everything else. Only that: what else is missing
+/// waits until it is asked for, so starting never sets off heavier work.
 pub fn make_moment_cards(a: &App) -> Result<usize> { queue_lacking(a, true) }
 fn queue_lacking(a: &App, only_cards: bool) -> Result<usize> {
     let s = a.work.settings();
@@ -387,10 +390,10 @@ fn queue_lacking(a: &App, only_cards: bool) -> Result<usize> {
         let other = || !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none()
             || a.db.read(|c| crate::moments::lacking(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
         let cards = || a.db.read(|c| crate::moments::without_card_sizes(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
-        if only_cards { cards() && !other() } else { other() || cards() }
+        if only_cards { cards() } else { other() || cards() }
     })).map(|x| x.0).collect();
     if lacks.is_empty() { return Ok(0); }
-    a.db.write(|c| lacks.iter().try_for_each(|i| add(c, &pictures(*i, 10)).map(drop)))?;
+    a.db.write(|c| lacks.iter().try_for_each(|i| add(c, &if only_cards { moment_cards(*i) } else { pictures(*i, 10) }).map(drop)))?;
     a.work.changed();
     Ok(lacks.len())
 }
