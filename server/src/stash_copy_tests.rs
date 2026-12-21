@@ -9,19 +9,21 @@ use std::io::BufRead;
 use std::path::Path;
 use std::sync::Arc;
 
-struct Fake { child: std::process::Child, at: String }
+pub(crate) struct Fake { child: std::process::Child, pub(crate) at: String }
 impl Drop for Fake { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
-fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake { fake_backing_up(database, blobs, key, "zip") }
+pub(crate) fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake { fake_backing_up(database, blobs, key, "zip") }
 /// `backup` is how it makes a backup: `zip` as Stash since 0.31, `sqlite` as an older one, or `none`.
-fn fake_backing_up(database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake {
-    let mut child = std::process::Command::new("python3").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/stash_fake.py")).arg("0").arg(database)
+pub(crate) fn fake_backing_up(database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake { fake_on(0, database, blobs, key, backup) }
+/// On a given port, to start it again where it was.
+pub(crate) fn fake_on(port: u16, database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake {
+    let mut child = std::process::Command::new("python3").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/stash_fake.py")).arg(port.to_string()).arg(database)
         .arg(blobs.map(|b| b.as_os_str().to_owned()).unwrap_or_default()).arg(key).arg(backup).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
     Fake { child, at: format!("http://127.0.0.1:{}", line.trim()) }
 }
 /// A new Alcova with nothing in it but its administrator.
-fn fresh(dir: &Path) -> Arc<App> {
+pub(crate) fn fresh(dir: &Path) -> Arc<App> {
     std::fs::create_dir_all(dir).unwrap();
     let mut c = Connection::open(dir.join("alcova.db")).unwrap();
     db::upgrade(&mut c, None).unwrap();
@@ -58,14 +60,14 @@ fn same(a: &Path, b: &Path) {
     }
 }
 /// A Stash with the oddities of the move's own test, and a scene for the file there that has none.
-fn stash_with_everything(dir: &Path) -> stash::Options {
+pub(crate) fn stash_with_everything(dir: &Path) -> stash::Options {
     let mut o = small(dir);
     with_pictures(dir, &mut o);
     let c = Connection::open(&o.database).unwrap();
     c.execute_batch("INSERT INTO scenes(id,title,organized,created_at,updated_at) VALUES(3,'Three',0,'2024-01-01T00:00:00Z','2024-01-01T00:00:00Z'); INSERT INTO scenes_files VALUES(3,3,1);").unwrap();
     o
 }
-async fn copy(a: &Arc<App>, connect: Value, videos: &Path) -> Value {
+pub(crate) async fn copy(a: &Arc<App>, connect: Value, videos: &Path) -> Value {
     let one = Client::signed_in(a, "One").await;
     let r = one.ask("PUT", "/stash", Some(connect)).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));

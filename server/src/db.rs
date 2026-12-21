@@ -6,7 +6,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql")];
+const STEPS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql")];
 
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
@@ -62,6 +62,11 @@ impl Db {
         let v: Option<String> = self.read(|c| Ok(c.query_row("SELECT value FROM server_settings WHERE name=?1", [name], |r| r.get(0)).optional()?))?;
         v.map(|v| Ok(serde_json::from_str(&v)?)).transpose()
     }
+}
+/// A setting, read inside a transaction.
+pub fn setting_in<T: DeserializeOwned>(c: &Connection, name: &str) -> Result<Option<T>> {
+    let v: Option<String> = c.query_row("SELECT value FROM server_settings WHERE name=?1", [name], |r| r.get(0)).optional()?;
+    v.map(|v| Ok(serde_json::from_str(&v)?)).transpose()
 }
 pub fn set_setting(c: &Connection, name: &str, value: &impl Serialize) -> Result<()> {
     c.execute("INSERT INTO server_settings VALUES(?1,?2) ON CONFLICT DO UPDATE SET value=excluded.value", (name, serde_json::to_string(value)?))?;

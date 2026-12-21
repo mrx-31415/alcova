@@ -30,6 +30,7 @@ mod stash;
 mod stash_live;
 mod stash_api;
 mod stash_copy;
+mod stash_sync;
 mod system;
 mod studios;
 mod tags;
@@ -44,6 +45,8 @@ mod lookup_tests;
 mod plugin_tests;
 #[cfg(test)]
 mod stash_copy_tests;
+#[cfg(test)]
+mod stash_sync_tests;
 #[cfg(test)]
 mod tests;
 

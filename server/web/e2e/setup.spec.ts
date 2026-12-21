@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { unlinkSync } from 'node:fs'
-import { expect, test, total } from './base'
+import { expect, noSideScroll, test, total } from './base'
 test('a new server is set up with the link it printed, then asks for the password', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Almost there' })).toBeVisible()
@@ -385,6 +385,17 @@ test('Stash is connected, previewed, copied in the background, and the copy is u
   const row = page.getByRole('row', { name: /^Scenes/ })
   await expect(row.getByRole('cell')).toHaveText(['0', '150', '0'])
   expect((await (await page.request.post('/api/v1/scenes/query', { data: { limit: 1 } })).json()).total).toBe(before.total)
+  // Kept in sync from then on: a sync right away finds nothing new and writes nothing; turned off, none starts by itself.
+  const keep = page.getByRole('switch', { name: 'Keep in sync' })
+  await expect(keep).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByText(/^Next sync at /)).toBeVisible()
+  await page.getByRole('button', { name: 'Sync now' }).click()
+  await expect(page.getByText(/^Synced .* Nothing changed in Stash\.$/)).toBeVisible({ timeout: 30_000 })
+  await keep.click()
+  await expect(keep).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByText(/^Next sync/)).toHaveCount(0)
+  await expect(page.getByLabel('How often')).toHaveCount(0)
+  await noSideScroll(page)
   await page.getByRole('link', { name: 'Review or undo' }).click()
   await expect(page.getByText('Brought from Stash')).toBeVisible()
   await page.getByRole('button', { name: 'Undo all' }).click()
