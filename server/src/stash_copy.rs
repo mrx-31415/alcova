@@ -462,6 +462,10 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
             c.execute(&format!("INSERT OR IGNORE INTO main.stash_links(stash,kind,stash_id,item,run_id,made) SELECT ?1,'{kind}',CAST(old AS TEXT),new,?2,made FROM temp.{map} WHERE new IS NOT NULL AND how IS NOT 'link'"), params![stash, run])?;
         }
         // Each field of what is linked: what both sides agree on now, or brought up to date, or left for someone's choice.
+        // When Stash made each item, for links made before this was kept too.
+        for (kind, table) in [("tag", "tags"), ("studio", "studios"), ("performer", "performers"), ("scene", "scenes"), ("moment", "markers")] {
+            c.execute(&format!("UPDATE main.stash_links SET stash_created=(SELECT created_at FROM n.{table} WHERE id=CAST(stash_id AS INTEGER)) WHERE stash=?1 AND kind='{kind}' AND stash_created IS NULL"), [stash])?;
+        }
         crate::stash_sync::agree(c, &r, a, who, stash, part, match mode { Mode::Sync { owner, .. } => *owner, Mode::Copy => who.person }, &mut synced)?;
         if sync { crate::stash_sync::gone(c, run, stash, &mut synced)?; }
         let touched = ids(c, &format!("SELECT new FROM temp.m_scene WHERE how IS NOT 'link' UNION SELECT item FROM main.changes WHERE run_id={run} AND kind='scene'"))?;
@@ -634,7 +638,12 @@ pub fn undo(a: &App, run: i64) -> Result<usize> {
         }
         if let Some(stash) = &stash {
             crate::stash_sync::undo(c, stash, &added)?;
-            if copy { for t in ["stash_agreed", "stash_choices"] { c.execute(&format!("DELETE FROM {t} WHERE stash=?1"), [stash])?; } c.execute("DELETE FROM server_settings WHERE name IN ('stash_sync','stash_sync_upto')", [])?; }
+            if copy {
+                for t in ["stash_agreed", "stash_choices", "stash_sends"] { c.execute(&format!("DELETE FROM {t} WHERE stash=?1"), [stash])?; }
+                c.execute("DELETE FROM server_settings WHERE name IN ('stash_sync','stash_sync_upto','stash_send')", [])?;
+                // Sending starts off again, with its own dry run, after the next copy.
+                c.execute("UPDATE server_settings SET value=json_set(value,'$.send',json('{\"on\":false}')) WHERE name='stash'", [])?;
+            }
             // What a sync brought that is gone again starts from nothing next time.
             for kind in ["scene", "performer", "studio", "tag", "moment"] {
                 c.execute(&format!("DELETE FROM stash_agreed WHERE stash=?1 AND kind='{kind}' AND item IN (SELECT item FROM stash_links WHERE run_id=?2 AND kind='{kind}' AND made)"), params![stash, run])?;

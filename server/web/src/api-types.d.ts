@@ -1446,6 +1446,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What sending would change in Stash now, read from Stash and written nowhere: the first 200 changes, and how many
+         *     there are in all
+         */
+        get: operations["send_preview"];
+        /** Turn sending changes to Stash on, after its dry run, or off. On, it runs after each sync, and starts with one now */
+        put: operations["send_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/sync": {
         parameters: {
             query?: never;
@@ -2148,6 +2169,15 @@ export interface components {
             /** Format: double */
             seconds: number;
         };
+        /** @description What sending would do now, without writing anything. The first `most` changes are checked with Stash. */
+        DryRun: {
+            changes: components["schemas"]["Planned"][];
+            /**
+             * Format: int64
+             * @description All there is to send, also beyond those checked
+             */
+            total: number;
+        };
         Edited: {
             /**
              * Format: int64
@@ -2478,6 +2508,50 @@ export interface components {
             run: number;
             /** Format: int64 */
             scenes: number;
+        };
+        /** @description How the last turn of sending went. */
+        LastSend: {
+            /**
+             * Format: int64
+             * @description Changes Stash had already
+             */
+            already: number;
+            /** Format: int64 */
+            at: number;
+            /** @description Why it stopped, if it did */
+            error?: string | null;
+            /**
+             * Format: int64
+             * @description Plays and Os added
+             */
+            plays: number;
+            /**
+             * Format: int64
+             * @description Changes Stash refused, or that refer to something it doesn't have
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`: undoing puts the old values back here, and the next turn sends them
+             */
+            run?: number | null;
+            /** Format: double */
+            seconds: number;
+            /**
+             * Format: int64
+             * @description Fields written and read back
+             */
+            sent: number;
+            /**
+             * Format: int64
+             * @description Changed in Stash too, or no longer there: not sent
+             */
+            skipped: number;
+            /**
+             * Format: int64
+             * @description Changes waiting for the next turn: Stash's answer was lost, or it couldn't be reached
+             */
+            waiting: number;
         };
         /** @description How the last sync went. */
         LastSync: {
@@ -2894,6 +2968,19 @@ export interface components {
             /** @example Upstairs */
             name: string;
         };
+        /** @description A change that didn't go, for the list under the sync. */
+        NotSent: {
+            /** Format: int64 */
+            at: number;
+            field: string;
+            /** Format: int64 */
+            item: number;
+            kind: string;
+            name: string;
+            note?: string | null;
+            /** @description `refused`, `missing`, `unsure` or `waiting` */
+            state: string;
+        };
         /** @description Forgets the key for a service, which is then no longer asked */
         Order: {
             /** @description Addresses of services with a key, the first asked first */
@@ -3261,6 +3348,22 @@ export interface components {
          * @enum {string}
          */
         Place: "here" | "away" | "either";
+        /** @description One item of a dry run, in words. */
+        Planned: {
+            alcova: string;
+            /** @description A field, or `play` or `o` */
+            field: string;
+            /** Format: int64 */
+            item: number;
+            /** @description `scene`, `performer`, `studio`, `tag` or `moment` */
+            kind: string;
+            name: string;
+            note?: string | null;
+            /** @description What Stash has now, and what it would get, in words */
+            stash: string;
+            /** @description `send`, `already` (Stash has it), `changed` (Stash changed it too: a choice), `gone`, `reused` (the id names something else now) or `missing` (it refers to something Stash lacks) */
+            then: string;
+        };
         Playback: {
             /** Format: double */
             duration?: number | null;
@@ -3661,6 +3764,18 @@ export interface components {
              */
             query: components["schemas"]["PeopleQuery"];
         };
+        SendOn: {
+            on: boolean;
+        };
+        /** @description Whether changes go to Stash, and since when. */
+        Sending: {
+            on: boolean;
+            /**
+             * Format: int64
+             * @description Plays and Os newer than this go to Stash: from when sending was turned on
+             */
+            since?: number | null;
+        };
         Service: {
             id: string;
             /** @example StashDB */
@@ -3958,12 +4073,19 @@ export interface components {
              */
             gone: number;
             last?: components["schemas"]["LastSync"] | null;
+            last_send?: components["schemas"]["LastSend"] | null;
             /**
              * Format: int64
              * @description When the next one starts by itself
              */
             next_at?: number | null;
+            /** @description Changes that didn't go: refused, referring to something Stash lacks, or waiting */
+            not_sent: components["schemas"]["NotSent"][];
             now?: components["schemas"]["Copying"] | null;
+            /** @description Sending what changes here back to Stash */
+            send: components["schemas"]["Sending"];
+            /** @description Changes here Stash doesn't have yet: with sending on, the next sync sends them */
+            waiting: number;
         };
         /** @description What a sync did, besides what it brought that is new. */
         Synced: {
@@ -7614,6 +7736,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StashPreview"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    send_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryRun"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    send_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendOn"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncState"];
                 };
             };
             /** @description It didn't work. `code` says why */

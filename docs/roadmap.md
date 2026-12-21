@@ -9,9 +9,9 @@ Proposed against main at `75f87dd`, 19 December 2026. This is a sequence of outc
 Make a local library easy to browse, play and repair before taking responsibility for another application's data.
 Someone moving from Stash should be able to verify what came across, recover from mistakes and keep using Stash
 while evaluating Alcova. The way in is a connection: connect to Stash for a complete first copy ([H8](https://github.com/mrx-31415/alcova/issues/86)),
-keep the two in sync while both are in use ([H9](https://github.com/mrx-31415/alcova/issues/87)), send changes made in Alcova back ([H7](https://github.com/mrx-31415/alcova/issues/23)), and move
+keep the two in sync while both are in use ([H9](https://github.com/mrx-31415/alcova/issues/87)), send changes made in Alcova back (decided in [H7](https://github.com/mrx-31415/alcova/issues/23), built in [H11](https://github.com/mrx-31415/alcova/issues/120)), and move
 for good when ready ([H10](https://github.com/mrx-31415/alcova/issues/88)). Sending back starts off and begins with a dry run. When both sides changed the
-same field, nothing is overwritten: the person chooses. Nothing writes to Stash until H7 is settled.
+same field, nothing is overwritten: the person chooses. Nothing writes to Stash until sending is turned on.
 
 | Order | What a user should be able to do | Evidence to advance |
 |---|---|---|
@@ -187,6 +187,7 @@ path and codec slices. They share the advanced editor. Avoid parallel edits to t
 | [H8](https://github.com/mrx-31415/alcova/issues/86) | Connect to Stash with a complete first copy | Build | — | `gpt-6.2-sol` | high | Sonnet 5.5 | high |
 | [H9](https://github.com/mrx-31415/alcova/issues/87) | Keep Alcova in sync with a connected Stash | Build | [H8](https://github.com/mrx-31415/alcova/issues/86) | `gpt-6.2-sol` | high | Sonnet 5.5 | high |
 | [H10](https://github.com/mrx-31415/alcova/issues/88) | Move for good from Stash | Build | [H8](https://github.com/mrx-31415/alcova/issues/86) | `gpt-6.2-sol` | medium | Sonnet 5.5 | medium |
+| [H11](https://github.com/mrx-31415/alcova/issues/120) | Send changes made in Alcova back to Stash | Build | [H7](https://github.com/mrx-31415/alcova/issues/23), [H9](https://github.com/mrx-31415/alcova/issues/87) | `gpt-6.2-sol` | high | Sonnet 5.5 | high |
 
 ## Speed and layout
 
@@ -247,6 +248,6 @@ stages.
 
 - Choose an enforceable merge policy or accept documented manual checks while the repository plan limits rules.
 - Confirm a Docker Hub namespace and audience before mirroring.
-- Approve H7's dry-run report before anything writes to Stash. Decide on keeping watched parts (U6) separately.
+- Decide on keeping watched parts (U6) separately.
 - Select a plugin trust model before distribution. Decide on native client ownership after the device trials.
 - Use the F inventory to prioritize remaining metadata, operator and entity gaps. Record unsupported cases explicitly.

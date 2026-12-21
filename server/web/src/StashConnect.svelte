@@ -14,7 +14,7 @@
   const copy = $derived(s?.copy), running = $derived(copy?.state === 'running' || copy?.state === 'waiting')
   const connected = $derived(!!(s?.address || s?.database))
   const incomplete = $derived(!library.trim() || folders.some(f => f.copy && !f.here.trim()) || (folders.length > 0 && !folders.some(f => f.copy)))
-  const PHASES: Record<string, string> = { 'backing up': 'Stash makes a backup', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy', finishing: 'Finishing' }
+  const PHASES: Record<string, string> = { 'backing up': 'Stash makes a backup', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', sending: 'Sending changes to Stash', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy', finishing: 'Finishing' }
   const KINDS = [['scenes', 'Scenes'], ['performers', 'Performers'], ['studios', 'Studios'], ['tags', 'Tags'], ['moments', 'Moments']] as const
   const sync = $derived(s?.sync), syncing = $derived(!!sync?.now)
   let choices = $state.raw<Schemas['StashChoice'][]>([]), gone = $state.raw<Schemas['StashGone'][]>([])
@@ -77,12 +77,40 @@
   async function every(on: boolean, minutes: number) {
     try { await api.put('/stash/sync', { on, every_minutes: minutes }); await load() } catch (e) { error = (e as Error).message }
   }
+  // Sending back starts with a dry run: what would go, read from Stash, before anything is sent.
+  let dry = $state.raw<Schemas['DryRun']>(), checking = $state(false)
+  const THEN: Record<string, string> = { send: 'Goes to Stash', already: 'Stash has it already', changed: 'Changed in Stash too: you choose', gone: 'Gone from Stash: not sent', reused: 'Stash’s id names something else now: not sent', missing: 'Not sent' }
+  async function lookFirst() {
+    checking = true; error = ''
+    try { dry = await api.get<Schemas['DryRun']>('/stash/send') } catch (e) { error = (e as Error).message } finally { checking = false }
+  }
+  async function sending(on: boolean) {
+    busy = true
+    try { await api.put('/stash/send', { on }); dry = undefined; await load() } catch (e) { error = (e as Error).message } finally { busy = false }
+  }
+  const sentWords = (l: Schemas['LastSend']) => {
+    const parts = [l.sent && `${num(l.sent)} ${l.sent === 1 ? 'change' : 'changes'}`, l.plays && `${num(l.plays)} ${l.plays === 1 ? 'play' : 'plays'}`].filter(Boolean)
+    return parts.length ? `Sent ${parts.join(' and ')} ${ago(l.at)}.` : `Nothing to send ${ago(l.at)}.`
+  }
   async function syncNow() {
     busy = true
     try { await api.post('/stash/sync', undefined); await load() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function choose(c: Schemas['StashChoice'], keep: 'stash' | 'alcova') {
     try { await api.post('/stash/choices', { kind: c.kind, item: c.item, field: c.field, keep }); await load() } catch (e) { error = (e as Error).message }
+  }
+  // Whether both hold the same, as far as Alcova knows: what Stash changed since the last sync it learns at the next.
+  // Right after a copy both hold the same, so that counts like a sync until the first one.
+  const agreedAt = $derived(sync?.last?.at ?? (copy?.state === 'done' ? copy.at : undefined))
+  const behind = (y: Schemas['SyncState']) => {
+    const n = (k: number, one: string, many: string) => `${num(k)} ${k === 1 ? one : many}`
+    return [
+      agreedAt == null ? 'not synced yet' : y.last && !y.last.ok && 'Stash couldn’t be reached at the last sync',
+      y.choices && `${n(y.choices, 'change', 'changes')} to choose below`,
+      y.waiting && (y.send.on ? n(y.waiting, 'change here goes', 'changes here go') + ' with the next sync' : n(y.waiting, 'change here isn’t', 'changes here aren’t') + ' in Stash'),
+      y.send.on && y.last_send?.error && 'the last send stopped',
+      y.send.on && y.not_sent.length && `${n(y.not_sent.length, 'change', 'changes')} not sent`,
+    ].filter(Boolean) as string[]
   }
   const said = (l: Schemas['LastSync']) => {
     const n = l.synced, b = l.brought
@@ -137,7 +165,11 @@
 
 {#if sync && !running}
   <div class="sets"><div class="set1 tall">
-    <div class="row"><div><h3>Keep in sync</h3><p class="copyHelp">Changes in Stash come here. Stash is only read.</p></div>
+    {#if !sync.now}
+      {@const why = behind(sync)}
+      <p class="insync" class:out={why.length}><b>{why.length ? 'Not in sync' : 'In sync'}</b>{why.length ? `: ${why.join(', ')}.` : agreedAt != null ? ` as of the ${sync.last ? 'sync' : 'copy'} ${ago(agreedAt)}.` : ''}</p>
+    {/if}
+    <div class="row"><div><h3>Keep in sync</h3><p class="copyHelp">Alcova checks Stash for changes and brings them here.</p></div>
       <button class="flip" role="switch" aria-checked={sync.on} aria-label="Keep in sync" onclick={() => every(!sync.on, sync.every_minutes)}><i></i></button></div>
     {#if sync.on}
       <label class="how">How often
@@ -164,6 +196,32 @@
     {/if}
     {#if sync.on && sync.next_at && !sync.now}<p class="copyHelp">Next sync {sync.next_at <= Date.now() / 1000 + 30 ? 'soon' : `at ${new Date(sync.next_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}.</p>{/if}
     <div class="buttons"><button class="do main" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync now'}</button></div>
+    <div class="row send"><div><h3>Two-way sync</h3><p class="copyHelp">{sync.send.on ? 'What you change here goes to Stash after each sync, through Stash’s API. When both changed the same thing, you choose.' : 'What you change here stays in Alcova. Turn on to send it to Stash too.'}</p></div>
+      <button class="flip" role="switch" aria-checked={sync.send.on || !!dry} aria-label="Two-way sync" disabled={busy || checking || !s?.address} onclick={() => (sync.send.on ? sending(false) : dry ? (dry = undefined) : lookFirst())}><i></i></button></div>
+    {#if !s?.address}<p class="copyHelp">Sending needs Stash’s address and API key.</p>{/if}
+    {#if checking}<p role="status">Checking with Stash what would go…</p>{/if}
+    {#if dry && !sync.send.on}
+      <div class="dry" aria-label="What would go to Stash">
+        {#if dry.changes.length}
+          <ul class="left">{#each dry.changes as d (`${d.kind}${d.item}${d.field}${d.alcova}`)}
+            <li><b>{d.name || 'Untitled'}</b> · {d.field === 'play' ? 'a play' : d.field === 'o' ? 'an O' : FIELD[d.field] ?? d.field}{#if d.field !== 'play' && d.field !== 'o'}: {d.stash || 'nothing'} → {d.alcova || 'nothing'}{:else}, {d.alcova}{/if}
+              <br><small>{THEN[d.then] ?? d.then}{#if d.note}: {d.note}{/if}</small></li>
+          {/each}</ul>
+          {#if dry.total > dry.changes.length}<p class="copyHelp">And {num(dry.total - dry.changes.length)} more.</p>{/if}
+        {:else}<p>Nothing changed here yet. From now on, what you change goes to Stash.</p>{/if}
+        <div class="buttons"><button class="do main" disabled={busy} onclick={() => sending(true)}>{dry.changes.some(d => d.then === 'send') ? 'Send these, and keep sending' : 'Turn on'}</button><button class="do" disabled={busy} onclick={() => (dry = undefined)}>Cancel</button></div>
+      </div>
+    {/if}
+    {#if sync.send.on && sync.last_send}
+      {@const l = sync.last_send}
+      <p role="status">{sentWords(l)}{#if l.run} <a href="#/changes/{l.run}">Review or undo</a>{/if}</p>
+      {#if l.error}<p class="wrong">{l.error}. What wasn’t sent goes with the next sync.</p>{/if}
+    {/if}
+    {#if sync.not_sent.length}
+      <details><summary>Not sent ({sync.not_sent.length})</summary>
+        <ul class="left">{#each sync.not_sent as n (`${n.kind}${n.item}${n.field}${n.at}`)}<li>{WHAT[n.kind] ?? n.kind} {n.name || 'Untitled'} · {FIELD[n.field] ?? n.field}: {n.note ?? (n.state === 'unsure' ? 'Stash didn’t answer; checked again next time' : 'waits for the next sync')}</li>{/each}</ul>
+      </details>
+    {/if}
   </div></div>
   {#if choices.length}
     <h3 class="sub">Needs your choice</h3>
@@ -304,6 +362,10 @@
   .buttons{margin-top:16px}
   .row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%}
   .row h3{margin:0}
+  .insync{margin:0 0 14px;padding:8px 12px;border-radius:12px;background:color-mix(in srgb,#3fb950 18%,var(--up))}
+  .insync.out{background:color-mix(in srgb,#d29922 22%,var(--up))}
+  .row.send{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+  .dry{margin-top:10px;width:100%}
   .how{display:block;margin-top:10px}
   .how select{display:block;margin-top:7px;padding:10px 12px;border:none;border-radius:12px;background:var(--up);font-size:16px;max-width:100%}
   .sub{margin:22px 0 2px}

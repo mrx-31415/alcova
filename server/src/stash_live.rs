@@ -20,6 +20,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(start))
         .routes(routes!(sync_settings, sync_now)).routes(routes!(choices, choose)).routes(routes!(gone))
+        .routes(routes!(send_preview)).routes(routes!(send_settings))
 }
 
 fn stash_endpoint(address: &str) -> R<String> {
@@ -60,7 +61,7 @@ fn stash_addresses_keep_explicit_ports_and_proxy_paths() {
 }
 
 /// Asks one Stash, with its key if it has one. Pictures are only read from the same address.
-pub struct Stash { endpoint: url::Url, key: String, http: ureq::Agent, slow: ureq::Agent }
+pub struct Stash { endpoint: url::Url, key: String, http: ureq::Agent, slow: ureq::Agent, quick: ureq::Agent }
 impl Stash {
     pub fn new(address: &str, key: &str) -> Result<Self> {
         let endpoint = url::Url::parse(&stash_endpoint(address)?)?;
@@ -69,7 +70,9 @@ impl Stash {
         let http = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(if cfg!(test) { 15 } else { 300 }))).max_redirects(0).build().new_agent();
         // Making a backup of a large library and downloading it take as long as they take, as long as Stash answers.
         let slow = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(if cfg!(test) { 30 } else { 3 * 3600 }))).max_redirects(0).build().new_agent();
-        Ok(Stash { endpoint, key: key.into(), http, slow })
+        // One item read or written: an answer that takes longer counts as lost, and is checked again next time.
+        let quick = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(if cfg!(test) { 2 } else { 60 }))).max_redirects(0).build().new_agent();
+        Ok(Stash { endpoint, key: key.into(), http, slow, quick })
     }
     pub fn ask(&self, query: &str, variables: Value) -> Result<Value> { self.ask_on(&self.http, query, variables) }
     /// For what Stash takes long to answer, such as making a backup.
@@ -90,6 +93,21 @@ impl Stash {
             return Err(Problem::field("address", format!("Stash said: {}", e["message"].as_str().unwrap_or("something went wrong"))).into());
         }
         Ok(reply)
+    }
+    /// For sending: tells a refused key, a refusal and a lost answer apart, since each is handled differently.
+    pub fn try_ask(&self, query: &str, variables: Value) -> Result<Value, Failure> {
+        let req = self.quick.post(self.endpoint.as_str()).config().http_status_as_error(false).build();
+        let req = if self.key.is_empty() { req } else { req.header("ApiKey", &self.key) };
+        let mut response = req.send_json(json!({"query": query, "variables": variables})).map_err(|e| Failure::Lost(e.to_string()))?;
+        if matches!(response.status().as_u16(), 401 | 403) { return Err(Failure::Key); }
+        if !response.status().is_success() { return Err(Failure::Lost(format!("Stash answered {}", response.status()))); }
+        let reply: Value = response.body_mut().read_json().map_err(|e| Failure::Lost(e.to_string()))?;
+        if let Some(e) = reply["errors"].get(0) {
+            let m = e["message"].as_str().unwrap_or("something went wrong").to_string();
+            if m.to_lowercase().contains("authori") || m.to_lowercase().contains("authenti") { return Err(Failure::Key); }
+            return Err(Failure::Refused(m));
+        }
+        Ok(reply["data"].clone())
     }
     /// An address Stash gave, made to point at Stash itself whatever host it named.
     fn here(&self, at: &str) -> Result<url::Url> {
@@ -149,6 +167,8 @@ pub struct Saved {
     /// Who copied, and the libraries they could see then: a sync brings what it brings for them.
     #[serde(default)] pub owner: Option<i64>, #[serde(default)] pub libraries: Option<Vec<i64>>,
     #[serde(default)] pub sync: crate::stash_sync::Every,
+    /// Sending what changes here back to Stash: off until someone turns it on, after a dry run.
+    #[serde(default)] pub send: crate::stash_send::Sending,
 }
 impl Saved {
     /// Stash's database, if this program may read it.
@@ -158,6 +178,14 @@ impl Saved {
         self.pictures.as_ref().map(PathBuf::from).or_else(|| Some(PathBuf::from(self.database.as_ref()?).parent()?.join("blobs"))).filter(|p| p.is_dir())
     }
     pub fn map(&self) -> Vec<(String, String)> { self.folders.iter().filter(|f| f.stash != f.here && !f.here.trim().is_empty()).map(|f| (f.stash.clone(), f.here.clone())).collect() }
+}
+/// Why a question for sending wasn't answered.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure { /** Stash refused the key */ Key, /** Stash said no, in these words */ Refused(String), /** No answer, or not one that can be read: it may or may not have happened */ Lost(String) }
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self { Failure::Key => f.write_str("Stash didn’t accept the API key"), Failure::Refused(m) => write!(f, "Stash said: {m}"), Failure::Lost(m) => write!(f, "No answer from Stash: {m}") }
+    }
 }
 pub fn connect(a: &App, s: &Saved) -> Result<Stash> {
     let address = s.address.as_deref().context("Stash's address is needed to read it through its web API")?;
@@ -424,4 +452,35 @@ async fn choose(State(a): S, who: Who, Json(b): Json<Choose>) -> R<StatusCode> {
 async fn gone(State(a): S, who: Who) -> R<Json<Vec<crate::stash_sync::StashGone>>> {
     who.must_administer()?;
     blocking(move || { let s = synced_stash(&a)?; Ok(Json(crate::stash_sync::gone_list(&a, &who.viewer, &s.id)?)) }).await
+}
+
+// Sending back ------------------------------------------------------------------------------------
+
+/// What sending would change in Stash now, read from Stash and written nowhere: the first 200 changes, and how many
+/// there are in all
+#[utoipa::path(get, path = "/stash/send", tag = "Server", responses((status = 200, body = crate::stash_send::DryRun)))]
+async fn send_preview(State(a): S, who: Who) -> R<Json<crate::stash_send::DryRun>> {
+    who.must_administer()?;
+    blocking(move || {
+        let s = synced_stash(&a)?;
+        if s.address.is_none() { return Err(Problem::field("address", "Sending needs Stash's address and API key").into()); }
+        let owner = crate::stash_sync::owner(&a, &s)?;
+        Ok(Json(crate::stash_send::dry_run(&a, &s, owner, 200)?))
+    }).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct SendOn { on: bool }
+/// Turn sending changes to Stash on, after its dry run, or off. On, it runs after each sync, and starts with one now
+#[utoipa::path(put, path = "/stash/send", tag = "Server", request_body = SendOn, responses((status = 200, body = crate::stash_sync::SyncState)))]
+async fn send_settings(State(a): S, who: Who, Json(b): Json<SendOn>) -> R<Json<crate::stash_sync::SyncState>> {
+    who.must_administer()?;
+    blocking(move || {
+        let mut s = synced_stash(&a)?;
+        if b.on && s.address.is_none() { return Err(Problem::field("on", "Sending needs Stash's address and API key").into()); }
+        if b.on != s.send.on { s.send = crate::stash_send::Sending { on: b.on, since: b.on.then(db::now) }; }
+        a.db.write(|c| db::set_setting(c, "stash", &s))?;
+        if b.on { crate::stash_sync::schedule(&a, 0)?; }
+        Ok(Json(crate::stash_sync::state(&a, &s)?))
+    }).await
 }

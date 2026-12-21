@@ -230,3 +230,13 @@ chooses. Choosing either side makes Stash's value the agreed one, so the questio
 a name taken here is a choice too. What is gone from Stash is marked, like a missing file, and never deleted. Plays and Os are events
 with a time, so only those newer than the last sync come, and plays on both sides all stay. A sync with no change writes nothing, and
 one that stops halfway keeps nothing. Each sync with changes is its own run, so it can be undone without undoing the copy.
+
+## Sending to Stash checks each change against Stash first (2026-12-21)
+Sending changes back follows the protocol tried in [findings](findings.md#17-sending-changes-back-to-stash): Stash can't make a
+write conditional, so each change is read from Stash just before it is written and written only while Stash has the value both last
+agreed on, journaled first and read back after. It starts off and is turned on after a dry run. It runs after each sync, so what
+Stash changed too is a choice by then. Linking a library in use must not push its own old values into Stash, so where Alcova had a
+value of its own when an item was linked, that value is kept beside the agreed one and sent only once it changes here, or is chosen
+over Stash's. Lists send what Alcova links and keep the rest of Stash's list, such as tags left behind at the copy. What was sent is a
+run under Changes; undoing it changes Alcova back, and the next turn sends that like any change, so undo never writes to Stash by
+itself. Creating and deleting items in Stash wait for their own confirmed step.
