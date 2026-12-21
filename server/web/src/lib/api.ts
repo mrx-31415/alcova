@@ -5,16 +5,22 @@ export class Problem extends Error {
   constructor(public status: number, public code: string, message: string, public field: string | null) { super(message) }
 }
 /** Called when the server no longer knows who this is. */
-export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {} }
-async function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {}, /** Called as a change is sent, with its answer to come. */ changing: (_answer: Promise<unknown>) => {} }
+// Questions with a body, such as a search or a lookup, change nothing.
+const changes = (method: string, path: string) => method !== 'GET' && !/\/(query|facets|names|search|look-up)$/.test(path)
+function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+  const answer = send<T>(method, path, body, keepalive)
+  if (changes(method, path)) on.changing(answer)
+  return answer
+}
+async function send<T>(method: string, path: string, body: unknown, keepalive: boolean): Promise<T> {
   let r: Response
   // A file goes as it is, such as a photo; anything else as JSON.
   const raw = body instanceof Blob
   try { r = await fetch('/api/v1' + path, { method, keepalive, headers: body === undefined ? {} : { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) }) }
   catch { throw new Problem(0, 'offline', "The server can't be reached", null) }
   const text = await r.text(), data = text ? (() => { try { return JSON.parse(text) } catch { return null } })() : null
-  // Questions with a body, such as a search or a lookup, change nothing.
-  if (r.ok) { if (method !== 'GET' && !/\/(query|facets|names|search|look-up)$/.test(path)) on.changed(); return data as T }
+  if (r.ok) { if (changes(method, path)) on.changed(); return data as T }
   const e = data?.error
   if (e?.code === 'sign_in') on.stranger()
   throw new Problem(r.status, e?.code ?? 'unknown', e?.message ?? `${r.status} ${r.statusText}`, e?.field ?? null)

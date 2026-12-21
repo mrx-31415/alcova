@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { since } from './lib/pages'
+  import { since, saved } from './lib/pages'
   import { tick, untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { chosen, question } from './lib/filter'
@@ -43,7 +43,7 @@
   $effect(() => { const q = JSON.stringify(question(app.moments)); void app.revision; untrack(() => { if (q !== asked) first(q) }) })
   // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
   const changed = since(() => app.revision)
-  $effect(() => { if (!visible) return; untrack(() => { if (changed()) { if (asked) first(asked) } }) })
+  $effect(() => { if (!visible) return; untrack(() => { if (changed()) saved().then(() => { if (asked) first(asked) }) }) })
   $effect(() => { const w = new IntersectionObserver(near, { rootMargin: '1200px' }); w.observe(end); addEventListener('scroll', near, { passive: true }); return () => { w.disconnect(); removeEventListener('scroll', near) } })
   // Changed in place; one removed leaves until Undo puts it back where it was.
   let editing = $state<Schemas['MomentCard'] | null>(null), gone = $state<{ was: Schemas['MomentEdit']; at: number } | null>(null)

@@ -30,6 +30,11 @@ export const scenesOf = (field: 'performers' | 'tags' | 'studio', id: number, be
 export const forget = () => kept.clear()
 let changes = 0
 on.changed = () => { changes++; forget() }
+// A change counts from when it is sent: a list back in view meanwhile knows, and waits for it before asking again.
+const saving = new Set<Promise<unknown>>()
+on.changing = answer => { changes++; saving.add(answer); answer.catch(() => {}).finally(() => saving.delete(answer)) }
+/** When the changes being sent now are done, whether they worked or not. */
+export const saved = () => Promise.allSettled([...saving])
 /** How many changes were made here, one's own settings included. */
 export const edits = () => changes
 /** For a list kept behind the other pages: whether anything changed since it last looked, here or in the library.

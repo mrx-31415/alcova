@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { since } from './lib/pages'
+  import { since, saved } from './lib/pages'
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
@@ -39,7 +39,7 @@
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
   // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
   const changed = since(() => app.revision)
-  $effect(() => { if (!visible) return; untrack(() => { if (changed()) { read() } }) })
+  $effect(() => { if (!visible) return; untrack(() => { if (changed()) saved().then(() => { read() }) }) })
 
   function stop() { choosing = false; chosen = []; whole = false }
   function pick(e: MouseEvent) {

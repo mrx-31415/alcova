@@ -153,6 +153,8 @@ test('who is hidden among performers is one’s own setting, and the list says s
   const side = page.locator('#side'), panelWomen = side.getByRole('checkbox', { name: 'Women', exact: true })
   await expect(panelWomen).not.toBeChecked(); await panelWomen.check(); await expect(page.locator('.person')).toHaveCount(6)
   await side.getByRole('button', { name: 'Clear' }).click(); await expect(page.locator('.person')).toHaveCount(1)
+  // Back on the list before the setting is saved, the list still follows it.
+  await page.route('**/api/v1/me', async r => { if (r.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 700)); await r.continue() })
   await page.goto('/#/settings/people'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
   await context.close()
 })
