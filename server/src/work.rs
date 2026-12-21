@@ -329,7 +329,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     had(s.sprites, scenes::sprite_file(a, &hash), "timeline");
     had(s.previews, scenes::preview_file(a, &hash), "preview");
     if cover { step(a, j.id, "cover", None, Some("has one")); }
-    if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() && w.moments.is_empty() { return Ok(()); }
+    if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() && w.moments.is_empty() { return card_sizes(a, j, &hash); }
     let (wanted, mut made) = (w.moments.len(), 0);
     if let Some(n) = a.work.now.lock().unwrap().get_mut(&j.id) { n.pictures = Some(PictureProgress { moments_made: made, moments_total: wanted }); }
     let _ = a.work.events.send(Event::Work);
@@ -351,7 +351,18 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     // One line for all of them: a scene can have dozens.
     if wanted > 0 { step(a, j.id, "moments", took(), Some(&format!("{made} of {wanted}"))); }
     let _ = std::fs::remove_file(&new_cover);
-    result
+    result?;
+    card_sizes(a, j, &hash)
+}
+/// Moment pictures made small for the cards, so Moments opens as quickly as Scenes.
+fn card_sizes(a: &Arc<App>, j: &Job, hash: &str) -> Result<()> {
+    let todo = a.db.read(|c| crate::moments::without_card_sizes(a, c, j.item, hash))?;
+    if todo.is_empty() { return Ok(()); }
+    let start = Instant::now();
+    let mut made = 0;
+    for p in &todo { if crate::pictures::make_card_sizes(a, p)? { made += 1; } }
+    step(a, j.id, "moment cards", Some(start.elapsed().as_secs_f64()), Some(&format!("{made} of {}", todo.len())));
+    Ok(())
 }
 fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
     let k = crate::pictures::Kept::new(a, &std::fs::read(from)?)?;
@@ -364,12 +375,21 @@ fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
 }
 
 /// Makes what is missing for scenes that were here before Alcova could, after everything newer.
-pub fn make_missing(a: &App) -> Result<usize> {
+pub fn make_missing(a: &App) -> Result<usize> { queue_lacking(a, false) }
+/// At start, the moments of scenes that lack nothing else get the sizes cards ask for, after everything newer.
+/// What else is missing waits until it is asked for, so starting never sets off heavier work.
+pub fn make_moment_cards(a: &App) -> Result<usize> { queue_lacking(a, true) }
+fn queue_lacking(a: &App, only_cards: bool) -> Result<usize> {
     let s = a.work.settings();
     let all: Vec<(i64, Option<String>, bool)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),s.cover IS NOT NULL AND EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash') FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL ORDER BY s.id DESC")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
-    let lacks: Vec<i64> = all.into_iter().filter(|(i, h, rest)| h.as_ref().is_some_and(|h| !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none()
-        || a.db.read(|c| crate::moments::lacking(a, c, *i, h)).is_ok_and(|l| !l.is_empty()))).map(|x| x.0).collect();
+    let lacks: Vec<i64> = all.into_iter().filter(|(i, h, rest)| h.as_ref().is_some_and(|h| {
+        let other = || !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none()
+            || a.db.read(|c| crate::moments::lacking(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
+        let cards = || a.db.read(|c| crate::moments::without_card_sizes(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
+        if only_cards { cards() && !other() } else { other() || cards() }
+    })).map(|x| x.0).collect();
+    if lacks.is_empty() { return Ok(0); }
     a.db.write(|c| lacks.iter().try_for_each(|i| add(c, &pictures(*i, 10)).map(drop)))?;
     a.work.changed();
     Ok(lacks.len())

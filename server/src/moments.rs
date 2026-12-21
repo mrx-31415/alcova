@@ -40,6 +40,11 @@ pub fn files(a: &App, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<Path
     };
     (find("jpg"), find("mp4"))
 }
+/// The pictures of a scene's moments that still lack the widths cards ask for.
+pub fn without_card_sizes(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<PathBuf>> {
+    let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(all.into_iter().filter_map(|t| files(a, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
+}
 /// What the moments of a scene lack: a picture always, a clip if previews are made.
 pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<MomentWanted>> {
     let clips = a.work.settings().previews;

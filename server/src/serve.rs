@@ -131,7 +131,11 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         let l = tokio::net::TcpListener::bind(app.config.listen).await.with_context(|| format!("listening on {}", app.config.listen))?;
         app.helpers.refill();
         let a = app.clone();
-        std::thread::spawn(move || scenes::list_made(&a));
+        std::thread::spawn(move || {
+            scenes::list_made(&a);
+            // After Stash's files are known, so it doesn't look for each one.
+            match work::make_moment_cards(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} scenes get their moment pictures made small for cards"), Err(e) => tracing::warn!("making moment cards: {e:#}") }
+        });
         work::start(&app);
         crate::config::watch(app.clone());
         let at = l.local_addr()?;

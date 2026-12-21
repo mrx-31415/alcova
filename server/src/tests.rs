@@ -986,6 +986,15 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     image::DynamicImage::new_rgb8(800, 450).save_with_format(made, image::ImageFormat::Jpeg).unwrap();
     assert_eq!(image::load_from_memory(&one.ask("GET", "/moments/900/picture?w=960", None).await.body).unwrap().width(), 800, "never larger");
     assert_eq!(image::load_from_memory(&one.ask("GET", "/moments/900/picture?w=480", None).await.body).unwrap().width(), 480);
+    // Made ahead by the background work: a new picture lacks the card sizes until they are made, then the scene lacks nothing.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    image::DynamicImage::new_rgb8(1280, 720).save_with_format(made, image::ImageFormat::Jpeg).unwrap();
+    let scene = a.db.read(|c| Ok(c.query_row("SELECT scene_id FROM markers WHERE id=900", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let lacks = || a.db.read(|c| crate::moments::without_card_sizes(&a, c, scene, "0123456789abcdef")).unwrap();
+    assert_eq!(lacks(), vec![made.clone()]);
+    assert!(crate::pictures::make_card_sizes(&a, made).unwrap());
+    assert!(lacks().is_empty());
+    assert!(!crate::pictures::make_card_sizes(&a, made).unwrap(), "made once");
     std::fs::write(made, "a picture").unwrap();
     assert_eq!(a.db.read(|c| crate::moments::lacking(&a, c, 2, "0123456789abcdef")).unwrap()[1].picture, None);
 

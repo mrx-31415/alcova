@@ -28,17 +28,33 @@ pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
 /// A picture that is a file of its own, such as a moment's, at most this wide, as WebP. It is made the first time and
 /// kept under the file's place, size and time, so a file made again is made small again. One that can't be read is sent as it is.
 pub fn sized(app: &App, from: &Path, width: u32) -> Result<Picture> {
-    use md5::Digest;
-    let m = std::fs::metadata(from)?;
-    let when = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-    let key: String = md5::Md5::digest(format!("{}\0{}\0{when}", from.display(), m.len())).iter().map(|b| format!("{b:02x}")).collect();
-    let small = app.data.join("cache/sized").join(&key[..2]).join(format!("{key}-{width}.webp"));
+    let small = sized_file(app, from, width)?;
     if small.exists() { return Ok(Picture { path: small, kind: "image/webp" }); }
     match make(from, &small, width) {
         Ok(()) => Ok(Picture { path: small, kind: "image/webp" }),
         Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => Ok(Picture { path: from.to_path_buf(), kind: "image/jpeg" }),
         Err(e) => Err(e),
     }
+}
+
+fn sized_file(app: &App, from: &Path, width: u32) -> Result<PathBuf> {
+    use md5::Digest;
+    let m = std::fs::metadata(from)?;
+    let when = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    let key: String = md5::Md5::digest(format!("{}\0{}\0{when}", from.display(), m.len())).iter().map(|b| format!("{b:02x}")).collect();
+    Ok(app.data.join("cache/sized").join(&key[..2]).join(format!("{key}-{width}.webp")))
+}
+/// The widths cards ask for most, made ahead so the first look is quick. Phones with sharp screens may ask for more.
+pub const CARD: [u32; 2] = [480, 960];
+/// Whether a file of its own still lacks the widths cards ask for.
+pub fn lacks_card_sizes(app: &App, from: &Path) -> bool { CARD.iter().any(|w| sized_file(app, from, *w).is_ok_and(|p| !p.exists())) }
+/// Makes the widths cards ask for, from one reading of the file. One that can't be read as a picture is left as it is.
+pub fn make_card_sizes(app: &App, from: &Path) -> Result<bool> {
+    let want: Vec<(u32, PathBuf)> = CARD.iter().map(|w| Ok((*w, sized_file(app, from, *w)?))).collect::<Result<_>>()?;
+    if want.iter().all(|(_, p)| p.exists()) { return Ok(false); }
+    let im = match read(ImageReader::open(from)?) { Ok(im) => im, Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => return Ok(false), Err(e) => return Err(e) };
+    for (w, p) in want { if !p.exists() { shrink(im.clone(), &p, w)?; } }
+    Ok(true)
 }
 
 /// A picture that was given to us, kept under its hash.
