@@ -1,13 +1,17 @@
-"""A made-up Stash for tests: python3 stash_fake.py PORT STASH_DATABASE [BLOBS_FOLDER] [KEY]
+"""A made-up Stash for tests: python3 stash_fake.py PORT STASH_DATABASE [BLOBS_FOLDER] [KEY] [BACKUP]
 It answers the questions Alcova asks Stash's web API from a Stash database file, such as the one library.py makes,
 so a copy through the API can be compared with the move from the file. Port 0 picks a free one; the port is printed.
-Without a key it asks for none. Every name in its databases is invented."""
-import json, os, sqlite3, sys
+Without a key it asks for none. BACKUP is how it backs up its database for download: `zip` with the blobs folder, as
+Stash does since 0.31 (the default), `sqlite` for the database alone, as an older Stash, or `none`. A download can be
+fetched once, as from Stash. Every name in its databases is invented."""
+import json, os, secrets, sqlite3, sys, tempfile, threading, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port, database = int(sys.argv[1]), sys.argv[2]
 blobs = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None
 key = sys.argv[4] if len(sys.argv) > 4 else ''
+backup_kind = sys.argv[5] if len(sys.argv) > 5 else 'zip'
+downloads, lock = {}, threading.Lock()
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
 
 def db():
@@ -79,8 +83,29 @@ def filters(c):
     load = lambda t: json.loads(t) if t else None
     return [dict(id=str(f['id']), name=f['name'], mode=f['mode'], find_filter=load(f['find_filter']), object_filter=load(f['object_filter']), ui_options=load(f['ui_options'])) for f in c.execute('select * from saved_filters order by id')]
 
+def backup(v, base):
+    given = v.get('input') or {}
+    if backup_kind == 'none': raise ValueError('could not back up the database')
+    if 'includeBlobs' in given and backup_kind == 'sqlite': raise ValueError('Field "includeBlobs" is not defined by type "BackupDatabaseInput".')
+    version = db().execute('select max(version) from schema_migrations').fetchone()[0]
+    name = f'{os.path.basename(database)}.{version}.20260101_000000'
+    fd, path = tempfile.mkstemp(suffix='.sqlite'); os.close(fd)
+    with sqlite3.connect(f'file:{database}?mode=ro', uri=True) as a, sqlite3.connect(path) as b: a.backup(b)
+    if given.get('includeBlobs') and blobs:
+        fd, out = tempfile.mkstemp(suffix='.zip'); os.close(fd)
+        with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.write(path, os.path.basename(database))
+            for d, _, files in os.walk(blobs):
+                for f in files: z.write(os.path.join(d, f), 'blobs/' + os.path.relpath(os.path.join(d, f), blobs).replace(os.sep, '/'))
+        os.remove(path); path, name = out, name + '.zip'
+    h = secrets.token_hex(2)
+    with lock: downloads[h] = path
+    # Stash answers with its own address, which needn't be the one Alcova knows.
+    return {'backupDatabase': f'http://stash.example:9999/downloads/{h}/{name}'}
+
 def answer(q, base):
     t, v = q['query'], q.get('variables') or {}
+    if 'AlcovaBackup' in t: return backup(v, base)
     c = db()
     count = lambda table: c.execute(f'select count(*) from {table}').fetchone()[0]
     if 'AlcovaHello' in t: return {'version': {'version': 'v0.0.0-made-up'}}
@@ -105,6 +130,14 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.send(401, b'', 'text/plain')
         parts = self.path.split('?')[0].strip('/').split('/')
+        if len(parts) == 3 and parts[0] == 'downloads':
+            with lock: path = downloads.pop(parts[1], None)
+            if not path: return self.send(404, b'', 'text/plain')
+            self.send_response(200); self.send_header('content-type', 'application/octet-stream'); self.send_header('content-length', str(os.path.getsize(path))); self.end_headers()
+            with open(path, 'rb') as f:
+                while chunk := f.read(1 << 16): self.wfile.write(chunk)
+            os.remove(path)
+            return
         if len(parts) != 3 or parts[0] not in ('scene', 'performer', 'studio', 'tag'): return self.send(200, b'here', 'text/plain')
         column = 'cover_blob' if parts[0] == 'scene' else 'image_blob'
         row = db().execute(f'select {column} from {parts[0]}s where id=?', (int(parts[1]),)).fetchone()

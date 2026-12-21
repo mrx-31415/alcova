@@ -34,7 +34,7 @@ pub struct Copying {
     /** `waiting`, `running`, `done` or `failed` */ pub state: String,
     /** What it does now: `reading`, `scenes`, `pictures`, `checking`, `saving` */ pub phase: Option<String>,
     pub done: usize, pub of: usize,
-    /** Read from Stash's database file, or through its web API */ pub route: Option<String>,
+    /** How Stash was read: `file` from its database file, `download` from a backup it made, `api` through its web API */ pub route: Option<String>,
     /** For `/runs/{id}/undo` */ pub run: Option<i64>,
     pub counts: Option<Brought>, pub error: Option<String>,
     /** What stayed in Stash, in plain words */ pub left_out: Vec<String>,
@@ -120,27 +120,43 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let part = archive_dir.join(format!("stash-{at}.alcova.part"));
     let took = std::time::Instant::now();
     let file = saved.readable_database();
-    show(a, |n| n.route = Some(if file.is_some() { "file" } else { "api" }.into()));
-    match &file {
+    let mut pictures = file.as_ref().and_then(|_| saved.pictures_folder());
+    let mut unpacked = None;
+    let route = match &file {
         // Work from a complete copy, so a running Stash can't change things halfway.
-        Some(d) => db::copy(&db::read_only(d)?, &archive)?,
+        Some(d) => { show(a, |n| n.route = Some("file".into())); db::copy(&db::read_only(d)?, &archive)?; "file" }
         None => {
+            show(a, |n| n.route = Some("download".into()));
             let s = stash_live::connect(a, &saved)?;
-            crate::stash_api::snapshot(&s, &archive, &|what, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; }))?;
+            let progress = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
+            // Stash's own backup is the whole database, as the move reads it. A Stash too old for the move is read through its web API.
+            let backup = crate::stash_api::backup(&s, &archive_dir, &format!("stash-{at}"), &progress)?;
+            let fits = |b: &crate::stash_api::Backup| db::read_only(&b.database).and_then(|c| Ok(c.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?)).is_ok_and(|v| v >= stash::STASH_TABLES);
+            match backup {
+                Some(b) if fits(&b) => { unpacked = b.pictures.clone(); pictures = b.pictures; "download" }
+                b => {
+                    if let Some(b) = b { let _ = std::fs::remove_file(&b.database); if let Some(p) = b.pictures { let _ = std::fs::remove_dir_all(p); } }
+                    show(a, |n| n.route = Some("api".into()));
+                    crate::stash_api::snapshot(&s, &archive, &progress)?;
+                    "api"
+                }
+            }
         }
-    }
-    work::step(a, job, "reading Stash", Some(took.elapsed().as_secs_f64()), None);
+    };
+    work::step(a, job, "reading Stash", Some(took.elapsed().as_secs_f64()), Some(match route { "file" => "from its database file", "download" => "from its own backup", _ => "through its web API" }));
     let took = std::time::Instant::now();
     show(a, |n| { n.phase = Some("checking".into()); n.done = 0; n.of = 0; });
-    let options = Options { database: archive.clone(), pictures: file.as_ref().and_then(|_| saved.pictures_folder()), map: saved.map(), leave: saved.leave.clone(), owner: "Stash".into() };
+    let options = Options { database: archive.clone(), pictures, map: saved.map(), leave: saved.leave.clone(), owner: "Stash".into() };
     let staged = stash::stage(&options, &a.data.join("pictures"), &archive, &part, &|_| ());
+    // The pictures are Alcova's own now, or the copy failed: either way the unpacked ones are done with.
+    if let Some(p) = unpacked { let _ = std::fs::remove_dir_all(p); }
     let report = match staged { Ok(r) => r, Err(e) => { let _ = std::fs::remove_file(&part); let _ = std::fs::remove_file(&archive); return Err(e); } };
     work::step(a, job, "checking every value", Some(took.elapsed().as_secs_f64()), Some(&format!("{} comparisons", report.checks)));
     let took = std::time::Instant::now();
     show(a, |n| n.phase = Some("saving".into()));
     let skip: Vec<String> = saved.folders.iter().filter(|f| !f.copy).map(|f| f.here.clone()).collect();
     let merged = a.db.write_beside(&part, |c| merge(c, a, &viewer, &saved, &skip));
-    let _ = std::fs::remove_file(&part);
+    for end in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{end}", part.display())); }
     let (run, counts) = merged?;
     work::step(a, job, "adding the copy", Some(took.elapsed().as_secs_f64()), Some(&format!("{} new scenes, {} here already", counts.scenes.new, counts.scenes.existing)));
     let left_out = left_out(&report, &counts);

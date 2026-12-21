@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import { app } from './lib/state.svelte'
   import { api, type Schemas } from './lib/api'
-  import { num } from './lib/format'
+  import { bytes, num } from './lib/format'
   import Folders from './Folders.svelte'
   import Icon from './Icon.svelte'
 
@@ -14,7 +14,7 @@
   const copy = $derived(s?.copy), running = $derived(copy?.state === 'running' || copy?.state === 'waiting')
   const connected = $derived(!!(s?.address || s?.database))
   const incomplete = $derived(!library.trim() || folders.some(f => f.copy && !f.here.trim()) || (folders.length > 0 && !folders.some(f => f.copy)))
-  const PHASES: Record<string, string> = { reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy' }
+  const PHASES: Record<string, string> = { 'backing up': 'Stash is making a backup of its database', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy' }
   const KINDS = [['scenes', 'Scenes'], ['performers', 'Performers'], ['studios', 'Studios'], ['tags', 'Tags'], ['moments', 'Moments']] as const
   const focus = async () => { await tick(); heading?.focus() }
   const leaveText = (plugin: string) => `managed by: ${plugin}`.toLowerCase()
@@ -78,7 +78,8 @@
   <div class="sets"><div class="set1 tall" aria-live="polite">
     <h3 role="status">{PHASES[copy.phase ?? ''] ?? 'Waiting to start'}…</h3>
     {#if copy.of}
-      <p><b class="count">{num(copy.done)}</b> of {num(copy.of)}</p>
+      {@const size = copy.phase === 'downloading'}
+      <p><b class="count">{size ? bytes(copy.done) : num(copy.done)}</b> of {size ? bytes(copy.of) : num(copy.of)}</p>
       <progress aria-label={PHASES[copy.phase ?? ''] ?? 'Copying'} max={copy.of} value={copy.done}></progress>
     {:else}
       <progress aria-label="Copying"></progress>
@@ -120,11 +121,12 @@
         <p>In Stash under Settings → Security. Alcova keeps it on the server, apart from the library, and never shows it again.</p>
         {#if (key || s.has_key) && address.trim() && !address.trim().toLowerCase().startsWith('https:')}<p role="status">HTTP sends your key unencrypted. Only use it on a trusted local network.</p>{/if}
       </div>
-      <div class="set1 tall">
-        <label>Stash’s database file <small>Optional</small><input type="text" bind:value={database} disabled={busy} placeholder="/root/.stash/stash-go.sqlite" autocapitalize="off" spellcheck="false" /></label>
-        <p>If Alcova can read it, the copy comes from the file and every value is checked against it. Otherwise it goes through the address above.</p>
-        <label>Stash’s blobs folder <small>Optional</small><input type="text" bind:value={pictures} disabled={busy} placeholder="Beside the database" autocapitalize="off" spellcheck="false" /></label>
-      </div>
+      <details class="set1 tall" open={!!s.database}>
+        <summary>Read Stash’s files directly</summary>
+        <p>Not needed: Stash makes a backup and Alcova downloads it, with a progress bar. If Alcova can read Stash’s files, such as on the same computer, it can read them directly instead.</p>
+        <label>Stash’s database file<input type="text" bind:value={database} disabled={busy} placeholder="/root/.stash/stash-go.sqlite" autocapitalize="off" spellcheck="false" /></label>
+        <label>Stash’s blobs folder <small>If pictures are kept as files</small><input type="text" bind:value={pictures} disabled={busy} placeholder="Beside the database" autocapitalize="off" spellcheck="false" /></label>
+      </details>
       <div class="set1 buttons">
         <button class="do main" disabled={busy || !(address.trim() || database.trim())}>{busy ? 'Connecting…' : 'Connect'}</button>
         {#if connected}<button type="button" class="do" disabled={busy} onclick={() => { editing = false; load() }}>Cancel</button>{/if}
@@ -135,7 +137,7 @@
       <h3>Connection</h3>
       {#if s.address}<p class="path">Address: {s.address}</p>{/if}
       {#if s.database}<p class="path">Database file: {s.database}</p>{/if}
-      <p>{s.route === 'file' ? 'Alcova reads Stash’s database file.' : 'Alcova reads through Stash’s web API.'} API key: {s.has_key ? 'kept on the server' : 'none'}.</p>
+      <p>{s.route === 'file' ? 'Alcova reads Stash’s database file.' : 'Stash makes a backup of its database, and Alcova downloads it. An older Stash that can’t is read through its web API.'} API key: {s.has_key ? 'kept on the server' : 'none'}.</p>
       <div class="buttons">
         <button class="do" disabled={busy} onclick={() => { editing = true; preview = undefined }}>Change</button>
         {#if s.has_key}<button class="do" disabled={busy} onclick={forgetKey}>Remove key</button>{/if}

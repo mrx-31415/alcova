@@ -217,3 +217,6 @@ to Alcova. The checked copy is added to the library in use in one transaction: f
 by place and then by oshash, and only get what they lack. New things keep Stash's numbers where those are free, so a copy into an empty
 Alcova is the same as the move. Each item remembers its Stash id for keeping both in step later, and the copy is one run that undo takes
 away as a whole.
+Without access to Stash's files, Alcova asks Stash for a backup of its database and downloads it, rather than reading everything
+through the web API: the backup is Stash's whole database at one moment, so the copy is checked against the very file the move
+reads. The web API is only for a Stash that can't make one.

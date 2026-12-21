@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 /// The version of Stash's tables this was written for and tested with.
-const STASH_TABLES: i64 = 86;
+pub const STASH_TABLES: i64 = 86;
 
 pub struct Options {
     pub database: PathBuf,

@@ -381,6 +381,7 @@ test('Stash is connected, previewed, copied in the background, and the copy is u
   await expect(page.getByRole('status')).toHaveText('Copied from Stash', { timeout: 30_000 })
   await page.reload()
   await expect(page.getByRole('status')).toHaveText('Copied from Stash')
+  expect((await (await page.request.get('/api/v1/stash')).json()).copy.route).toBe('download')
   const row = page.getByRole('row', { name: /^Scenes/ })
   await expect(row.getByRole('cell')).toHaveText(['0', '150', '0'])
   expect((await (await page.request.post('/api/v1/scenes/query', { data: { limit: 1 } })).json()).total).toBe(before.total)

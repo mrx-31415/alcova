@@ -11,9 +11,11 @@ use std::sync::Arc;
 
 struct Fake { child: std::process::Child, at: String }
 impl Drop for Fake { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
-fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake {
+fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake { fake_backing_up(database, blobs, key, "zip") }
+/// `backup` is how it makes a backup: `zip` as Stash since 0.31, `sqlite` as an older one, or `none`.
+fn fake_backing_up(database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake {
     let mut child = std::process::Command::new("python3").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/stash_fake.py")).arg("0").arg(database)
-        .arg(blobs.map(|b| b.as_os_str().to_owned()).unwrap_or_default()).arg(key).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        .arg(blobs.map(|b| b.as_os_str().to_owned()).unwrap_or_default()).arg(key).arg(backup).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
     Fake { child, at: format!("http://127.0.0.1:{}", line.trim()) }
@@ -78,18 +80,31 @@ async fn copy(a: &Arc<App>, connect: Value, videos: &Path) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_copy_through_the_api_or_from_the_file_is_the_same_as_the_move() {
+async fn a_copy_by_backup_through_the_api_or_from_the_file_is_the_same_as_the_move() {
     let t = tempfile::tempdir().unwrap();
     let o = stash_with_everything(t.path());
     let before = std::fs::read(&o.database).unwrap();
     stash::run(&o, &t.path().join("moved"), &|_| ()).unwrap();
     let videos = t.path().join("videos");
 
-    let f = fake(&o.database, o.pictures.as_deref(), "made-up-key");
+    // Stash's own backup, with its pictures in it or read one by one; or, from a Stash that makes none, everything through the web API.
+    for (backup, route) in [("zip", "download"), ("sqlite", "download")] {
+        let f = fake_backing_up(&o.database, o.pictures.as_deref(), "made-up-key", backup);
+        let dir = t.path().join(backup);
+        let a = fresh(&dir);
+        let v = copy(&a, json!({"address": f.at, "key": "made-up-key"}), &videos).await;
+        assert_eq!((&v["preview"]["route"], &v["state"]["copy"]["route"]), (&json!("download"), &json!(route)), "{backup}: {v}");
+        assert_eq!(v["state"]["copy"]["counts"]["scenes"], json!({"new": 3, "existing": 0, "skipped": 0}));
+        same(&t.path().join("moved/alcova.db"), &dir.join("alcova.db"));
+        let kept: Vec<String> = std::fs::read_dir(dir.join("archive")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(kept.len() == 1 && kept[0].ends_with(".sqlite"), "only Stash's database is kept, as from the file: {kept:?}");
+        assert_eq!(std::fs::read(&o.database).unwrap(), before, "Stash is only read");
+    }
+    let f = fake_backing_up(&o.database, o.pictures.as_deref(), "made-up-key", "none");
     let api = fresh(&t.path().join("api"));
     let v = copy(&api, json!({"address": f.at, "key": "made-up-key"}), &videos).await;
     let p = &v["preview"];
-    assert_eq!(p["route"], "api");
+    assert_eq!(p["route"], "download");
     assert_eq!(p["counts"][0], json!({"what": "Scenes", "count": 3}));
     assert_eq!(p["plugin_tags"], json!([{"plugin": "Some Plugin", "tags": 1}]));
     assert_eq!((&p["folders"][0]["stash"], &p["folders"][0]["found"], &p["folders"][0]["tried"]), (&json!("/data"), &json!(1), &json!(2)), "{p}");

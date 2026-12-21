@@ -59,17 +59,22 @@ fn stash_addresses_keep_explicit_ports_and_proxy_paths() {
 }
 
 /// Asks one Stash, with its key if it has one. Pictures are only read from the same address.
-pub struct Stash { endpoint: url::Url, key: String, http: ureq::Agent }
+pub struct Stash { endpoint: url::Url, key: String, http: ureq::Agent, slow: ureq::Agent }
 impl Stash {
     pub fn new(address: &str, key: &str) -> Result<Self> {
         let endpoint = url::Url::parse(&stash_endpoint(address)?)?;
         let key = key.trim();
         if key.len() >= 4000 || !key.bytes().all(|b| b.is_ascii_graphic()) { return Err(Problem::field("key", "Check the API key").into()); }
         let http = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(if cfg!(test) { 15 } else { 300 }))).max_redirects(0).build().new_agent();
-        Ok(Stash { endpoint, key: key.into(), http })
+        // Making a backup of a large library and downloading it take as long as they take, as long as Stash answers.
+        let slow = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(if cfg!(test) { 30 } else { 3 * 3600 }))).max_redirects(0).build().new_agent();
+        Ok(Stash { endpoint, key: key.into(), http, slow })
     }
-    pub fn ask(&self, query: &str, variables: Value) -> Result<Value> {
-        let mut req = self.http.post(self.endpoint.as_str()).config().http_status_as_error(false).build();
+    pub fn ask(&self, query: &str, variables: Value) -> Result<Value> { self.ask_on(&self.http, query, variables) }
+    /// For what Stash takes long to answer, such as making a backup.
+    pub fn ask_slowly(&self, query: &str, variables: Value) -> Result<Value> { self.ask_on(&self.slow, query, variables) }
+    fn ask_on(&self, http: &ureq::Agent, query: &str, variables: Value) -> Result<Value> {
+        let mut req = http.post(self.endpoint.as_str()).config().http_status_as_error(false).build();
         if !self.key.is_empty() { req = req.header("ApiKey", &self.key); }
         let mut response = req.send_json(json!({"query": query, "variables": variables}))
             .map_err(|_| Problem::field("address", "Alcova couldn’t reach Stash. Check the address and port."))?;
@@ -85,12 +90,40 @@ impl Stash {
         }
         Ok(reply)
     }
-    /// A picture at an address Stash gave, only ever from Stash itself. None for one Stash doesn't have.
-    pub fn picture(&self, at: &str) -> Result<Option<Vec<u8>>> {
+    /// An address Stash gave, made to point at Stash itself whatever host it named.
+    fn here(&self, at: &str) -> Result<url::Url> {
         let given = self.endpoint.join(at)?;
         let mut u = self.endpoint.clone();
         u.set_path(given.path());
         u.set_query(given.query());
+        Ok(u)
+    }
+    /// Downloads a file Stash made, such as a backup, saying how far it got in bytes.
+    pub fn download(&self, at: &str, to: &std::path::Path, progress: &dyn Fn(u64, u64)) -> Result<()> {
+        let u = self.here(at)?;
+        let mut req = self.slow.get(u.as_str()).config().http_status_as_error(false).build();
+        if !self.key.is_empty() { req = req.header("ApiKey", &self.key); }
+        let mut r = req.call().context("downloading from Stash")?;
+        ensure!(r.status().is_success(), "Stash answered {} to the download", r.status());
+        let of: u64 = r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
+        let mut from = r.body_mut().with_config().limit(u64::MAX).reader();
+        let mut out = std::io::BufWriter::new(std::fs::File::create(to)?);
+        let (mut buf, mut done, mut said) = (vec![0u8; 1 << 16], 0u64, 0u64);
+        loop {
+            let n = std::io::Read::read(&mut from, &mut buf)?;
+            if n == 0 { break; }
+            std::io::Write::write_all(&mut out, &buf[..n])?;
+            done += n as u64;
+            if done - said >= 4 << 20 { said = done; progress(done, of); }
+        }
+        std::io::Write::flush(&mut out)?;
+        ensure!(of == 0 || done == of, "the download from Stash stopped early");
+        progress(done, of.max(done));
+        Ok(())
+    }
+    /// A picture at an address Stash gave, only ever from Stash itself. None for one Stash doesn't have.
+    pub fn picture(&self, at: &str) -> Result<Option<Vec<u8>>> {
+        let u = self.here(at)?;
         let mut req = self.http.get(u.as_str()).config().http_status_as_error(false).build();
         if !self.key.is_empty() { req = req.header("ApiKey", &self.key); }
         let mut r = req.call().with_context(|| format!("reading a picture from Stash at {}", u.path()))?;
@@ -131,7 +164,7 @@ pub fn connect(a: &App, s: &Saved) -> Result<Stash> {
 struct StashConnection {
     address: Option<String>, /** Stash's database file, when Alcova can read it */ database: Option<String>, /** Stash's `blobs` folder */ pictures: Option<String>,
     /** The key itself is never told */ has_key: bool,
-    /** Read from the database file, or through the web API */ route: Option<String>,
+    /** `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */ route: Option<String>,
     folders: Vec<Mapping>, library: String, /** Text in tags' descriptions that leaves them behind */ leave: Vec<String>,
     /** The copy that runs, or the last one */ copy: Option<Copying>,
     /** The copy in place, for `/runs/{id}/undo` */ copied: Option<i64>,
@@ -139,7 +172,7 @@ struct StashConnection {
 fn current(a: &App) -> Result<StashConnection> {
     let s: Saved = a.db.setting("stash")?.unwrap_or_default();
     let copied = if s.id.is_empty() { None } else { a.db.read(|c| stash_copy::copied(c, &s.id))? };
-    let route = if s.readable_database().is_some() { Some("file") } else if s.address.is_some() { Some("api") } else { None };
+    let route = if s.readable_database().is_some() { Some("file") } else if s.address.is_some() { Some("download") } else { None };
     Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied,
         library: if s.library.is_empty() { "Stash".into() } else { s.library }, address: s.address, database: s.database, pictures: s.pictures, folders: s.folders, leave: s.leave })
 }
@@ -210,7 +243,7 @@ struct FolderCheck { #[serde(flatten)] mapping: Mapping, /** Files looked for he
 struct PluginTags { plugin: String, tags: i64 }
 #[derive(Serialize, ToSchema)]
 struct StashPreview {
-    /** `file` or `api` */ route: String, counts: Vec<StashCount>, folders: Vec<FolderCheck>,
+    /** `file` or `download`, as for the connection */ route: String, counts: Vec<StashCount>, folders: Vec<FolderCheck>,
     /** Tags a plugin says it made, which the copy can leave behind */ plugin_tags: Vec<PluginTags>,
     /** What stays in Stash, in plain words */ left_out: Vec<String>, warnings: Vec<String>,
     /** A copy in place: undo it before copying again */ copied: Option<i64>,
@@ -293,7 +326,7 @@ fn from_api(a: &App, s: &Saved) -> Result<StashPreview> {
         if let Some(g) = made.captures(d) { *plugins.entry(g[1].trim().to_string()).or_default() += 1; }
     }
     let warnings = found.iter().filter(|(_, tried, f)| f * 10 < tried * 9).map(|(r, tried, f)| format!("Only {f} of {tried} files tried are in the folder chosen for {r}")).collect();
-    Ok(StashPreview { route: "api".into(), counts, folders: folders_with(s, found), plugin_tags: plugin_tags(plugins), left_out, warnings, copied: None })
+    Ok(StashPreview { route: "download".into(), counts, folders: folders_with(s, found), plugin_tags: plugin_tags(plugins), left_out, warnings, copied: None })
 }
 
 #[derive(Deserialize, ToSchema)]
