@@ -65,3 +65,27 @@ test('dragging a cover, SFW and disabled previews leave the preview idle', async
   await expect(cover).toHaveCount(0)
   expect(requests).toEqual([])
 })
+
+test('holding a moment plays its clip until release, when moments don’t play by themselves', async ({ page }) => {
+  // The gesture is tested, not the clip: its request stays open, so the video stays until let go.
+  const asked: string[] = []
+  await page.route('**/clip?*', r => { asked.push(r.request().url()) })
+  await page.goto('/#/moments'); await expect(page.locator('#main .mark1:visible').first()).toBeVisible()
+  const plays = page.getByRole('button', { name: 'Play previews' })
+  if (await plays.getAttribute('aria-pressed') === 'true') await plays.click()
+  await expect(plays).toHaveAttribute('aria-pressed', 'false')
+  const cover = page.locator('.mark1 a.can-preview').first(), clip = page.locator('.mark1 video.clip')
+  await expect(cover).toBeVisible(); await expect(clip).toHaveCount(0)
+  asked.length = 0
+  await press(cover)
+  await expect(clip).toHaveCount(1); expect(asked).toHaveLength(1)
+  await release(cover)
+  await expect(clip).toHaveCount(0)
+  // The tap that ends a hold doesn't open the scene, a quick one does.
+  await cover.evaluate(a => (a as HTMLAnchorElement).click())
+  await expect(page).toHaveURL(/#\/moments$/)
+  await press(cover); await cover.dispatchEvent('pointermove', { ...touch, clientY: 60 })
+  await page.waitForTimeout(450); await expect(clip).toHaveCount(0)
+  await cover.tap()
+  await expect(page).toHaveURL(/#\/scene\/\d+\/\d+$/)
+})
