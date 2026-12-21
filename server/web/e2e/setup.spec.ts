@@ -410,6 +410,12 @@ test('Stash is connected, previewed, copied in the background, and the copy is u
   await expect(send).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByText(/^Sent 1 change /)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/^In sync as of the sync /)).toBeVisible()
+  // The old name goes back the same way, so both sides end as they began for the tests after this one.
+  expect(await page.evaluate(async ([id, name]) => (await fetch(`/api/v1/tags/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })).status, [tag.id, tag.name])).toBe(200)
+  await page.reload()
+  await expect(page.getByText('Not in sync: 1 change here goes with the next sync.')).toBeVisible()
+  await page.getByRole('button', { name: 'Sync now' }).click()
+  await expect(page.getByText(/^In sync as of the sync /)).toBeVisible({ timeout: 30_000 })
   await send.click()
   await expect(send).toHaveAttribute('aria-checked', 'false')
   await noSideScroll(page)
