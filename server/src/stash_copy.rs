@@ -87,7 +87,9 @@ pub fn tally(c: &Connection, run: i64) -> Result<Brought> {
 pub fn is_copy(c: &Connection, run: i64) -> Result<bool> { Ok(c.query_row("SELECT what=?2 FROM runs WHERE id=?1", params![run, WHAT], |r| r.get(0)).optional()?.unwrap_or(false)) }
 
 fn show(a: &App, f: impl FnOnce(&mut Copying)) {
-    if let Some(n) = NOW.lock().unwrap().get_mut(&a.data) { f(n); }
+    let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { f(n); (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
+    // Background work shows the same bar.
+    for x in a.work.now.lock().unwrap().values_mut().filter(|x| x.kind == "stash") { x.done = share; }
     let _ = a.work.events.send(work::Event::Work);
 }
 

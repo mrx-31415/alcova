@@ -14,7 +14,7 @@
   const copy = $derived(s?.copy), running = $derived(copy?.state === 'running' || copy?.state === 'waiting')
   const connected = $derived(!!(s?.address || s?.database))
   const incomplete = $derived(!library.trim() || folders.some(f => f.copy && !f.here.trim()) || (folders.length > 0 && !folders.some(f => f.copy)))
-  const PHASES: Record<string, string> = { 'backing up': 'Stash is making a backup of its database', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy' }
+  const PHASES: Record<string, string> = { 'backing up': 'Stash makes a backup', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy' }
   const KINDS = [['scenes', 'Scenes'], ['performers', 'Performers'], ['studios', 'Studios'], ['tags', 'Tags'], ['moments', 'Moments']] as const
   const focus = async () => { await tick(); heading?.focus() }
   const leaveText = (plugin: string) => `managed by: ${plugin}`.toLowerCase()
@@ -75,16 +75,14 @@
 {#if error}<p class="wrong" role="alert">{error}</p>{/if}
 
 {#if running && copy}
-  <div class="sets"><div class="set1 tall" aria-live="polite">
-    <h3 role="status">{PHASES[copy.phase ?? ''] ?? 'Waiting to start'}…</h3>
-    {#if copy.of}
-      {@const size = copy.phase === 'downloading'}
-      <p><b class="count">{size ? bytes(copy.done) : num(copy.done)}</b> of {size ? bytes(copy.of) : num(copy.of)}</p>
-      <progress aria-label={PHASES[copy.phase ?? ''] ?? 'Copying'} max={copy.of} value={copy.done}></progress>
-    {:else}
-      <progress aria-label="Copying"></progress>
-    {/if}
-    <p>You can leave this page. The copy goes on in the background, and coming back doesn’t start it again. <a href="#/settings/work">Background work</a></p>
+  {@const share = copy.of ? Math.min(copy.done / copy.of, 1) : null}
+  {@const size = copy.phase === 'downloading'}
+  <div class="sets"><div class="set1 tall"><div class="lines" aria-live="polite"><div class="batch"><span>
+    <b role="status">Copying from Stash{#if share != null}<small class="count">{Math.round(share * 100)}%</small>{/if}</b>
+    <i class="meter" class:busy={share == null} role="progressbar" aria-label="Copying from Stash" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share == null ? undefined : Math.round(share * 100)}><i style:width={share == null ? null : `${Math.max(share * 100, 1.5)}%`}></i></i>
+    <span class="now flat"><span class="what"><b>{PHASES[copy.phase ?? ''] ?? 'Waiting to start'}</b>{#if copy.of}<small>{size ? bytes(copy.done) : num(copy.done)} of {size ? bytes(copy.of) : num(copy.of)}</small>{/if}</span></span>
+  </span></div></div>
+    <p class="copyHelp">You can leave this page. The copy goes on in the background, and coming back doesn’t start it again. <a href="#/settings/work">Background work</a></p>
   </div></div>
 {:else if copy?.state === 'done' && s?.copied && copy.counts}
   {@const n = copy.counts}
@@ -196,8 +194,6 @@
 {/if}
 
 <style>
-  progress{width:100%;height:10px;accent-color:var(--accent)}
-  .count{font-variant-numeric:tabular-nums;color:var(--ink)}
   h2{scroll-margin-top:90px}
   h2:focus{outline:none}
   @media(max-width:760px){

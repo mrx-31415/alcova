@@ -42,6 +42,7 @@ mod file_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod plugin_tests;
+#[cfg(test)]
 mod stash_copy_tests;
 #[cfg(test)]
 mod tests;

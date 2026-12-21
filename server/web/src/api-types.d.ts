@@ -1325,7 +1325,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/stash/import": {
+    "/api/v1/stash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The connected Stash, if there is one, and how its copy goes */
+        get: operations["connection"];
+        /** Connect to a Stash, or change how. Alcova tries it before keeping it. */
+        put: operations["connect_stash"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/copy": {
         parameters: {
             query?: never;
             header?: never;
@@ -1334,9 +1352,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a new library or fill empty fields in matching scenes. Changes can undo metadata. */
-        post: operations["import"];
+        /** Copy all of Stash, in the background. A copy that runs already is not started again */
+        post: operations["start"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget Stash's API key */
+        delete: operations["forget_key"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1351,8 +1386,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read counts and saved filters once. Neither library is changed. */
-        post: operations["stash_preview"];
+        /** What a copy would bring, and what would stay in Stash. Nothing is written. */
+        post: operations["preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1605,6 +1640,20 @@ export interface components {
             /** @example Hourglass */
             shape?: string | null;
         };
+        Brought: {
+            /** Format: int64 */
+            filters: number;
+            /**
+             * Format: int64
+             * @description Plays and Os
+             */
+            history: number;
+            moments: components["schemas"]["Tally"];
+            performers: components["schemas"]["Tally"];
+            scenes: components["schemas"]["Tally"];
+            studios: components["schemas"]["Tally"];
+            tags: components["schemas"]["Tally"];
+        };
         /** @enum {string} */
         ByName: "add" | "ask" | "no";
         /**
@@ -1805,6 +1854,44 @@ export interface components {
             /** @description The file as it is */
             text: string;
         };
+        /**
+         * @example {
+         *       "address": "stash.local:9999",
+         *       "key": "…"
+         *     }
+         */
+        ConnectStash: {
+            /** @description Where Stash answers. Needed unless Alcova reads Stash's database file */
+            address?: string | null;
+            /** @description Stash's database file, read instead of the web API when Alcova may read it */
+            database?: string | null;
+            /** @description Stash's API key. Kept as it is if left out */
+            key?: string | null;
+            /** @description Stash's `blobs` folder, if it isn't beside its database */
+            pictures?: string | null;
+        };
+        /** @description How the copy goes, or how it went. */
+        Copying: {
+            /** Format: int64 */
+            at: number;
+            counts?: components["schemas"]["Brought"] | null;
+            done: number;
+            error?: string | null;
+            /** @description What stayed in Stash, in plain words */
+            left_out: string[];
+            of: number;
+            /** @description What it does now: `reading`, `scenes`, `pictures`, `checking`, `saving` */
+            phase?: string | null;
+            /** @description How Stash was read: `file` from its database file, `download` from a backup it made, `api` through its web API */
+            route?: string | null;
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`
+             */
+            run?: number | null;
+            /** @description `waiting`, `running`, `done` or `failed` */
+            state: string;
+        };
         Counted: {
             /** @description Whether this counts as a play by now: after a minute, or a tenth of a short one */
             counted: boolean;
@@ -1983,6 +2070,12 @@ export interface components {
             path: string;
             /** Format: int64 */
             scenes: number;
+        };
+        FolderCheck: components["schemas"]["Mapping"] & {
+            /** @description Of those, how many are there */
+            found: number;
+            /** @description Files looked for here */
+            tried: number;
         };
         /** @description What a scan found */
         Found: {
@@ -2316,9 +2409,14 @@ export interface components {
             everyone?: boolean;
             name: string;
         };
+        /** @description How a Stash folder is called here, and whether its scenes come along. */
         Mapping: {
-            path: string;
-            source: string;
+            /** @description Copy what is in it */
+            copy?: boolean;
+            /** @description The same folder on this computer */
+            here: string;
+            /** @description The folder as Stash calls it */
+            stash: string;
         };
         Matched: {
             page?: string | null;
@@ -2929,8 +3027,29 @@ export interface components {
             store_bytes: number;
             version?: string | null;
         };
+        PluginTags: {
+            plugin: string;
+            /** Format: int64 */
+            tags: number;
+        };
         /** @enum {string} */
         Power: "low" | "half" | "all";
+        /**
+         * @example {
+         *       "folders": [
+         *         {
+         *           "copy": true,
+         *           "here": "/srv/videos",
+         *           "stash": "/data"
+         *         }
+         *       ]
+         *     }
+         */
+        PreviewStash: {
+            /** @description How Stash's folders are called here. The saved ones if left out */
+            folders?: components["schemas"]["Mapping"][] | null;
+            leave?: string[] | null;
+        };
         ProblemBody: {
             error: components["schemas"]["ProblemInfo"];
         };
@@ -2999,6 +3118,7 @@ export interface components {
             at: number;
             /** @description Who started it, if a person did */
             by?: string | null;
+            copy?: components["schemas"]["Brought"] | null;
             counts: components["schemas"]["Counts"];
             /** Format: int64 */
             id: number;
@@ -3384,6 +3504,26 @@ export interface components {
             /** @description Getting them now */
             working: boolean;
         };
+        /**
+         * @example {
+         *       "folders": [
+         *         {
+         *           "copy": true,
+         *           "here": "/srv/videos",
+         *           "stash": "/data"
+         *         }
+         *       ],
+         *       "library": "Stash"
+         *     }
+         */
+        StartCopy: {
+            /** @description How Stash's folders are called here, and which come along */
+            folders: components["schemas"]["Mapping"][];
+            /** @description Tags whose description has one of these are left behind */
+            leave?: string[];
+            /** @description The name of the library for folders that aren't in one here yet */
+            library: string;
+        };
         /** @example {} */
         StartScan: {
             /** @description Also when a large part of the library is gone, which otherwise changes nothing */
@@ -3391,51 +3531,47 @@ export interface components {
             /** @description Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for */
             path?: string | null;
         };
-        StashChoice: {
-            name: string;
-            page: string;
-            query?: Record<string, never> | null;
-            reason?: string | null;
-        };
         StashConnection: {
-            /** @example https://stash.example */
-            address: string;
-            /** @description Used only for this request */
-            key?: string;
-        };
-        StashCounts: {
-            /** Format: int64 */
-            performer_count: number;
-            /** Format: int64 */
-            scene_count: number;
-            /** Format: int64 */
-            tag_count: number;
-        };
-        StashImport: {
-            connection: components["schemas"]["StashConnection"];
-            details: boolean;
-            folders?: components["schemas"]["Mapping"][];
-            library?: string | null;
-            performers: boolean;
+            address?: string | null;
             /**
-             * Format: int32
-             * @description Correlates progress on the administrator’s event stream
+             * Format: int64
+             * @description The copy in place, for `/runs/{id}/undo`
              */
-            progress?: number | null;
-            tags: boolean;
+            copied?: number | null;
+            copy?: components["schemas"]["Copying"] | null;
+            /** @description Stash's database file, when Alcova can read it */
+            database?: string | null;
+            folders: components["schemas"]["Mapping"][];
+            /** @description The key itself is never told */
+            has_key: boolean;
+            /** @description Text in tags' descriptions that leaves them behind */
+            leave: string[];
+            library: string;
+            /** @description Stash's `blobs` folder */
+            pictures?: string | null;
+            /** @description `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */
+            route?: string | null;
+        };
+        StashCount: {
+            /** Format: int64 */
+            count: number;
+            what: string;
         };
         StashPreview: {
-            filters: components["schemas"]["StashChoice"][];
-            folders: string[];
-            stats: components["schemas"]["StashCounts"];
-        };
-        StashResult: {
-            added: number;
-            changed: number;
-            checked: number;
-            matched: number;
-            /** Format: int64 */
-            run?: number | null;
+            /**
+             * Format: int64
+             * @description A copy in place: undo it before copying again
+             */
+            copied?: number | null;
+            counts: components["schemas"]["StashCount"][];
+            folders: components["schemas"]["FolderCheck"][];
+            /** @description What stays in Stash, in plain words */
+            left_out: string[];
+            /** @description Tags a plugin says it made, which the copy can leave behind */
+            plugin_tags: components["schemas"]["PluginTags"][];
+            /** @description `file` or `download`, as for the connection */
+            route: string;
+            warnings: string[];
         };
         Status: {
             /** @description Nobody has set up this server yet: that comes first */
@@ -3580,6 +3716,15 @@ export interface components {
              */
             run?: number | null;
             tags: components["schemas"]["Tags"];
+        };
+        /** @description New, found here already, and left out, for one kind. */
+        Tally: {
+            /** Format: int64 */
+            existing: number;
+            /** Format: int64 */
+            new: number;
+            /** Format: int64 */
+            skipped: number;
         };
         /** @description A tag as a service has it. */
         TheirTag: {
@@ -6769,25 +6914,21 @@ export interface operations {
             };
         };
     };
-    import: {
+    connection: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StashImport"];
-            };
-        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StashResult"];
+                    "application/json": components["schemas"]["StashConnection"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -6801,7 +6942,7 @@ export interface operations {
             };
         };
     };
-    stash_preview: {
+    connect_stash: {
         parameters: {
             query?: never;
             header?: never;
@@ -6810,7 +6951,98 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StashConnection"];
+                "application/json": components["schemas"]["ConnectStash"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashConnection"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartCopy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashConnection"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    forget_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewStash"];
             };
         };
         responses: {
