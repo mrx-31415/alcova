@@ -14,7 +14,7 @@
   const copy = $derived(s?.copy), running = $derived(copy?.state === 'running' || copy?.state === 'waiting')
   const connected = $derived(!!(s?.address || s?.database))
   const incomplete = $derived(!library.trim() || folders.some(f => f.copy && !f.here.trim()) || (folders.length > 0 && !folders.some(f => f.copy)))
-  const PHASES: Record<string, string> = { 'backing up': 'Stash makes a backup', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy' }
+  const PHASES: Record<string, string> = { 'backing up': 'Stash makes a backup', downloading: 'Downloading Stash’s backup', unpacking: 'Unpacking pictures', reading: 'Reading Stash', tags: 'Reading tags', studios: 'Reading studios', performers: 'Reading performers', scenes: 'Reading scenes', pictures: 'Reading pictures', checking: 'Comparing every value with Stash', saving: 'Adding the copy', finishing: 'Finishing' }
   const KINDS = [['scenes', 'Scenes'], ['performers', 'Performers'], ['studios', 'Studios'], ['tags', 'Tags'], ['moments', 'Moments']] as const
   const focus = async () => { await tick(); heading?.focus() }
   const leaveText = (plugin: string) => `managed by: ${plugin}`.toLowerCase()

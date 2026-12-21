@@ -112,6 +112,8 @@ async fn a_copy_by_backup_through_the_api_or_from_the_file_is_the_same_as_the_mo
     assert!(left.contains("1 groups") && left.contains("“G”") && left.contains("“W”"), "{left}");
     let state = &v["state"];
     assert_eq!(state["copy"]["route"], "api");
+    let queued: i64 = api.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='pictures' AND state='waiting'", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(queued, 3, "pictures are made for the new scenes, and only those");
     assert_eq!(state["copy"]["counts"]["scenes"], json!({"new": 3, "existing": 0, "skipped": 0}));
     assert!(state["copy"]["left_out"].to_string().contains("1 tags made by plugins"), "{state}");
     assert!(!state.to_string().contains("made-up-key"), "the key is never told");
