@@ -5031,76 +5031,13 @@
         ]
       }
     },
-    "/api/v1/work/{lease}/clip": {
-      "put": {
-        "tags": [
-          "Workers"
-        ],
-        "summary": "Hand over the clip it made. It is checked as a clip made here is, and the job ends either way",
-        "operationId": "clip",
-        "parameters": [
-          {
-            "name": "lease",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "video/*": {
-              "schema": {
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "format": "int32",
-                  "minimum": 0
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Kept"
-          },
-          "410": {
-            "description": "The lease is gone"
-          },
-          "413": {
-            "description": "Too large: the job failed"
-          },
-          "422": {
-            "description": "Refused: the job failed"
-          },
-          "default": {
-            "description": "It didn't work. `code` says why",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "worker": []
-          }
-        ]
-      }
-    },
-    "/api/v1/work/{lease}/end": {
+    "/api/v1/work/{lease}/error": {
       "post": {
         "tags": [
           "Workers"
         ],
-        "summary": "End the job without a clip: nothing to make, or it failed",
-        "operationId": "end",
+        "summary": "The plugin failed: the job ends with its reason",
+        "operationId": "fail",
         "parameters": [
           {
             "name": "lease",
@@ -5115,7 +5052,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkEnd"
+                "$ref": "#/components/schemas/WorkError"
               }
             }
           },
@@ -5146,16 +5083,24 @@
         ]
       }
     },
-    "/api/v1/work/{lease}/photo": {
+    "/api/v1/work/{lease}/files/{name}": {
       "get": {
         "tags": [
           "Workers"
         ],
-        "summary": "The photo of the job this lease is for, and nothing else",
-        "operationId": "photo",
+        "summary": "A file the job reads, by its name in the job. Ranges are answered, so a large one can be fetched in parts",
+        "operationId": "file",
         "parameters": [
           {
             "name": "lease",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
@@ -5178,8 +5123,77 @@
               }
             }
           },
+          "206": {
+            "description": "Part of it"
+          },
           "410": {
             "description": "The lease is gone"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Hand over a file the plugin made, before its result names it",
+        "operationId": "put_file",
+        "parameters": [
+          {
+            "name": "lease",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept until the result"
+          },
+          "410": {
+            "description": "The lease is gone"
+          },
+          "413": {
+            "description": "More than the job's results may take: the job failed"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -5238,6 +5252,61 @@
           },
           "410": {
             "description": "The lease is gone"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/{lease}/result": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "The plugin's result line, without its type and job, such as `{\"media\": {\"file\": \"clip.mp4\"}}` or\n`{\"media\": null}`. The files it names were handed over first. The job's kind checks it, and the job ends either way",
+        "operationId": "result",
+        "parameters": [
+          {
+            "name": "lease",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Taken"
+          },
+          "410": {
+            "description": "The lease is gone"
+          },
+          "422": {
+            "description": "Refused: the job failed with the reason"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -11984,42 +12053,59 @@
           "words": "golden morning"
         }
       },
-      "WorkEnd": {
+      "WorkError": {
         "type": "object",
+        "required": [
+          "message"
+        ],
         "properties": {
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it couldn't make anything. Left out: there is nothing to make for this one, such as no face, and the photo stays"
+          "message": {
+            "type": "string",
+            "example": "Out of graphics memory"
           }
         },
         "additionalProperties": false
       },
       "WorkJob": {
         "type": "object",
-        "description": "A job for a worker: what it is about and how to make it. The photo is fetched separately.",
+        "description": "A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its\nname and its own `out` and `store` folders, as Alcova does here.",
         "required": [
           "lease",
           "until",
+          "kind",
           "input",
+          "files",
           "settings",
-          "photo"
+          "most_bytes"
         ],
         "properties": {
+          "files": {
+            "type": "object",
+            "description": "The files it reads, by name",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/File"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "input": {
             "type": "object",
-            "description": "As a plugin here gets it, without the paths: the kind and the photo's hash"
+            "description": "The plugin's input besides its files and folders"
+          },
+          "kind": {
+            "type": "string",
+            "example": "portrait-clip"
           },
           "lease": {
             "type": "string",
             "description": "The token for this job. Every other request about it names it"
           },
-          "photo": {
-            "type": "string",
-            "description": "Where to fetch the photo",
-            "example": "/api/v1/work/Zk3…/photo"
+          "most_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most its result's files may take, in all",
+            "minimum": 0
           },
           "settings": {
             "type": "object"

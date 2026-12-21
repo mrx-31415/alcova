@@ -1,12 +1,13 @@
 """A worker on another computer: takes one plugin's jobs from an Alcova server and runs them with the plugin itself.
 
 The plugin is the same folder Alcova would run, speaking protocol 1 over stdin and stdout. This program is the
-server's stand-in for it: it asks for a job, fetches the job's photo, starts the job, passes progress on, and hands
-back the clip. The plugin never learns that the server is elsewhere.
+server's stand-in for it: it asks for a job, fetches the files the job names (kept by hash, so each comes once),
+starts the job, passes progress on, and hands back the files the plugin made and its result line. It knows no kinds
+of job: the server's kind checks the result. The plugin never learns that the server is elsewhere.
 
 usage: python3 worker.py --server http://192.0.2.10:8600 --key-file worker.key --plugin path/to/plugin [--wait 15]
 
-The key comes from the plugin's page in Alcova, under "Where it runs". Only the standard library is needed.
+The key comes from the plugin's page in Alcova, under "Add worker machine". Only the standard library is needed.
 """
 import argparse
 import json
@@ -26,6 +27,8 @@ import urllib.request
 HEARTBEAT = 20
 # At most this often otherwise, so a chatty plugin doesn't flood the server.
 EVERY = 1.0
+# Files are fetched in parts of this size, so a large one carries on where it stopped.
+PART = 8 << 20
 
 
 class Gone(Exception):
@@ -36,10 +39,10 @@ class Server:
     def __init__(self, base, key):
         self.base, self.key = base.rstrip('/'), key
 
-    def ask(self, method, path, body=None, raw=None, kind='application/json'):
+    def ask(self, method, path, body=None, raw=None, kind='application/json', range=None):
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        r = urllib.request.Request(self.base + path, data=data, method=method,
-                                   headers={'authorization': f'Worker {self.key}', 'content-type': kind})
+        headers = {'authorization': f'Worker {self.key}', 'content-type': kind} | ({'range': range} if range else {})
+        r = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(r, timeout=60) as a:
                 out = a.read()
@@ -102,22 +105,46 @@ class Plugin:
                 self.proc.kill()
 
 
-def run(server, plugin, job, n):
-    """One job, from the photo to the server's answer. Returns what happened, for the log."""
+def fetch(server, f, cache):
+    """A file the job reads, kept under its hash. A part fetched earlier is carried on from where it stopped."""
+    os.makedirs(cache, exist_ok=True)
+    name = re.sub(r'[^0-9A-Za-z]', '', f['hash'])[:128]
+    path = os.path.join(cache, name)
+    if os.path.exists(path) and os.path.getsize(path) == f['bytes']:
+        return path
+    part = path + '.part'
+    have = os.path.getsize(part) if os.path.exists(part) else 0
+    while have < f['bytes']:
+        upto = min(have + PART, f['bytes']) - 1
+        status, body = server.ask('GET', f['url'], range=f'bytes={have}-{upto}')
+        if status not in (200, 206) or not isinstance(body, bytes):
+            raise RuntimeError(f'could not fetch a file of the job ({status})')
+        if status == 200:
+            have = 0
+        with open(part, 'r+b' if have else 'wb') as out:
+            out.seek(have)
+            out.write(body)
+        have += len(body)
+    os.replace(part, path)
+    return path
+
+
+def run(server, plugin, job, n, cache):
+    """One job, from its files to the server's answer. Returns what happened, for the log."""
+    api = Prefixed(server)
     lease = '/work/' + job['lease']
     folder = os.path.join(plugin.folder, 'work', f'remote-{n}')
     shutil.rmtree(folder, ignore_errors=True)
     out = os.path.join(folder, 'out')
     os.makedirs(out)
-    _, photo = server.ask('GET', lease + '/photo')
-    with open(os.path.join(folder, 'photo'), 'wb') as f:
-        f.write(photo)
     store = os.path.join(plugin.folder, 'store')
     os.makedirs(store, exist_ok=True)
     try:
+        inp = dict(job['input'], out=out, store=store)
+        for name, f in job['files'].items():
+            inp[name] = fetch(server, f, cache)
         if not plugin.alive():
             plugin.start()
-        inp = dict(job['input'], photo=os.path.join(folder, 'photo'), out=out, store=store)
         plugin.say({'type': 'start', 'job': f'remote-{n}', 'input': inp, 'settings': job['settings']})
         done, sent, cancelled = 0.0, 0.0, False
         while True:
@@ -131,7 +158,7 @@ def run(server, plugin, job, n):
                     note = None
                 if kind == 'quiet' or note or time.time() - sent >= EVERY:
                     body = {'done': done} | ({'note': note} if note else {})
-                    status, heard = server.ask('POST', lease + '/progress', body)
+                    status, heard = api.ask('POST', lease + '/progress', body)
                     sent = time.time()
                     if status == 200 and heard['cancel'] and not cancelled:
                         plugin.say({'type': 'cancel', 'job': f'remote-{n}'})
@@ -140,20 +167,28 @@ def run(server, plugin, job, n):
             if cancelled or kind == 'cancelled':
                 return 'cancelled'
             if kind == 'result':
-                media = m.get('media')
-                if not media:
-                    server.ask('POST', lease + '/end', {})
-                    return 'nothing to make'
-                name = os.path.basename(str(media.get('file', '')))
-                with open(os.path.join(out, name), 'rb') as f:
-                    status, answer = server.ask('PUT', lease + '/clip', raw=f.read(), kind='video/mp4')
-                return 'clip kept' if status == 204 else f'clip refused ({status}): {answer}'
+                # Everything it made goes back; the result line names what counts, and the server checks it.
+                total = 0
+                for name in sorted(os.listdir(out)):
+                    path = os.path.join(out, name)
+                    if not os.path.isfile(path) or name.endswith('.part') or '.part.' in name:
+                        continue
+                    total += os.path.getsize(path)
+                    if total > job['most_bytes']:
+                        break
+                    with open(path, 'rb') as f:
+                        status, answer = api.ask('PUT', f'{lease}/files/{name}', raw=f.read(), kind='application/octet-stream')
+                    if status != 204:
+                        return f'refused ({status}): {answer}'
+                result = {k: v for k, v in m.items() if k not in ('type', 'job')}
+                status, answer = api.ask('POST', lease + '/result', result)
+                return 'result kept' if status == 204 else f'result refused ({status}): {answer}'
             if kind == 'error':
-                server.ask('POST', lease + '/end', {'error': str(m.get('message', ''))[:200]})
+                api.ask('POST', lease + '/error', {'message': str(m.get('message', ''))[:200]})
                 return 'error: ' + str(m.get('message', ''))[:200]
             # It closed, or wrote what isn't protocol: as Alcova would, stop it and fail the job.
             plugin.stop()
-            server.ask('POST', lease + '/end', {'error': f'the plugin stopped ({kind})'})
+            api.ask('POST', lease + '/error', {'message': f'the plugin stopped ({kind})'})
             return f'the plugin stopped ({kind})'
     except Gone:
         # Lapsed or given to another: what the plugin makes now would be refused anyway.
@@ -174,6 +209,7 @@ def main():
     a = p.parse_args()
     server = Server(a.server, open(a.key_file).read().strip())
     plugin = Plugin(a.plugin)
+    cache = os.path.join(plugin.folder, 'cache')
     n = 0
     try:
         while not a.jobs or n < a.jobs:
@@ -190,7 +226,7 @@ def main():
                 sys.exit(f'the server said no ({status}): {job}')
             n += 1
             t = time.time()
-            what = run(Prefixed(server), plugin, job, n)
+            what = run(server, plugin, job, n, cache)
             print(f'job {n}: {what} after {time.time() - t:.1f} s', flush=True)
     finally:
         plugin.stop()

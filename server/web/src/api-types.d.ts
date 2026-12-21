@@ -1714,24 +1714,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/work/{lease}/clip": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Hand over the clip it made. It is checked as a clip made here is, and the job ends either way */
-        put: operations["clip"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/work/{lease}/end": {
+    "/api/v1/work/{lease}/error": {
         parameters: {
             query?: never;
             header?: never;
@@ -1740,24 +1723,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End the job without a clip: nothing to make, or it failed */
-        post: operations["end"];
+        /** The plugin failed: the job ends with its reason */
+        post: operations["fail"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/work/{lease}/photo": {
+    "/api/v1/work/{lease}/files/{name}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** The photo of the job this lease is for, and nothing else */
-        get: operations["photo"];
-        put?: never;
+        /** A file the job reads, by its name in the job. Ranges are answered, so a large one can be fetched in parts */
+        get: operations["file"];
+        /** Hand over a file the plugin made, before its result names it */
+        put: operations["put_file"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1776,6 +1760,26 @@ export interface paths {
         put?: never;
         /** Say how far the job is. This keeps the lease */
         post: operations["progress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{lease}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The plugin's result line, without its type and job, such as `{"media": {"file": "clip.mp4"}}` or
+         *     `{"media": null}`. The files it names were handed over first. The job's kind checks it, and the job ends either way
+         */
+        post: operations["result"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4196,21 +4200,30 @@ export interface components {
             /** @description Words to search for, or a link to a scene at a service */
             words: string;
         };
-        WorkEnd: {
-            /** @description Why it couldn't make anything. Left out: there is nothing to make for this one, such as no face, and the photo stays */
-            error?: string | null;
+        WorkError: {
+            /** @example Out of graphics memory */
+            message: string;
         };
-        /** @description A job for a worker: what it is about and how to make it. The photo is fetched separately. */
+        /**
+         * @description A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its
+         *     name and its own `out` and `store` folders, as Alcova does here.
+         */
         WorkJob: {
-            /** @description As a plugin here gets it, without the paths: the kind and the photo's hash */
+            /** @description The files it reads, by name */
+            files: {
+                [key: string]: components["schemas"]["File"];
+            };
+            /** @description The plugin's input besides its files and folders */
             input: Record<string, never>;
+            /** @example portrait-clip */
+            kind: string;
             /** @description The token for this job. Every other request about it names it */
             lease: string;
             /**
-             * @description Where to fetch the photo
-             * @example /api/v1/work/Zk3…/photo
+             * Format: int64
+             * @description The most its result's files may take, in all
              */
-            photo: string;
+            most_bytes: number;
             settings: Record<string, never>;
             /**
              * Format: int64
@@ -8178,7 +8191,7 @@ export interface operations {
             };
         };
     };
-    clip: {
+    fail: {
         parameters: {
             query?: never;
             header?: never;
@@ -8189,61 +8202,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "video/*": number[];
-            };
-        };
-        responses: {
-            /** @description Kept */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The lease is gone */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Too large: the job failed */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Refused: the job failed */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description It didn't work. `code` says why */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemBody"];
-                };
-            };
-        };
-    };
-    end: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                lease: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkEnd"];
+                "application/json": components["schemas"]["WorkError"];
             };
         };
         responses: {
@@ -8272,12 +8231,13 @@ export interface operations {
             };
         };
     };
-    photo: {
+    file: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 lease: string;
+                name: string;
             };
             cookie?: never;
         };
@@ -8291,8 +8251,63 @@ export interface operations {
                     "application/octet-stream": number[];
                 };
             };
+            /** @description Part of it */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The lease is gone */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    put_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lease: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description Kept until the result */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The lease is gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description More than the job's results may take: the job failed */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8334,6 +8349,53 @@ export interface operations {
             };
             /** @description The lease is gone */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    result: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lease: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Taken */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The lease is gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused: the job failed with the reason */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

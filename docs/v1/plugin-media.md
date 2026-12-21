@@ -92,33 +92,36 @@ Backups include it unless the plugin marks it as cache, which can be thrown away
 
 ## Workers on other computers
 
-Heavy work, such as the soft smile of [experiment 14](../../experiments/14-moving-portraits/README.md), can run on
-another computer, such as one with a graphics card that is only on now and then. The plugin is the same folder there,
+Heavy work, such as the soft smile of [experiment 14](../../experiments/14-moving-portraits/README.md), can run on a
+worker machine, such as one with a graphics card that is only on now and then. The plugin is the same folder there,
 run by [a small worker program](../../experiments/16-remote-worker/README.md) that speaks to the plugin as Alcova would
-and to Alcova over HTTP. [Findings 18](../findings.md#18-plugin-work-on-another-computer) tried it.
+and to Alcova over HTTP. It knows no kinds of job: a job names its files, and what comes back is the plugin's own
+files and result line, which the job's kind checks here. [Findings 18](../findings.md#18-plugin-work-on-another-computer)
+tried it, and [workers](workers.md) is where it goes next.
 
 **Where it runs** is chosen per plugin under Settings, Plugins: here (the default), elsewhere (only on its workers;
 jobs wait while none is on), or either (on a worker while one has asked for work in the last two minutes, here
 otherwise). The same job runs either way, so the local plugin is the slower fallback by itself.
 
-**A worker's key** is made on the plugin's page, shown once, and good for that plugin's jobs and nothing else: it is
+**A worker's key** is made on the plugin's page with **Add worker machine**, shown once, and good for that plugin's jobs and nothing else: it is
 not an API key and opens no other request. Removing the worker gives back the job it holds.
 
 | Request (`Authorization: Worker <key>`) | |
 |---|---|
-| `POST /work/claim` | The next job of its plugin, or 204. A job is a lease token, the kind, the photo's hash and the settings. One at a time: asking again gives up the one it holds |
-| `GET /work/{lease}/photo` | That job's photo, and nothing else of the library |
+| `POST /work/claim` | The next job of its plugin, or 204: a lease token, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. One at a time: asking again gives up the one it holds |
+| `GET /work/{lease}/files/{name}` | A file the job names, and nothing else of the library. Ranges are answered, so a large one comes in parts |
 | `POST /work/{lease}/progress` | `{"done": 0.4, "note": "…"}`. Renews the lease and shows under Background work. The answer says `cancel` when the plugin was turned off or set to run here |
-| `PUT /work/{lease}/clip` | The clip, checked as a clip made here is: at most 400 KB, then the media helper's rules. The job ends either way |
-| `POST /work/{lease}/end` | `{}` for nothing to make, such as no face, or `{"error": "…"}` |
+| `PUT /work/{lease}/files/{name}` | A file the plugin made. More than the kind allows in all (400 KB for a clip) ends the job |
+| `POST /work/{lease}/result` | The plugin's result line without `type` and `job`, such as `{"media": {"file": "clip.mp4"}}` or `{"media": null}`. The kind checks it as it checks a result made here; the job ends either way |
+| `POST /work/{lease}/error` | `{"message": "…"}`: the plugin failed |
 
 - **A lease holds 60 seconds** and every progress line renews it. A worker that is shut down, sleeps or loses the
   network loses the job: it waits again, and fails after three tries. Whatever the worker sends about it later is
-  answered 410 and dropped: a late clip, a second one, or one after the job went to another worker.
+  answered 410 and dropped: a late result, a second one, or one after the job went to another worker.
 - What a worker sends is checked like a plugin's own output: progress that goes back, a clip that is too large, not a
   clip, or breaks the format rules ends the job with the reason, under Background work, Failed.
 - **What stays local:** progress pictures, the plugin's store (each worker keeps its own) and nothing of the library
-  but the photo of the job it holds.
+  but the files of the job it holds. A worker keeps fetched files by hash, so a photo or video comes once.
 
 ## Permissions
 

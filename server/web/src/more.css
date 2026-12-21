@@ -158,4 +158,5 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .set1 h3 .by{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:6px;font-size:12px;font-weight:650;background:var(--accent);color:var(--on);vertical-align:2px;white-space:nowrap}.set1 h3 a.by:hover{filter:brightness(1.15)}.set1 h3 .by svg{width:13px;height:13px;stroke-width:2.2;margin:0 4px 0 -1px;vertical-align:-2px}
 @media(max-width:760px){.set1.plugged{margin:0 -14px;padding-right:14px;padding-left:11px}}
 .key1{word-break:break-all;user-select:all;font-size:13px}
-.lines>.place1{flex-wrap:wrap}.lines>.place1>.seg{flex:1 1 100%}
+/* A row whose control may take a line of its own, on a narrow screen. */
+.lines>.wrap1{flex-wrap:wrap}.lines>.wrap1>.seg{flex:1 1 100%}

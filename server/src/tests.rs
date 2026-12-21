@@ -302,7 +302,7 @@ impl Client<'_> {
     async fn raw(&self, method: &str, path: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Answer { self.send(method, path, body.map(|b| b.to_string().into_bytes()), headers).await }
     /// Sends text as it is, such as a settings file.
     pub async fn text(&self, method: &str, path: &str, body: &str) -> Answer { self.send(method, &format!("/api/v1{path}"), Some(body.as_bytes().to_vec()), &[]).await }
-    async fn send(&self, method: &str, path: &str, body: Option<Vec<u8>>, headers: &[(&str, &str)]) -> Answer {
+    pub(crate) async fn send(&self, method: &str, path: &str, body: Option<Vec<u8>>, headers: &[(&str, &str)]) -> Answer {
         let mut r = Request::builder().method(method).uri(path);
         if !headers.iter().any(|h| h.0 == "host") { r = r.header("host", "localhost:8600"); }
         if let Some(c) = &self.cookie { r = r.header("cookie", c); }
@@ -352,8 +352,9 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
     ("post", "/plugins/{id}/workers", "/plugins/none/workers", r#"{"name":"b"}"#), ("delete", "/plugins/{id}/workers/{worker}", "/plugins/none/workers/1", ""),
-    ("post", "/work/claim", "", ""), ("get", "/work/{lease}/photo", "/work/none/photo", ""), ("post", "/work/{lease}/progress", "/work/none/progress", r#"{"done":0.5}"#),
-    ("put", "/work/{lease}/clip", "/work/none/clip", ""), ("post", "/work/{lease}/end", "/work/none/end", "{}"),
+    ("post", "/work/claim", "", ""), ("get", "/work/{lease}/files/{name}", "/work/none/files/photo", ""), ("put", "/work/{lease}/files/{name}", "/work/none/files/a", ""),
+    ("post", "/work/{lease}/progress", "/work/none/progress", r#"{"done":0.5}"#), ("post", "/work/{lease}/result", "/work/none/result", "{}"),
+    ("post", "/work/{lease}/error", "/work/none/error", r#"{"message":"x"}"#),
 ];
 fn call(c: &(&str, &str, &str, &str), scene: i64) -> (String, Option<Value>) {
     let fill = |s: &str| s.replace('S', &scene.to_string()).replace('P', PIC[(scene % 5 == 0) as usize]).replace('X', if scene % 5 == 0 { "11" } else { "1" }).replace('M', &(scene * 10).to_string());

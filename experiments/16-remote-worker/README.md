@@ -15,7 +15,7 @@ second clip, clips too large, unreadable or with sound, and a key used for anyth
 
 ## Running a worker
 
-On the plugin's page in Alcova, under **Where it runs**, choose *Elsewhere* or *Either* and add a computer. Copy the
+On the plugin's page in Alcova, under **Where it runs**, choose *Elsewhere* or *Either* and **Add worker machine**. Copy the
 key it shows into a file on that computer, next to a copy of the plugin's folder with its environment set up
 (for experiment 14: `plugin/setup.sh`), and run:
 

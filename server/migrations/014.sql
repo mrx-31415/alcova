@@ -16,8 +16,10 @@ CREATE TABLE job_leases (
   until INTEGER NOT NULL,
   done REAL NOT NULL DEFAULT 0,
   since INTEGER NOT NULL,
-  -- What the clip will be checked against and kept for: the photo and settings it was taken with.
-  photo TEXT NOT NULL, base TEXT NOT NULL
+  -- Its kind, and what the kind needs to take the result, such as the photo and settings it was taken with.
+  kind TEXT NOT NULL, ctx TEXT NOT NULL CHECK (json_valid(ctx)),
+  -- The files a job may read, by name: a worker gets these and nothing else.
+  files TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(files))
 ) STRICT;
 -- Where a plugin's jobs run: only here, only on its workers, or on a worker when one is about and here otherwise.
 ALTER TABLE plugins ADD COLUMN place TEXT NOT NULL DEFAULT 'here' CHECK (place IN ('here','away','either'));

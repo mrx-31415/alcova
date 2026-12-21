@@ -1,11 +1,12 @@
-//! Workers on other computers that take a plugin's heavy jobs, such as a machine with a graphics card that is only
-//! sometimes on. A worker has a key of its own, good for one plugin's jobs and nothing else. It takes a job with a
-//! lease, gets the job's photo and nothing more of the library, says how far it is, and hands back what it made. The
-//! server checks that as it checks what a plugin made here. A lease that runs out gives the job back.
+//! Worker machines that take a plugin's heavy jobs, such as one with a graphics card that is only sometimes on. A
+//! worker has a key of its own, good for one plugin's jobs and nothing else. It takes a job with a lease, fetches the
+//! job's files and nothing more of the library, says how far it is, and hands back the plugin's files and result,
+//! which the job's kind checks as it checks a result from here. Nothing here knows a kind. A lease that runs out
+//! gives the job back. See docs/v1/workers.md.
 use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::db::now;
-use crate::plugins::{self, RULES, Ready};
+use crate::plugins::{self, Prepared};
 use crate::problem::{Json, Path, Problem, R};
 use crate::{App, work};
 use anyhow::{Result, anyhow};
@@ -25,7 +26,7 @@ pub const LEASE: i64 = 60;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(add_worker)).routes(routes!(remove_worker))
-        .routes(routes!(claim)).routes(routes!(photo)).routes(routes!(progress)).routes(routes!(clip)).routes(routes!(end))
+        .routes(routes!(claim)).routes(routes!(file, put_file)).routes(routes!(progress)).routes(routes!(result)).routes(routes!(fail))
 }
 
 // The administrator's side ---------------------------------------------------------------------
@@ -94,25 +95,31 @@ fn worker(a: &App, h: &HeaderMap) -> Result<(i64, String, String)> {
     Ok((id, name, plugin))
 }
 
-struct Lease { job: work::Taken, plugin: String, photo: String, base: String, done: f64, since: i64 }
+struct Lease { job: work::Taken, plugin: String, kind: String, ctx: Value, files: Value, done: f64, since: i64 }
 /// The lease behind a token, if this worker still holds it. Anything else is gone: lapsed, given to someone else,
 /// finished, or never this worker's.
 fn lease(a: &App, worker: i64, token: &str) -> Result<Lease> {
-    let found = a.db.read(|c| Ok(c.prepare_cached("SELECT j.id,j.item,j.options,j.attempts,w.plugin,l.photo,l.base,l.done,l.since FROM job_leases l JOIN jobs j ON j.id=l.job_id JOIN plugin_workers w ON w.id=l.worker_id WHERE l.token=?1 AND l.worker_id=?2")?
-        .query_row(params![token, worker], |r| Ok(Lease { job: work::Taken { id: r.get(0)?, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? }, plugin: r.get(4)?, photo: r.get(5)?, base: r.get(6)?, done: r.get(7)?, since: r.get(8)? })).optional()?))?;
+    let found = a.db.read(|c| Ok(c.prepare_cached("SELECT j.id,j.item,j.options,j.attempts,w.plugin,l.kind,l.ctx,l.files,l.done,l.since FROM job_leases l JOIN jobs j ON j.id=l.job_id JOIN plugin_workers w ON w.id=l.worker_id WHERE l.token=?1 AND l.worker_id=?2")?
+        .query_row(params![token, worker], |r| Ok(Lease {
+            job: work::Taken { id: r.get(0)?, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? },
+            plugin: r.get(4)?, kind: r.get(5)?, ctx: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(), files: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(), done: r.get(8)?, since: r.get(9)?,
+        })).optional()?))?;
     found.ok_or_else(|| Problem::new(StatusCode::GONE, "gone", "This job isn't yours any more. Drop it").into())
 }
+/// Where a lease's result files wait for its result.
+fn results(a: &App, l: &Lease) -> std::path::PathBuf { plugins::folder(a, &l.plugin).join("work").join(format!("remote-{}", l.job.id)) }
 /// Ends a job a worker held, as a job that ran here ends.
 fn finish(a: &App, l: Lease, done: Result<()>) -> Result<()> {
+    let _ = std::fs::remove_dir_all(results(a, &l));
     a.db.write(|c| Ok(c.execute("DELETE FROM job_leases WHERE job_id=?1", [l.job.id])?))?;
     work::close_taken(a, l.job, (now() - l.since) as f64, done)
 }
 
 /// Gives back the jobs of workers that stopped answering: they wait again, and fail after a few tries.
 pub fn lapsed(a: &App) -> Result<()> {
-    let gone: Vec<i64> = a.db.write(|c| {
-        let gone: Vec<i64> = c.prepare("SELECT job_id FROM job_leases WHERE until<?1")?.query_map([now()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        for j in &gone {
+    let gone: Vec<(i64, String)> = a.db.write(|c| {
+        let gone: Vec<(i64, String)> = c.prepare("SELECT l.job_id,w.plugin FROM job_leases l JOIN plugin_workers w ON w.id=l.worker_id WHERE l.until<?1")?.query_map([now()], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        for (j, _) in &gone {
             c.execute("DELETE FROM job_leases WHERE job_id=?1", [j])?;
             c.execute(&format!("UPDATE OR IGNORE jobs SET state=CASE WHEN attempts>={} THEN 'failed' ELSE 'waiting' END,error='Its worker stopped answering' WHERE id=?1", work::TRIES), [j])?;
         }
@@ -121,25 +128,33 @@ pub fn lapsed(a: &App) -> Result<()> {
     if !gone.is_empty() {
         tracing::warn!("{} jobs went back to the queue: their workers stopped answering", gone.len());
         let mut n = a.work.now.lock().unwrap();
-        for j in gone { n.remove(&j); }
+        for (j, _) in &gone { n.remove(j); }
         drop(n);
+        for (j, plugin) in gone { let _ = std::fs::remove_dir_all(plugins::folder(a, &plugin).join("work").join(format!("remote-{j}"))); }
         a.work.changed();
     }
     Ok(())
 }
 
-/// A job for a worker: what it is about and how to make it. The photo is fetched separately.
+/// A file a job reads: where to fetch it, and its hash, so a worker that has it already needn't.
+#[derive(Serialize, Deserialize, ToSchema)]
+struct File { #[schema(example = "/api/v1/work/Zk3…/files/photo")] url: String, #[schema(example = "9e107d9d372bb6826bd81d3542a419d6")] hash: String, bytes: u64 }
+/// A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its
+/// name and its own `out` and `store` folders, as Alcova does here.
 #[derive(Serialize, ToSchema)]
 struct WorkJob {
     /// The token for this job. Every other request about it names it
     lease: String,
     /// Until when the lease holds, unless the worker says how far it is
     until: i64,
-    /// As a plugin here gets it, without the paths: the kind and the photo's hash
+    #[schema(example = "portrait-clip")] kind: String,
+    /// The plugin's input besides its files and folders
     #[schema(value_type = Object, example = json!({"kind": "portrait-clip", "photo_hash": "9e107d9d372bb6826bd81d3542a419d6"}))] input: Value,
+    /// The files it reads, by name
+    files: std::collections::BTreeMap<String, File>,
     #[schema(value_type = Object)] settings: Value,
-    /// Where to fetch the photo
-    #[schema(example = "/api/v1/work/Zk3…/photo")] photo: String,
+    /// The most its result's files may take, in all
+    most_bytes: u64,
 }
 /// Take the next job of this worker's plugin. Nothing waiting: 204
 #[utoipa::path(post, path = "/work/claim", tag = "Workers", security(("worker" = [])), responses((status = 200, body = WorkJob), (status = 204, description = "Nothing to do now")))]
@@ -161,32 +176,57 @@ async fn claim(State(a): S, h: HeaderMap) -> R<Response> {
             let Some((id, item, options, attempts)) = taken else { break };
             let options: Value = serde_json::from_str(&options).unwrap_or_default();
             let t = work::Taken { id, item, options: options.clone(), attempts };
-            let r = match plugins::ready(&a, item, &options) {
-                Ok(Some(r)) => r,
+            let p = match plugins::prepare(&a, item, &options) {
+                Ok(Some(p)) => p,
                 // Nothing to make, such as a clip that is current already: done, and on to the next.
                 Ok(None) => { work::close_taken(&a, t, 0.0, Ok(()))?; continue }
                 Err(e) => { work::close_taken(&a, t, 0.0, Err(e))?; continue }
             };
-            let Ready { photo, base, settings, .. } = r;
+            let Prepared { fields, files, settings, ctx, .. } = p;
+            let kind = plugins::kind_of(&options).to_string();
+            let paths: serde_json::Map<String, Value> = files.iter().map(|f| (f.name.clone(), json!(f.path))).collect();
             let until = now() + LEASE;
-            a.db.write(|c| Ok(c.execute("INSERT INTO job_leases(job_id,worker_id,token,until,since,photo,base) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![id, wid, token, until, now(), photo, base])?))?;
+            a.db.write(|c| Ok(c.execute("INSERT INTO job_leases(job_id,worker_id,token,until,since,kind,ctx,files) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![id, wid, token, until, now(), kind, ctx.to_string(), Value::Object(paths).to_string()])?))?;
             a.work.now.lock().unwrap().insert(id, work::Now { kind: "plugin", only: None, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: Some(format!("On {name}")), glimpse: None });
             let _ = a.work.events.send(work::Event::Work);
-            let job = WorkJob { photo: format!("/api/v1/work/{token}/photo"), lease: token, until, input: json!({"kind": plugins::PORTRAIT, "photo_hash": photo}), settings };
+            let files = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), hash: f.hash, bytes: f.bytes })).collect();
+            let job = WorkJob { most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
             return Ok(axum::Json(job).into_response());
         }
         Ok(StatusCode::NO_CONTENT.into_response())
     }).await
 }
 
-/// The photo of the job this lease is for, and nothing else
-#[utoipa::path(get, path = "/work/{lease}/photo", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>), (status = 410, description = "The lease is gone")))]
-async fn photo(State(a): S, h: HeaderMap, Path(token): Path<String>) -> R<Response> {
+/// A file the job reads, by its name in the job. Ranges are answered, so a large one can be fetched in parts
+#[utoipa::path(get, path = "/work/{lease}/files/{name}", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path), ("name" = String, Path)), responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>), (status = 206, description = "Part of it"), (status = 410, description = "The lease is gone")))]
+async fn file(State(a): S, Path((token, name)): Path<(String, String)>, req: axum::extract::Request) -> R<Response> {
+    let h = req.headers().clone();
+    let path = blocking(move || {
+        let (wid, _, _) = worker(&a, &h)?;
+        let l = lease(&a, wid, &token)?;
+        l.files[&name].as_str().map(std::path::PathBuf::from).ok_or_else(|| Problem::not_found().into())
+    }).await?;
+    crate::api::send(path, Some("application/octet-stream"), req, "private, no-store").await
+}
+
+/// Hand over a file the plugin made, before its result names it
+#[utoipa::path(put, path = "/work/{lease}/files/{name}", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path), ("name" = String, Path)), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 204, description = "Kept until the result"), (status = 413, description = "More than the job's results may take: the job failed"), (status = 410, description = "The lease is gone")))]
+async fn put_file(State(a): S, h: HeaderMap, Path((token, name)): Path<(String, String)>, body: Bytes) -> R<StatusCode> {
     blocking(move || {
         let (wid, _, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
-        let bytes = std::fs::read(crate::stash::picture(&a.data.join("pictures"), &l.photo))?;
-        Ok(([(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "private, no-store")], bytes).into_response())
+        if !plugins::plain_name(&name) { return Err(Problem::field("name", "A file name, not a path").into()) }
+        let dir = results(&a, &l);
+        std::fs::create_dir_all(&dir)?;
+        let already: u64 = std::fs::read_dir(&dir)?.flatten().filter(|e| e.file_name() != *name.as_str()).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
+        let most = plugins::most_bytes(&l.kind);
+        if already + body.len() as u64 > most {
+            let why = format!("Its files are {} KB, more than {} KB", (already + body.len() as u64) / 1024, most / 1024);
+            finish(&a, l, Err(anyhow!("{why}")))?;
+            return Err(Problem::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", why).into());
+        }
+        std::fs::write(dir.join(&name), &body)?;
+        Ok(StatusCode::NO_CONTENT)
     }).await
 }
 
@@ -224,47 +264,32 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
     }).await
 }
 
-/// Hand over the clip it made. It is checked as a clip made here is, and the job ends either way
-#[utoipa::path(put, path = "/work/{lease}/clip", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body(content = Vec<u8>, content_type = "video/*"), responses((status = 204, description = "Kept"), (status = 413, description = "Too large: the job failed"), (status = 422, description = "Refused: the job failed"), (status = 410, description = "The lease is gone")))]
-async fn clip(State(a): S, h: HeaderMap, Path(token): Path<String>, body: Bytes) -> R<StatusCode> {
+/// The plugin's result line, without its type and job, such as `{"media": {"file": "clip.mp4"}}` or
+/// `{"media": null}`. The files it names were handed over first. The job's kind checks it, and the job ends either way
+#[utoipa::path(post, path = "/work/{lease}/result", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body(content = Object), responses((status = 204, description = "Taken"), (status = 422, description = "Refused: the job failed with the reason"), (status = 410, description = "The lease is gone")))]
+async fn result(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<Value>) -> R<StatusCode> {
     blocking(move || {
         let (wid, _, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
-        if body.len() as u64 > RULES.most_bytes {
-            let why = format!("Its clip is {} KB, more than {} KB", body.len() / 1024, RULES.most_bytes / 1024);
-            finish(&a, l, Err(anyhow!("{why}")))?;
-            return Err(Problem::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", why).into());
-        }
-        let out = plugins::folder(&a, &l.plugin).join("work").join(format!("remote-{}", l.job.id));
-        let _ = std::fs::remove_dir_all(&out);
-        std::fs::create_dir_all(&out)?;
-        std::fs::write(out.join("clip"), &body)?;
-        let size: (i64, i64) = a.db.read(|c| Ok(c.query_row("SELECT width,height FROM pictures WHERE hash=?1", [&l.photo], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.unwrap_or((0, 0))))?;
-        let kept = plugins::keep(&a, &l.plugin, l.job.item, &l.photo, size, &l.base, &out, crate::worker::Status::Done(json!({"media": {"file": "clip"}})));
-        let _ = std::fs::remove_dir_all(&out);
-        let why = kept.as_ref().err().map(|e| format!("{e:#}"));
-        finish(&a, l, kept)?;
+        let dir = results(&a, &l);
+        std::fs::create_dir_all(&dir)?;
+        let taken = if b.is_object() { plugins::accept(&a, &l.plugin, l.job.item, &l.kind, &l.ctx, &b, &dir) } else { Err(anyhow!("Its result isn't an object")) };
+        let why = taken.as_ref().err().map(|e| format!("{e:#}"));
+        finish(&a, l, taken)?;
         match why { None => Ok(StatusCode::NO_CONTENT), Some(w) => Err(Problem::new(StatusCode::UNPROCESSABLE_ENTITY, "refused", w).into()) }
     }).await
 }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct WorkEnd {
-    /// Why it couldn't make anything. Left out: there is nothing to make for this one, such as no face, and the photo stays
-    #[serde(default)] error: Option<String>,
-}
-/// End the job without a clip: nothing to make, or it failed
-#[utoipa::path(post, path = "/work/{lease}/end", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkEnd, responses((status = 204, description = "Ended"), (status = 410, description = "The lease is gone")))]
-async fn end(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkEnd>) -> R<StatusCode> {
+struct WorkError { #[schema(example = "Out of graphics memory")] message: String }
+/// The plugin failed: the job ends with its reason
+#[utoipa::path(post, path = "/work/{lease}/error", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkError, responses((status = 204, description = "Ended"), (status = 410, description = "The lease is gone")))]
+async fn fail(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkError>) -> R<StatusCode> {
     blocking(move || {
         let (wid, _, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
-        let done = match b.error {
-            Some(e) => Err(anyhow!("{}", e.chars().filter(|c| !c.is_control()).take(200).collect::<String>())),
-            None => plugins::keep(&a, &l.plugin, l.job.item, &l.photo, (0, 0), &l.base, std::path::Path::new(""), crate::worker::Status::Done(json!({"media": null}))),
-        };
-        finish(&a, l, done)?;
+        finish(&a, l, Err(anyhow!("{}", b.message.chars().filter(|c| !c.is_control()).take(200).collect::<String>())))?;
         Ok(StatusCode::NO_CONTENT)
     }).await
 }

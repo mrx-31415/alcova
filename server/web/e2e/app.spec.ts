@@ -783,10 +783,10 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   await expect(row.getByRole('button', { name: 'Turn off' })).toBeVisible()
   await row.getByRole('spinbutton', { name: 'At most this many performers' }).fill('20'); await row.getByRole('spinbutton', { name: 'At most this many performers' }).press('Tab')
   await expect.poll(() => p.selection.limit).toBe(20)
-  // Its heavy work can go to another computer, which gets a key of its own, shown once.
+  // Its heavy work can go to a worker machine, which gets a key of its own, shown once.
   await row.getByRole('group', { name: 'Where it runs' }).getByRole('button', { name: 'Elsewhere' }).click()
-  await expect(row).toContainText('Only on the computers below')
-  await row.getByRole('textbox', { name: 'Name of the computer' }).fill('Graphics card box'); await row.getByRole('button', { name: 'Add a computer' }).click()
+  await expect(row).toContainText('Only on the worker machines below')
+  await row.getByRole('textbox', { name: 'Name of the worker machine' }).fill('Graphics card box'); await row.getByRole('button', { name: 'Add worker machine' }).click()
   await expect(row).toContainText('alcova-worker-made-up'); await expect(row).toContainText('Not seen yet'); await noSideScroll(page)
 
   // While it works, its own picture and note show under Background work.
