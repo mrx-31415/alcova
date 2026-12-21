@@ -154,4 +154,4 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .lines .batch{padding:8px 0}.lines .batch+.batch{border-top:1px solid var(--line)}
 .plugin1 small.new1{color:var(--accent);font-weight:600}.plugin1 h3 small{color:var(--dim);font-weight:450}
 /* A setting that only exists because a plugin is on */
-.set1 h3 .by{margin-left:8px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:600;background:var(--up);color:var(--dim);vertical-align:2px}
+.set1 h3 .by{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:600;background:var(--up);color:var(--dim);vertical-align:2px}.set1 h3 a.by:hover{background:var(--accent);color:var(--on)}

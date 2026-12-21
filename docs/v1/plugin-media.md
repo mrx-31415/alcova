@@ -199,7 +199,7 @@ screens, "on hover or focus" means the performer page only.
   fails. Nothing blinks.
 - **Remote (TV).** Focus counts as hover.
 - **Only while a plugin makes them.** The setting shows only while a plugin that adds `portrait-clip` is on, marked
-  "Plugin" with the plugin's name, linked to its page for administrators. `GET /me` says which plugins are on
+  with a "Plugin" badge that names the plugin on hover and links to its page for administrators. `GET /me` says which plugins are on
   (`made_by`), and nothing more about them.
 
 ## Tests
