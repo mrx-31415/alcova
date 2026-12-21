@@ -283,6 +283,55 @@
         }
       }
     },
+    "/api/v1/jobs/{id}/glimpse": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The last picture a running plugin job showed of its work",
+        "operationId": "glimpse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "It isn't running, or showed none"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/libraries": {
       "get": {
         "tags": [
@@ -6817,6 +6866,30 @@
           "name": "Home videos"
         }
       },
+      "Maker": {
+        "type": "object",
+        "description": "A plugin that is on and makes something people see, for marking the settings that need it.",
+        "required": [
+          "kind",
+          "plugin",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What it makes",
+            "example": "portrait-clip"
+          },
+          "name": {
+            "type": "string",
+            "example": "Moving portraits"
+          },
+          "plugin": {
+            "type": "string",
+            "example": "moving-portraits"
+          }
+        }
+      },
       "Mapping": {
         "type": "object",
         "description": "How a Stash folder is called here, and whether its scenes come along.",
@@ -6865,7 +6938,8 @@
           "can_edit",
           "scope",
           "has_password",
-          "settings"
+          "settings",
+          "made_by"
         ],
         "properties": {
           "administrator": {
@@ -6880,6 +6954,13 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "made_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Maker"
+            },
+            "description": "Plugins that are on and make what people see, such as moving portraits"
           },
           "name": {
             "type": "string"
@@ -8759,6 +8840,7 @@
           "id",
           "state",
           "settings",
+          "help",
           "selection",
           "media",
           "media_bytes",
@@ -8786,6 +8868,10 @@
                 "type": "null"
               }
             ]
+          },
+          "help": {
+            "type": "object",
+            "description": "What a setting does, from its manifest, for some or all of them"
           },
           "id": {
             "type": "string"
@@ -9260,6 +9346,14 @@
             "format": "int64",
             "description": "How many files a scan has looked at so far"
           },
+          "glimpse": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last picture a plugin showed of its work. It changes with each new one",
+            "example": "/api/v1/jobs/12/glimpse?n=3"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -9274,6 +9368,13 @@
               "null"
             ],
             "description": "The file it is about"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a plugin says it is doing"
           },
           "only": {
             "type": [

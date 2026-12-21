@@ -151,14 +151,15 @@ def sized(bgr):
                                    interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
 
 
-def analyse(models, bgr, progress=lambda done: None):
-    """Decides what may move in this photo, and runs every model it needs once."""
+def analyse(models, bgr, progress=lambda done, note=None, picture=None: None):
+    """Decides what may move in this photo, and runs every model it needs once. `progress` also hears what each step
+    found, as a note and an RGB picture, for Alcova to show beside the job."""
     rgb = sized(bgr)
     if rgb is None:
         return Look(np.zeros((2, 2, 3), np.uint8), np.zeros((2, 2), np.float32), why=['too small'])
     h, w = rgb.shape[:2]
     raw = models.depth(rgb)
-    progress(0.3)
+    progress(0.3, 'Found the depth', cv2.cvtColor(cv2.applyColorMap((prepare_depth(raw) * 255).astype(np.uint8), cv2.COLORMAP_INFERNO), cv2.COLOR_BGR2RGB))
     faces = models.faces(rgb)
     look = Look(rgb, prepare_depth(raw), moves=['camera'])
     face = faces[0] if faces else None
@@ -174,13 +175,15 @@ def analyse(models, bgr, progress=lambda done: None):
         look.why.append('profile')
         face = None
     if face is None:
+        progress(0.8, f"Only the camera moves: {look.why[0]}", rgb)
         return look
     conf = models.segment(rgb)
-    progress(0.45)
+    progress(0.45, 'Found the face')
     look.pts = face.pts
     look.depth = flatten_person(look.depth, conf, face.pts)
     alpha, hole = matte(rgb, conf)
     look.alpha = alpha
+    progress(0.55, 'Cut out the person', (rgb * (0.25 + 0.75 * alpha[..., None])).astype(np.uint8))
     look.background = np.where(hole[..., None] > 0, models.fill(rgb, hole), rgb)
     look.bg_depth = fill_depth(prepare_depth(raw), hole)
     look.head = head_mask(face.pts, conf)
@@ -189,7 +192,7 @@ def analyse(models, bgr, progress=lambda done: None):
         look.why.append('eyes closed')
     else:
         look.moves.append('blink')
-    progress(0.8)
+    progress(0.8, 'Painted out the background', look.background)
     return look
 
 

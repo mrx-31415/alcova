@@ -206,11 +206,16 @@ class Protocol(unittest.TestCase):
                 if cancel_first and i == 0:
                     p.stdin.write(json.dumps({'type': 'cancel', 'job': 'j0'}) + '\n')
                 p.stdin.flush()
-                t = time.time()
+                t, shown = time.time(), []
                 while True:
                     m = json.loads(p.stdout.readline())
                     if m['type'] != 'progress':
                         break
+                    if 'note' in m:
+                        # the picture it names is whole and readable when the line arrives
+                        pic = m.get('picture') and cv2.imread(os.path.join(out, m['picture']))
+                        shown.append((m['note'], None if pic is None or pic is False else pic.shape[1]))
+                m['shown'] = shown
                 m['seconds'] = time.time() - t
                 m['clip'] = os.path.getsize(os.path.join(out, 'clip.mp4')) if os.path.exists(os.path.join(out, 'clip.mp4')) else 0
                 answers.append(m)
@@ -226,6 +231,10 @@ class Protocol(unittest.TestCase):
         self.assertEqual(ready, {'type': 'ready', 'protocol': 1})
         self.assertEqual((first['type'], first['media']), ('result', {'file': 'clip.mp4'}))
         self.assertGreater(first['clip'], 10_000)
+        self.assertEqual([n for n, _ in first['shown']], ['Loading the models', 'Found the depth', 'Found the face', 'Cut out the person', 'Painted out the background', 'Encoding the loop'])
+        self.assertTrue(all(w == 320 for n, w in first['shown'] if n not in ('Loading the models', 'Found the face')), first['shown'])
+        self.assertIn('Only the camera moves: no face', [n for n, _ in other['shown']])
+        self.assertEqual([n for n, _ in again['shown']], ['Encoding the loop'])
         self.assertEqual(other['media'], {'file': 'clip.mp4'})
         self.assertLess(again['seconds'], first['seconds'])
         self.assertEqual(store, ['h0.npz', 'h1.npz'])

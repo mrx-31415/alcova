@@ -755,19 +755,37 @@ test('saved filters keep editable choices across reloads', async ({ page }, info
 test('a plugin says what it may do before it is on, and the portraits it makes move as this device chooses', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
   const asks = { adds: ['portrait-clip'], reads: ['performer.photo'], store: 10_000_000, sites: [], gpu: false }
-  let p = { id: 'portraits', name: 'Moving portraits', version: '1.0.0', state: 'off', asks, granted: null as typeof asks | null, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: { fps: 15 }, selection: { query: { sort: 'scenes' }, limit: null as number | null } }
+  let p = { id: 'portraits', name: 'Moving portraits', version: '1.0.0', state: 'off', asks, granted: null as typeof asks | null, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: { fps: 15 }, help: { fps: 'Frames a second' }, selection: { query: { sort: 'scenes' }, limit: null as number | null } }
   await page.route('**/api/v1/plugins**', async route => {
     const r = route.request()
     if (r.method() === 'PUT') { const b = r.postDataJSON(); if (b.on != null) p = { ...p, state: b.on ? 'on' : 'off', granted: b.on ? asks : p.granted }; if (b.selection) p = { ...p, selection: b.selection } }
     await route.fulfill({ json: r.method() === 'GET' ? [p] : p })
   })
+  // Everyone hears which plugins are on, so the setting it needs shows, marked as the plugin's.
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const r = await route.fetch(), j = await r.json()
+    await route.fulfill({ response: r, json: { ...j, made_by: p.state === 'on' ? [{ kind: 'portrait-clip', plugin: p.id, name: p.name }] : [] } })
+  })
+  // A plugin job that runs, with its own picture and note.
+  const glimpse = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  await page.route('**/api/v1/jobs/7/glimpse**', route => route.fulfill({ body: glimpse, contentType: 'image/png' }))
+  await page.route('**/api/v1/jobs', async route => {
+    const r = await route.fetch(), j = await r.json()
+    await route.fulfill({ response: r, json: { ...j, running: [{ id: 7, kind: 'plugin', only: null, name: null, title: null, cover: null, since: 0, done: 0.4, files: null, pictures: null, parts: [], note: 'Painting out the background', glimpse: '/api/v1/jobs/7/glimpse?n=2' }] } })
+  })
   await page.goto('/#/settings/plugins')
   const row = page.locator('[data-plugin="portraits"]')
+  await expect(row).toContainText('Frames a second')
   await expect(row).toContainText("Reads performers' photos"); await expect(row).toContainText('Reaches no other sites'); await noSideScroll(page)
   await row.getByRole('button', { name: 'Allow and turn on' }).click()
   await expect(row.getByRole('button', { name: 'Turn off' })).toBeVisible()
   await row.getByRole('spinbutton', { name: 'At most this many performers' }).fill('20'); await row.getByRole('spinbutton', { name: 'At most this many performers' }).press('Tab')
   await expect.poll(() => p.selection.limit).toBe(20)
+
+  // While it works, its own picture and note show under Background work.
+  await page.goto('/#/settings/work')
+  await expect(page.getByRole('img', { name: 'Painting out the background' })).toBeVisible(); await noSideScroll(page)
 
   // A scene's own file plays the part of the first performer's clip.
   const type = 'video/mp4; codecs="avc1.640033"'
@@ -778,7 +796,9 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
     if (j.items[0]) j.items[0].clip = { src: plan.url, type }
     await route.fulfill({ response: r, json: j })
   })
-  await page.goto('/#/settings/look'); await page.getByRole('button', { name: 'Never' }).click()
+  await page.goto('/#/settings/look')
+  await expect(page.locator('.set1', { hasText: 'Moving portraits' })).toContainText('PluginMade by Moving portraits')
+  await page.getByRole('button', { name: 'Never' }).click()
   await page.goto('/#/performers'); const first = page.locator('.person').first()
   await expect(first.locator('.photo')).toBeVisible(); await first.hover()
   await expect(first.locator('video')).toHaveCount(0)

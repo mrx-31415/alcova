@@ -98,6 +98,23 @@ fn fake_portrait_plugin() {
                 }
                 if cancelled { say(&result(Value::Null)); json!({"type": "cancelled", "job": job}).to_string() } else { result(Value::Null) }
             }
+            // Shows pictures of its work: three it shouldn't, then one that is fine, then works on until cancelled.
+            "shows" => {
+                std::fs::write(out.join("junk.png"), b"not a picture").unwrap();
+                std::fs::write(out.join("huge.png"), vec![0u8; 9 << 20]).unwrap();
+                make("step.png", "testsrc2=size=640x480", &["-frames:v", "1"]);
+                for (note, picture) in [("Looking", "../escape.png"), ("Looking", "junk.png"), ("Looking", "huge.png"), ("Painting\u{7}the background", "step.png")] {
+                    say(&json!({"type": "progress", "job": job, "done": 0.5, "note": note, "picture": picture}).to_string());
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                }
+                let mut cancelled = false;
+                for _ in 0..100 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    say(&json!({"type": "progress", "job": job, "done": 0.6}).to_string());
+                    if rx.try_recv().is_ok_and(|l| l.contains("\"cancel\"")) { cancelled = true; break }
+                }
+                if cancelled { json!({"type": "cancelled", "job": job}).to_string() } else { result(Value::Null) }
+            }
             m => error(&format!("no mode {m}")),
         };
         say(&answer);
@@ -159,6 +176,11 @@ fn manifest_rules() {
     assert!(with("\"10 MB\"", "\"lots\"").contains("store size"));
     assert!(with("store = \"10 MB\"", "store = \"10 MB\"\nsites = [\"https://x.example\"]").contains("host name"));
     assert!(with("store = \"10 MB\"", "store = \"10 MB\"\nhome = true").contains("unknown field"));
+    // Help says what a setting does, one short line each, and only for settings it has.
+    let helped = |h: &str| parse_manifest(&format!("{ok}\n[help]\nmode = \"{h}\"\n"));
+    assert_eq!(helped("How it behaves").unwrap().help["mode"], "How it behaves");
+    assert!(helped(&"x".repeat(121)).unwrap_err().contains("120"));
+    assert!(parse_manifest(&format!("{ok}\n[help]\ncolour = \"Red\"\n")).unwrap_err().contains("colour"));
     for (s, n) in [("2 KB", 2000), ("1.5 GB", 1_500_000_000), ("1 TB", 1_000_000_000_000)] {
         assert_eq!(parse_manifest(&ok.replace("10 MB", s)).unwrap().permissions.store, Some(n));
     }
@@ -423,6 +445,40 @@ async fn turning_it_off_cancels_the_job_it_is_doing() {
     let f = failures(&a);
     assert!(f.len() == 1 && f[0].contains("cancelled"), "{f:?}");
     assert!(clip_of(&admin, 1).await.is_null());
+}
+
+#[tokio::test]
+async fn a_running_job_shows_its_last_picture_and_note_to_administrators() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (admin, member) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    assert_eq!(member.ask("GET", "/me", None).await.json()["made_by"], json!([]));
+    admin.ask("PUT", "/plugins/fake", Some(json!({"selection": {"query": {"sort": "name", "desc": true}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg"), "mode": "shows"})).await;
+    // Everyone learns what is on and makes what they see, so a setting can say where it comes from.
+    assert_eq!(member.ask("GET", "/me", None).await.json()["made_by"], json!([{"kind": "portrait-clip", "plugin": "fake", "name": "Fake portraits"}]));
+    let b = a.clone();
+    let worker = std::thread::spawn(move || run(&b));
+    let mut seen = Value::Null;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let j = admin.ask("GET", "/jobs", None).await.json();
+        if j["running"][0]["glimpse"].is_string() { seen = j["running"][0].clone(); break }
+    }
+    // The three it shouldn't have shown were left out; control characters are taken out of the note.
+    assert_eq!(seen["note"], "Paintingthe background", "{seen}");
+    let url = seen["glimpse"].as_str().unwrap().strip_prefix("/api/v1").unwrap().to_string();
+    assert!(url.ends_with("?n=1"), "{url}");
+    let r = admin.ask("GET", &url, None).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(&r.body[8..12], b"WEBP");
+    assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 320);
+    assert_eq!(member.ask("GET", &url, None).await.status, 403);
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET state='off' WHERE id='fake'", [])?)).unwrap();
+    worker.join().unwrap();
+    // Gone with its job.
+    assert_eq!(admin.ask("GET", &url, None).await.status, 404);
+    assert_eq!(admin.ask("GET", "/me", None).await.json()["made_by"], json!([]));
 }
 
 #[test]

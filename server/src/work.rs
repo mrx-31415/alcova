@@ -102,7 +102,10 @@ pub fn add(c: &Connection, j: &NewJob) -> Result<i64> {
 struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i64 }
 /// Something that is being done right now.
 #[derive(Clone)]
-pub struct Now { pub kind: &'static str, /** A part of the kind's work only, such as `cards` */ pub only: Option<String>, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, pub pictures: Option<PictureProgress>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part> }
+pub struct Now { pub kind: &'static str, /** A part of the kind's work only, such as `cards` */ pub only: Option<String>, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, pub pictures: Option<PictureProgress>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part>,
+    /** What a plugin says it is doing */ pub note: Option<String>, /** The last picture a plugin showed of it */ pub glimpse: Option<std::sync::Arc<Glimpse>> }
+/// A small WebP, kept in memory only while its job runs. `n` counts them, so a page knows a new one came.
+pub struct Glimpse { pub webp: Vec<u8>, pub n: u64 }
 #[derive(Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
@@ -141,7 +144,7 @@ fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
 fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let Some(j) = claim(a, kind)? else { return Ok(false) };
     let only = j.options["only"].as_str().map(String::from);
-    a.work.now.lock().unwrap().insert(j.id, Now { kind, only: only.clone(), item: j.item, since: now(), done: None, files: None, pictures: None, parts: vec![] });
+    a.work.now.lock().unwrap().insert(j.id, Now { kind, only: only.clone(), item: j.item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: None, glimpse: None });
     let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
