@@ -2,24 +2,25 @@
   import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
-  import { cleared, CUPS, isAny, LACKS, MOMENT_HAS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
+  import { around, cleared, CUPS, isAny, LACKS, MOMENT_HAS, none, parts, RANGES, say, type RangeKey } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Chips, { onwards } from './Chips.svelte'
   import Chooser from './Chooser.svelte'
   import Condition from './Condition.svelte'
+  import Group from './Group.svelte'
   import Icon from './Icon.svelte'
   let { total }: { total: number | null } = $props()
   type Counts = Schemas['Facets']
   let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([])
-  const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length)), many = $derived(view.sets.length > 1)
+  const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length || s.groups?.length)), many = $derived(view.sets.length > 1)
   // The last counts of each page, so coming back to it shows them at once.
   let turn = 0
   const counted = new Map<string, { key: string; got?: [Counts['tags'], Counts['performers'], Counts['studios']] }>()
   // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
   $effect(() => {
     const page = app.page, revision = app.revision
-    const ask = (skip?: 'tags' | 'performers' | 'studio') => JSON.stringify({ filter: node(set, skip), q: view.q, limit: 5000 })
+    const ask = (skip?: 'tags' | 'performers' | 'studio') => JSON.stringify({ filter: around(view, skip), q: view.q, limit: 5000 })
     const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio') }
     // Counting is the heaviest question: only while the counts can be seen, and only again when something changed.
     if (page !== 'scenes' && page !== 'moments') return
@@ -40,22 +41,26 @@
 {#snippet ranged(k: RangeKey, min: number, max: number, step?: number)}<section><h4>{RANGES[k][0]}{RANGES[k][1] && `, ${RANGES[k][1].trim()}`}</h4>{@render two(k, min, max, step)}</section>{/snippet}
 <div class="top">
   <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
-    {#if some}<button onclick={e => { const it = e.currentTarget; app.view = cleared(view); app.changed(); onwards(it) }}>Clear</button>{/if}
+    {#if some}<button onclick={e => { const it = e.currentTarget; if (app.grouping) app.grouped(true); app.view = cleared(view); app.changed(); onwards(it) }}>Clear</button>{/if}
     <button class="x" aria-label="Close" onclick={() => (app.panel = false)}><Icon name="close" /></button></div>
   {#if some || many}
     <div class="picked">
       {#each view.sets as s, i (i)}
         <div class="set" class:on={many && i === view.cur}>
-          {#if many}<button class="which" aria-pressed={i === view.cur} onclick={() => { view.cur = i; app.changed() }}>{i ? 'or' : 'Either'}{#if i !== view.cur}<small>Edit</small>{/if}</button>{/if}
-          <div class="chips">{#if parts(s).length}<Chips parts={parts(s)} />{:else}<small>Choose filters below</small>{/if}</div>
+          {#if many}<button class="which" aria-pressed={i === view.cur} onclick={() => { if (app.grouping) app.grouped(true); view.cur = i; app.changed() }}>{i ? 'or' : 'Either'}{#if i !== view.cur}<small>Edit</small>{/if}</button>{/if}
+          <div class="chips">{#if parts(s).some(p => !p.group)}<Chips parts={parts(s).filter(p => !p.group)} />{:else if !s.groups?.length}<small>Choose filters below</small>{/if}</div>
+          {#each s.groups ?? [] as g (g.id)}{#if !many || i === view.cur}<Group {g} />{:else}<small class="gsum word">{g.not ? 'Not ' : ''}{say(g)}</small>{/if}{/each}
         </div>
       {/each}
-      {#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}
+      {#if !app.grouping}<button class="addor" onclick={() => app.group()}>Add a group…</button>{/if}
+      {#if parts(set).length && !app.grouping}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}
     </div>
   {/if}
+  {#if app.grouping}<div class="ging" role="status"><span>Choices go into the group</span><button class="do" onclick={e => { const it = e.currentTarget; app.grouped(false); onwards(it) }}>Cancel</button><button class="do main" onclick={e => { const it = e.currentTarget; app.grouped(true); onwards(it) }}>Done</button></div>{/if}
 </div>
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 <Condition />
+{#if !some && !many}<button class="addor" onclick={() => app.group()}>Add a group…</button>{/if}
 {#if app.page === 'moments'}
   <Chooser kind="tags" name="Moment tags" items={tags} />
   <section class="mown"><h4>The moment</h4>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></section>
