@@ -1,12 +1,12 @@
 <script module lang="ts">
-  import { api } from './lib/api'
+  import { api, type Schemas } from './lib/api'
   import type { Field } from './lib/conditions'
   // The fields are the same for everyone and don't change while the page is open.
   let asked: Promise<Field[]> | null = null
   const load = () => (asked ??= api.get<Field[]>('/fields').catch(e => { asked = null; throw e }))
 </script>
 <script lang="ts">
-  import { find, input, look, make, ready, step, unit, ways } from './lib/conditions'
+  import { find, input, look, make, ready, step, unit, ways, word } from './lib/conditions'
   import { question, type View } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
@@ -19,7 +19,12 @@
 
   function start() { open = true; failed = false; load().then(f => (fields = f)).catch(() => (failed = true)) }
   function close() { open = false; field = null; typed = ''; vals = ['', '']; w = 0 }
-  function pick(f: Field) { field = f; w = 0; vals = ['', ''] }
+  // The values of a field with a short list, with how many of what is shown have each.
+  let choices = $state<{ value: string; count: number }[] | null>(null)
+  function pick(f: Field) {
+    field = f; w = 0; vals = f.kind === 'choice' ? [] : ['', '']; choices = null
+    if (f.kind === 'choice') api.post<Schemas['Facets']>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', { ...question(app.view), limit: 1 }).then(r => { if (field === f) choices = r.choices[f.field] ?? [] }).catch(() => { if (field === f) { failed = true; field = null } })
+  }
   function add() {
     if (!field || !way || !ok) return
     const s = app.set
@@ -61,9 +66,9 @@
     <button class="addor" onclick={close}>Cancel</button>
   {:else}
     <h4 class="cnd-head"><button aria-label="Another field" onclick={() => (field = null)}><Icon name="back" /></button>{look(field).name}{#if unit(field)}<small>in {unit(field)}</small>{/if}</h4>
-    <div class="two cnd-how" class:alone={!way?.needs}>
+    <div class="two cnd-how" class:alone={!way?.needs || field.kind === 'choice'}>
       <select aria-label="How" bind:value={w} use:focus onkeydown={keys}>{#each ways(field) as x, i (i)}<option value={i}>{x.label}</option>{/each}</select>
-      {#if way && way.needs}
+      {#if way && way.needs && field.kind !== 'choice'}
         {#each Array(way.needs) as _, i (i)}
           <input type={input(field)} step={input(field) === 'number' ? step(field) : undefined} inputmode={input(field) === 'number' ? 'decimal' : undefined}
             placeholder={way.needs === 2 ? (i ? 'To' : 'From') : 'Value'} aria-label={way.needs === 2 ? (i ? 'To' : 'From') : 'Value'} bind:value={vals[i]}
@@ -71,7 +76,8 @@
         {/each}
       {/if}
     </div>
-    <p class="hint2" aria-live="polite">{!ok ? (way?.needs === 2 ? 'Type both ends' : 'Type a value') : count == null ? 'Counting…' : `${num(count)} would match`}</p>
+    {#if field.kind === 'choice' && way?.needs}<div class="pchips" role="group" aria-label={look(field).name}>{#each choices ?? [] as c (c.value)}<button aria-pressed={vals.includes(c.value)} onclick={() => (vals = vals.includes(c.value) ? vals.filter(v => v !== c.value) : [...vals, c.value])}>{word(c.value)}<i>{num(c.count)}</i></button>{:else}{#if choices}<p class="none">Not known for anything shown here</p>{/if}{/each}</div>{/if}
+    <p class="hint2" aria-live="polite">{!ok ? (field.kind === 'choice' ? 'Choose one or more' : way?.needs === 2 ? 'Type both ends' : 'Type a value') : count == null ? 'Counting…' : `${num(count)} would match`}</p>
     <div class="cnd-do"><button class="addor" onclick={close}>Cancel</button><button class="cnd-ok" disabled={!ok} onclick={add}>Add</button></div>
   {/if}
 </section>

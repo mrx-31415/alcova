@@ -18,6 +18,7 @@ const LOOK: Record<string, Look> = {
   updated_at: { name: 'Changed', group: 'The scene', also: 'edited modified when' },
   duration: { name: 'Length', group: 'The file', also: 'duration time minutes long short', unit: 'min', scale: 60 },
   height: { name: 'Resolution', group: 'The file', also: 'quality lines height 4k 1080p 720p', unit: 'p' },
+  video_codec: { name: 'Video codec', group: 'The file', also: 'format encoding hevc h264 h265 av1 vp9' },
   size: { name: 'File size', group: 'The file', also: 'bytes big large small', unit: 'GB', scale: 1024 ** 3, step: 0.1 },
   path: { name: 'Path', group: 'The file', also: 'folder file name location where' },
   file: { name: 'The file itself', group: 'The file', also: 'missing gone deleted' },
@@ -51,6 +52,8 @@ export function ways(f: Field): Way[] {
   switch (f.kind) {
     case 'yesno': add({ op: 'eq', label: 'yes', value: true, needs: 0 }); add({ op: 'eq', label: 'no', value: false, needs: 0 }); break
     case 'picture': add({ op: 'is_null', label: 'is there', not: true, needs: 0 }); add({ op: 'is_null', label: 'is missing', needs: 0 }); break
+    // Which of them are chosen from a list.
+    case 'choice': add({ op: 'any', label: 'is', needs: 1 }); add({ op: 'any', label: 'is not', not: true, needs: 1 }); add({ op: 'is_null', label: 'is not known', needs: 0 }); add({ op: 'is_null', label: 'is known', not: true, needs: 0 }); break
     case 'text list': add({ op: 'is_null', label: 'yes', not: true, needs: 0 }); add({ op: 'is_null', label: 'no', needs: 0 }); break
     case 'text':
       add({ op: 'contains', label: 'contains', needs: 1 }); add({ op: 'eq', label: 'is exactly', needs: 1 })
@@ -63,6 +66,9 @@ export function ways(f: Field): Way[] {
   return out
 }
 
+const WORDS: Record<string, string> = { h264: 'H.264', hevc: 'HEVC (H.265)', mpeg4: 'MPEG-4', mpeg2video: 'MPEG-2', mpeg1video: 'MPEG-1', vc1: 'VC-1', wmv3: 'WMV 9', wmv2: 'WMV 8', wmv1: 'WMV 7', rv40: 'RealVideo 9', flv1: 'FLV', theora: 'Theora' }
+/** A value from a short list, as people write it. */
+export const word = (v: string) => WORDS[v] ?? v.toUpperCase()
 export const unit = (f: Field) => look(f).unit ?? ''
 export const step = (f: Field) => look(f).step ?? 1
 /** What kind of box a value is typed in. */
@@ -72,6 +78,7 @@ export const input = (f: Field) => (f.kind === 'date' || f.kind === 'time' ? 'da
 // A number box gives a number, or null when it is empty.
 const strings = (typed: unknown[]) => typed.map(t => (t == null ? '' : String(t)))
 export function ready(f: Field, w: Way, typed: unknown[]) {
+  if (f.kind === 'choice') return !w.needs || strings(typed).some(Boolean)
   const some = strings(typed).slice(0, w.needs)
   if (some.length < w.needs) return false
   if (input(f) === 'number') return some.every(t => t.trim() !== '' && Number.isFinite(+t))
@@ -94,7 +101,8 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   const name = look(f).name, u = unit(f) ? ' ' + unit(f) : ''
   const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
   let v: unknown, text: string
-  if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.kind === 'text list' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  if (f.kind === 'choice' && w.needs) { const some = typed.filter(Boolean); v = some; text = `${name} ${w.label} ${some.map(word).join(' or ')}` }
+  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.kind === 'text list' ? `${name}: ${w.label}` : `${name} ${w.label}` }
   else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
   else {
     // "On" a day of a time is the whole of that day.

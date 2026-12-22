@@ -6387,6 +6387,24 @@
         },
         "additionalProperties": false
       },
+      "ChoiceCount": {
+        "type": "object",
+        "required": [
+          "value",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string",
+            "example": "hevc"
+          }
+        }
+      },
       "Choose": {
         "type": "object",
         "required": [
@@ -6759,9 +6777,23 @@
           "total",
           "tags",
           "performers",
-          "studios"
+          "studios",
+          "choices"
         ],
         "properties": {
+          "choices": {
+            "type": "object",
+            "description": "For each field of the kind `choice` in `/fields`: the values found, lower case. Files it isn't known of are in none",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ChoiceCount"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "performers": {
             "type": "array",
             "items": {
@@ -6827,7 +6859,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Operand kind: `number`, `date`, `time`, `text`, `text list`, `yesno`, `picture`, or what the ids are of"
+            "description": "Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of"
           },
           "label": {
             "type": "string"

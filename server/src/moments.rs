@@ -3,7 +3,7 @@ use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::media::MomentWanted;
 use crate::problem::{Json, Path, Problem, Query, R};
-use crate::scenes::{self, Card, Facet, Facets, Ref, SceneQuery};
+use crate::scenes::{self, Card, Facets, Ref, SceneQuery};
 use crate::{App, work};
 use anyhow::{Result, ensure};
 use axum::extract::{Request, State};
@@ -120,9 +120,7 @@ async fn query(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Momen
 #[utoipa::path(post, path = "/moments/facets", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Facets)))]
 async fn facets(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> {
     blocking(move || a.db.read(|c| {
-        let (total, [tags, performers, studios]) = a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?;
-        let f = |l: Vec<crate::index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
-        Ok(Json(Facets { total, tags: f(tags), performers: f(performers), studios: f(studios) }))
+        Ok(Json(Facets::new(a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?)))
     })).await
 }
 

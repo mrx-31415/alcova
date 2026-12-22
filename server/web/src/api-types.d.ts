@@ -2170,6 +2170,12 @@ export interface components {
             /** Format: int64 */
             scene: number;
         };
+        ChoiceCount: {
+            /** Format: int64 */
+            count: number;
+            /** @example hevc */
+            value: string;
+        };
         /**
          * @example {
          *       "field": "title",
@@ -2319,6 +2325,10 @@ export interface components {
             name: string;
         };
         Facets: {
+            /** @description For each field of the kind `choice` in `/fields`: the values found, lower case. Files it isn't known of are in none */
+            choices: {
+                [key: string]: components["schemas"]["ChoiceCount"][];
+            };
             performers: components["schemas"]["Facet"][];
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];
@@ -2333,7 +2343,7 @@ export interface components {
         };
         Field: {
             field: string;
-            /** @description Operand kind: `number`, `date`, `time`, `text`, `text list`, `yesno`, `picture`, or what the ids are of */
+            /** @description Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */
             kind: string;
             label: string;
             ops: string[];
