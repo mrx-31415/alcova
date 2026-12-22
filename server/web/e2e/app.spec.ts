@@ -390,7 +390,7 @@ test('every settings page fits, and colours change', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(dark)
 })
 
-test('a theme can be tried, cancelled and kept, and an unknown one falls back', async ({ page }) => {
+test('a theme applies at once, is kept, and an unknown one falls back', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')
   const root = page.locator('html'), bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
@@ -400,21 +400,11 @@ test('a theme can be tried, cancelled and kept, and an unknown one falls back', 
   await expect(root).toHaveAttribute('data-theme', 'ember')
   await expect.poll(bg).not.toBe(before)
   await noSideScroll(page)
-  await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
-  await expect.poll(bg).toBe(before)
-
-  await page.getByRole('button', { name: /^Forest/ }).click()
-  await page.getByRole('button', { name: 'Use this' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Trying' })).toHaveCount(0)
   await page.reload()
-  await expect(root).toHaveAttribute('data-theme', 'forest')
-  await expect(page.getByRole('button', { name: /^Forest/ })).toHaveAttribute('aria-pressed', 'true')
-
-  // Trying one and leaving the page keeps the one you had.
-  await page.getByRole('button', { name: /^Outrun/ }).click()
-  await page.goto('/#/scenes')
-  await expect(root).toHaveAttribute('data-theme', 'forest')
+  await expect(root).toHaveAttribute('data-theme', 'ember')
+  await expect(page.getByRole('button', { name: /^Ember/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await expect.poll(bg).toBe(before)
 
   await page.evaluate(() => { localStorage.theme = 'from-a-newer-version' })
   await page.reload()
