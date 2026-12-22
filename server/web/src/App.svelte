@@ -93,7 +93,7 @@
     <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
-    <aside id="side" aria-label="Filters" hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} />{:else}<Panel {total} />{/if}</aside>
+    <aside id="side" aria-label="Filters" onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} />{:else}<Panel {total} />{/if}</aside>
     <main id="main">
       <ReviewTour />
       <div hidden={here !== 'scenes'}><Scenes bind:total /></div>

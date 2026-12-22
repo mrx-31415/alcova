@@ -482,6 +482,10 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
   await page.getByRole('button', { name: 'Glass label', exact: true }).focus()
   await expect(root).toHaveAttribute('data-cards', 'glass')
   await expect(page.locator('.lprev .card')).toHaveCount(3)
+  if (!(await page.evaluate(() => matchMedia('(pointer:coarse)').matches))) {
+    await page.getByRole('button', { name: 'Big first', exact: true }).hover()
+    await expect(root).toHaveAttribute('data-cards', 'big')
+  }
   await page.getByRole('button', { name: "Theme's choice" }).focus()
   await expect(root).toHaveAttribute('data-cards', 'list')
   await expect(page.getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
