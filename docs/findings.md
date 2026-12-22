@@ -221,6 +221,46 @@ are timed by a program on the same computer, 200 of each with random tags, words
 - Not measured: a NAS that has to read its folders from disk first, and reading a new file before its pictures are made.
 - Of 9 videos in H.264, HEVC and WMV3 all got exactly the fingerprint (phash) Stash had given them, so lookups by it keep working.
 
+### In a browser, on the made-up library
+For [P1](https://github.com/mrx-31415/alcova/issues/24): how long it takes from the press until it is on the screen.
+
+```sh
+node scripts/feel.mjs target/release/alcova 25 --json before.json     # about 3 minutes
+node scripts/feel.mjs target/release/alcova 25 --than before.json     # after a change, on the same computer
+```
+
+Chromium 151 without a window, 1440 × 900, 8 threads, server on the same computer, 25 rounds. Cold is a browser that has
+never been here; warm does the same again.
+
+| | Median | 95% | Of which server | Page | Sent |
+|---|---|---|---|---|---|
+| Choose a filter, cold | 179 ms | 219 | 7 | 173 | 104 KB |
+| Choose a filter, warm | 57 ms | 80 | 6 | 52 | 2 KB |
+| Jump down the list, cold | 245 ms | 307 | 6 | 240 | 155 KB |
+| Jump down the list, warm | 6 ms | 13 | 0 | 6 | 0 |
+| Open a scene, cold | 72 ms | 103 | 19 | 53 | 167 KB |
+| Open a scene, warm | 50 ms | 59 | 14 | 32 | 3 KB |
+| First picture of a video after Play, cold | 100 ms | 162 | 0 | 100 | |
+| First picture of a video after Play, warm | 66 ms | 118 | 0 | 66 | |
+| Back to the list, cold | 38 ms | 57 | 6 | 30 | 2 KB |
+| Back to the list, warm | 32 ms | 51 | 6 | 25 | 2 KB |
+
+- **How steady it is.** A second run right after had every median within 3 ms, but for the first picture of a video, cold:
+  84 instead of 100 ms.
+- **What it notices.** With one more millisecond of work planted in each scene card, opening a scene, warm, went from 50 to
+  69 ms and was marked. A jump, warm, went from 6 to 14 ms and choosing a filter from 57 to 66: less than 10 ms, so not
+  marked. A server built without optimising wasn't noticed: 150 scenes are too few to make a server slow. `scripts/speed.py` is for that.
+- **Where the time goes.** Nearly all of a cold step is the page, mostly pictures: the server makes them smaller, sends them
+  and the browser draws them. Their time counts as page here, as they aren't among the questions.
+- **Play on its own.** The video has been loading since the scene opened, so this is from Play to its first picture, not from
+  opening the scene. It is VP9, as the browser that comes with the tests has no H.264.
+- **Not measured:** a phone, a network, Firefox and Safari, a large library, and video that has to be converted.
+
+**Decided.** Run it before and after a change to loading, cards or the player (#25 to #30), and once before each release
+against the release before, always on one computer with nothing else busy. A step is slower when its median is both 20% and
+10 ms more, twice in a row; `--than` marks the first half of that. Not as a check on pull requests: GitHub's computers differ
+more from run to run than most changes do.
+
 ## 13. Plugins inside the server
 [The trial](../experiments/12-wasm-plugins/README.md): wasmtime 51 with the component model, plugins built with Rust 1.100
 for `wasm32-wasip2`, on the same computer as section 12. The quick-rate example plugin, written again in Rust, and one
