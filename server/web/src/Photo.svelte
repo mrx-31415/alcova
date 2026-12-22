@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Schemas } from './lib/api'
   import { start, stop } from './lib/clips'
+  import { initials, tint } from './lib/format'
   import { device } from './lib/state.svelte'
   import Picture from './Picture.svelte'
   let { name, hash, sizes, clip }: { name: string; hash: string | null | undefined; sizes: string; clip?: Schemas['Clip'] | null } = $props()
@@ -21,4 +22,4 @@
     return () => { near.removeEventListener('mouseenter', on); near.removeEventListener('mouseleave', off); near.removeEventListener('focusin', on); near.removeEventListener('focusout', off); stop(b) }
   })
 </script>
-<span class="photo" bind:this={box}>{#if hash && !broken}<Picture {hash} {sizes} gone={() => (broken = true)} />{:else}<span class="letter">{name[0]}</span>{/if}</span>
+<span class="photo" bind:this={box}>{#if hash && !broken}<Picture {hash} {sizes} gone={() => (broken = true)} />{:else}<span class="letter" style:--tint="var(--{tint(name)})"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 48V25a18 18 0 0 1 36 0v23" /><path d="M14 48V26a10 10 0 0 1 20 0v22" /></svg><b>{initials(name)}</b></span>{/if}</span>

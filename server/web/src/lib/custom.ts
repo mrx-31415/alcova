@@ -8,7 +8,7 @@ export const VERSION = 1
 export const COLOURS = {
   bg: 'Background', bg2: 'Panels and cards', up: 'Buttons and fields', ink: 'Text', dim: 'Quiet text', line: 'Lines',
   accent: 'Main colour', on: 'Text on the main colour', accent2: 'Second colour: moments', accent3: 'Third colour: ratings',
-  glass: 'Top bar', glow: 'Glow behind the page', grid: 'Grid behind the page', edge: 'Panel outline',
+  glass: 'Top bar', glow: 'Glow behind the page', grid: 'Grid behind the page', grain: 'Film grain behind the page', edge: 'Panel outline',
   good: 'Good', warn: 'Warnings', bad: 'Errors', info: 'Notes',
 } as const
 export type Colour = keyof typeof COLOURS

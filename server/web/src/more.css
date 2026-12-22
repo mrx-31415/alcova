@@ -263,7 +263,7 @@ html[data-page=settings]{overflow-anchor:none}
 [data-cards=glass] .stl .stl-card.stl-card :is(b,small){padding:0 18px}[data-cards=glass] .stl .stl-card.stl-card b{bottom:31px}[data-cards=glass] .stl .stl-card.stl-card small{bottom:14px}
 html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(360px * var(--cs,1))),1fr));gap:10px}
 [data-cards=list] .stl .stl-card.stl-card{grid-template-columns:calc(150px * var(--cs,1)) minmax(0,1fr);column-gap:12px;align-items:center;padding-right:10px;border-radius:var(--r);background:var(--bg2)}
-[data-cards=list] .stl .stl-card.stl-card .stl-pics{grid-row:1/3;border-radius:var(--r) 0 0 var(--r)}[data-cards=list] .stl .stl-card.stl-card b{align-self:end;margin:0}[data-cards=list] .stl .stl-card.stl-card small{align-self:start}
+[data-cards=list] .stl .stl-card.stl-card .stl-pics{grid-row:1/3;border-radius:var(--r) 0 0 var(--r)}[data-cards=list] .stl .stl-card.stl-card b{align-self:end;margin:0}[data-cards=list] .stl .stl-card.stl-card small{align-self:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Over the picture the text never sets the card's height, so small cards stay the shape of their picture. */
 :is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card,[data-cards=big] .grid:not(.mgrid)>.card:first-child{position:relative}
 :is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .text,[data-cards=big] .grid:not(.mgrid)>.card:first-child .text{position:absolute;left:0;right:0;bottom:0}

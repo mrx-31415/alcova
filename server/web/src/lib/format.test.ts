@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { ago, bytes, clock, day, found, lines, num, place, time, together, took } from './format'
+import { describe, expect, it } from 'vitest'
+import { ago, bytes, clock, day, found, lines, num, place, time, together, took, initials, tint } from './format'
 it('says times and dates', () => {
   expect([time(65), time(3725), time(0), time(null), time(59.6)]).toEqual(['1:05', '1:02:05', '0:00', '', '1:00'])
   expect([day('2019-04-30'), day('2019-04'), day('2019'), day(null)]).toEqual(['30 Apr 2019', 'Apr 2019', '2019', ''])
@@ -22,4 +22,18 @@ it('places in a video, to a tenth of a second, and back', () => {
   expect([clock(0), clock(62.54), clock(3661.96), clock(-3)]).toEqual(['0:00.0', '1:02.5', '1:01:02.0', '0:00.0'])
   expect([place('62.5'), place(' 1:02.5 '), place('1:01:02'), place('1:2')]).toEqual([62.5, 62.5, 3662, 62])
   expect([place(''), place('a'), place('1:2:3:4'), place('-1'), place('1::2')]).toEqual([null, null, null, null, null])
+})
+
+describe('people without a photo', () => {
+  it('get the initials of their first and last name', () => {
+    expect(initials('Ada Birch')).toBe('AB')
+    expect(initials('  ada  maria van birch ')).toBe('AB')
+    expect(initials('Åsa')).toBe('Å')
+    expect(initials('𝒳enia Moor')).toBe('𝒳M')
+    expect(initials('')).toBe('')
+  })
+  it('get a colour that stays theirs, and not all the same one', () => {
+    expect(tint('Ada Birch')).toBe(tint('Ada Birch'))
+    expect(new Set(['Ada Birch', 'Dora Vale', 'Edda Frost', 'Cleo Marsh', 'Felix Moor', 'Bea Linden'].map(tint)).size).toBeGreaterThan(2)
+  })
 })

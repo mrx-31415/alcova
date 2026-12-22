@@ -567,6 +567,28 @@ test('a slow first list shimmers, and an empty one draws the arch', async ({ pag
   await noSideScroll(page)
 })
 
+test('someone without a photo gets initials that fit their tile, hidden with names in SFW mode', async ({ page }) => {
+  // The setup before this gives everyone a photo.
+  await page.route('**/api/v1/performers/query', async route => {
+    const r = await route.fetch(), found = await r.json()
+    for (const p of found.items) if (p.name === 'Dora Vale') p.picture = null
+    await route.fulfill({ response: r, json: found })
+  })
+  await page.goto('/#/performers')
+  const tile = page.locator('.person').filter({ hasText: 'Dora Vale' }), letters = tile.locator('.letter b')
+  await expect(letters).toHaveText('DV')
+  const [box, text, arch] = await tile.evaluate(e => ['.photo', '.letter b', '.letter svg'].map(q => e.querySelector(q)!.getBoundingClientRect().width))
+  expect(text).toBeLessThan(box); expect(text).toBeGreaterThan(box * 0.2); expect(arch).toBeGreaterThan(box * 0.9)
+  await page.keyboard.press('Alt+s')
+  await expect(letters).toBeHidden()
+  await page.keyboard.press('Alt+s')
+  // Grain is drawn only by the themes that have it.
+  const grain = () => page.evaluate(() => getComputedStyle(document.documentElement, '::before').backgroundColor)
+  expect(await grain()).toBe('rgba(0, 0, 0, 0)')
+  await page.evaluate(() => { localStorage.theme = 'hearth'; dispatchEvent(new StorageEvent('storage')) })
+  await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
+})
+
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `

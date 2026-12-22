@@ -43,3 +43,15 @@ export function found(f: Partial<Record<'added' | 'changed' | 'moved' | 'missing
 }
 /** How long something took, precise enough to be proud of. */
 export const took = (ms: number): string => (ms < 995 ? `${(Math.max(ms, 10) / 1000).toFixed(2)} s` : ms < 59_950 ? `${(ms / 1000).toFixed(1)} s` : time(ms / 1000) + ' minutes')
+/** Up to two initials, from the first and last word of a name. */
+export function initials(name: string): string {
+  const w = name.trim().split(/\s+/), letter = (x: string) => [...x][0] ?? ''
+  return (letter(w[0]) + (w.length > 1 ? letter(w[w.length - 1]) : '')).toUpperCase()
+}
+const TINTS = ['accent', 'accent2', 'accent3', 'info', 'good'] as const
+/** One of the theme's colours for a name, always the same one. */
+export function tint(name: string): (typeof TINTS)[number] {
+  let n = 0
+  for (const c of name) n = (n * 31 + c.codePointAt(0)!) >>> 0
+  return TINTS[n % TINTS.length]
+}
