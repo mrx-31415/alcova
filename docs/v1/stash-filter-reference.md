@@ -67,7 +67,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `duplicated` | UI | Fingerprints, title, links and external IDs stored; missing duplicate query/UI and visible-only duplicate grouping. | none |
 | `resolution` | UI | Partial. Played file height numeric filter and minimum height UI. Missing Stash buckets and short-side computation. | none |
 | `orientation` | UI | Width/height stored; missing computed query/UI. | none |
-| `framerate`, `bitrate`, `video_codec`, `audio_codec` | UI | Stored on files and exposed on scene detail; missing predicates and UI. | none |
+| `framerate`, `bitrate`, `video_codec`, `audio_codec` | UI | API/UI for the file that plays: `frame_rate`, `bit_rate`, and codecs chosen whole from those there are. A silent file is `none`, one that wasn't read is unknown. | Emits bitrate ranges, and codecs that equal a word. Frame rate and part of a codec's name none. |
 | `duration` | UI | Partial. Played-file seconds API, minute bins in UI; alternate files and Stash integer operand handling can differ. | Emits `duration`. |
 | `has_markers` | UI | Partial. API `moments eq 0` or `gt 0` on count, missing UI. | none |
 | `is_missing` | UI | Partial. API title/details/date/studio/performers/tags/cover; UI date/studio/performers/tags and Alcova-specific file availability. Stash also checks URL, galleries, group/movie, production date, Stash ID, phash, code, director and rating. | Emits title/date/studio/performers/tags/cover/details; shared allowlist also admits fields the scene evaluator cannot use. |

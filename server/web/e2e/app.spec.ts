@@ -123,6 +123,17 @@ for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there
   await expect(n).toHaveText((all - codecs[0].count).toLocaleString('en')); await expect(side.locator('.chip')).toHaveText('Video codec is not H.264')
 })
 
+test('facts about the file are asked for in the units people use', async ({ page }) => {
+  await open(page); await filters(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
+  const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total
+  const field = async (typed: string, name: string, how: string) => { await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill(typed); await side.getByRole('button', { name: new RegExp('^' + name) }).click(); await side.getByLabel('How').selectOption({ label: how }) }
+  await field('fps', 'Frame rate', 'exactly'); await side.getByLabel('Value').fill('24'); const film = await count({ field: 'frame_rate', op: 'eq', value: 24 }); expect(film).toBeGreaterThan(0)
+  await expect(side.getByText(`${film} would match`)).toBeVisible(); await side.getByLabel('Value').fill('23.976'); await expect(side.getByText('0 would match')).toBeVisible(); await side.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await field('bits', 'Bitrate', 'at most'); await side.getByLabel('Value').fill('1'); await side.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(side.locator('.chip')).toHaveText('Bitrate at most 1 Mbit/s'); await expect(total(page)).toHaveText(String(await count({ field: 'bit_rate', op: 'lte', value: 1_000_000 })))
+  await field('sound', 'Audio codec', 'is not known'); await side.getByRole('button', { name: 'Add', exact: true }).click(); await expect(side.locator('.chip').nth(1)).toHaveText('Audio codec is not known'); await noSideScroll(page)
+})
+
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })

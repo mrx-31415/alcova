@@ -99,13 +99,13 @@ fn sql(v: &Value, person: i64, args: &mut Vec<Sql>) -> String {
         let set = format!("SELECT value FROM json_each({})", arg(x.to_string().into()));
         return if v["children"] == true { format!("EXISTS({own} INTERSECT SELECT i FROM (WITH RECURSIVE t(i) AS ({set} UNION {tree}) SELECT i FROM t))") } else { format!("EXISTS({own} INTERSECT {set})") };
     }
-    if let "video_codec" = f {
-        let col = format!("nullif(lower(trim(coalesce(f.{f},''))),'')");
+    if CHOICES.contains(&f) {
+        let col = choice(f);
         return if op == "is_null" { format!("{col} IS NULL") } else { format!("coalesce({col} IN (SELECT lower(value) FROM json_each({})),0)", arg(x.to_string().into())) };
     }
     if f == "title" { return format!("instr(lower(s.title),lower({}))>0", arg(x.as_str().unwrap().to_string().into())); }
     let col = match f {
-        "date" => "CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)".into(), "duration" | "height" | "size" => format!("f.{f}"), "moments" => "(SELECT count(*) FROM markers WHERE scene_id=s.id)".into(),
+        "date" => "CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)".into(), "duration" | "height" | "size" | "width" | "frame_rate" | "bit_rate" => format!("f.{f}"), "moments" => "(SELECT count(*) FROM markers WHERE scene_id=s.id)".into(),
         "my.rating" => format!("(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id={person})"),
         "my.plays" => format!("(SELECT count(*) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
         "my.last_played" => format!("(SELECT max(at) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
@@ -114,7 +114,13 @@ fn sql(v: &Value, person: i64, args: &mut Vec<Sql>) -> String {
     let one = |x: &Value| x.as_str().map_or_else(|| x.as_f64().unwrap(), day);
     match op { "is_null" => format!("{col} IS NULL"), "between" => format!("{col} BETWEEN {} AND {}", one(&x[0]), one(&x[1])), _ => format!("{col}{}{}", match op { "eq" => "=", "gt" => ">", "gte" => ">=", "lt" => "<", _ => "<=" }, one(x)) }
 }
-const CODECS: [&str; 4] = ["h264", "HEVC", "av1", "never seen"];
+const CODECS: [&str; 7] = ["h264", "HEVC", "av1", "never seen", "aac", "none", "mp4"];
+const CHOICES: [&str; 3] = ["video_codec", "audio_codec", "container"];
+/// Such a field in SQL: lower case, null if it isn't known. A file that was read and has no sound says so.
+fn choice(f: &str) -> String {
+    let own = format!("nullif(lower(trim(coalesce(f.{f},''))),'')");
+    if f == "audio_codec" { format!("coalesce({own},iif({},'none',NULL))", choice("video_codec") + " IS NOT NULL") } else { own }
+}
 fn filter(r: &mut StdRng, depth: usize) -> Value {
     if depth < 3 && r.random_bool(0.45) {
         let parts: Vec<Value> = (0..r.random_range(0..4)).map(|_| filter(r, depth + 1)).collect();
@@ -125,14 +131,14 @@ fn filter(r: &mut StdRng, depth: usize) -> Value {
     let op = pick(r, &["eq", "gt", "gte", "lt", "lte", "is_null"]);
     let some = pick(r, &["any", "any", "is_null"]);
     match r.random_range(0..9) {
-        8 => { let some: Vec<&str> = (0..r.random_range(1..3)).map(|_| pick(r, &CODECS)).collect(); json!({"field": "video_codec", "op": pick(r, &["any", "any", "is_null"]), "value": some}) }
+        8 => { let some: Vec<&str> = (0..r.random_range(1..3)).map(|_| pick(r, &CODECS)).collect(); json!({"field": pick(r, &CHOICES), "op": pick(r, &["any", "any", "is_null"]), "value": some}) }
         0 | 1 => json!({"field": "tags", "op": some, "value": ids, "children": r.random_bool(0.5)}),
         2 => json!({"field": pick(r, &["performers", "studio"]), "op": some, "value": ids, "children": true}),
         3 => json!({"field": "date", "op": op, "value": pick(r, &["2011", "2012-03-01", "2020", "2013-05"])}),
         4 => json!({"field": "title", "op": "contains", "value": pick(r, &["A", "b1", "hid"])}),
         5 => { let mut p = json!({"in": {"type": [pick(r, &["Fake", "Natural"])]}}); for (k, a, b) in [("age", 15, 35), ("cm", 150, 185), ("cup", 0, 6), ("hips", 30, 42)] { if r.random_bool(0.4) { let x = r.random_range(a..b); p[k] = if r.random_bool(0.5) { json!([x, null]) } else { json!([x, x + 4]) }; } } if r.random_bool(0.3) { let v = p["in"].take(); p.as_object_mut().unwrap().remove("in"); p["out"] = v; } json!({"performer": p}) }
         6 => json!({"field": pick(r, &["duration", "my.rating"]), "op": "between", "value": [r.random_range(0..50), r.random_range(30..100)]}),
-        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size"]), "op": op, "value": r.random_range(0..60)}),
+        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size", "width", "frame_rate", "bit_rate"]), "op": op, "value": r.random_range(0..60)}),
     }
 }
 
@@ -140,7 +146,8 @@ fn filter(r: &mut StdRng, depth: usize) -> Value {
 fn the_index_agrees_with_sql_for_two_people() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 300);
-    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET video_codec=CASE id%6 WHEN 0 THEN 'HEVC' WHEN 1 THEN 'hevc ' WHEN 2 THEN NULL WHEN 3 THEN '' WHEN 4 THEN 'av1' ELSE 'h264' END")?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET video_codec=CASE id%6 WHEN 0 THEN 'HEVC' WHEN 1 THEN 'hevc ' WHEN 2 THEN NULL WHEN 3 THEN '' WHEN 4 THEN 'av1' ELSE 'h264' END,
+        audio_codec=CASE id%4 WHEN 0 THEN NULL WHEN 1 THEN ' ' WHEN 2 THEN 'AAC' ELSE 'opus' END,container=iif(id%3,'mp4',NULL),width=nullif(id%60,7),frame_rate=nullif(id%50,3)+0.5*(id%2),bit_rate=nullif(id%40,5)")?)).unwrap();
     a.index.load(&a.db).unwrap();
     let r = &mut StdRng::seed_from_u64(2);
     let (mut some, mut performers) = (0, 0);
@@ -185,7 +192,7 @@ fn the_index_agrees_with_sql_for_two_people() {
             let (n, [tags, ..], choices) = a.index.facets(c, &who, Some(&f), "", 99)?;
             assert_eq!(n, want.len());
             for (field, got) in choices {
-                let want: Vec<(String, u64)> = c.prepare(&format!("SELECT lower(trim(f.{field})) w,count(*) FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id IN (SELECT value FROM json_each(?1)) AND trim(coalesce(f.{field},''))<>'' GROUP BY 1 ORDER BY 2 DESC,1"))?.query_map([serde_json::to_string(&want)?], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect::<rusqlite::Result<_>>()?;
+                let want: Vec<(String, u64)> = c.prepare(&format!("SELECT {0} w,count(*) FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id IN (SELECT value FROM json_each(?1)) AND {0} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC,1", choice(field)))?.query_map([serde_json::to_string(&want)?], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect::<rusqlite::Result<_>>()?;
                 assert_eq!(got, want, "{field}");
             }
             let all: i64 = c.query_row("SELECT count(*) FROM scene_tags WHERE scene_id IN (SELECT value FROM json_each(?1))", [serde_json::to_string(&want)?], |r| r.get(0))?;
@@ -226,6 +233,7 @@ fn stash_conditions_become_the_same_question() {
     let none = |f: &str| json!({"field": f, "op": "is_null"});
     let not = |v: Value| json!({"not": v});
     let any = |f: &str, v: Value, children: bool| json!({"field": f, "op": "any", "value": v, "children": children});
+    let any0 = |f: &str, w: &str| json!({"field": f, "op": "any", "value": [w]});
     let list = |m: &str, items: Value, depth: i64| json!({"modifier": m, "value": {"items": items, "excluded": [], "depth": depth}});
     let m = |m: &str, v: Value| json!({"modifier": m, "value": v});
     let (one, two, at) = (json!([{"id": "1"}]), json!([{"id": "1"}, {"id": 2}]), "https://example.com/graphql");
@@ -237,6 +245,7 @@ fn stash_conditions_become_the_same_question() {
         ("TAGS", "parents", list("INCLUDES", one.clone(), 0), any("parents", json!([1]), false)), ("TAGS", "children", list("INCLUDES", one.clone(), 0), any("children", json!([1]), false)), ("STUDIOS", "parents", list("INCLUDES", one.clone(), 0), any("parents", json!([1]), false)),
         ("SCENES", "organized", m("EQUALS", json!(true)), is("organized", "eq", json!(true))), ("SCENES", "organized", m("EQUALS", json!("maybe")), Value::Null), ("PERFORMERS", "filter_favorites", m("EQUALS", json!("true")), is("my.favorite", "eq", json!(true))), ("TAGS", "favorite", m("EQUALS", json!(false)), is("my.favorite", "eq", json!(false))),
         ("SCENES", "video_codec", m("EQUALS", json!("HEVC")), is("video_codec", "any", json!(["hevc"]))), ("SCENES", "video_codec", m("IS_NULL", json!("")), none("video_codec")), ("SCENES", "video_codec", m("INCLUDES", json!("26")), Value::Null), ("SCENES", "video_codec", m("EQUALS", json!(" ")), Value::Null),
+        ("SCENES", "audio_codec", m("IS_NULL", json!("")), json!({"any": [none("audio_codec"), any0("audio_codec", "none")]})), ("SCENES", "audio_codec", m("NOT_EQUALS", json!("aac")), not(any0("audio_codec", "aac"))), ("SCENES", "bitrate", m("GREATER_THAN", json!({"value": 5000000})), is("bit_rate", "gt", json!(5000000))),
         ("SCENES", "stash_id_endpoint", m("IS_NULL", json!({"endpoint": at, "stashID": ""})), not(is("services", "any", json!([at])))), ("SCENES", "stash_id_endpoint", m("NOT_NULL", json!({"endpoint": at})), is("services", "any", json!([at]))),
         ("SCENES", "stash_id_endpoint", m("EQUALS", json!({"endpoint": at})), Value::Null), ("SCENES", "stash_id_endpoint", m("NOT_NULL", json!({"endpoint": at, "stashID": "abc"})), Value::Null),
         ("SCENES", "is_missing", m("EQUALS", json!("date")), none("date")), ("SCENES", "is_missing", json!("cover"), none("cover")), ("PERFORMERS", "is_missing", m("EQUALS", json!("image")), none("picture")), ("PERFORMERS", "is_missing", m("EQUALS", json!("height")), none("height_cm")), ("SCENES", "is_missing", m("EQUALS", json!("url")), Value::Null),
@@ -385,7 +394,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
     a.db.write(|c| Ok(c.execute_batch("
         UPDATE scenes SET title='Paper kite', details='A paper kite', date='2020', updated_at=12, organized=1 WHERE id IN (2,5);
         UPDATE scenes SET cover=NULL WHERE id=2;
-        UPDATE files SET height=720, duration=12, missing_since=1, video_codec='hevc' WHERE id IN (2,5);
+        UPDATE files SET height=720, duration=12, missing_since=1, video_codec='hevc', audio_codec='opus', container='mp4', width=1280, frame_rate=24, bit_rate=5000 WHERE id IN (2,5);
         DELETE FROM scene_performers;
         INSERT INTO scene_performers VALUES(2,1),(5,1);
         INSERT OR IGNORE INTO scene_tags VALUES(2,7),(5,7);
@@ -429,6 +438,11 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "height" => ("f.height", json!(720)),
                 "size" => ("f.size", json!(2)),
                 "video_codec" => ("f.video_codec", json!(["hevc"])),
+                "audio_codec" => ("f.audio_codec", json!(["opus"])),
+                "container" => ("f.container", json!(["mp4"])),
+                "width" => ("f.width", json!(1280)),
+                "frame_rate" => ("f.frame_rate", json!(24)),
+                "bit_rate" => ("f.bit_rate", json!(5000)),
                 "moments" => ("(SELECT count(*) FROM markers WHERE scene_id=s.id)", json!(2)),
                 "id" => ("s.id", json!([2,5])),
                 "tags" if moments => ("m.tag_id", json!([7])),
@@ -1173,6 +1187,30 @@ async fn a_tag_that_cant_be_seen_is_nowhere_in_the_tree() {
         let tags = v["tags"].as_array().unwrap();
         assert_eq!((tags.iter().any(|t| t["id"] == 11), tags.iter().any(|t| has(t, "children"))), (sees, sees), "{name}");
     }
+}
+
+/// What is nearly the same, and what looks like nothing, stay apart. A rescan is followed.
+#[tokio::test(flavor = "multi_thread")]
+async fn facts_about_the_file_that_plays() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 8);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET video_codec=NULL,audio_codec=NULL,frame_rate=NULL,bit_rate=NULL,width=NULL,container=NULL;
+        UPDATE files SET video_codec='h264',audio_codec='aac',container='mp4',width=1920,frame_rate=24000.0/1001,bit_rate=5000000 WHERE id=1; UPDATE files SET video_codec='h264',audio_codec='',container='matroska',width=1920,frame_rate=24,bit_rate=0 WHERE id=2;
+        UPDATE files SET video_codec='av1',container='webm',width=0,frame_rate=23.98 WHERE id=3;")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let one = Client::signed_in(&a, "One").await;
+    let ask = async |f: Value| { let r = one.ask("POST", "/scenes/query", Some(json!({"filter": f, "sort": "id"}))).await.json(); let mut i: Vec<i64> = r["items"].as_array().unwrap_or_else(|| panic!("{r}")).iter().map(|x| x["id"].as_i64().unwrap()).collect(); i.sort(); i };
+    let is = |f: &str, op: &str, v: Value| json!({"field": f, "op": op, "value": v});
+    // As the web app asks for "exactly 23.976" and "exactly 24".
+    assert_eq!((ask(is("frame_rate", "between", json!([23.971, 23.981]))).await, ask(is("frame_rate", "between", json!([23.995, 24.005]))).await, ask(is("frame_rate", "eq", json!(24))).await), (vec![1, 3], vec![2], vec![2]));
+    // Silent, not read, and something.
+    assert_eq!((ask(is("audio_codec", "any", json!(["none"]))).await, ask(is("audio_codec", "is_null", Value::Null)).await, ask(is("audio_codec", "any", json!(["AAC"]))).await), (vec![2, 3], vec![4, 5, 6, 7, 8], vec![1]));
+    // Zero is known.
+    assert_eq!((ask(is("bit_rate", "eq", json!(0))).await, ask(is("bit_rate", "is_null", Value::Null)).await, ask(is("width", "lte", json!(0))).await), (vec![2], vec![3, 4, 5, 6, 7, 8], vec![3]));
+    assert_eq!(ask(json!({"all": [is("container", "any", json!(["mp4", "webm"])), is("width", "gte", json!(1280))]})).await, vec![1]);
+    a.db.write(|c| Ok(c.execute("UPDATE files SET audio_codec='opus',bit_rate=900,frame_rate=60 WHERE id=2", [])?)).unwrap();
+    a.library_changed(&[2]).unwrap();
+    assert_eq!((ask(is("audio_codec", "any", json!(["none"]))).await, ask(is("bit_rate", "eq", json!(0))).await, ask(is("frame_rate", "gt", json!(50))).await), (vec![3], vec![], vec![2]));
 }
 
 /// The file that plays decides, on scenes and moments, and only for who may see it.

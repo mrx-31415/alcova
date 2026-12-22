@@ -5,14 +5,14 @@ const f = (field: string, kind: string, ops: string[]): Field => ({ field, label
 const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
 const FIELDS = [f('title', 'text', ['contains', 'eq', 'is_null']), f('duration', 'number', NUM), f('size', 'number', NUM), f('date', 'date', NUM),
   f('created_at', 'time', NUM), f('cover', 'picture', ['is_null']), f('organized', 'yesno', NUM), f('services', 'text list', ['any', 'is_null']),
-  f('tags', 'tags', ['any', 'is_null']), f('path', 'text', ['contains', 'eq']), f('mystery', 'number', ['eq']), f('video_codec', 'choice', ['any', 'is_null'])]
+  f('tags', 'tags', ['any', 'is_null']), f('path', 'text', ['contains', 'eq']), f('mystery', 'number', ['eq']), f('video_codec', 'choice', ['any', 'is_null']), f('frame_rate', 'number', NUM), f('bit_rate', 'number', NUM)]
 const by = (name: string) => FIELDS.find(x => x.field === name)!
 const way = (name: string, label: string) => ways(by(name)).find(w => w.label === label)!
 
 describe('finding a field', () => {
   it('groups what fits every word, and leaves out what has a list of its own', () => {
     expect(find(FIELDS, '').map(([g, l]) => [g, l.map(x => x.field)])).toEqual([
-      ['The scene', ['title', 'date', 'created_at', 'cover', 'organized']], ['The file', ['duration', 'size', 'path', 'video_codec']], ['Links', ['services']], ['Other', ['mystery']]])
+      ['The scene', ['title', 'date', 'created_at', 'cover', 'organized']], ['The file', ['duration', 'size', 'path', 'video_codec', 'frame_rate', 'bit_rate']], ['Links', ['services']], ['Other', ['mystery']]])
     expect(find(FIELDS, 'Length')[0][1].map(x => x.field)).toEqual(['duration'])
     expect(find(FIELDS, 'stashdb')[0][1].map(x => x.field)).toEqual(['services'])
     expect(find(FIELDS, 'file big')[0][1].map(x => x.field)).toEqual(['size'])
@@ -69,6 +69,13 @@ describe('the condition', () => {
     expect(make(by('created_at'), way('created_at', 'on or before'), ['2024-05-01']).value).toBe(start + 86399)
     expect(make(by('created_at'), way('created_at', 'on or after'), ['2024-05-01']).value).toBe(start)
     expect(make(by('created_at'), way('created_at', 'on'), ['2024-05-01'])).toEqual({ field: 'created_at', op: 'between', value: [start, start + 86399], text: 'Added on 2024-05-01' })
+  })
+  it('is exactly what people round it to, but nothing is nothing', () => {
+    const at = (f: string, t: string) => make(by(f), way(f, 'exactly'), [t])
+    const film = at('frame_rate', '23.976'), [a, b] = film.value as [number, number]
+    expect([film.op, film.text, a < 24000 / 1001 && 24000 / 1001 < b, b < 24]).toEqual(['between', 'Frame rate exactly 23.976 fps', true, true])
+    expect(at('bit_rate', '5')).toMatchObject({ op: 'between', value: [4.95e6, 5.05e6], text: 'Bitrate exactly 5 Mbit/s' })
+    expect(at('bit_rate', '0')).toEqual({ field: 'bit_rate', op: 'eq', value: 0, text: 'Bitrate exactly 0 Mbit/s' })
   })
   it('is one or more of a short list, or not known', () => {
     const f = by('video_codec'), is = way('video_codec', 'is')
