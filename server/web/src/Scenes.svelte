@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Empty from './Empty.svelte'
   import { tick, untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { chosen, question } from './lib/filter'
@@ -99,8 +100,8 @@
 {:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}
 <div class="box">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="grid" onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}</div>
-  <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}{#if app.me?.administrator}<p>There are no videos here yet.</p><a class="do main start" href="#/settings/libraries">Choose a folder</a>{:else}There are no videos here yet.{/if}{:else if total === 0}Nothing matches. Remove a filter to see more.{/if}</div>
+  <div class="grid" onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}{#if !items.length && total == null && !problem}{#each { length: 8 } as _, i (i)}<div class="ghost" aria-hidden="true"><span class="pic"></span><i></i><i></i></div>{/each}{/if}</div>
+  <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}<Empty text="There are no videos here yet.">{#if app.me?.administrator}<a class="do main start" href="#/settings/libraries">Choose a folder</a>{/if}</Empty>{:else if total === 0}<Empty text="Nothing matches. Remove a filter to see more." />{/if}</div>
 </div>
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the scenes you want'}</b>
   <div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button>{/if}{#if many}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>

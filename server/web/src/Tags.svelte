@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Empty from './Empty.svelte'
   import { since, saved } from './lib/pages'
   import { untrack } from 'svelte'
   import { api } from './lib/api'
@@ -89,7 +90,7 @@
     {#each groups.filter(([g]) => !look.group || look.group === g || !groups.some(x => x[0] === look.group)) as [g, l] (g)}{@const n = look.group || all12.includes(g) ? l.length : 12}
       <section class="tgroup"><h2>{g} <span class="n">{num(l.length)}</span>{#if l.length > n}<button class="every" onclick={() => (all12 = [...all12, g])}>Show all</button>{/if}</h2>
         <div class="tiles">{#each l.slice(0, n) as t (t.id)}<div class="tile" class:picked1={sel.includes(t.id)} data-id={t.id}>{@render name(t)}{#if t.moments}<span class="mks" title="Moments"><Icon name="marker" />{num(t.moments)}</span>{/if}</div>{/each}</div></section>
-    {:else}<p class="end">No tags fit.</p>{/each}
+    {:else}<Empty text="No tags fit." />{/each}
   {:else}
     {#if store.all.tags.some(t => t.category)}<label class="tick bycat"><input type="checkbox" checked={look.bycat} onchange={e => { look.bycat = e.currentTarget.checked; keep() }} />Under their categories</label>{/if}
     <div class="tree" role="tree" aria-label="Tags">{#each tree as r (r.key)}
@@ -97,7 +98,7 @@
       {:else if r.t}<div class="trow" class:dim={r.dim} class:picked1={sel.includes(r.t.id)} role="treeitem" aria-selected={sel.includes(r.t.id)} aria-expanded={r.kids ? r.open : undefined} style="--d:{r.depth}" data-id={r.t.id}>
         {#if r.kids}<button class="twist" class:open={r.open} aria-label="{r.open ? 'Close' : 'Open'} {r.t.name}" onclick={() => flip(r.t!.id)}></button>{:else}<span class="twist"></span>{/if}
         {@render name(r.t)}{#if r.t.children.length}<span class="tall1">{num(r.t.total)} with those below</span>{/if}{#if r.t.moments}<span class="mks"><Icon name="marker" />{num(r.t.moments)}</span>{/if}
-      </div>{/if}{:else}<p class="end">No tags fit.</p>{/each}</div>
+      </div>{/if}{:else}<Empty text="No tags fit." />{/each}</div>
   {/if}
 {/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{sel.length ? `${num(sel.length)} selected` : 'Tap the tags you want'}</b>

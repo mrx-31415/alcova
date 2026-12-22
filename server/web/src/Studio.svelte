@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Empty from './Empty.svelte'
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { ask, known, mostOften, scenesOf } from './lib/pages'
@@ -11,7 +12,7 @@
   /** One studio: where it is among the others, who and what it is known for, and its scenes. */
   let { id }: { id: number } = $props()
   type Card = Schemas['Card']
-  let s = $state<Schemas['Studio'] | null>(null), wrong = $state(''), scenes = $state<Card[]>([]), total = $state(0), below = $state(true), end = $state<HTMLElement>(), busy = false
+  let s = $state<Schemas['Studio'] | null>(null), wrong = $state(''), scenes = $state<Card[]>([]), total = $state(0), counted = $state(false), below = $state(true), end = $state<HTMLElement>(), busy = false
   let people = $state<Schemas['Facet'][]>([]), faces = $state<Record<number, string | null>>({})
   const of = (i: number, children = true) => ({ field: 'studio', op: 'any', value: [i], children })
   const query = () => ({ filter: of(id, below), sort: 'date', desc: true })
@@ -39,7 +40,7 @@
     } catch (e) { wrong = (e as Error).message }
   }
   $effect(() => { void id; untrack(read) })
-  $effect(() => { const me = id, q = scenesOf('studio', me, below), had = known<Schemas['Page']>('/scenes/query', q); if (had && !untrack(() => scenes.length)) { scenes = had.items; total = had.total } ask<Schemas['Page']>('/scenes/query', q).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
+  $effect(() => { const me = id, q = scenesOf('studio', me, below), had = known<Schemas['Page']>('/scenes/query', q); if (had && !untrack(() => scenes.length)) { scenes = had.items; counted = true; total = had.total } ask<Schemas['Page']>('/scenes/query', q).then(r => { if (me === id) { scenes = r.items; counted = true; total = r.total } }).catch(() => {}) })
   async function more() {
     if (busy || scenes.length >= total) return
     busy = true
@@ -72,7 +73,7 @@
     {#if s.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the studios below it</label>{/if}
     <button class="do" onclick={() => app.only({ kind: 'studio', id: s!.id, name: s!.name })}>Filter scenes</button></div>
   <div class="grid">{#each scenes as x (x.id)}<SceneCard scene={x} />{/each}</div>
-  <div class="end" bind:this={end}>{#if !total}No scenes yet.{/if}</div>
+  <div class="end" bind:this={end}>{#if counted && !total}<Empty text="No scenes yet." />{/if}</div>
 {/if}
 <style>
   .sth { position: relative; overflow: hidden; border-radius: calc(22px * var(--rs)); margin: 4px 0 22px; background: var(--up); }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Empty from './Empty.svelte'
   import { since, saved } from './lib/pages'
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
@@ -74,7 +75,7 @@
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if items}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="people" onclickcapture={pick}>{#each items as p (p.id)}<a class="person" class:picked1={choosing && (whole || chosen.includes(p.id))} data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 46vw, 220px" /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}<p class="end">{people.q || picked() ? 'Nobody fits.' : 'No performers yet.'}</p>{/each}</div>
+  <div class="people" onclickcapture={pick}>{#each items as p (p.id)}<a class="person" class:picked1={choosing && (whole || chosen.includes(p.id))} data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 46vw, 220px" /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}{#if items}<Empty text={people.q || picked() ? 'Nobody fits.' : 'No performers yet.'} />{/if}{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the performers you want'}</b>
