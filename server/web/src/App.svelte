@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Backdrop from './Backdrop.svelte'
   import { untrack } from 'svelte'
   import PeoplePanel from './PeoplePanel.svelte'
   import { picked } from './lib/people.svelte'
@@ -82,6 +83,7 @@
 {#snippet workLink(label: boolean)}
   <a class="work-link" href="#/settings/work" aria-label="Background work is running" title="Background work is running" aria-current={app.page === 'settings' && app.path[1] === 'work' ? 'page' : undefined}><Icon name="work" />{#if label}Work{/if}</a>
 {/snippet}
+{#if !['theme', 'plain', 'grain'].includes(device.behind)}<Backdrop kind={device.behind} />{/if}
 {#if !inside}{#if app.status || app.trouble}<Door />{/if}
 {:else}
   <header id="bar">

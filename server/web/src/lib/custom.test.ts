@@ -39,12 +39,13 @@ headings = "narrow"
 font = "mono"
 capitals = true
 cards = "list"
+backdrop = "layers"
 `
     const r = parse(text)
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.theme.dark.accent).toBe('#ff8a3d')
-    expect(r.theme.shape).toEqual({ corners: 10, blur: 0, headings: 'narrow', font: 'mono', capitals: true, cards: 'list' })
+    expect(r.theme.shape).toEqual({ corners: 10, blur: 0, headings: 'narrow', font: 'mono', capitals: true, cards: 'list', backdrop: 'layers' })
     expect(parse(write(r.theme))).toEqual(r)
   })
   it('refuses an unknown version, and says why', () => {
@@ -72,6 +73,7 @@ headings = "tall"
 font = "Comic Sans"
 capitals = "yes"
 cards = "theme"
+backdrop = "photo"
 shadow = 1
 [extra]
 what is this
@@ -82,8 +84,8 @@ what is this
     expect(r.problems).toEqual(expect.arrayContaining([
       'name needs to be some text, at most 40 characters', expect.stringContaining('based-on is "nowhere"'), 'font is not a setting a theme has',
       '[dark] accent needs a colour like "#1e333a"', '[shape] corners needs a whole number from 6 to 20', '[shape] blur needs a whole number from 0 to 40',
-      '[shape] headings can be normal, condensed, narrow', '[shape] font can be archivo, serif, mono', '[shape] capitals is true or false', '[shape] cards can be below, over, glass, big, list',
-      '[shape] shadow is not a setting a theme has', '[extra] is not a part a theme has', 'Line 16: not understood', 'Line 17: [dark] comes twice',
+      '[shape] headings can be normal, condensed, narrow', '[shape] font can be archivo, serif, mono', '[shape] capitals is true or false', '[shape] cards can be below, over, glass, big, list', '[shape] backdrop can be plain, gradient, facets, layers, rings, beams, silk, bokeh, halftone, stars, grain',
+      '[shape] shadow is not a setting a theme has', '[extra] is not a part a theme has', 'Line 17: not understood', 'Line 18: [dark] comes twice',
     ]))
   })
   it('refuses keys given twice and files that are far too long', () => {

@@ -2,7 +2,7 @@ import { blank, tidy, type Chip, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
-import { cards, theme, type Cards, type Choice } from './themes'
+import { backdrop, cards, theme, type Backdrop, type Cards, type Choice, type Theme } from './themes'
 import { check, put } from './page-theme'
 import type { Custom } from './custom'
 
@@ -16,6 +16,10 @@ class Device {
   /** How scene cards are laid out; "theme" is the theme's suggestion. */
   cards = $state<Cards>('theme')
   /** How big cards are in lists, apart from how they are laid out. */
+  /** What is drawn behind the page; "theme" is what the theme has. */
+  backdrop = $state<Backdrop>('theme')
+  /** The one in use: "theme" is the theme's own glow, grid or grain. */
+  behind = $state<Backdrop>('theme')
   size = $state<'small' | 'medium' | 'large'>('medium')
   mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true); autoplay = $state(false)
   /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
@@ -26,10 +30,10 @@ class Device {
   constructor() { this.read(); addEventListener('storage', () => this.read()); light.onchange = () => this.read() }
   read() {
     const s = localStorage, yes = (k: string, first: boolean) => (s[k] == null ? first : s[k] === 'on')
-    const own = s.customTheme ? check(s.customTheme) : null
-    this.custom = own?.ok ? own.theme : null
-    put('custom-theme', own?.ok ? own.css : null)
-    if (own?.ok && s.customCss !== own.css) s.customCss = own.css
+    const kept = s.customTheme ? check(s.customTheme) : null
+    this.custom = kept?.ok ? kept.theme : null
+    put('custom-theme', kept?.ok ? kept.css : null)
+    if (kept?.ok && s.customCss !== kept.css) s.customCss = kept.css
     this.theme = theme(s.theme, !!this.custom); this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true); this.autoplay = yes('autoplay', false); this.clips = yes('clips', !(matchMedia('(prefers-reduced-motion:reduce)').matches || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData))
     const less = matchMedia('(prefers-reduced-motion:reduce)').matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData
     this.portraits = ['always', 'hover', 'never'].includes(s.portraits) ? s.portraits : less ? 'never' : 'hover'
@@ -39,7 +43,10 @@ class Device {
     // Until one is chosen, phones get large cards and bigger screens medium ones.
     this.size = ['small', 'medium', 'large'].includes(s.size) ? s.size : matchMedia('(max-width:760px)').matches ? 'large' : 'medium'; root.dataset.size = this.size
     // first.js has no list of themes, so the layout in use is kept for it to put on the page before the app starts.
-    const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now; root.dataset.pics = this.sfwPics
+    const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now
+    this.backdrop = backdrop(s.backdrop, 'alcova') === s.backdrop ? s.backdrop : 'theme'
+    const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop); root.dataset.bg = this.behind = behind; if (s.bgNow !== behind) s.bgNow = behind
+    root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }
   /** Keeps your own theme on this device and uses it, if the file passes; else says why and changes nothing. */
