@@ -86,7 +86,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .about1{margin-top:10px;max-width:70ch}
 .trel{margin:0 0 16px}.trel h3{font-size:15px;font-weight:640;margin-bottom:8px}.trel .chip1{font-size:14px;line-height:30px;padding:0 10px}.trel .chip1:hover{background:var(--line)}
 .head .tick{margin-left:8px}
-.tpick{position:relative}.tpick input{width:100%}.tpick .sug{margin-top:6px}
+.tpick{position:relative}.tpick input{width:100%}#side .tpick input{height:42px;border:0;border-radius:calc(12px * var(--rs));background:var(--up);padding:0 12px;color:var(--ink)}#side .tpick .sug button{min-height:38px}.tpick .sug{margin-top:6px}
 .tact .keep1{display:grid;gap:6px;margin-top:12px}.tact .keep1 small{display:block;color:var(--dim)}
 .chosen1{display:flex;align-items:center;gap:10px;margin-top:10px}
 .row2{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}

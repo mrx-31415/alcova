@@ -1144,3 +1144,17 @@ async fn performers_who_lack_something() {
     assert_eq!(one.ask("PATCH", "/performers/4", Some(json!({"birthdate": "1991"}))).await.status, 200);
     assert!(!ids(&one.ask("POST", "/performers/query", Some(json!({"missing": ["birthdate"], "limit": 500}))).await.json()).contains(&4));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_that_cant_be_seen_is_nowhere_in_the_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 60);
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO tag_parents VALUES(4,11);")?)).unwrap();
+    a.names_changed().unwrap();
+    for (name, sees) in [("One", true), ("Two", false)] {
+        let v = Client::signed_in(&a, name).await.ask("GET", "/tags", None).await.json();
+        let has = |t: &Value, k: &str| t[k].as_array().unwrap().contains(&json!(11));
+        let tags = v["tags"].as_array().unwrap();
+        assert_eq!((tags.iter().any(|t| t["id"] == 11), tags.iter().any(|t| has(t, "children"))), (sees, sees), "{name}");
+    }
+}

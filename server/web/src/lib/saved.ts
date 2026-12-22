@@ -2,7 +2,8 @@ import { api, type Schemas } from './api'
 import { blank, question, type View } from './filter'
 import { app } from './state.svelte'
 import { body, keep as keepPeople, people, SORTS as peopleSorts, type Details } from './people.svelte'
-import { keep as keepTags, look, ONLY, SORTS as tagSorts } from './tags.svelte'
+import { keep as keepTags, look, SORTS as tagSorts } from './tags.svelte'
+import { ONLY, open, USES, type Span } from './tag-filter'
 
 export type Page = 'scenes' | 'markers' | 'performers' | 'tags'
 export type Saved = Schemas['SavedFilter']
@@ -10,14 +11,18 @@ export type Saved = Schemas['SavedFilter']
 export function current(page: Page) {
   if (page === 'performers') return { query: body() }
   if (page === 'tags') {
-    const { q, sort, group, cats, only, view, bycat } = look
-    return { query: { q, sort, group, cats, only, view, bycat } }
+    const { q, sort, group, cats, only, under, above, view, bycat } = look, uses = Object.fromEntries(Object.entries(look.uses).filter(([, s]) => !open(s)))
+    // What isn't chosen is left out, so filters saved before there was such a choice stay the same.
+    return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}) } }
   }
   return { query: question(app.view), editor: app.view }
 }
 
 const unsupported = () => { throw new Error('This filter uses choices that this page doesn’t support yet. Your current filters are unchanged.') }
 const strings = (a: unknown): a is string[] => Array.isArray(a) && a.every(x => typeof x === 'string')
+
+const ids = (a: unknown): a is number[] => Array.isArray(a) && a.every(x => Number.isInteger(x))
+const spans = (a: unknown): a is Record<string, Span> => !!a && typeof a === 'object' && Object.entries(a).every(([k, s]) => k in USES && s && typeof s === 'object' && Object.entries(s).every(([e, n]) => (e === 'from' || e === 'to') && typeof n === 'number'))
 
 /** Prepare before changing the page. A saved query can also come from Stash or an API client. */
 export async function prepare(row: Saved) {
@@ -26,12 +31,12 @@ export async function prepare(row: Saved) {
   const { q = '', sort = page === 'scenes' || page === 'markers' ? 'created_at' : page === 'performers' ? 'scenes' : 'name', filter, desc, seed, ...rest } = query
   if (typeof q !== 'string' || typeof sort !== 'string') return unsupported()
   if (page === 'tags') {
-    const { group = '', cats = [], only = [], view = 'groups', bycat = true } = rest
+    const { group = '', cats = [], only = [], under = [], above = [], uses = {}, view = 'groups', bycat = true } = rest
     if (filter && JSON.stringify(filter) !== '{"all":[]}') return unsupported()
-    if (!strings(cats) || !strings(only) || !only.every(v => ONLY.some(([k]) => k === v)) || typeof group !== 'string' ||
+    if (!strings(cats) || !strings(only) || !only.every(v => v in ONLY) || !ids(under) || !ids(above) || !spans(uses) || typeof group !== 'string' ||
       (view !== 'groups' && view !== 'tree') || typeof bycat !== 'boolean' || !tagSorts.some(([k]) => k === sort) ||
-      (desc != null && desc !== (sort !== 'name')) || Object.keys(rest).some(k => !['group','cats','only','view','bycat'].includes(k))) return unsupported()
-    return () => { Object.assign(look, { q, sort, group, cats, only, view, bycat, open: [] }); keepTags() }
+      (desc != null && desc !== (sort !== 'name')) || Object.keys(rest).some(k => !['group','cats','only','under','above','uses','view','bycat'].includes(k))) return unsupported()
+    return () => { Object.assign(look, { q, sort, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
   }
   if (page === 'performers') {
     const { favorites = false, gender, limit, offset, ...f } = rest

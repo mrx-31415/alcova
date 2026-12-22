@@ -31,7 +31,7 @@
   type Row = { key: string; depth: number; open: boolean; kids: number; dim: boolean; t?: Tag; head?: { id: string; name: string; n: number } }
   const tree = $derived.by(() => {
     const m = byId(), fit = new Set(list.map(t => t.id)), keepIds = new Set(fit)
-    const narrowed = !!look.q.trim() || look.cats.length + look.only.length > 0
+    const narrowed = !!look.q.trim() || tagParts().length > 0
     if (narrowed) for (const t of list) { const todo = [...t.parents]; while (todo.length) { const p = todo.pop()!; if (!keepIds.has(p)) { keepIds.add(p); todo.push(...(m.get(p)?.parents ?? [])) } } }
     const shown = [...keepIds].map(i => m.get(i)!).filter(Boolean)
     const rows: Row[] = []
