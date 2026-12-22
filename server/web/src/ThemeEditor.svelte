@@ -71,7 +71,7 @@
     <div class="trow"><label class="fld"><span>Name</span><input bind:value={draft.name} maxlength="40" /></label>
       <label class="fld"><span>Starts from</span><select bind:value={draft.base}>{#each THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</select></label></div>
     <p class="mock">Colours for {mode}. Switch Colours above to change the other.</p>
-    <div class="tcols">{#each more ? [...PICK, ...MORE] : PICK as [k, label] (k)}<div class="tcol" class:on={picking === k}><button class="sw" style:--c={now(k)} aria-label="Change {label.toLowerCase()}" aria-pressed={picking === k} onclick={() => (picking = picking === k ? null : k)}></button><span>{label}</span></div>{/each}<button class="do tmore" onclick={() => (more = !more)}>{more ? 'Fewer colours' : 'More colours'}</button></div>
+    <div class="tcols">{#each more ? [...PICK, ...MORE] : PICK as [k, label] (k)}<div class="tcol" class:on={picking === k}><button class="sw" style:--c={now(k)} aria-label="Change {label.toLowerCase()}" aria-pressed={picking === k} onclick={() => (picking = k)}></button><span>{label}</span></div>{/each}<button class="do tmore" onclick={() => (more = !more)}>{more ? 'Fewer colours' : 'More colours'}</button></div>
     {#if picking}{@const k = picking}{@const label = [...PICK, ...MORE].find(([c]) => c === k)?.[1] ?? k}<ColourPick value={now(k)} {label} set={x => setColour(k, x)} />{/if}
     <div class="trow">
       <label class="fld"><span>Corners</span><input type="range" min="6" max="20" value={draft.shape.corners ?? 12} oninput={e => (draft!.shape.corners = +e.currentTarget.value)} /></label>
