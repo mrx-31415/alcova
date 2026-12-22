@@ -76,10 +76,11 @@ fn condition(page: &str, name: &str, c: &Value, gone: &HashSet<i64>, all: &mut V
             return Ok(());
         }
         ("scenes", "is_missing") | ("performers", "is_missing") => {
-            let f = match c["value"].as_str().or(c.as_str()).unwrap_or("") { f @ ("title" | "date" | "studio" | "performers" | "tags" | "cover" | "details" | "birthdate" | "country" | "height" | "measurements" | "image") => f, v => bail!("is_missing {v}") };
+            let f = match c["value"].as_str().or(c.as_str()).unwrap_or("") { f @ ("title" | "date" | "studio" | "performers" | "tags" | "cover" | "details" | "code" | "director" | "production_date" | "birthdate" | "country" | "height" | "measurements" | "image") => f, v => bail!("is_missing {v}") };
             all.push(null(match f { "image" => "picture", "height" => "height_cm", f => f }));
             return Ok(());
         }
+        (p, "tag_count" | "performer_count" | "production_date" | "code" | "director") if p != "scenes" => bail!("{name}"),
         _ => return compare(name, modifier, &c["value"], all),
     };
     match modifier { "IS_NULL" => { all.push(null(field)); return Ok(()); } "NOT_NULL" => { all.push(not(null(field))); return Ok(()); } _ => {} }
@@ -119,6 +120,8 @@ fn compare(name: &str, modifier: &str, value: &Value, all: &mut Vec<Value>) -> R
         "performer_age" => ("age_at_scene", false),
         "duration" => ("duration", false),
         "bitrate" => ("bit_rate", false),
+        "tag_count" | "performer_count" | "production_date" => (name, false),
+        "code" | "director" => (name, true),
         "date" | "birthdate" | "death_date" | "created_at" | "updated_at" => (name, false),
         "title" | "name" | "details" | "path" | "country" | "gender" => (name, true),
         _ => bail!("{name}"),

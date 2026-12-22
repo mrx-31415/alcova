@@ -35,14 +35,19 @@ impl Bits {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>> }
 
-pub const NUMBERS: [&str; 11] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized", "width", "frame_rate", "bit_rate"];
+pub const NUMBERS: [&str; 14] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "production_date"];
+/// Those of them that are dates, kept as text and compared by day.
+const DATES: [&str; 2] = ["date", "production_date"];
+/// Short texts that are looked up in the database, as they are seldom asked for. Blank is the same as nothing.
+const TEXTS: [&str; 2] = ["code", "director"];
 /// What a file has one of, from a short list, such as its codec. Kept as numbers for the words, lower case.
 pub const CHOICES: [&str; 3] = ["video_codec", "audio_codec", "container"];
 /// The sound of a file that was read and has none: that is known, unlike the sound of one that wasn't read.
 pub const SILENT: &str = "none";
 pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume"];
 const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,f.width,f.frame_rate,f.bit_rate,
-    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,
+    (SELECT count(*) FROM scene_tags WHERE scene_id=s.id),(SELECT count(*) FROM scene_performers WHERE scene_id=s.id),s.production_date,
+    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,trim(coalesce(s.code,''))<>'',trim(coalesce(s.director,''))<>'',
     f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
@@ -67,7 +72,7 @@ struct Data {
     studio: Vec<i64>,       // 0 = none
     library: Vec<i64>,      // 0 = no file, so no library
     title: Vec<Box<str>>,   // lower case, or the path if there is no title
-    has: Vec<[bool; 4]>,    // title, details, cover, file
+    has: Vec<[bool; 6]>,    // title, details, cover, file, code, director
     path: Vec<Box<str>>,    // lower case
     choices: [Vec<u32>; CHOICES.len()], // a place in `said`, 0 = not known
     said: Vec<Box<str>>,
@@ -153,20 +158,23 @@ impl Data {
         Ok(d)
     }
     fn put(&mut self, r: &Row) -> Result<()> {
-        let title: Option<String> = r.get(13)?;
-        let path = r.get::<_, Option<String>>(14)?.unwrap_or_default().to_lowercase().into_boxed_str();
+        let title: Option<String> = r.get(16)?;
+        let path = r.get::<_, Option<String>>(17)?.unwrap_or_default().to_lowercase().into_boxed_str();
         self.ids.push(r.get(0)?);
         let date: Option<String> = r.get(1)?;
-        self.numbers[0].push(date.as_deref().map_or(f64::NAN, day));
-        for i in 1..NUMBERS.len() { self.numbers[i].push(r.get::<_, Option<f64>>(i + 1)?.unwrap_or(f64::NAN)); }
+        for (i, name) in NUMBERS.iter().enumerate() {
+            // A date without a digit in it is no date.
+            let v = if DATES.contains(name) { r.get::<_, Option<String>>(i + 1)?.filter(|d| d.bytes().any(|b| b.is_ascii_digit())).map(|d| day(&d)) } else { r.get(i + 1)? };
+            self.numbers[i].push(v.unwrap_or(f64::NAN));
+        }
         self.dates.push(date.map(Into::into));
-        self.studio.push(r.get::<_, Option<i64>>(12)?.unwrap_or(0));
-        self.library.push(r.get::<_, Option<i64>>(15)?.unwrap_or(0));
-        self.has.push([title.is_some(), r.get(16)?, r.get(17)?, r.get(18)?]);
+        self.studio.push(r.get::<_, Option<i64>>(15)?.unwrap_or(0));
+        self.library.push(r.get::<_, Option<i64>>(18)?.unwrap_or(0));
+        self.has.push([title.is_some(), r.get(19)?, r.get(20)?, r.get(21)?, r.get(22)?, r.get(23)?]);
         self.title.push(title.map_or_else(|| path.clone(), |t| t.to_lowercase().into()));
         self.path.push(path);
         for i in 0..CHOICES.len() {
-            let word = r.get::<_, Option<String>>(19 + i)?.map(|w| w.trim().to_lowercase()).unwrap_or_default();
+            let word = r.get::<_, Option<String>>(24 + i)?.map(|w| w.trim().to_lowercase()).unwrap_or_default();
             let at = self.said.iter().position(|s| **s == *word).unwrap_or_else(|| { if self.said.is_empty() { self.said.push("".into()); } if !word.is_empty() { self.said.push(word.into()); } self.said.len() - 1 });
             self.choices[i].push(at as u32);
         }
@@ -371,7 +379,7 @@ impl Ask<'_> {
                 "performers" => Bits::filter(n, |i| d.people_of[i].is_empty()),
                 "tags" => self.from_sets(d.tags.values()).not(),
                 "services" => self.from_sets(d.services.values()).not(),
-                "title" => flag(0), "details" => flag(1), "cover" => flag(2), "file" => flag(3),
+                "title" => flag(0), "details" => flag(1), "cover" => flag(2), "file" => flag(3), "code" => flag(4), "director" => flag(5),
                 _ => { let v = self.numbers(field)?; Bits::filter(n, |i| v[i].is_nan()) }
             });
         }
@@ -402,6 +410,18 @@ impl Ask<'_> {
                 while let Some(r) = rows.next()? { if let Some(s) = d.slot(r.get(0)?) { b.set(s); } }
                 return Ok(b);
             }
+            f if TEXTS.contains(&f) => {
+                ensure!(["contains", "eq"].contains(&op), "{field} supports \"contains\", \"eq\" and \"is_null\", not {op:?}");
+                let text = value.as_str().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).ok_or_else(|| anyhow!("{field} needs text"))?;
+                let mut b = Bits::new(n, false);
+                let mut q = self.c.prepare_cached(&format!("SELECT id,{f} FROM scenes WHERE {f} IS NOT NULL"))?;
+                let mut rows = q.query([])?;
+                while let Some(r) = rows.next()? {
+                    let s = r.get::<_, String>(1)?.trim().to_lowercase();
+                    if if op == "eq" { s == text } else { s.contains(&text) } { if let Some(s) = d.slot(r.get(0)?) { b.set(s); } }
+                }
+                return Ok(b);
+            }
             "title" | "path" => {
                 ensure!(["contains", "eq"].contains(&op), "{field} supports \"contains\", \"eq\" and \"is_null\", not {op:?}");
                 let text = value.as_str().ok_or_else(|| anyhow!("{field} needs text"))?.to_lowercase();
@@ -416,7 +436,7 @@ impl Ask<'_> {
         let number = |v: &Value| match v {
             Value::Bool(b) => Ok(*b as i64 as f64),
             Value::Number(x) => Ok(x.as_f64().unwrap()),
-            Value::String(s) if field == "date" && s.chars().take(10).any(|c| c.is_ascii_digit()) => Ok(day(s)),
+            Value::String(s) if DATES.contains(&field) && s.chars().take(10).any(|c| c.is_ascii_digit()) => Ok(day(s)),
             _ => Err(anyhow!("{field} can't be compared with {v}")),
         };
         // Comparisons with NaN are false, so a scene without a value never fits.
