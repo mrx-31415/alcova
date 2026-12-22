@@ -4045,6 +4045,39 @@
         ]
       }
     },
+    "/api/v1/shared-themes": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Themes people made and shared. The server asks the public list for them, at most every ten minutes",
+        "operationId": "shared",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SharedTheme"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash": {
       "get": {
         "tags": [
@@ -11503,6 +11536,35 @@
           }
         },
         "additionalProperties": false
+      },
+      "SharedTheme": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "by",
+          "file"
+        ],
+        "properties": {
+          "by": {
+            "type": "string",
+            "description": "Who shared it"
+          },
+          "file": {
+            "type": "string",
+            "description": "The theme's file, as text"
+          },
+          "hard": {
+            "type": "boolean",
+            "description": "Whether some of its text is hard to read"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "SignIn": {
         "type": "object",

@@ -37,6 +37,7 @@ mod stash_send;
 mod system;
 mod studios;
 mod tags;
+mod themes;
 mod work;
 mod worker;
 
