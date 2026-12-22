@@ -3,12 +3,14 @@ const KEPT = 'alcova.people'
 export type Range = { from?: number; to?: number }
 /** The detail filters, as `/performers/query` takes them. */
 export type Details = Partial<Record<'age' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active', Range>
-  & Record<'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country', string[]>
+  & Record<'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country' | 'missing', string[]>
   & Record<'tags', number[]> & Record<'tattoos' | 'piercings' | 'alive' | 'linked' | 'photo', boolean>>
 type People = { q: string; sort: string; desc?: boolean; loved: boolean; /** Genders to show; null follows my setting */ who: string[] | null; f: Details }
 const was: Partial<People> = (() => { try { return JSON.parse(sessionStorage[KEPT] ?? '{}') } catch { return {} } })()
 export const people = $state<People>({ q: was.q ?? '', sort: was.sort ?? 'scenes', desc: was.desc, loved: was.loved ?? false, who: was.who ?? null, f: was.f ?? {} })
 export const keep = () => { sessionStorage[KEPT] = JSON.stringify(people) }
+/** What can be missing, as `/performers/query` calls it. */
+export const LACKS: [string, string][] = [['photo', 'Photo'], ['birthdate', 'Birthday'], ['database', 'Database link']]
 export const SORTS: [string, string][] = [['scenes', 'Scenes'], ['name', 'Name'], ['rating', 'Rating'], ['age', 'Age'], ['height', 'Height'], ['added', 'Added']]
 const set = (v: unknown) => v != null && (Array.isArray(v) ? v.length > 0 : typeof v === 'object' ? Object.values(v as object).some(x => x != null) : true)
 export const has = (...k: (keyof Details)[]) => k.some(k => set(people.f[k]))

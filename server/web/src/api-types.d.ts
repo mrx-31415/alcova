@@ -2621,6 +2621,11 @@ export interface components {
              */
             unlinked: number;
         };
+        /**
+         * @description What can be missing about a performer.
+         * @enum {string}
+         */
+        Lack: "photo" | "birthdate" | "database";
         LastFind: {
             /** Format: int64 */
             at: number;
@@ -3249,6 +3254,8 @@ export interface components {
             limit?: number | null;
             /** @description Tied to an entry at a database */
             linked?: boolean | null;
+            /** @description Lacks at least one of these */
+            missing?: components["schemas"]["Lack"][] | null;
             offset?: number;
             photo?: boolean | null;
             piercings?: boolean | null;

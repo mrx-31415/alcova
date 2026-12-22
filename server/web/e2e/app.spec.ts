@@ -1122,6 +1122,21 @@ for (const [at, first, second, chips, sort, other] of [
   for (const f of all.filter(f => f.name.endsWith(title))) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })
 
+test('performers who lack something are found, picked all at once, and leave the list once it is filled in', async ({ page }) => {
+  await open(page)
+  const headers = { origin: new URL(page.url()).origin }, ask = async (missing: string[]) => (await (await page.request.post('/api/v1/performers/query', { headers, data: { missing, limit: 500 } })).json()) as { total: number; items: { id: number }[] }
+  const chip = page.locator('#main .head:visible .chip'), people = page.locator('.person'), lacks = page.locator('#side').getByRole('group', { name: 'Details missing' })
+  await page.goto('/#/performers'); await expect(people.first()).toBeVisible(); await filters(page)
+  for (const [name, missing] of [['Photo', ['photo']], ['Birthday', ['photo', 'birthdate']], ['Database link', ['photo', 'birthdate', 'database']]] as const) {
+    await lacks.getByRole('button', { name, exact: true }).click(); await expect(lacks.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(chip).toHaveCount(missing.length); await expect(people).toHaveCount((await ask([...missing])).total)
+  }
+  await expect(chip).toHaveText(['Missing: Photo', 'Missing: Birthday', 'Missing: Database link']); await noSideScroll(page)
+  await page.locator('#side').getByRole('button', { name: 'Clear', exact: true }).click(); await lacks.getByRole('button', { name: 'Birthday', exact: true }).click(); await closeFilters(page)
+  const n = (await ask(['birthdate'])).total; await expect(chip).toHaveText(['Missing: Birthday']); await expect(people).toHaveCount(n)
+  await page.reload(); await expect(chip).toHaveText(['Missing: Birthday']); await expect(people).toHaveCount(n)
+})
+
 test('saved filters keep editable choices across reloads', async ({ page }, info) => {
   await open(page)
   const head = page.locator('#main .head:visible')

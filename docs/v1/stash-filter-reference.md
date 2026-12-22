@@ -117,7 +117,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `career_length`, `career_start`, `career_end` | Deprecated nonfunctional career_length API; dates UI | Partial. Dates stored; API/UI active-year overlap, no endpoint date comparison. | none |
 | `tattoos`, `piercings` | UI | Partial. Text stored, API/UI presence booleans. Missing text contents and regex. | none |
 | `gender` | UI | Partial. API/UI list membership, unknown retained and hidden-gender settings apply when omitted. | Attempts scalar compare; browser rejects it. |
-| `is_missing` | UI | Partial. API/UI photo/link presence, alive and tattoo/piercing booleans; missing general field selector. | Emits selected null leaves, browser rejects them. |
+| `is_missing` | UI | Partial. API/UI any of photo, birthdate and database link missing, their presence, alive and tattoo/piercing booleans; no selector for the other fields. | Emits selected null leaves, browser rejects them. |
 | `tags`, `tag_count`, `tags_filter` | UI for membership/count; nested API | Partial. API/UI direct any-of tags. No finite depth, count, exclusion, all-of or nested tag query. | Emits `tags`; browser rejects it. Others none. |
 | `marker_count`, `play_count`, `o_counter` | Marker count API; play/O UI | Reachable from scenes, markers and private history; missing aggregate query/UI. | Emits play/O fields; browser rejects them. Marker count none. |
 | `image_count`, `gallery_count`, `groups`, `images_filter`, `galleries_filter` | Counts and groups UI; nested API | Out of scope. Missing related entity tables/pages. | none |

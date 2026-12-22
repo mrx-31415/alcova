@@ -1106,3 +1106,41 @@ fn stash_files_it_may_not_read_are_missing() {
     check();
     assert!(crate::scenes::preview_file(&a, "0123456789abcdef").is_some());
 }
+
+/// Performers who lack something, compared with plain SQL, for someone who sees everything and someone who doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn performers_who_lack_something() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 60);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE performers SET picture=(SELECT picture FROM performers WHERE id=11) WHERE id IN (1,4,6);
+        INSERT INTO external_ids(kind,item,service,id,updated_at) VALUES('performer',1,'https://db.example/graphql','x',0),('performer',4,'https://db.example/graphql','y',0),('performer',11,'https://db.example/graphql','z',0),('scene',2,'https://db.example/graphql','s',0);")?)).unwrap();
+    a.names_changed().unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let ids = |v: &Value| { let mut i: Vec<i64> = v["items"].as_array().unwrap().iter().map(|p| p["id"].as_i64().unwrap()).collect(); i.sort(); i };
+    let sql = [("photo", "picture IS NULL"), ("birthdate", "birthdate IS NULL"), ("database", "NOT EXISTS(SELECT 1 FROM external_ids e WHERE e.kind='performer' AND e.item=performers.id)")];
+    for who in [&one, &two] {
+        let everyone = ids(&who.ask("POST", "/performers/query", Some(json!({"limit": 500}))).await.json());
+        assert_eq!(everyone.contains(&11), std::ptr::eq(who, &one), "only One sees who is only in the hidden library");
+        for pick in 1..8usize {
+            let some: Vec<_> = sql.iter().enumerate().filter(|(i, _)| pick & (1 << i) != 0).map(|(_, s)| *s).collect();
+            let want: Vec<i64> = a.db.read(|c| Ok(c.prepare(&format!("SELECT id FROM performers WHERE {} ORDER BY id", some.iter().map(|s| s.1).collect::<Vec<_>>().join(" OR ")))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?)).unwrap().into_iter().filter(|i| everyone.contains(i)).collect();
+            let lacking: Vec<_> = some.iter().map(|s| s.0).collect();
+            let got = who.ask("POST", "/performers/query", Some(json!({"missing": lacking, "limit": 500}))).await.json();
+            assert_eq!((ids(&got), &got["total"]), (want.clone(), &json!(want.len())), "{lacking:?}");
+            // Finding details for all of them takes the same ones as the list.
+            let person = if std::ptr::eq(who, &one) { 1 } else { 2 };
+            let me = a.db.read(|c| crate::auth::person(c, person, crate::auth::Scope::Read, None)).unwrap().unwrap();
+            let mut all = crate::performers::every(&a, &me, serde_json::from_value(json!({"missing": lacking, "limit": 1, "offset": 1})).unwrap()).unwrap(); all.sort();
+            assert_eq!(all, want, "{lacking:?}");
+        }
+    }
+    // None chosen is everyone, it goes together with the rest, and something unknown is refused, also in a saved filter.
+    assert_eq!(one.ask("POST", "/performers/query", Some(json!({"missing": []}))).await.json()["total"], 11);
+    assert_eq!(ids(&one.ask("POST", "/performers/query", Some(json!({"missing": ["birthdate"], "photo": true}))).await.json()), vec![4]);
+    assert_eq!(one.ask("POST", "/performers/query", Some(json!({"missing": ["shoes"]}))).await.status, 422);
+    let saved = |m: &str| json!({"page": "performers", "name": m, "query": {"missing": [m]}});
+    assert_eq!((one.ask("POST", "/me/filters", Some(saved("photo"))).await.status, one.ask("POST", "/me/filters", Some(saved("shoes"))).await.status), (StatusCode::CREATED, StatusCode::BAD_REQUEST));
+    // Filled in, they leave the list.
+    assert_eq!(one.ask("PATCH", "/performers/4", Some(json!({"birthdate": "1991"}))).await.status, 200);
+    assert!(!ids(&one.ask("POST", "/performers/query", Some(json!({"missing": ["birthdate"], "limit": 500}))).await.json()).contains(&4));
+}

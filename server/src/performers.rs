@@ -77,6 +77,10 @@ impl Between {
     /// Someone of whom it isn't known doesn't fit a range that was asked for.
     fn fits(r: &Option<Self>, v: Option<f64>) -> bool { r.is_none_or(|r| (r.from.is_none() && r.to.is_none()) || v.is_some_and(|v| r.from.is_none_or(|f| v >= f) && r.to.is_none_or(|t| v <= t))) }
 }
+/// What can be missing about a performer.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Lack { Photo, Birthdate, /** Not tied to an entry at any database */ Database }
 /// What performers to list, and in what order. Everything left out lets everyone through.
 #[derive(Serialize, Deserialize, ToSchema, Default, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +101,7 @@ pub struct PeopleQuery {
     /** Has any of these tags */ #[serde(default)] pub tags: Option<Vec<i64>>,
     #[serde(default)] pub tattoos: Option<bool>, #[serde(default)] pub piercings: Option<bool>, /** Alive as far as is known */ #[serde(default)] pub alive: Option<bool>,
     /** Tied to an entry at a database */ #[serde(default)] pub linked: Option<bool>, #[serde(default)] pub photo: Option<bool>,
+    /** Lacks at least one of these */ #[serde(default, skip_serializing_if = "Option::is_none")] pub missing: Option<Vec<Lack>>,
     /** Scenes with them that you can see */ #[serde(default)] pub scenes: Option<Between>, /** Mine, 1 to 100 */ #[serde(default)] pub rating: Option<Between>,
     /** Active at some time in these years */ #[serde(default)] pub active: Option<Between>,
     #[serde(default)] pub offset: usize, /** 60 if left out, at most 500 */ #[serde(default)] pub limit: Option<usize>,
@@ -130,7 +135,8 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
             Some(t) => Some(c.prepare(&format!("SELECT performer_id FROM performer_tags WHERE tag_id IN ({})", t.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?),
             None => None,
         };
-        let linked: std::collections::HashSet<i64> = if q.linked.is_some() { c.prepare_cached("SELECT DISTINCT item FROM external_ids WHERE kind='performer'")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()? } else { Default::default() };
+        let lacks = q.missing.as_deref().unwrap_or_default();
+        let linked: std::collections::HashSet<i64> = if q.linked.is_some() || lacks.contains(&Lack::Database) { c.prepare_cached("SELECT DISTINCT item FROM external_ids WHERE kind='performer'")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()? } else { Default::default() };
         let f = |v: Option<i64>| v.map(|v| v as f64);
         let mut all: Vec<(PersonCard, Option<i64>)> = a.index.performers(c, &who.viewer, &q.q).into_iter().filter_map(|(id, name, picture, scenes, also)| {
             let r = rows.get(&id)?;
@@ -146,7 +152,8 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
                 && one_of(&q.breast_type, r.kind.as_deref()) && one_of(&q.breasts, r.body.breasts) && one_of(&q.butt, r.body.butt) && one_of(&q.shape, r.body.shape) && one_of(&q.build, r.body.height)
                 && one_of(&q.hair, r.hair.as_deref()) && one_of(&q.eyes, r.eyes.as_deref()) && one_of(&q.ethnicity, r.ethnicity.as_deref()) && one_of(&q.country, r.country.as_deref())
                 && tagged.as_ref().is_none_or(|t| t.contains(&id)) && yes(q.tattoos, r.tattoos) && yes(q.piercings, r.piercings) && yes(q.alive, r.died.is_none())
-                && q.linked.is_none_or(|l| l == linked.contains(&id)) && yes(q.photo, r.photo);
+                && q.linked.is_none_or(|l| l == linked.contains(&id)) && yes(q.photo, r.photo)
+                && (lacks.is_empty() || lacks.iter().any(|l| match l { Lack::Photo => !r.photo, Lack::Birthdate => r.born.is_none(), Lack::Database => !linked.contains(&id) }));
             fits.then(|| (PersonCard { id, name, picture, gender: r.gender.clone(), age, died: r.died.is_some(), scenes, also, my, clip: None }, r.height))
         }).collect();
         let sort = q.sort.as_deref().unwrap_or("scenes");
