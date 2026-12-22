@@ -75,7 +75,7 @@
   <div class="end" bind:this={end}>{#if !total}No scenes yet.{/if}</div>
 {/if}
 <style>
-  .sth { position: relative; overflow: hidden; border-radius: 22px; margin: 4px 0 22px; background: var(--up); }
+  .sth { position: relative; overflow: hidden; border-radius: calc(22px * var(--rs)); margin: 4px 0 22px; background: var(--up); }
   .sth-bg { position: absolute; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; opacity: .35; filter: blur(18px) saturate(1.2); transform: scale(1.15); }
   .sth-bg :global(img) { width: 100%; height: 100%; object-fit: cover; }
   .sth::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 70%, transparent), transparent); }
@@ -93,7 +93,7 @@
   .sth-people b { margin-top: 6px; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sth-people small { color: var(--dim); font-size: 13px; }
   .sth-people a:hover b { color: var(--accent); }
-  .sth-face { display: block; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: var(--up); }
+  .sth-face { display: block; aspect-ratio: 3 / 4; border-radius: calc(14px * var(--rs)); overflow: hidden; background: var(--up); }
   .sth-face :global(img) { width: 100%; height: 100%; object-fit: cover; display: block; }
   @media (max-width: 760px) { .sth-in { padding: 26px 16px 18px; } .sth-in .photo { width: 72px; } .sth-people { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 30%; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; } .sth-people a { scroll-snap-align: start; } }
 </style>

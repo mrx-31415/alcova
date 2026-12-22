@@ -97,21 +97,21 @@ what is this
   it('passes every ready-made theme, so the rules are fair', () => {
     expect(THEMES.flatMap(t => (['dark', 'light'] as const).flatMap(mode => unreadable(palette(t.id, mode), mode).map(p => `${t.id} ${p}`)))).toEqual([])
   })
-  it('refuses colour pairs that are hard to read, in either mode', () => {
+  it('warns of colour pairs that are hard to read, in either mode', () => {
     const r = parse(`${minimal}[dark]\nink = "#1e333a"\n[light]\non = "#7f66c8"`)
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    const { problems } = rules(r.theme, both('alcova'), {})
-    expect(problems).toEqual(expect.arrayContaining([expect.stringMatching(/^Dark: text on background is 1\.\d to 1, and needs 4\.5$/), expect.stringMatching(/^Light: text on the main colour is \d\.\d to 1, and needs 4\.5$/)]))
+    const { warnings } = rules(r.theme, both('alcova'), {})
+    expect(warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^Dark: text on background is 1\.\d to 1, and needs 4\.5$/), expect.stringMatching(/^Light: text on the main colour is \d\.\d to 1, and needs 4\.5$/)]))
   })
   it('makes rules from the base and the file, and nothing else', () => {
     const r = parse(`alcova-theme = 1\nname = "x"\nbased-on = "ember"\n[dark]\naccent = "#ffaa55"\n[shape]\ncorners = 8\nheadings = "normal"\nfont = "serif"\ncapitals = false\nblur = 4`)
     if (!r.ok) throw new Error(r.problems.join())
-    const { css: out, problems } = rules(r.theme, both('ember'), { '--r': '10px', '--hgrad': 'none' })
-    expect(problems).toEqual([])
+    const { css: out, warnings } = rules(r.theme, both('ember'), { '--r': '10px', '--rs': '0.833', '--hgrad': 'none' })
+    expect(warnings).toEqual([])
     expect(out).toContain('--accent:#ffaa55')
     expect(out).toContain(`--bg:${palette('ember', 'dark').bg}`)
-    expect(out).toContain('--r:8px;')
+    expect(out).toContain('--r:8px;--rs:0.667;')
     expect(out).toContain('--tight:100%;--font:ui-serif')
     expect(out).toContain('--case:none;--track:0em')
     expect(out).toMatch(/^\[data-theme=custom\]\[data-theme=custom\]\{[^{}]*\}\[data-theme=custom\]\[data-theme=custom\]\[data-mode=light\]\{[^{}]*\}$/)

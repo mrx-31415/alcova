@@ -16,7 +16,7 @@ export function baseOf(id: Theme): { palette: Record<Mode, Palette>, shape: Reco
 }
 
 /** The page's rules for a theme, or what keeps it from being used. */
-export function build(t: Custom, as = 'custom'): { css: string, problems: string[] } {
+export function build(t: Custom, as = 'custom'): { css: string, warnings: string[] } {
   const b = baseOf(t.base)
   return rules(t, b.palette, b.shape, as)
 }
@@ -27,10 +27,9 @@ export function put(id: string, css: string | null) {
   if (el.textContent !== css) el.textContent = css
 }
 
-/** A file to keep: the theme, or every reason it can't be used. */
-export function check(text: string): { ok: true, theme: Custom, css: string } | { ok: false, problems: string[] } {
+/** A file to keep: the theme with any pairs that are hard to read, or every reason it can't be used. */
+export function check(text: string): { ok: true, theme: Custom, css: string, warnings: string[] } | { ok: false, problems: string[] } {
   const r = parse(text)
   if (!r.ok) return r
-  const { css, problems } = build(r.theme)
-  return problems.length ? { ok: false, problems } : { ok: true, theme: r.theme, css }
+  return { ok: true, theme: r.theme, ...build(r.theme) }
 }

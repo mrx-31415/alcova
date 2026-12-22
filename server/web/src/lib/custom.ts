@@ -104,7 +104,7 @@ export function contrast(fg: string, bgc: string, page: string): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-/** The pairs that have to stay readable: text needs 4.5 to 1, marks and outlines 3 to 1. */
+/** The pairs that should stay readable, as WCAG asks: text 4.5 to 1, marks and outlines 3 to 1. A theme that misses is still yours to keep; the editor says which pair. */
 export const PAIRS: [Colour, Colour, number][] = [
   ['ink', 'bg', 4.5], ['ink', 'bg2', 4.5], ['ink', 'up', 4.5], ['dim', 'bg', 4.5], ['dim', 'bg2', 4.5], ['on', 'accent', 4.5],
   ['bad', 'bg', 4.5], ['accent', 'bg', 3], ['accent2', 'bg', 3], ['accent3', 'bg', 3], ['good', 'bg', 3], ['warn', 'bg', 3], ['info', 'bg', 3],
@@ -118,15 +118,16 @@ export function unreadable(p: Palette, mode: Mode): string[] {
 }
 
 /** What a ready-made theme sets, besides colours, that a custom one copies from its base. */
-export const SHAPE_VARS = ['--r', '--tight', '--font', '--blur', '--hglow', '--hgrad', '--hfill', '--case', '--track'] as const
+export const SHAPE_VARS = ['--r', '--rs', '--tight', '--font', '--blur', '--hglow', '--hgrad', '--hfill', '--case', '--track'] as const
 
 /** The rules for [data-theme=custom], from the base's own values with the file's on top. Every value is one this file
  *  checked, or one read from the app's own stylesheet. */
-export function rules(t: Custom, base: Record<Mode, Palette>, baseShape: Record<string, string>, as = 'custom'): { css: string, problems: string[] } {
+export function rules(t: Custom, base: Record<Mode, Palette>, baseShape: Record<string, string>, as = 'custom'): { css: string, warnings: string[] } {
   const full = (m: Mode) => ({ ...base[m], ...t[m] }) as Palette
-  const dark = full('dark'), light = full('light'), problems = [...unreadable(dark, 'dark'), ...unreadable(light, 'light')]
+  const dark = full('dark'), light = full('light'), warnings = [...unreadable(dark, 'dark'), ...unreadable(light, 'light')]
   const shape: Record<string, string> = { ...baseShape }
-  if (t.shape.corners !== undefined) shape['--r'] = `${t.shape.corners}px`
+  // --rs scales every fixed rounding in the app, from buttons to the top bar, with 12 px as today's look.
+  if (t.shape.corners !== undefined) { shape['--r'] = `${t.shape.corners}px`; shape['--rs'] = String(+(t.shape.corners / 12).toFixed(3)) }
   if (t.shape.blur !== undefined) shape['--blur'] = `${t.shape.blur}px`
   if (t.shape.headings) shape['--tight'] = HEADINGS[t.shape.headings]
   if (t.shape.font) shape['--font'] = FONTS[t.shape.font]
@@ -135,5 +136,5 @@ export function rules(t: Custom, base: Record<Mode, Palette>, baseShape: Record<
   const colours = (p: Palette) => decl(Object.fromEntries(Object.entries(p).map(([k, x]) => [`--${k}`, x])))
   // Doubled, so these win over the app's own rules (:root, [data-theme], [data-mode=light]) whichever loads first.
   const sel = `[data-theme=${as}][data-theme=${as}]`
-  return { css: `${sel}{${decl(shape)};${colours(dark)}}${sel}[data-mode=light]{${colours(light)}}`, problems }
+  return { css: `${sel}{${decl(shape)};${colours(dark)}}${sel}[data-mode=light]{${colours(light)}}`, warnings }
 }

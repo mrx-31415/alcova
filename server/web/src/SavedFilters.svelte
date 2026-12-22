@@ -126,9 +126,9 @@
 </div>
 
 <style>
-  .saved{font-size:14px;margin:4px 0 10px;border:1px solid var(--line);border-radius:14px;background:var(--bg2)}
+  .saved{font-size:14px;margin:4px 0 10px;border:1px solid var(--line);border-radius:calc(14px * var(--rs));background:var(--bg2)}
   .savedRow,.actions,button{display:flex;align-items:center}
-  button{gap:6px;min-height:42px;padding:0 10px;font-weight:550;border-radius:11px}
+  button{gap:6px;min-height:42px;padding:0 10px;font-weight:550;border-radius:calc(11px * var(--rs))}
   button:hover,.manage[aria-expanded=true]{background:var(--up)}
   button:disabled{opacity:.55}
   button :global(svg){width:17px;height:17px}
@@ -141,12 +141,12 @@
   .manage{color:var(--dim);min-width:42px;justify-content:center}
   .list{border-top:1px solid var(--line);max-height:min(34vh,320px);overflow:auto;padding:3px}
   .apply span,p{overflow-wrap:anywhere}
-  .list .actions{border-radius:10px;background:var(--up);justify-content:space-around}
+  .list .actions{border-radius:calc(10px * var(--rs));background:var(--up);justify-content:space-around}
   .actions{justify-content:flex-end;gap:2px}
   .actions button{padding:0 9px;font-size:14px}
   form{padding:10px;border-top:1px solid var(--line)}
   label{font-weight:600}
-  input{display:block;width:100%;margin-top:7px;background:var(--up);border:0;border-radius:10px;padding:10px;font-weight:400}
+  input{display:block;width:100%;margin-top:7px;background:var(--up);border:0;border-radius:calc(10px * var(--rs));padding:10px;font-weight:400}
   p{color:var(--dim);padding:4px 12px 12px}
   form p{padding:6px 0 10px}
   form .actions{margin-top:6px}
