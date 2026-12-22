@@ -5,14 +5,20 @@ import { api, on, Problem, type Schemas } from './api'
 import { backdrop, cards, theme, type Backdrop, type Cards, type Choice, type Theme } from './themes'
 import { check, put } from './page-theme'
 import type { Custom } from './custom'
+import { unpack, withFile } from './own'
 
 /** Choices for this device, as the mockup kept them: "on" and "off" in local storage, shared between tabs. */
 const light = matchMedia('(prefers-color-scheme:light)'), root = document.documentElement
 class Device {
   /** A ready-made theme; dark or light is mode, a choice of its own. */
   theme = $state<Choice>('alcova')
-  /** Your own theme, from a file kept on this device; null when there is none or it no longer passes. */
+  /** Your own themes, from files kept on this device; one that no longer passes is left out. */
+  own = $state.raw<{ id: string; text: string; theme: Custom }[]>([])
+  /** The one of them that was last used, and its place; null when there is none. */
   custom = $state<Custom | null>(null)
+  customId = $state<string | null>(null)
+  /** Working a file out asks the page for its base's colours, so it is done once for each. */
+  #worked = new Map<string, ReturnType<typeof check>>()
   /** How scene cards are laid out; "theme" is the theme's suggestion. */
   cards = $state<Cards>('theme')
   /** How big cards are in lists, apart from how they are laid out. */
@@ -30,10 +36,14 @@ class Device {
   constructor() { this.read(); addEventListener('storage', () => this.read()); light.onchange = () => this.read() }
   read() {
     const s = localStorage, yes = (k: string, first: boolean) => (s[k] == null ? first : s[k] === 'on')
-    const kept = s.customTheme ? check(s.customTheme) : null
-    this.custom = kept?.ok ? kept.theme : null
-    put('custom-theme', kept?.ok ? kept.css : null)
-    if (kept?.ok && s.customCss !== kept.css) s.customCss = kept.css
+    const files = unpack(s.ownThemes, s.customTheme)
+    if (s.customTheme) { if (!s.ownThemes) { s.ownThemes = JSON.stringify(files); s.ownTheme = files[0].id } s.removeItem('customTheme') }
+    const all = files.flatMap(f => { const w = this.#worked.get(f.text) ?? check(f.text); this.#worked.set(f.text, w); return w.ok ? [{ ...f, theme: w.theme, css: w.css }] : [] }), used = all.find(x => x.id === s.ownTheme)
+    this.own = all; this.custom = used?.theme ?? null; this.customId = used?.id ?? null
+    // Each wears a name of its own, for its card; the one in use is also "custom", which first.js can put on the page.
+    put('own-themes', all.length ? all.map(x => x.css.replaceAll('data-theme=custom', 'data-theme=own-' + x.id)).join('') : null)
+    put('custom-theme', used?.css ?? null)
+    if (used && s.customCss !== used.css) s.customCss = used.css
     this.theme = theme(s.theme, !!this.custom); this.mode = s.mode ?? 'dark'; this.sfw = yes('sfw', false); this.sfwPics = s.sfwPics ?? 'blur'; this.sfwWords = yes('sfwWords', true); this.sfwPeek = yes('sfwPeek', false); this.sfwStart = yes('sfwStart', false); this.previews = yes('previews', true); this.autoplay = yes('autoplay', false); this.clips = yes('clips', !(matchMedia('(prefers-reduced-motion:reduce)').matches || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData))
     const less = matchMedia('(prefers-reduced-motion:reduce)').matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData
     this.portraits = ['always', 'hover', 'never'].includes(s.portraits) ? s.portraits : less ? 'never' : 'hover'
@@ -49,14 +59,23 @@ class Device {
     root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }
-  /** Keeps your own theme on this device and uses it, if the file passes; else says why and changes nothing. */
-  keep(text: string): string[] {
-    const r = check(text)
+  /** Keeps a theme on this device and uses it, if the file passes: a new one, or in place of the one it changes. Else says why and changes nothing. */
+  keep(text: string, id?: string | null): string[] {
+    const r = check(text), s = localStorage
     if (!r.ok) return r.problems
-    localStorage.customTheme = text; localStorage.customCss = r.css; localStorage.theme = 'custom'; this.read()
+    const kept = withFile(unpack(s.ownThemes), text, id)
+    if (!kept) return ['There is no room for more themes. Remove one first']
+    s.ownThemes = JSON.stringify(kept.list); this.wear(kept.id)
     return []
   }
-  forget() { localStorage.removeItem('customTheme'); localStorage.removeItem('customCss'); if (localStorage.theme === 'custom') localStorage.theme = 'alcova'; this.read() }
+  /** Uses one of your own. */
+  wear(id: string) { localStorage.ownTheme = id; localStorage.theme = 'custom'; this.read() }
+  forget(id: string) {
+    const s = localStorage
+    s.ownThemes = JSON.stringify(unpack(s.ownThemes).filter(x => x.id !== id))
+    if (s.ownTheme === id) { s.removeItem('ownTheme'); s.removeItem('customCss'); if (s.theme === 'custom') s.theme = 'alcova' }
+    this.read()
+  }
   set(k: string, v: string | boolean) { localStorage[k] = v === true ? 'on' : v === false ? 'off' : v; this.read() }
 }
 export const device = new Device()

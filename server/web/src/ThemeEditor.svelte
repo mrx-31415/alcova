@@ -11,26 +11,30 @@
   const MORE = (Object.entries(COLOURS) as [Colour, string][]).filter(([k]) => !PICK.some(([p]) => p === k))
   let picking = $state<Colour | null>('accent'), more = $state(false)
   const root = document.documentElement
-  let draft = $state<Custom | null>(null), text = $state(''), asText = $state(false), problems = $state<string[]>([]), warnings = $state<string[]>([])
+  let draft = $state<Custom | null>(null), text = $state(''), asText = $state(false), problems = $state<string[]>([]), warnings = $state<string[]>([]), skipped = $state<string[]>([])
+  /** The kept theme being changed; none while making a new one. */
+  let changing: string | null = null
+  const used = $derived(device.theme === 'custom' ? device.own.find(x => x.id === device.customId) : undefined)
   const mode = $derived(device.dark ? 'dark' : 'light')
   const base = $derived(draft ? baseOf(draft.base).palette[mode] : null)
 
-  function open(from: Custom | null) {
-    draft = from ? structuredClone($state.snapshot(from)) : { name: 'My theme', base: device.theme === 'custom' ? 'alcova' : device.theme, dark: {}, light: {}, shape: {} }
+  function open(from: Custom | null, id: string | null = null) {
+    changing = id
+    draft = from ? structuredClone($state.snapshot(from)) : { name: 'My theme', base: device.theme === 'custom' ? used?.theme.base ?? 'alcova' : device.theme, dark: {}, light: {}, shape: {} }
     text = write(draft); asText = false
   }
   /** While editing, the page wears the draft, under a name of its own so the kept theme is untouched. */
   $effect(() => {
     if (!draft) return
-    const r = asText ? parse(text) : { ok: true as const, theme: draft }
-    if (!r.ok) { problems = r.problems; warnings = []; return }
+    const r = asText ? parse(text) : { ok: true as const, theme: draft, skipped: [] }
+    if (!r.ok) { problems = r.problems; warnings = []; skipped = []; return }
     const b = build(r.theme, 'custom-draft')
-    problems = []; warnings = b.warnings; put('custom-draft', b.css); root.dataset.theme = 'custom-draft'
+    problems = []; warnings = b.warnings; skipped = r.skipped; put('custom-draft', b.css); root.dataset.theme = 'custom-draft'
   })
-  function close() { draft = null; problems = []; warnings = []; put('custom-draft', null); root.dataset.theme = device.theme }
+  function close() { draft = null; problems = []; warnings = []; skipped = []; put('custom-draft', null); root.dataset.theme = device.theme }
   onDestroy(close)
   function keep() {
-    const got = device.keep(asText ? text : write(draft!))
+    const got = device.keep(asText ? text : write(draft!), changing)
     if (got.length) problems = got; else close()
   }
   function toText(on: boolean) {
@@ -41,8 +45,8 @@
   function setColour(k: Colour, x: string) { if (draft && /^#[0-9a-f]{3,8}$/i.test(x)) draft[mode] = { ...draft[mode], [k]: x.toLowerCase() } }
   const now = (k: Colour) => draft?.[mode][k] ?? base?.[k] ?? '#000000'
   function download() {
-    const a = document.createElement('a'), name = (device.custom?.name ?? 'theme').toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    a.href = URL.createObjectURL(new Blob([localStorage.customTheme ?? ''], { type: 'application/toml' })); a.download = `${name}.alcova-theme.toml`; a.click()
+    const a = document.createElement('a'), name = (used?.theme.name ?? 'theme').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    a.href = URL.createObjectURL(new Blob([used?.text ?? ''], { type: 'application/toml' })); a.download = `${name}.alcova-theme.toml`; a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
   async function load(e: Event & { currentTarget: HTMLInputElement }) {
@@ -57,11 +61,12 @@
 
 <h4 class="tgroup">Your own</h4>
 <div class="themes">
-  {#if device.custom}<button class="theme1" data-theme="custom" data-mode={mode} aria-pressed={device.theme === 'custom'} onclick={() => device.set('theme', 'custom')}><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><b>{device.custom.name}</b><small>From a file on this device</small></button>{/if}
+  {#each device.own as o (o.id)}<button class="theme1" data-theme="own-{o.id}" data-mode={mode} aria-pressed={used?.id === o.id} onclick={() => device.wear(o.id)}><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><b>{o.theme.name}</b><small>{o.theme.by ? `By ${o.theme.by}` : 'On this device'}</small></button>{/each}
   {#if !draft}<div class="tmine">
-    <button class="do" onclick={() => open(device.custom)}>{device.custom ? 'Change' : 'Make your own'}</button>
+    {#if used}<button class="do" onclick={() => open(used.theme, used.id)}>Change</button>{/if}
+    <button class="do" onclick={() => open(null)}>Make your own</button>
     <label class="do">Open a file<input type="file" accept=".toml,text/plain" hidden onchange={load} /></label>
-    {#if device.custom}<button class="do" onclick={download}>Download</button><button class="do danger" onclick={() => device.forget()}>Remove</button>{/if}
+    {#if used}<button class="do" onclick={download}>Download</button><button class="do danger" onclick={() => device.forget(used.id)}>Remove</button>{/if}
   </div>{/if}
 </div>
 {#if draft}<div class="tedit" role="group" aria-label="Your own theme">
@@ -83,5 +88,6 @@
   {/if}
   {#if problems.length}<ul class="tproblems" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>
   {:else if warnings.length}<div class="twarn" role="status"><b>Hard to read</b><ul>{#each warnings as p (p)}<li>{p}</li>{/each}</ul></div>{/if}
+  {#if skipped.length}<div class="twarn" role="status"><b>Left out</b><p>This version of Alcova doesn't know {skipped.join(', ')}. The rest works.</p></div>{/if}
   <div class="tmine"><button class="do" onclick={() => toText(!asText)}>{asText ? 'Back to the pickers' : 'Edit as a file'}</button><span></span><button class="do" onclick={close}>Cancel</button><button class="do main" disabled={problems.length > 0} onclick={keep}>Save and use</button></div>
 </div>{/if}
