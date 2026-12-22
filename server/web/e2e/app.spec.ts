@@ -412,6 +412,36 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   await page.evaluate(() => { localStorage.removeItem('theme') })
 })
 
+test('your own theme is made, kept, refused when broken, and removed', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const root = page.locator('html'), accent = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent').trim())
+  const pick = (n: number, v: string) => page.locator('.tcol input').nth(n).evaluate((i: HTMLInputElement, v) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) }, v)
+  await page.getByRole('button', { name: 'Make your own' }).click()
+  await pick(4, '#ff8a3d')
+  await expect.poll(accent).toBe('#ff8a3d')
+  await noSideScroll(page)
+  await pick(2, '#203038')
+  await expect(page.getByRole('alert')).toContainText('text on background')
+  await expect(page.getByRole('button', { name: 'Save and use' })).toBeDisabled()
+  await pick(2, '#f4f0ea')
+  await page.getByRole('button', { name: 'Save and use' }).click()
+  await expect(root).toHaveAttribute('data-theme', 'custom')
+  await page.reload()
+  await expect(root).toHaveAttribute('data-theme', 'custom')
+  await expect.poll(accent).toBe('#ff8a3d')
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Edit as a file' }).click()
+  await page.getByLabel('Theme file').fill('alcova-theme = 1\nname = "x"\n[dark]\nbg = "url(https://example.com/a.png)"\n')
+  await expect(page.getByRole('alert')).toContainText('bg needs a colour')
+  await expect(page.getByRole('button', { name: 'Save and use' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(accent).toBe('#ff8a3d')
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await expect(root).toHaveAttribute('data-theme', 'alcova')
+})
+
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `
