@@ -1,3 +1,4 @@
+import type { Need } from './settings'
 import { blank, tidy, type Chip, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
@@ -91,6 +92,11 @@ class Shown {
   set view(v: View) { if (this.page === 'moments') this.moments = v; else this.scenes = v }
   /** What was shown before a quick look from elsewhere, such as at scenes without a file. It comes back when that look is over. */
   #before: View | null = null
+  /** What decides which settings there are for me. */
+  get rights(): Need[] {
+    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['signing-in', this.status?.sign_in]]
+    return all.filter(([, yes]) => yes).map(([n]) => n)
+  }
   /** What is typed in the bar while in Settings. */
   setting = $state('')
   /** The address after #/, in parts. */

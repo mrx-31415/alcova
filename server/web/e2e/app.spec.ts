@@ -201,6 +201,29 @@ test('searching everything finds other names too, and Back closes it', async ({ 
   await expect(page.locator('#find')).toHaveCount(0)
 })
 
+test('searching everything finds settings too, last, and also when the library can’t be searched', async ({ page }) => {
+  await open(page)
+  const find = () => (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
+  const sets = page.locator('#found .fsets a'), power = page.locator('#s-power [aria-pressed=true]')
+  await find(); await page.locator('#fq').fill('cpu'); await expect(sets).toHaveCount(1); await expect(sets).toContainText('Use the computer'); await expect(sets).toContainText('Background work'); await expect(page.locator('#found :is(.hint,.every)')).toHaveCount(0)
+  await page.locator('#fq').press('Enter')
+  await expect(page).toHaveURL(/#\/settings\/work\/power$/); await expect(page.locator('#find')).toHaveCount(0); await expect(power).toBeFocused()
+  // The setting that is open already is shown again.
+  await page.evaluate(() => { (document.activeElement as HTMLElement).blur(); scrollTo(0, 0) })
+  await find(); await page.locator('#fq').fill('cpu'); await sets.click(); await expect(page.locator('#find')).toHaveCount(0); await expect(power).toBeFocused(); await expect(power).toBeInViewport()
+  await page.goto('/#/scenes'); await expect(page.locator('#main .card').first()).toBeVisible()
+  await find(); await page.locator('#fq').fill('password'); await expect(sets.first()).toContainText('Password'); await page.locator('#fq').fill('s'); await expect(sets).toHaveCount(0)
+  await page.locator('#fq').fill('scenes'); await expect(sets).toHaveCount(4); await expect(page.locator('#found section').last()).toHaveClass(/fsets/)
+  // All of them are listed in Settings, with the same words in the bar.
+  const every = page.locator('#found .fsets .every'), n = +(await every.textContent())!.replace(/\D/g, ''); expect(n).toBeGreaterThan(4)
+  await every.click(); await expect(page).toHaveURL(/#\/settings$/); await expect(page.getByLabel('Find a setting')).toHaveValue('scenes'); await expect(page.locator('.snav .hits a')).toHaveCount(n); await noSideScroll(page)
+  await page.goBack(); await expect(page).toHaveURL(/#\/scenes$/); await expect(page.getByLabel('Search scenes')).toHaveValue('')
+  await page.route('**/api/v1/search*', r => r.abort()); await find()
+  await page.locator('#fq').fill('dark'); await expect(page.locator('#found .hint')).toContainText("Couldn't search"); await expect(sets.first()).toContainText('Colours')
+  // SFW mode covers what is in the library, not the settings.
+  await page.evaluate(() => { document.documentElement.dataset.sfw = 'blur'; document.documentElement.dataset.words = '' }); await expect(page.locator('#found .fsets')).toHaveCSS('filter', 'none')
+})
+
 test('a scene plays, or says why not; Back returns to the same place', async ({ page }) => {
   await open(page)
   await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(200)

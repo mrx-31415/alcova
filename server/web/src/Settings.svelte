@@ -15,16 +15,15 @@
   import SharedThemes from './SharedThemes.svelte'
   import ThemeEditor from './ThemeEditor.svelte'
   import Plugins from './Plugins.svelte'
-  import { allowed, findSettings, PARTS, type Need } from './lib/settings'
+  import { allowed, findSettings, PARTS } from './lib/settings'
   import { onDestroy, tick, untrack } from 'svelte'
   import { startTour } from './ReviewTour.svelte'
   // Shown only while a plugin that makes them is on, and only once if several do.
   const portraitMakers = $derived((app.me?.made_by ?? []).filter(m => m.kind === 'portrait-clip').slice(0, 1))
-  const have = $derived([app.me?.administrator && 'administrator', portraitMakers.length && 'portraits', app.status?.sign_in && 'signing-in'].filter(Boolean) as Need[])
-  const shown = $derived(PARTS.map(p => ({ name: p.name, sections: p.sections.filter(s => allowed(s, have)) }))), here = $derived(app.path[1] || 'look')
+  const shown = $derived(PARTS.map(p => ({ name: p.name, sections: p.sections.filter(s => allowed(s, app.rights)) }))), here = $derived(app.path[1] || 'look')
   const typed = $derived(app.setting)
   let menu = $state<HTMLElement>(), body = $state<HTMLElement>()
-  const hits = $derived(findSettings(typed, have))
+  const hits = $derived(findSettings(typed, app.rights))
   /** Goes to one setting: scrolls to its row, marks it and puts the focus on its control. Some pages ask the server first, so it waits for the row, until the person does something else. */
   function show(id: string) {
     const giveUp = new AbortController(), stop = () => giveUp.abort(), signal = giveUp.signal
