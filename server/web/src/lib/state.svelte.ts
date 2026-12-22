@@ -91,6 +91,8 @@ class Shown {
   set view(v: View) { if (this.page === 'moments') this.moments = v; else this.scenes = v }
   /** What was shown before a quick look from elsewhere, such as at scenes without a file. It comes back when that look is over. */
   #before: View | null = null
+  /** What is typed in the bar while in Settings. */
+  setting = $state('')
   /** The address after #/, in parts. */
   path = $state<string[]>([])
   panel = $state(false); finding = $state(false)

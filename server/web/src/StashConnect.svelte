@@ -169,7 +169,7 @@
       {@const why = behind(sync)}
       <p class="insync" class:out={why.length}><b>{why.length ? 'Not in sync' : 'In sync'}</b>{why.length ? `: ${why.join(', ')}.` : agreedAt != null ? ` as of the ${sync.last ? 'sync' : 'copy'} ${ago(agreedAt)}.` : ''}</p>
     {/if}
-    <div class="row"><div><h3>Keep in sync</h3><p class="copyHelp">Alcova checks Stash for changes and brings them here.</p></div>
+    <div class="row" id="s-sync"><div><h3>Keep in sync</h3><p class="copyHelp">Alcova checks Stash for changes and brings them here.</p></div>
       <button class="flip" role="switch" aria-checked={sync.on} aria-label="Keep in sync" onclick={() => every(!sync.on, sync.every_minutes)}><i></i></button></div>
     {#if sync.on}
       <label class="how">How often
@@ -196,7 +196,7 @@
     {/if}
     {#if sync.on && sync.next_at && !sync.now}<p class="copyHelp">Next sync {sync.next_at <= Date.now() / 1000 + 30 ? 'soon' : `at ${new Date(sync.next_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}.</p>{/if}
     <div class="buttons"><button class="do main" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync now'}</button></div>
-    <div class="row send"><div><h3>Two-way sync</h3><p class="copyHelp">{sync.send.on ? 'What you change here goes to Stash after each sync, through Stash’s API. When both changed the same thing, you choose.' : 'What you change here stays in Alcova. Turn on to send it to Stash too.'}</p></div>
+    <div class="row send" id="s-two-way"><div><h3>Two-way sync</h3><p class="copyHelp">{sync.send.on ? 'What you change here goes to Stash after each sync, through Stash’s API. When both changed the same thing, you choose.' : 'What you change here stays in Alcova. Turn on to send it to Stash too.'}</p></div>
       <button class="flip" role="switch" aria-checked={sync.send.on || !!dry} aria-label="Two-way sync" disabled={busy || checking || !s?.address} onclick={() => (sync.send.on ? sending(false) : dry ? (dry = undefined) : lookFirst())}><i></i></button></div>
     {#if !s?.address}<p class="copyHelp">Sending needs Stash’s address and API key.</p>{/if}
     {#if checking}<p role="status">Checking with Stash what would go…</p>{/if}

@@ -51,7 +51,7 @@
 <h2>Libraries</h2>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if all && set}
-  <div class="sets">
+  <div class="sets" id="s-folders">
     {#each all.length ? all : [{ id: 0, name: 'No videos yet', folders: [], scenes: 0, missing: 0, bytes: 0, everyone: true }] as l (l.id)}
       <div class="set1 tall library">
         <div><h3>{l.name}</h3><p>{l.id ? `${num(l.scenes)} scenes, ${bytes(l.bytes)}${l.everyone ? '' : ', only for chosen people'}` : 'Choose the folder your videos are in. Alcova finds them by itself.'}</p></div>
@@ -68,9 +68,9 @@
     <h2>New files</h2>
     <div class="sets">
       {#if set.check === 'never'}<p class="first-look">Alcova isn't looking for new files yet. If Stash was told to skip some, name those first. Then choose how often to look.</p>{/if}
-      <div class="set1 tall"><div><h3>Look for new files</h3><p>Looking is quick, also with a large library.</p></div><div class="seg wrap" role="group" aria-label="Look for new files">{#each CHECK as [v, t] (v)}<button aria-pressed={set.check === v} onclick={() => save(() => settings({ check: v }))}>{t}</button>{/each}</div></div>
-      <form class="set1 tall" onsubmit={e => { e.preventDefault(); save(() => settings({ skip }), 'Saved. It counts from the next time Alcova looks.') }}><div><h3>Skip files and folders named</h3><p>Separate them with commas. * stands for anything.</p></div><label class="fld"><input aria-label="Skip files and folders named" placeholder="*.part, sample*" bind:value={skip} autocapitalize="off" spellcheck="false" /></label><button class="do add" disabled={skip === set.skip}>Save</button></form>
-      <div class="set1"><div><h3>Look now</h3>{#if counting}<p><b class="count">{num(Math.round(count.current))}</b> files checked</p><p>Looking…</p>
+      <div class="set1 tall" id="s-check"><div><h3>Look for new files</h3><p>Looking is quick, also with a large library.</p></div><div class="seg wrap" role="group" aria-label="Look for new files">{#each CHECK as [v, t] (v)}<button aria-pressed={set.check === v} onclick={() => save(() => settings({ check: v }))}>{t}</button>{/each}</div></div>
+      <form class="set1 tall" id="s-skip" onsubmit={e => { e.preventDefault(); save(() => settings({ skip }), 'Saved. It counts from the next time Alcova looks.') }}><div><h3>Skip files and folders named</h3><p>Separate them with commas. * stands for anything.</p></div><label class="fld"><input aria-label="Skip files and folders named" placeholder="*.part, sample*" bind:value={skip} autocapitalize="off" spellcheck="false" /></label><button class="do add" disabled={skip === set.skip}>Save</button></form>
+      <div class="set1" id="s-look"><div><h3>Look now</h3>{#if counting}<p><b class="count">{num(Math.round(count.current))}</b> files checked</p><p>Looking…</p>
         {:else if running}<p>Looking…</p>{:else if !last}<p>Not looked yet</p>{:else if last.error}<p>{last.error}</p><p class="result">{ago(last.started_at)}</p>
         {:else}<p><b class="count">{num(last.mode === 'quick' ? last.found.folders : last.found.files)}</b> {last.mode === 'quick' ? 'folders' : 'files'} checked in {took(last.took_ms)}</p><p class="result">{ago(last.started_at)}: {found(last.found)}</p>{/if}{#if failed}<p>{num(failed)} {failed === 1 ? 'file' : 'files'} didn't work. <a href="#/settings/work">See why</a></p>{/if}</div>
         {#if last?.error?.includes('are gone') && !running && !counting}<button class="do danger" onclick={() => look(true)}>They are really gone</button>{/if}<a class="do" href="#/new">New scenes</a><button class="do" disabled={running || counting} onclick={() => look()}>Look now</button></div>

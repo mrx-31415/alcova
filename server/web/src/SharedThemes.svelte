@@ -24,7 +24,7 @@
   function use(t: One) { const had = got(t); if (had && had.text === t.text) device.wear(had.id); else { const no = device.keep(t.text, had?.id, t.id); wrong = no.join('. ') } }
 </script>
 <div class="head"><a class="back" href="#/settings/look"><Icon name="back" />Look</a></div>
-<h2>More themes</h2>
+<h2 id="s-themes">More themes</h2>
 <p class="mock">Made and shared by people who use Alcova. Tap one to use it on this device. The list comes from a public page on GitHub, which this server asks when you open this.</p>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{#if !all}<button class="do" onclick={read}>Try again</button>{/if}{/if}
 {#if all}

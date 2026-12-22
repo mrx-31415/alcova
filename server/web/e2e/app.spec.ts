@@ -1,4 +1,5 @@
 import { closeFilters, expect, filters, noSideScroll, open, phone, test, total } from './base'
+import { PARTS } from '../src/lib/settings'
 // What has to work on every client. The numbers follow from how fixtures/library.py makes its 150 scenes.
 
 test('the review tour guides you through live pages and returns to Settings', async ({ page }) => {
@@ -388,6 +389,47 @@ test('every settings page fits, and colours change', async ({ page }) => {
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).not.toBe(dark)
+})
+
+test('a setting is found by another word for it, opened, marked, and the search is still there on the way back', async ({ page }) => {
+  await open(page); await page.goto('/#/settings')
+  const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')
+  await box.fill('cpu'); await expect(hits).toHaveCount(1); await expect(hits).toContainText('Use the computer'); await expect(hits).toContainText('Background work'); await noSideScroll(page)
+  await hits.click()
+  await expect(page).toHaveURL(/#\/settings\/work\/power$/)
+  const row = page.locator('#s-power'); await expect(row).toBeInViewport(); await expect(row).toHaveClass(/foundset/)
+  await expect(row.locator('[aria-pressed=true]')).toBeFocused(); await noSideScroll(page)
+  await expect(row).not.toHaveClass(/foundset/)
+  await expect(box).toHaveValue('cpu')
+  // On a phone the results make way for the page, and typing there brings them back.
+  if (phone(page)) { await expect(hits).toBeHidden(); await page.goBack() }
+  await expect(hits).toBeInViewport()
+  await page.goto('/#/settings/look'); await box.fill('timeline'); await expect(hits).toBeInViewport(); await hits.click(); await expect(page.locator('#s-sprites .flip')).toBeFocused()
+  await box.focus(); await hits.click(); await expect(page.locator('#s-sprites .flip')).toBeFocused()
+  await box.fill('no such thing'); await expect(page.locator('.snav').getByRole('status')).toHaveText('Nothing found for “no such thing”.')
+  await box.press('Escape'); await expect(box).toHaveValue(''); await page.goto('/#/settings'); await expect(page.locator('.snav').getByRole('link', { name: 'Background work' })).toBeVisible()
+  await box.fill('cpu'); await page.goto('/#/scenes'); await expect(page.getByLabel('Search scenes')).toHaveValue('')
+})
+
+test('settings are searched with the keys alone', async ({ page }) => {
+  await open(page); await page.goto('/#/settings'); await expect(page.locator('.settings .head')).toBeVisible()
+  const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')
+  await page.keyboard.press('/'); await expect(box).toBeFocused()
+  await page.keyboard.type('password'); await expect(hits.first()).toContainText('Password')
+  await page.keyboard.press('ArrowDown'); await expect(hits.first()).toBeFocused()
+  await page.keyboard.press('ArrowDown'); await expect(hits.nth(1)).toBeFocused()
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); await expect(box).toBeFocused()
+  await page.keyboard.press('Enter'); await expect(page).toHaveURL(/#\/settings\/account\/password$/)
+  await expect(page.locator('#s-password input').first()).toBeFocused()
+})
+
+test('every setting in the search is on its page', async ({ page }) => {
+  test.slow(); await open(page)
+  for (const s of PARTS.flatMap(p => p.sections)) for (const x of s.settings) {
+    if (x.sometimes || x.needs === 'portraits') continue
+    await page.goto(`/#/settings/${s.id}/${x.id}`)
+    const row = page.locator('#s-' + x.id); await expect(row, `${s.id}/${x.id}`).toContainText(x.name, { ignoreCase: true }); await expect(row, `${s.id}/${x.id}`).toBeInViewport()
+  }
 })
 
 test('a theme applies at once, is kept, and an unknown one falls back', async ({ page }) => {
