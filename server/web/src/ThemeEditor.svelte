@@ -3,7 +3,7 @@
   import ColourPick from './ColourPick.svelte'
   import { baseOf, build, put } from './lib/page-theme'
   import { device } from './lib/state.svelte'
-  import { CARDS, THEMES } from './lib/themes'
+  import { BACKDROPS, CARDS, THEMES } from './lib/themes'
   import { onDestroy } from 'svelte'
 
   /** The colours worth a picker; the rest follow the theme it is based on, and a file can still set them. */
@@ -78,6 +78,7 @@
       <label class="fld"><span>Headings</span><select bind:value={draft.shape.headings}><option value={undefined}>As the theme</option>{#each Object.keys(HEADINGS) as h (h)}<option>{h}</option>{/each}</select></label>
       <label class="fld"><span>Font</span><select bind:value={draft.shape.font}><option value={undefined}>As the theme</option>{#each Object.keys(FONTS) as f (f)}<option>{f}</option>{/each}</select></label>
       <label class="fld"><span>Card layout</span><select bind:value={draft.shape.cards}><option value={undefined}>As {THEMES.find(t => t.id === draft!.base)?.name}</option>{#each CARDS.filter(c => c.id !== 'theme') as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select></label>
+      <label class="fld"><span>Backdrop</span><select bind:value={draft.shape.backdrop}><option value={undefined}>As {THEMES.find(t => t.id === draft!.base)?.name}</option>{#each BACKDROPS.filter(b => b.id !== 'theme') as b (b.id)}<option value={b.id}>{b.name}</option>{/each}</select></label>
     </div>
   {/if}
   {#if problems.length}<ul class="tproblems" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>

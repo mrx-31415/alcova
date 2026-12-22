@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error The web app has no Node types; the tests run in Node.
 import { readFileSync } from 'node:fs'
-import { THEMES, cards, theme } from './themes'
+import { THEMES, backdrop, cards, theme } from './themes'
 
 describe('themes', () => {
   it('keeps a known theme and falls back to Alcova for anything else', () => {
@@ -19,6 +19,12 @@ describe('themes', () => {
     expect(cards('from-a-newer-version', 'neon')).toBe('glass')
     expect(cards('theme', 'alcova', 'big')).toBe('big')
     expect(cards('over', 'alcova', 'big')).toBe('over')
+  })
+  it('draws the backdrop picked, or the one the theme names or has', () => {
+    expect(backdrop('stars', 'lapis')).toBe('stars')
+    expect(backdrop('theme', 'lapis')).toBe('facets')
+    expect(backdrop(undefined, 'neon')).toBe('theme')
+    expect(backdrop('from-a-newer-version', 'neon', 'layers')).toBe('layers')
   })
   it('has colours for every theme, in dark and in light', () => {
     const read = (f: string): string => readFileSync(new URL(f, import.meta.url), 'utf8'), css = read('../themes.css') + read('../app.css')

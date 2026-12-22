@@ -46,3 +46,26 @@
 /* Film grain, for themes that set --grain: a small tile of noise as a mask, so the grain takes the theme's colour. Behind the content, never over pictures. */
 html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--grain);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
 :root{--noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.2 0 0 0 -1.35'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* Backdrops (Settings, Look, Backdrop): large soft shapes in the theme's colours, never far from the page's own colour, so what is written on them stays
+   readable; quiet text gets a little stronger. They replace the theme's own glow, grid and grain. The chooser draws a piece of the same. */
+:root{--deep:22%}[data-mode=light]{--deep:27%}html[data-theme=monolith][data-mode=dark]{--deep:12%}
+html:not([data-bg=theme],[data-bg=grain])::before,html:not([data-bg=theme],[data-bg=grain]) body::before,html:not([data-bg=theme]) body::after{display:none}
+html[data-bg=grain]::before{background:color-mix(in srgb,var(--ink) 20%,transparent)}
+html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]) body{--dim:color-mix(in srgb,var(--quiet) 35%,var(--ink))}
+.behind{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
+.behind path{stroke-width:1.2}
+.behind[data-kind=bokeh] svg{filter:blur(7px)}.behind.small[data-kind=bokeh] svg{filter:blur(1.5px)}
+.behind[data-kind=gradient]{background:
+  radial-gradient(75% 85% at 0 0,color-mix(in oklab,var(--accent) calc(var(--deep) * 1.35),#0000),#0000 75%),
+  radial-gradient(70% 90% at 100% 15%,color-mix(in oklab,var(--accent2) calc(var(--deep) * 1.2),#0000),#0000 72%),
+  radial-gradient(80% 75% at 70% 110%,color-mix(in oklab,var(--accent3) calc(var(--deep) * 1.1),#0000),#0000 75%),
+  radial-gradient(60% 60% at 15% 105%,color-mix(in oklab,var(--info) var(--deep),#0000),#0000 75%)}
+/* A little grain keeps a wide gradient from showing steps. */
+.behind[data-kind=gradient]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3.5%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
+.behind[data-kind=stars]{background:radial-gradient(90% 80% at 85% 0,color-mix(in oklab,var(--accent2) calc(var(--deep) * .9),#0000),#0000 75%),radial-gradient(80% 80% at 0 100%,color-mix(in oklab,var(--accent) calc(var(--deep) * .8),#0000),#0000 75%)}
+.behind[data-kind=stars] .ray{stroke:color-mix(in srgb,var(--accent) 34%,transparent);stroke-width:1.1}.behind circle{fill:color-mix(in srgb,var(--accent) 60%,transparent)}
+.behind.small{--deep:46%;position:relative;inset:auto;z-index:auto;width:100%;height:52px;border-radius:min(calc(8px * var(--rs)),11px);background-color:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.behind.small[data-kind=stars] .ray{stroke:color-mix(in srgb,var(--accent) 80%,transparent);stroke-width:2.4}
+.behind.small[data-kind=theme]{background:linear-gradient(135deg,var(--accent),var(--accent2) 60%,var(--accent3))}
+.behind.small[data-kind=grain]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 50%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}

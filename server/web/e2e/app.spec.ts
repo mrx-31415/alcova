@@ -477,7 +477,7 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
   await expect(root).toHaveAttribute('data-cards', 'over')
   await page.getByRole('button', { name: /^Onyx/ }).click()
   await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
   // Focus (or the mouse) shows a layout in the preview before it is picked.
   await page.getByRole('button', { name: 'Glass label', exact: true }).focus()
   await expect(root).toHaveAttribute('data-cards', 'glass')
@@ -486,9 +486,9 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
     await page.getByRole('button', { name: 'Big first', exact: true }).hover()
     await expect(root).toHaveAttribute('data-cards', 'big')
   }
-  await page.getByRole('button', { name: "Theme's choice" }).focus()
+  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).focus()
   await expect(root).toHaveAttribute('data-cards', 'list')
-  await expect(page.getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
   // Your own theme can name a layout for Theme's choice.
   await page.getByRole('button', { name: 'Make your own' }).click()
   await page.getByLabel('Card layout').selectOption('big')
@@ -513,7 +513,7 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
   await page.reload()
   await expect(root).toHaveAttribute('data-cards', 'list')
   await page.goto('/#/settings/look')
-  await page.getByRole('button', { name: "Theme's choice" }).click()
+  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
   await page.getByRole('button', { name: /^Alcova/ }).click()
   await expect(root).toHaveAttribute('data-cards', 'over')
 })
@@ -550,7 +550,7 @@ test('cards come in three sizes, and performer and studio lists follow the layou
     expect(name!.x).toBeGreaterThan(pic!.x + pic!.width - 1)
   }
   await page.goto('/#/settings/look')
-  await page.getByRole('button', { name: "Theme's choice" }).click()
+  await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
   await page.goto('/#/performers')
   const one = page.locator('#main .person').first(), [pic, name] = [await one.locator('.photo').boundingBox(), await one.locator('.name').boundingBox()]
   expect(name!.y + name!.height).toBeLessThanOrEqual(pic!.y + pic!.height + 1)
@@ -591,6 +591,25 @@ test('someone without a photo gets initials that fit their tile, hidden with nam
   expect(await grain()).toBe('rgba(0, 0, 0, 0)')
   await page.evaluate(() => { localStorage.theme = 'hearth'; dispatchEvent(new StorageEvent('storage')) })
   await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
+})
+
+test('a backdrop follows the theme until one is picked, and is kept', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const root = page.locator('html'), group = page.getByRole('group', { name: 'Backdrop' }), behind = page.locator('.behind:not(.small)')
+  await expect(root).toHaveAttribute('data-bg', 'theme')
+  await expect(behind).toHaveCount(0)
+  await page.getByRole('button', { name: /^Lapis/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'facets')
+  await group.getByRole('button', { name: 'Layers' }).click()
+  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await page.reload()
+  await expect(behind).toHaveAttribute('data-kind', 'layers')
+  await noSideScroll(page)
+  await group.getByRole('button', { name: 'Plain' }).click()
+  await expect(behind).toHaveCount(0)
+  await group.getByRole('button', { name: "Theme's choice" }).click()
+  await expect(root).toHaveAttribute('data-bg', 'theme')
 })
 
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
