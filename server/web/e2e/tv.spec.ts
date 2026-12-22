@@ -8,7 +8,10 @@ test('a remote control is enough to find a scene, open it and come back', async 
   await page.keyboard.press('ArrowRight'); expect((await focus()).card).not.toBe(first)
   await page.keyboard.press('ArrowLeft'); expect((await focus()).card).toBe(first)
   // Down the list, where more has to load on the way.
-  for (let i = 0; i < 60; i++) await page.keyboard.press('ArrowDown')
+  // How many presses that takes depends on the layout, so it stops at a card that wasn't there at first.
+  const had = await page.locator('#main .card').evaluateAll(all => all.map(e => (e as HTMLElement).dataset.id))
+  for (let i = 0; i < 100; i++) { await page.keyboard.press('ArrowDown'); const { card } = await focus(); if (card && !had.includes(card)) break }
+  expect(had).not.toContain((await focus()).card)
   const at = await focus()
   expect(at.seen).toBe(true)
   await page.keyboard.press('Enter')

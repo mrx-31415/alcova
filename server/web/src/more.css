@@ -190,30 +190,30 @@ html[data-page=settings]{overflow-anchor:none}
 .lprev .grid{gap:10px}.lprev .card{content-visibility:visible}
 .lprev .grid{grid-template-columns:repeat(3,minmax(0,1fr))}.lprev .card .text .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* The preview always has room for a big first card, at any screen width. */
-[data-cards=big] .lprev .grid{grid-auto-flow:dense}[data-cards=big] .lprev .grid>.card:first-child{grid-column:span 2;grid-row:span 2}[data-cards=big] .lprev .grid>.card:first-child .pic{aspect-ratio:auto;height:100%}[data-cards=big] .lprev .grid>.card:first-child .text h3{font-size:18px}
-@media (max-width:520px){.lprev .grid{grid-template-columns:repeat(2,minmax(0,1fr))}[data-cards=big] .lprev .grid>.card:first-child{grid-row:auto}[data-cards=big] .lprev .grid>.card:first-child .pic{aspect-ratio:16/9;height:auto}}
+[data-cards=big] .lprev .grid{grid-auto-flow:dense}[data-cards=big] .lprev .grid:not(.mgrid)>.card:first-child{grid-column:span 2;grid-row:span 2}[data-cards=big] .lprev .grid:not(.mgrid)>.card:first-child .pic{aspect-ratio:auto;height:100%}[data-cards=big] .lprev .grid:not(.mgrid)>.card:first-child .text h3{font-size:18px}
+@media (max-width:520px){.lprev .grid{grid-template-columns:repeat(2,minmax(0,1fr))}[data-cards=big] .lprev .grid:not(.mgrid)>.card:first-child{grid-row:auto}[data-cards=big] .lprev .grid:not(.mgrid)>.card:first-child .pic{aspect-ratio:16/9;height:auto}}
 .lprev .cover{display:block}.lprev .text{padding:7px 9px 9px;gap:1px}.lprev .text h3{font-size:14px}.lprev .from,.lprev .who{font-size:11.5px}.lprev .from .st{color:var(--accent);font-weight:600}.lprev .from time::before{content:' · '}.lprev .len{font-size:11px}
-/* Card layouts (Settings, Look, Cards): only scene grids; strips of cards keep the text below. */
-:is([data-cards=over],[data-cards=glass]) .grid>.card,[data-cards=big] .grid>.card:first-child{display:grid;background:none}
-:is([data-cards=over],[data-cards=glass]) .grid>.card>*,[data-cards=big] .grid>.card:first-child>*{grid-area:1/1}
-:is([data-cards=over],[data-cards=glass]) .grid>.card .pic,[data-cards=big] .grid>.card:first-child .pic{border-radius:var(--r)}
-:is([data-cards=over],[data-cards=glass]) .grid>.card .text,[data-cards=big] .grid>.card:first-child .text{align-self:end;z-index:1;pointer-events:none}
-:is([data-cards=over],[data-cards=glass]) .grid>.card .text :is(a,button),[data-cards=big] .grid>.card:first-child .text :is(a,button){pointer-events:auto}
-:is([data-cards=over],[data-cards=glass]) .grid>.card .len,[data-cards=big] .grid>.card:first-child .len{top:8px;bottom:auto}
-:is([data-cards=over],[data-cards=glass]) .grid>.card .pic .done,[data-cards=big] .grid>.card:first-child .pic .done{top:0;bottom:auto}
-:is([data-cards=over],[data-cards=glass]) .grid>.card .holds,[data-cards=big] .grid>.card:first-child .holds{top:8px;bottom:auto}
-[data-cards=over] .grid>.card .text,[data-cards=big] .grid>.card:first-child .text{padding:44px 14px 12px;border-radius:0 0 var(--r) var(--r);background:linear-gradient(#0000,#000000b8 55%);color:#fff;text-shadow:0 1px 2px #0008}
-[data-cards=over] .grid>.card .text :is(.who,time),[data-cards=big] .grid>.card:first-child .text :is(.who,time){color:#ffffffc4}
-[data-cards=over] .grid>.card .from :is(a,button),[data-cards=big] .grid>.card:first-child .from :is(a,button){color:color-mix(in srgb,var(--accent) 55%,#fff)}
-[data-cards=glass] .grid>.card .text{margin:8px;padding:9px 12px 10px;border-radius:calc(var(--r) - 3px);background:var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.5);backdrop-filter:blur(var(--blur)) saturate(1.5);box-shadow:inset 0 0 0 1px var(--line)}
-[data-cards=glass] .grid>.card .text h3{-webkit-line-clamp:1}
+/* Card layouts (Settings, Look, Cards): only scene grids, not the moments' (.mgrid); strips of cards keep the text below. */
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card,[data-cards=big] .grid:not(.mgrid)>.card:first-child{display:grid;background:none}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card>*,[data-cards=big] .grid:not(.mgrid)>.card:first-child>*{grid-area:1/1}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .pic,[data-cards=big] .grid:not(.mgrid)>.card:first-child .pic{border-radius:var(--r)}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .text,[data-cards=big] .grid:not(.mgrid)>.card:first-child .text{align-self:end;z-index:1;pointer-events:none}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .text :is(a,button),[data-cards=big] .grid:not(.mgrid)>.card:first-child .text :is(a,button){pointer-events:auto}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .len,[data-cards=big] .grid:not(.mgrid)>.card:first-child .len{top:8px;bottom:auto}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .pic .done,[data-cards=big] .grid:not(.mgrid)>.card:first-child .pic .done{top:0;bottom:auto}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .holds,[data-cards=big] .grid:not(.mgrid)>.card:first-child .holds{top:8px;bottom:auto}
+[data-cards=over] .grid:not(.mgrid)>.card .text,[data-cards=big] .grid:not(.mgrid)>.card:first-child .text{padding:44px 14px 12px;border-radius:0 0 var(--r) var(--r);background:linear-gradient(#0000,#000000b8 55%);color:#fff;text-shadow:0 1px 2px #0008}
+[data-cards=over] .grid:not(.mgrid)>.card .text :is(.who,time),[data-cards=big] .grid:not(.mgrid)>.card:first-child .text :is(.who,time){color:#ffffffc4}
+[data-cards=over] .grid:not(.mgrid)>.card .from :is(a,button),[data-cards=big] .grid:not(.mgrid)>.card:first-child .from :is(a,button){color:color-mix(in srgb,var(--accent) 55%,#fff)}
+[data-cards=glass] .grid:not(.mgrid)>.card .text{margin:8px;padding:9px 12px 10px;border-radius:calc(var(--r) - 3px);background:var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.5);backdrop-filter:blur(var(--blur)) saturate(1.5);box-shadow:inset 0 0 0 1px var(--line)}
+[data-cards=glass] .grid:not(.mgrid)>.card .text h3{-webkit-line-clamp:1}
 /* In one column a big first card is taller, with a larger title. */
-@media (max-width:699px){[data-cards=big] .grid>.card:first-child .pic{aspect-ratio:4/5}[data-cards=big] .grid>.card:first-child .text h3{font-size:22px}}
-@media (min-width:700px){[data-cards=big] .grid{grid-auto-flow:dense}[data-cards=big] .grid>.card:first-child{grid-column:span 2;grid-row:span 2;contain-intrinsic-size:auto 560px}[data-cards=big] .grid>.card:first-child .pic{height:100%}[data-cards=big] .grid>.card:first-child .text h3{font-size:24px}}
-[data-cards=list] .grid{grid-template-columns:minmax(0,1fr);gap:10px}
-[data-cards=list] .grid>.card{display:grid;grid-template-columns:clamp(130px,26%,260px) minmax(0,1fr);align-items:center;contain-intrinsic-size:auto 140px}
-[data-cards=list] .grid>.card .pic{border-radius:var(--r) 0 0 var(--r)}[data-cards=list] .grid>.card .text{padding:10px 16px}
-@media (max-width:520px){[data-cards=list] .grid>.card .text{padding:8px 10px}[data-cards=list] .grid>.card .text h3{font-size:15px}}
+@media (max-width:699px){[data-cards=big] .grid:not(.mgrid)>.card:first-child .pic{aspect-ratio:4/5}[data-cards=big] .grid:not(.mgrid)>.card:first-child .text h3{font-size:22px}}
+@media (min-width:700px){[data-cards=big] .grid:not(.mgrid){grid-auto-flow:dense}[data-cards=big] .grid:not(.mgrid)>.card:first-child{grid-column:span 2;grid-row:span 2;contain-intrinsic-size:auto 560px}[data-cards=big] .grid:not(.mgrid)>.card:first-child .pic{width:100%;height:auto;min-height:100%}[data-cards=big] .grid:not(.mgrid)>.card:first-child .text h3{font-size:24px}}
+[data-cards=list] .grid:not(.mgrid){grid-template-columns:minmax(0,1fr);gap:10px}
+[data-cards=list] .grid:not(.mgrid)>.card{display:grid;grid-template-columns:clamp(130px,26%,260px) minmax(0,1fr);align-items:center;contain-intrinsic-size:auto 140px}
+[data-cards=list] .grid:not(.mgrid)>.card .pic{border-radius:var(--r) 0 0 var(--r)}[data-cards=list] .grid:not(.mgrid)>.card .text{padding:10px 16px}
+@media (max-width:520px){[data-cards=list] .grid:not(.mgrid)>.card .text{padding:8px 10px}[data-cards=list] .grid:not(.mgrid)>.card .text h3{font-size:15px}}
 /* The chooser draws each layout with three blocks: picture, title, line. */
 .lpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .lay1{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;line-height:1.2;padding:10px 8px 9px;border-radius:var(--r);background:var(--up);font-size:13px;font-weight:550;color:var(--dim)}
@@ -226,3 +226,46 @@ html[data-page=settings]{overflow-anchor:none}
 .lay1[data-lay=big] .draw{grid-template:22px 22px/38px 23px;gap:3px}.lay1[data-lay=big] .draw i{width:auto!important;height:auto}.lay1[data-lay=big] .draw i:first-child{grid-row:span 2}.lay1[data-lay=big] .draw i:nth-child(n+2){background:color-mix(in srgb,var(--accent) 30%,var(--bg2))}
 .lay1[data-lay=list] .draw{grid-template-rows:repeat(3,14px);gap:3px}.lay1[data-lay=list] .draw i{width:auto!important;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 55%,var(--bg2)) 0 22px,#0000 22px 26px,color-mix(in srgb,var(--dim) 45%,transparent) 26px)!important}
 .lay1[data-lay=theme] .draw i:first-child{background:linear-gradient(135deg,var(--accent),var(--accent2) 60%,var(--accent3))}
+/* Card size (Settings, Look, Size), apart from the layout: how wide a column gets in scene, performer and studio lists. */
+:root,[data-size=medium]{--cs:1}[data-size=small]{--cs:.66}[data-size=large]{--cs:1.4}
+.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(290px * var(--cs,1))),1fr))}
+@media (min-width:761px){.people{grid-template-columns:repeat(auto-fill,minmax(calc(170px * var(--cs,1)),1fr))}html .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(250px * var(--cs,1))),1fr))}}
+[data-size=small] .grid .text h3{font-size:15px}[data-size=large] .grid .text h3{font-size:19px}
+[data-cards=list] .grid:not(.mgrid)>.card{grid-template-columns:clamp(110px,calc(26% * var(--cs,1)),calc(260px * var(--cs,1))) minmax(0,1fr)}
+@media (max-width:760px){
+  [data-size=small] .people,html[data-size=small] .stl.stl{grid-template-columns:repeat(3,minmax(0,1fr))}
+  [data-size=large] .people,html[data-size=large] .stl.stl{grid-template-columns:minmax(0,1fr)}
+  html[data-size=small]:not([data-cards=list]) .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  /* Two to a row, the text covers most of a picture: a tap anywhere opens the scene, not whoever's name is under the finger. */
+  html[data-size=small]:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .text :is(a,button){pointer-events:none}
+}
+
+/* Performer and studio tiles follow the card layout where it fits them: the name on the picture, on glass, or in a list. Big first leaves them as they are. */
+:is([data-cards=over],[data-cards=glass]) .person{position:relative;padding:0;background:none}
+:is([data-cards=over],[data-cards=glass]) .person .photo{margin:0;border-radius:var(--r)}
+:is([data-cards=over],[data-cards=glass]) .person :is(.name,.sub){position:absolute;z-index:1;left:0;right:0;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is([data-cards=over],[data-cards=glass]) .person .name{bottom:30px}:is([data-cards=over],[data-cards=glass]) .person .sub{bottom:11px;font-size:13px}
+:is([data-cards=over],[data-cards=glass]) .person .stars{position:absolute;z-index:1;top:8px;right:8px;padding:1px 7px;border-radius:calc(7px * var(--rs,1));background:#000000b3;font-size:12.5px}
+[data-cards=over] .person::before{content:'';position:absolute;z-index:1;left:0;right:0;bottom:0;height:50%;border-radius:0 0 var(--r) var(--r);background:linear-gradient(#0000,#000000c4);pointer-events:none}
+[data-cards=over] .person :is(.name,.sub){color:#fff;text-shadow:0 1px 2px #0008}[data-cards=over] .person .sub{color:#ffffffc4}
+[data-cards=glass] .person::before{content:'';position:absolute;z-index:1;left:7px;right:7px;bottom:7px;height:56px;border-radius:calc(var(--r) - 3px);background:var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.5);backdrop-filter:blur(var(--blur)) saturate(1.5);box-shadow:inset 0 0 0 1px var(--line);pointer-events:none}
+[data-cards=glass] .person :is(.name,.sub){padding:0 18px}[data-cards=glass] .person .name{bottom:33px;font-size:16px}[data-cards=glass] .person .sub{bottom:15px}
+[data-cards=list] .people{grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(330px * var(--cs,1))),1fr));gap:10px}
+[data-cards=list] .person{grid-template-columns:calc(64px * var(--cs,1)) minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:0;contain-intrinsic-size:auto 90px}
+[data-cards=list] .person .photo{grid-column:1;grid-row:1/3;margin:0}[data-cards=list] .person :is(.name,.sub){grid-column:2;padding:0}[data-cards=list] .person .name{align-self:end;font-size:16px}[data-cards=list] .person .sub{align-self:start}
+[data-cards=list] .person .stars{grid-area:1/3/3/4;padding-right:14px}
+.stl-card{position:relative}
+:is([data-cards=over],[data-cards=glass]) .stl .stl-card.stl-card :is(b,small){position:absolute;z-index:1;left:0;right:0;margin:0;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is([data-cards=over],[data-cards=glass]) .stl .stl-card.stl-card b{bottom:28px}:is([data-cards=over],[data-cards=glass]) .stl .stl-card.stl-card small{bottom:10px}
+[data-cards=over] .stl .stl-card.stl-card::before{content:'';position:absolute;z-index:1;left:0;right:0;bottom:0;height:60%;border-radius:0 0 calc(14px * var(--rs,1)) calc(14px * var(--rs,1));background:linear-gradient(#0000,#000000c4);pointer-events:none}
+[data-cards=over] .stl .stl-card.stl-card :is(b,small){color:#fff;text-shadow:0 1px 2px #0008}[data-cards=over] .stl .stl-card.stl-card small{color:#ffffffc4}
+[data-cards=glass] .stl .stl-card.stl-card::before{content:'';position:absolute;z-index:1;left:7px;right:7px;bottom:7px;height:52px;border-radius:calc(var(--r) - 3px);background:var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.5);backdrop-filter:blur(var(--blur)) saturate(1.5);box-shadow:inset 0 0 0 1px var(--line);pointer-events:none}
+[data-cards=glass] .stl .stl-card.stl-card :is(b,small){padding:0 18px}[data-cards=glass] .stl .stl-card.stl-card b{bottom:31px}[data-cards=glass] .stl .stl-card.stl-card small{bottom:14px}
+html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(360px * var(--cs,1))),1fr));gap:10px}
+[data-cards=list] .stl .stl-card.stl-card{grid-template-columns:calc(150px * var(--cs,1)) minmax(0,1fr);column-gap:12px;align-items:center;padding-right:10px;border-radius:var(--r);background:var(--bg2)}
+[data-cards=list] .stl .stl-card.stl-card .stl-pics{grid-row:1/3;border-radius:var(--r) 0 0 var(--r)}[data-cards=list] .stl .stl-card.stl-card b{align-self:end;margin:0}[data-cards=list] .stl .stl-card.stl-card small{align-self:start}
+/* Over the picture the text never sets the card's height, so small cards stay the shape of their picture. */
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card,[data-cards=big] .grid:not(.mgrid)>.card:first-child{position:relative}
+:is([data-cards=over],[data-cards=glass]) .grid:not(.mgrid)>.card .text,[data-cards=big] .grid:not(.mgrid)>.card:first-child .text{position:absolute;left:0;right:0;bottom:0}
+[data-size=small][data-cards=over] .grid:not(.mgrid)>.card .text{padding-top:30px}
+[data-size=small] .grid>.card .text .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -474,7 +474,7 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
   await open(page)
   const root = page.locator('html')
   await page.goto('/#/settings/look')
-  await expect(root).toHaveAttribute('data-cards', 'below')
+  await expect(root).toHaveAttribute('data-cards', 'over')
   await page.getByRole('button', { name: /^Onyx/ }).click()
   await expect(root).toHaveAttribute('data-cards', 'list')
   await expect(page.getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
@@ -501,15 +501,55 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
     await expect(card).toBeVisible()
     await noSideScroll(page)
     // The text stays on the card, and its links can still be used.
-    const [c, t] = [await card.boundingBox(), await card.locator('.text').boundingBox()]
-    expect(t!.y + t!.height).toBeLessThanOrEqual(c!.y + c!.height + 1)
+    // Both in one go: a card under the mouse is still rising.
+    const { card: c, text: x, pic } = await card.evaluate(e => { const r = (q: string) => { const b = (q ? e.querySelector(q)! : e).getBoundingClientRect(); return { right: b.right, bottom: b.bottom } }; return { card: r(''), text: r('.text'), pic: r('.pic') } })
+    expect(x.bottom).toBeLessThanOrEqual(c.bottom + 1)
+    expect(pic.right).toBeLessThanOrEqual(c.right + 1)
   }
   await page.reload()
   await expect(root).toHaveAttribute('data-cards', 'list')
   await page.goto('/#/settings/look')
   await page.getByRole('button', { name: "Theme's choice" }).click()
   await page.getByRole('button', { name: /^Alcova/ }).click()
-  await expect(root).toHaveAttribute('data-cards', 'below')
+  await expect(root).toHaveAttribute('data-cards', 'over')
+})
+
+test('cards come in three sizes, and performer and studio lists follow the layout', async ({ page }) => {
+  await open(page)
+  // Until one is chosen, a phone-sized screen gets large cards.
+  await expect(page.locator('html')).toHaveAttribute('data-size', page.viewportSize()!.width <= 760 ? 'large' : 'medium')
+  const columns = (sel: string) => page.locator(sel).first().evaluate(e => getComputedStyle(e).gridTemplateColumns.split(' ').length)
+  await page.goto('/#/settings/look')
+  await page.getByRole('group', { name: 'Size' }).getByRole('button', { name: 'Small' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-size', 'small')
+  await page.goto('/#/scenes')
+  await expect(page.locator('#main .grid > .card').first()).toBeVisible()
+  const small = await columns('#main .grid')
+  if (page.viewportSize()!.width <= 760) expect(small).toBe(2)
+  await page.goto('/#/settings/look')
+  await page.getByRole('group', { name: 'Size' }).getByRole('button', { name: 'Large' }).click()
+  await page.goto('/#/scenes')
+  await expect(page.locator('#main .grid > .card').first()).toBeVisible()
+  expect(await columns('#main .grid')).toBeLessThanOrEqual(small)
+  await noSideScroll(page)
+
+  await page.goto('/#/settings/look')
+  await page.getByRole('group', { name: 'Size' }).getByRole('button', { name: 'Medium' }).click()
+  await page.getByRole('button', { name: 'List', exact: true }).click()
+  for (const [at, tile] of [['/#/performers', '.person'], ['/#/studios', '.stl-card']]) {
+    await page.goto(at)
+    const one = page.locator(`#main ${tile}`).first()
+    await expect(one).toBeVisible()
+    await noSideScroll(page)
+    // In a list the name sits beside the picture.
+    const [pic, name] = [await one.locator(':is(.photo,.stl-pics)').boundingBox(), await one.locator(':is(.name,b)').first().boundingBox()]
+    expect(name!.x).toBeGreaterThan(pic!.x + pic!.width - 1)
+  }
+  await page.goto('/#/settings/look')
+  await page.getByRole('button', { name: "Theme's choice" }).click()
+  await page.goto('/#/performers')
+  const one = page.locator('#main .person').first(), [pic, name] = [await one.locator('.photo').boundingBox(), await one.locator('.name').boundingBox()]
+  expect(name!.y + name!.height).toBeLessThanOrEqual(pic!.y + pic!.height + 1)
 })
 
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {

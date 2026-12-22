@@ -71,7 +71,7 @@
 </div>
 {#if gone}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone = null)}><Icon name="close" /></button></div>{/if}
 <div class="box">
-  <div class="grid">{#each items as m (`${m.id}:${m.seconds}`)}<MomentCard {m} edit={app.me?.can_edit ? id => (editing = items.find(x => x.id === id) ?? null) : undefined} />{/each}</div>
+  <div class="grid mgrid">{#each items as m (`${m.id}:${m.seconds}`)}<MomentCard {m} edit={app.me?.can_edit ? id => (editing = items.find(x => x.id === id) ?? null) : undefined} />{/each}</div>
   <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if total === 0}{chosen(app.moments).length || app.moments.q ? 'Nothing matches. Remove a filter to see more.' : 'No scene has moments yet.'}{/if}</div>
 </div>
 {#if editing}<MomentEditor scene={editing.scene.id} id={editing.id} length={editing.scene.duration ?? null} close={() => (editing = null)} {done} />{/if}

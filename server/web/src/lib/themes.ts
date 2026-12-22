@@ -1,6 +1,6 @@
 /** The ready-made themes. Their colours live in themes.css; the first is today's look and the fallback. */
 export const THEMES = [
-  { id: 'alcova', name: 'Alcova', hint: 'Petrol and lilac', own: true, cards: 'below' },
+  { id: 'alcova', name: 'Alcova', hint: 'Petrol and lilac', own: true, cards: 'over' },
   { id: 'midnight', name: 'Midnight', hint: 'Pure black for OLED', own: true, cards: 'over' },
   { id: 'ember', name: 'Ember', hint: 'Black and orange', own: true, cards: 'below' },
   { id: 'forest', name: 'Forest', hint: 'Deep green and moss', own: true, cards: 'below' },

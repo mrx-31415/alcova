@@ -15,7 +15,7 @@ describe('themes', () => {
   it('lays out cards as picked, or as the theme suggests', () => {
     expect(cards('list', 'alcova')).toBe('list')
     expect(cards('theme', 'onyx')).toBe('list')
-    expect(cards(undefined, 'alcova')).toBe('below')
+    expect(cards(undefined, 'alcova')).toBe('over')
     expect(cards('from-a-newer-version', 'neon')).toBe('glass')
     expect(cards('theme', 'alcova', 'big')).toBe('big')
     expect(cards('over', 'alcova', 'big')).toBe('over')
