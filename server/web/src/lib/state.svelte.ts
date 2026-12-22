@@ -15,6 +15,8 @@ class Device {
   custom = $state<Custom | null>(null)
   /** How scene cards are laid out; "theme" is the theme's suggestion. */
   cards = $state<Cards>('theme')
+  /** How big cards are in lists, apart from how they are laid out. */
+  size = $state<'small' | 'medium' | 'large'>('medium')
   mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true); autoplay = $state(false)
   /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
   clips = $state(true)
@@ -34,6 +36,8 @@ class Device {
     this.dark = this.mode === 'auto' ? !light.matches : this.mode !== 'light'
     root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.theme = this.theme
     this.cards = (s.cards ?? 'theme') as Cards
+    // Until one is chosen, phones get large cards and bigger screens medium ones.
+    this.size = ['small', 'medium', 'large'].includes(s.size) ? s.size : matchMedia('(max-width:760px)').matches ? 'large' : 'medium'; root.dataset.size = this.size
     // first.js has no list of themes, so the layout in use is kept for it to put on the page before the app starts.
     const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now; root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
