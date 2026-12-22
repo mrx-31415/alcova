@@ -25,7 +25,8 @@ See [development notes](docs/development.md) for the file map, commands, WebKit 
 ## Test requirements
 - **Coverage only goes up.** `scripts/coverage-floor` is the least share of the server's lines that tests must reach; raise it
   when it grows. Web coverage keeps its aggregate floors and requires 100% in each of `lib/filter.ts`,
-  `lib/format.ts`, `lib/arrows.ts`, `lib/toml.ts`, `lib/conditions.ts`, `lib/custom.ts` and `lib/own.ts`.
+  `lib/format.ts`, `lib/arrows.ts`, `lib/toml.ts`, `lib/conditions.ts`, `lib/custom.ts`, `lib/own.ts` and
+  `lib/settings.ts`.
 - **Every request** is in `CALLS` in `server/src/tests.rs`. That list checks that strangers get nothing, and that nobody sees
   anything from a library that isn't theirs.
 - **The API description is generated.** After changing a request or type:
@@ -49,6 +50,8 @@ See [development notes](docs/development.md) for the file map, commands, WebKit 
 - It has to keep working on Windows, Mac and Linux, and on arm64. What only one system has gets a place of its own.
 - Background work says what it did and how long it took: a job's steps go through `work::step`, and every question to
   a database is logged with its time. The log is kept in memory and shown under Settings, Log.
+- A new setting gets a line in `server/web/src/lib/settings.ts`, with other words people use for it, and `id="s-…"` on its row,
+  so it can be found. Tests notice a line without its row, not a setting without a line.
 - Text in the interface is plain and short. Comments say why, not what.
 - **Never commit anything from a real library:** no names, titles, pictures, paths, addresses or keys, also not in commit
   messages, issues or pull requests. Keep agent session links out of commits and PRs. `data/` is ignored for that reason.

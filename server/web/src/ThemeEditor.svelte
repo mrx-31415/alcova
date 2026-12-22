@@ -61,7 +61,7 @@
 </script>
 
 <h4 class="tgroup">Your own</h4>
-<div class="themes">
+<div class="themes" id="s-own-theme">
   {#each device.own as o (o.id)}<button class="theme1" data-theme="own-{o.id}" data-mode={mode} aria-pressed={used?.id === o.id} onclick={() => device.wear(o.id)}><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><b>{o.theme.name}</b><small>{o.theme.by ? `By ${o.theme.by}` : 'On this device'}</small></button>{/each}
   {#if !draft}<div class="tmine">
     {#if used}<button class="do" onclick={() => open(used.from ? { ...used.theme, by: undefined } : used.theme, used.id)}>Change</button>{/if}
