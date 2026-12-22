@@ -35,12 +35,15 @@ impl Bits {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>> }
 
-pub const NUMBERS: [&str; 8] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized"];
+pub const NUMBERS: [&str; 11] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized", "width", "frame_rate", "bit_rate"];
 /// What a file has one of, from a short list, such as its codec. Kept as numbers for the words, lower case.
-pub const CHOICES: [&str; 1] = ["video_codec"];
+pub const CHOICES: [&str; 3] = ["video_codec", "audio_codec", "container"];
+/// The sound of a file that was read and has none: that is known, unlike the sound of one that wasn't read.
+pub const SILENT: &str = "none";
 pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume"];
-const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,
-    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,f.video_codec
+const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,f.width,f.frame_rate,f.bit_rate,
+    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,
+    f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
 /// Slots in ascending order, then those without a value.
@@ -60,7 +63,7 @@ type Mine = [Vec<f64>; 6];
 #[derive(Default)]
 struct Data {
     ids: Vec<i64>,
-    numbers: [Vec<f64>; 8], // NaN = empty
+    numbers: [Vec<f64>; NUMBERS.len()], // NaN = empty
     studio: Vec<i64>,       // 0 = none
     library: Vec<i64>,      // 0 = no file, so no library
     title: Vec<Box<str>>,   // lower case, or the path if there is no title
@@ -150,20 +153,20 @@ impl Data {
         Ok(d)
     }
     fn put(&mut self, r: &Row) -> Result<()> {
-        let title: Option<String> = r.get(10)?;
-        let path = r.get::<_, Option<String>>(11)?.unwrap_or_default().to_lowercase().into_boxed_str();
+        let title: Option<String> = r.get(13)?;
+        let path = r.get::<_, Option<String>>(14)?.unwrap_or_default().to_lowercase().into_boxed_str();
         self.ids.push(r.get(0)?);
         let date: Option<String> = r.get(1)?;
         self.numbers[0].push(date.as_deref().map_or(f64::NAN, day));
         for i in 1..NUMBERS.len() { self.numbers[i].push(r.get::<_, Option<f64>>(i + 1)?.unwrap_or(f64::NAN)); }
         self.dates.push(date.map(Into::into));
-        self.studio.push(r.get::<_, Option<i64>>(9)?.unwrap_or(0));
-        self.library.push(r.get::<_, Option<i64>>(12)?.unwrap_or(0));
-        self.has.push([title.is_some(), r.get(13)?, r.get(14)?, r.get(15)?]);
+        self.studio.push(r.get::<_, Option<i64>>(12)?.unwrap_or(0));
+        self.library.push(r.get::<_, Option<i64>>(15)?.unwrap_or(0));
+        self.has.push([title.is_some(), r.get(16)?, r.get(17)?, r.get(18)?]);
         self.title.push(title.map_or_else(|| path.clone(), |t| t.to_lowercase().into()));
         self.path.push(path);
         for i in 0..CHOICES.len() {
-            let word = r.get::<_, Option<String>>(16 + i)?.map(|w| w.trim().to_lowercase()).unwrap_or_default();
+            let word = r.get::<_, Option<String>>(19 + i)?.map(|w| w.trim().to_lowercase()).unwrap_or_default();
             let at = self.said.iter().position(|s| **s == *word).unwrap_or_else(|| { if self.said.is_empty() { self.said.push("".into()); } if !word.is_empty() { self.said.push(word.into()); } self.said.len() - 1 });
             self.choices[i].push(at as u32);
         }

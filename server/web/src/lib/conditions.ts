@@ -2,7 +2,7 @@
 import type { Cond } from './filter'
 
 export type Field = { field: string; label: string; kind: string; ops: string[]; sortable: boolean }
-type Look = { name: string; group: string; also?: string; unit?: string; scale?: number; step?: number }
+type Look = { name: string; group: string; also?: string; unit?: string; scale?: number; step?: number; /** How far off still counts as exactly this, as people round it */ near?: number }
 /** How a condition is put: what is sent, and how many values it needs. */
 export type Way = { op: string; label: string; not?: boolean; value?: unknown; needs: 0 | 1 | 2 }
 
@@ -19,6 +19,11 @@ const LOOK: Record<string, Look> = {
   duration: { name: 'Length', group: 'The file', also: 'duration time minutes long short', unit: 'min', scale: 60 },
   height: { name: 'Resolution', group: 'The file', also: 'quality lines height 4k 1080p 720p', unit: 'p' },
   video_codec: { name: 'Video codec', group: 'The file', also: 'format encoding hevc h264 h265 av1 vp9' },
+  audio_codec: { name: 'Audio codec', group: 'The file', also: 'sound silent mute format aac opus' },
+  container: { name: 'Container', group: 'The file', also: 'format type extension mp4 mkv webm' },
+  width: { name: 'Width', group: 'The file', also: 'pixels size picture', unit: 'px' },
+  frame_rate: { name: 'Frame rate', group: 'The file', also: 'fps frames a second smooth', unit: 'fps', step: 0.001, near: 0.005 },
+  bit_rate: { name: 'Bitrate', group: 'The file', also: 'bits quality', unit: 'Mbit/s', scale: 1e6, step: 0.1, near: 0.05 },
   size: { name: 'File size', group: 'The file', also: 'bytes big large small', unit: 'GB', scale: 1024 ** 3, step: 0.1 },
   path: { name: 'Path', group: 'The file', also: 'folder file name location where' },
   file: { name: 'The file itself', group: 'The file', also: 'missing gone deleted' },
@@ -66,7 +71,8 @@ export function ways(f: Field): Way[] {
   return out
 }
 
-const WORDS: Record<string, string> = { h264: 'H.264', hevc: 'HEVC (H.265)', mpeg4: 'MPEG-4', mpeg2video: 'MPEG-2', mpeg1video: 'MPEG-1', vc1: 'VC-1', wmv3: 'WMV 9', wmv2: 'WMV 8', wmv1: 'WMV 7', rv40: 'RealVideo 9', flv1: 'FLV', theora: 'Theora' }
+const WORDS: Record<string, string> = { h264: 'H.264', hevc: 'HEVC (H.265)', mpeg4: 'MPEG-4', mpeg2video: 'MPEG-2', mpeg1video: 'MPEG-1', vc1: 'VC-1', wmv3: 'WMV 9', wmv2: 'WMV 8', wmv1: 'WMV 7', rv40: 'RealVideo 9', flv1: 'FLV', theora: 'Theora',
+  none: 'none (silent)', eac3: 'E-AC-3', ac3: 'AC-3', opus: 'Opus', vorbis: 'Vorbis', wmav2: 'WMA', matroska: 'Matroska (MKV)', webm: 'WebM', asf: 'WMV (ASF)', mpegts: 'MPEG-TS' }
 /** A value from a short list, as people write it. */
 export const word = (v: string) => WORDS[v] ?? v.toUpperCase()
 export const unit = (f: Field) => look(f).unit ?? ''
@@ -107,6 +113,9 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   else {
     // "On" a day of a time is the whole of that day.
     if (f.kind === 'time' && w.op === 'eq') return { field: f.field, op: 'between', value: [value(f, typed[0], false), value(f, typed[0], true)], text: `${name} on ${typed[0]}` }
+    // 23.976 is written for 24000/1001, and nobody types a bitrate to the bit. Nothing at all is exact.
+    const { near, scale = 1 } = look(f)
+    if (near && w.op === 'eq' && +typed[0]) return { field: f.field, op: 'between', value: [(+typed[0] - near) * scale, (+typed[0] + near) * scale], text: `${name} ${w.label} ${shown(typed[0])}` }
     v = value(f, typed[0], w.op === 'lte'); text = `${name} ${w.label} ${shown(typed[0])}`
   }
   return { field: f.field, op: w.op, ...(v === undefined ? {} : { value: v }), text, ...(w.not ? { invert: true } : {}) }

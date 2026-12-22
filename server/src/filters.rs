@@ -60,10 +60,12 @@ fn condition(page: &str, name: &str, c: &Value, gone: &HashSet<i64>, all: &mut V
         ("tags", "children") => "children",
         ("scenes", "organized") => { all.push(json!({"field": "organized", "op": "eq", "value": boolean()?})); return Ok(()); }
         (_, "filter_favorites" | "favorite") => { all.push(json!({"field": "my.favorite", "op": "eq", "value": boolean()?})); return Ok(()); }
-        ("scenes", "video_codec") => {
+        ("scenes", "video_codec" | "audio_codec") => {
             // Ours are whole words from a short list, so only a whole word can be kept exactly.
             let is = || match c["value"].as_str() { Some(w) if !w.trim().is_empty() => Ok(json!({"field": name, "op": "any", "value": [w.trim().to_lowercase()]})), _ => bail!("{name} has the value {}", c["value"]) };
-            all.push(match modifier { "IS_NULL" => null(name), "NOT_NULL" => not(null(name)), "EQUALS" => is()?, "NOT_EQUALS" => not(is()?), m => bail!("{name} {m}") });
+            // Stash has nothing for a silent file, as for one that wasn't read. Here those are two things.
+            let nothing = || if name == "audio_codec" { let unknown = null(name); json!({"any": [unknown, {"field": name, "op": "any", "value": [crate::index::SILENT]}]}) } else { null(name) };
+            all.push(match modifier { "IS_NULL" => nothing(), "NOT_NULL" => not(nothing()), "EQUALS" => is()?, "NOT_EQUALS" => not(is()?), m => bail!("{name} {m}") });
             return Ok(());
         }
         (_, "stash_id_endpoint") => {
@@ -116,6 +118,7 @@ fn compare(name: &str, modifier: &str, value: &Value, all: &mut Vec<Value>) -> R
         "age" => ("age", false),
         "performer_age" => ("age_at_scene", false),
         "duration" => ("duration", false),
+        "bitrate" => ("bit_rate", false),
         "date" | "birthdate" | "death_date" | "created_at" | "updated_at" => (name, false),
         "title" | "name" | "details" | "path" | "country" | "gender" => (name, true),
         _ => bail!("{name}"),
