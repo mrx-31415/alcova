@@ -688,3 +688,44 @@ the theme, which is for later.
 
 **Recommendation.** Ship it per device, as here. A shared list of themes others made fits the same file, so a
 registry only has to hand out files that this checker reads; plugins need more than that and are their own question.
+
+## 20. What else from Stash is worth storing
+For [F18](https://github.com/mrx-31415/alcova/issues/63): a table to decide from, before anything is built. It follows from
+the [field by field comparison](v1/stash-filter-reference.md), the [schema](../server/migrations/001.sql) and the tables a
+copy moves (`MOVED` in `server/src/stash.rs`). The effort is an estimate, not a measurement.
+
+Two different things are often asked for as one. **Finding scenes by something** needs only the relation to a scene. **A page
+of its own** needs lists, pictures, editing and tidying as well, and is far more work. The table is about the first.
+
+| | What | There today | Missing | Who may see it | Effort | A question it would answer |
+|---|---|---|---|---|---|---|
+| 1 | **Studios**: name, tree, links, missing details | All of it, and a page | Conditions on that page, as Tags has | A studio with a scene one may see, as now | Small. The list is sent whole, so it filters in the browser | Which studios have no link to a database, or one scene only? |
+| 2 | **Folders** | Path of every file | A folder to choose, with those below it. `path` *contains* also finds the word elsewhere in a path | The library a folder is in. Folder names of other libraries must not be listed | Small | What is in this folder that has no studio? |
+| 3 | **Custom fields** | Moved from Stash with their type, on scenes, performers, studios and tags. Shown nowhere | Showing them, their names as a list, conditions | As the item they are on. The names of fields too: a name used only on hidden scenes must not be listed | Medium. Types need care, see below | Which scenes have "shelf" above 4? |
+| 4 | **Captions** | Nothing. Stash's list of caption files stays behind | A table, finding them in a scan, and showing them in the player | As their file | Medium, most of it in the player | Which scenes have English subtitles? |
+| 5 | **Groups of one's own** (series, films): a name, a picture, scenes in an order | Nothing | Tables, a page, adding scenes from a scene or a selection, a condition, undo | A group with a scene one may see. Its scene count only of those | Medium. Close to what studios have; the order is new | What is the next part of this series? |
+| 5b | **Groups from Stash** | Nothing. They stay in Stash, and the copy says how many | The copy, two-way sync, a group inside another | The same | Large, most of it in the sync | Which parts of this series are missing? |
+| 6 | **Galleries and images** | Nothing. The same | A second kind of library: scanning, archives, pictures, a viewer | A library of their own | Very large | Which scenes have a gallery? |
+
+**Decided.** Studios (1) and folders (2) come first: everything is stored, and both answer questions about tidying. Then
+groups of one's own (5), without Stash. Copying and syncing them (5b) can follow if they are used there: the preview of a
+copy tells how many there are, so the tables should leave room for it. Custom fields (3) are shown before they are filtered
+on, as nobody can check a filter on something they can't see. Captions (4) are worth it for watching, not for filtering.
+Galleries and images (6) stay in Stash.
+
+**A custom value keeps the type it was typed with**, and SQLite orders every text after every number. With "shelf" 5, "5",
+5.5, "blue" and empty on five made-up scenes:
+
+| Asked in SQL | Finds | |
+|---|---|---|
+| `value = 5` | 5 | Not "5": the same to a person, not to the database |
+| `value > 4` | 5, "5", 5.5 **and "blue"** | Wrong without an error |
+| the same, only for numbers | 5, 5.5 | "5" is lost |
+| `CAST(value AS REAL) > 4` | 5, "5", 5.5 | Right here. But "7 blue" would count as 7 |
+
+So a filter should read a text as a number only when all of it is one. A scene without the field is a third case, apart from
+one where it is empty: only the second has a row.
+
+**A studio inside another** already works for scenes: `{"field": "studio", "op": "any", "value": [1], "children": true}`
+finds the 74 scenes of Blue Harbour in the made-up library, 37 of its own and 37 of Harbour Nights below it. On a page of
+studios the two should be counted apart, as Tags does.
