@@ -1,0 +1,14 @@
+/* html paints the page colour, so a body background would hide the backdrops behind it (z-index:-1). */
+/* Small touches that give the app some life. Each follows the theme and stops when the device asks for less motion. */
+
+/* The cover colours the page: far behind it, blurred, fading out downwards. Never in SFW mode or High contrast. */
+.wash{position:fixed;left:0;right:0;top:0;width:100%;height:85vh;object-fit:cover;z-index:-1;pointer-events:none;filter:blur(70px) saturate(1.5);transform:scale(1.15);opacity:0;transition:opacity .6s;-webkit-mask-image:linear-gradient(#000 20%,#0000);mask-image:linear-gradient(#000 20%,#0000)}
+.wash.in{opacity:.32}[data-mode=light] .wash.in{opacity:.24}
+[data-sfw] .wash,[data-theme=contrast] .wash{display:none}
+
+/* Cards lift: under the mouse or keyboard focus a card rises a little, gets the accent ring and says what it holds. */
+.card{transition:background .15s,transform .2s cubic-bezier(.2,.8,.3,1),box-shadow .2s}
+.card:is(:hover,:focus-within){transform:translateY(-3px);box-shadow:0 14px 30px -16px #000c,0 0 0 2px color-mix(in srgb,var(--accent) 75%,transparent)}
+.card .holds{position:absolute;left:8px;bottom:8px;z-index:1;padding:1px 8px;border-radius:calc(7px * var(--rs,1));background:#000000b3;color:#fff;font-size:12.5px;font-weight:600;opacity:0;transform:translateY(4px);transition:opacity .2s,transform .2s;pointer-events:none}
+.card:is(:hover,:focus-within) .holds{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.card,.card .holds{transition:none}.card:is(:hover,:focus-within){transform:none}.wash{transition:none}}

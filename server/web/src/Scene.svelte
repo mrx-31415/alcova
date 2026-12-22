@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
   import { api, picture, type Schemas } from './lib/api'
   import { player, type Player } from './lib/player'
@@ -104,6 +105,7 @@
 {#if problem}<p class="end">Couldn't load this page: {problem}</p>
 {:else if s}
   {#key s.id}
+  <Wash hash={s.cover} />
   <div class="scene">
     <div class="stage" use:stage={s}></div>
     <div class="facts2">

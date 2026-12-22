@@ -385,15 +385,15 @@ test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
   for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'stash', 'work', 'plugins', 'log', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
-  const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(dark)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).not.toBe(dark)
 })
 
 test('a theme applies at once, is kept, and an unknown one falls back', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')
-  const root = page.locator('html'), bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const root = page.locator('html'), bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   const before = await bg()
   await expect(root).toHaveAttribute('data-theme', 'alcova')
   await page.getByRole('button', { name: /^Ember/ }).click()
@@ -440,6 +440,21 @@ test('your own theme is made, kept, refused when broken, and removed', async ({ 
   await expect.poll(accent).toBe('#ff8a3d')
   await page.getByRole('button', { name: 'Remove' }).click()
   await expect(root).toHaveAttribute('data-theme', 'alcova')
+})
+
+test('a card lifts and says what it holds, and a scene page takes a wash from its cover, except in SFW mode', async ({ page }) => {
+  await open(page)
+  const card = page.locator('#main .grid > .card').filter({ has: page.locator('.holds') }).first()
+  await card.locator('a.cover').focus()
+  await expect(card.locator('.holds')).toHaveCSS('opacity', '1')
+  await expect(card.locator('.holds')).toHaveText(/preview|moment/)
+  await card.locator('a.cover').click()
+  await expect(page.locator('.wash')).toHaveClass(/in/)
+  await expect.poll(() => page.locator('.wash').evaluate(e => +getComputedStyle(e).opacity)).toBeGreaterThan(0.1)
+  await noSideScroll(page)
+  await page.keyboard.press('Alt+s')
+  await expect(page.locator('.wash')).toBeHidden()
+  await page.keyboard.press('Alt+s')
 })
 
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
