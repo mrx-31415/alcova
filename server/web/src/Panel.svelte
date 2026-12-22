@@ -2,10 +2,10 @@
   import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
-  import { blank, CUPS, isAny, LACKS, MOMENT_HAS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
+  import { cleared, CUPS, isAny, LACKS, MOMENT_HAS, node, none, parts, RANGES, type RangeKey } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
-  import Chips from './Chips.svelte'
+  import Chips, { onwards } from './Chips.svelte'
   import Chooser from './Chooser.svelte'
   import Condition from './Condition.svelte'
   import Icon from './Icon.svelte'
@@ -40,14 +40,14 @@
 {#snippet ranged(k: RangeKey, min: number, max: number, step?: number)}<section><h4>{RANGES[k][0]}{RANGES[k][1] && `, ${RANGES[k][1].trim()}`}</h4>{@render two(k, min, max, step)}</section>{/snippet}
 <div class="top">
   <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
-    {#if some}<button onclick={() => { const v = blank(view.sort); v.q = view.q; app.view = v; app.changed() }}>Clear</button>{/if}
+    {#if some}<button onclick={e => { const it = e.currentTarget; app.view = cleared(view); app.changed(); onwards(it) }}>Clear</button>{/if}
     <button class="x" aria-label="Close" onclick={() => (app.panel = false)}><Icon name="close" /></button></div>
   {#if some || many}
     <div class="picked">
       {#each view.sets as s, i (i)}
         <div class="set" class:on={many && i === view.cur}>
           {#if many}<button class="which" aria-pressed={i === view.cur} onclick={() => { view.cur = i; app.changed() }}>{i ? 'or' : 'Either'}{#if i !== view.cur}<small>Edit</small>{/if}</button>{/if}
-          <div class="chips">{#if parts(s).length}<Chips set={s} />{:else}<small>Choose filters below</small>{/if}</div>
+          <div class="chips">{#if parts(s).length}<Chips parts={parts(s)} />{:else}<small>Choose filters below</small>{/if}</div>
         </div>
       {/each}
       {#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}

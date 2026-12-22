@@ -4,7 +4,9 @@
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
-  import { body, keep, people, picked, SORTS } from './lib/people.svelte'
+  import { body, keep, people, SORTS } from './lib/people.svelte'
+  import { peopleParts } from './lib/picked.svelte'
+  import Chips from './Chips.svelte'
   import { app } from './lib/state.svelte'
   import FindPeople from './FindPeople.svelte'
   import Icon from './Icon.svelte'
@@ -67,6 +69,7 @@
   const sub = (p: Schemas['PersonCard']) => [p.age != null && (p.died ? `died at ${p.age}` : String(p.age)), `${num(p.scenes)} ${p.scenes === 1 ? 'scene' : 'scenes'}`].filter(Boolean).join(' · ')
 </script>
 <div class="head"><h1>Performers {#if items}<span class="n">{num(total ?? 0)}</span>{/if}</h1>
+  <div class="chips"><Chips parts={peopleParts()} /></div>
   {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
   <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={people.sort} onchange={e => { people.desc = undefined; people.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
   <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { people.desc = !descending }}><Icon name={descending ? 'down' : 'up'} /></button>
@@ -76,7 +79,7 @@
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if items}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="people" onclickcapture={pick}>{#each items as p (p.id)}<a class="person" class:picked1={choosing && (whole || chosen.includes(p.id))} data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 46vw, 220px" /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}{#if items}<Empty text={people.q || picked() ? 'Nobody fits.' : 'No performers yet.'} />{/if}{/each}</div>
+  <div class="people" onclickcapture={pick}>{#each items as p (p.id)}<a class="person" class:picked1={choosing && (whole || chosen.includes(p.id))} data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 46vw, 220px" /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}{#if items}<Empty text={people.q || peopleParts().length ? 'Nobody fits.' : 'No performers yet.'} />{/if}{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the performers you want'}</b>

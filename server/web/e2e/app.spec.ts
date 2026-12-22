@@ -1077,6 +1077,51 @@ test('moments are listed and filtered by their own tags, and open their scene at
   await page.goto('/#/scenes'); await expect(total(page)).toHaveText('150')
 })
 
+for (const [at, first, second, chips, sort, other] of [
+  ['scenes', 'Not watched yet', 'Favourites', ['Not watched yet', 'Favourites'], 'title', 'scenes'],
+  ['moments', 'Not watched yet', 'Favourites', ['Not watched yet', 'Favourites'], 'title', 'markers'],
+  ['performers', 'Only favourites', 'Men', ['Favourites', 'Not men'], 'name', 'performers'],
+  ['tags', 'Used once', 'Without a category', ['Used once', 'Without a category'], 'name', 'tags'],
+] as const) test(`filters are removed, cleared and saved the same way on ${at}`, async ({ page }, info) => {
+  await open(page); await page.goto('/#/' + at)
+  const side = page.locator('#side'), head = page.locator('#main .head:visible').first(), chip = side.locator('.picked .chip'), n = page.locator(phone(page) ? '#dcount' : '#count')
+  const saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
+  const direction = head.getByRole('button', { name: /^Sort direction/ }), title = `Two of ${at} ${info.project.name} ${info.retry}`
+  await head.getByRole('combobox', { name: 'Sort' }).selectOption(sort)
+  if (at !== 'tags') { await direction.click(); await expect(direction).toHaveAccessibleName('Sort direction: descending') }
+  await page.locator('#q').fill('a')
+  const kept = async () => { await expect(page.locator('#q')).toHaveValue('a'); await expect(head.getByRole('combobox', { name: 'Sort' })).toHaveValue(sort); if (at !== 'tags') await expect(direction).toHaveAccessibleName('Sort direction: descending') }
+  await filters(page)
+  await side.getByLabel(first, { exact: true }).click(); await side.getByLabel(second, { exact: true }).click()
+  await expect(chip).toHaveText([...chips]); await expect(head.locator('.chip')).toHaveCount(2); await expect(n).toHaveText('2'); await noSideScroll(page)
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+  await button('Saved filters').click()
+  // One goes, the other stays, and the focus goes on to it.
+  await chip.first().getByRole('button', { name: 'Remove ' + chips[0], exact: true }).click()
+  await expect(chip).toHaveText([chips[1]]); await expect(n).toHaveText('1'); await expect(chip.getByRole('button', { name: 'Remove ' + chips[1], exact: true })).toBeFocused()
+  await expect(side.getByLabel(first, { exact: true })).not.toBeChecked(); await expect(saved.getByText('Edited')).toBeVisible(); await kept()
+  await side.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(chip).toHaveCount(0); await expect(n).toHaveCount(0); await kept()
+  expect(await page.evaluate(() => !!document.activeElement?.closest('#side,#filter'))).toBe(true)
+  // The saved one is as it was.
+  await button('Saved filters').click(); await button(title).click(); await expect(n).toHaveText('2'); await kept()
+  await filters(page); await expect(chip).toHaveText([...chips]); await expect(saved.getByText('Edited')).toHaveCount(0)
+  // Also from the head of the list, where nothing else is open.
+  await closeFilters(page); await head.getByRole('button', { name: 'Remove ' + chips[0], exact: true }).click(); await head.getByRole('button', { name: 'Remove ' + chips[1], exact: true }).click()
+  await expect(head.locator('.chip')).toHaveCount(0); await expect(page.locator(phone(page) ? '#dfilter' : '#filter:visible,#side .x:visible,.saved .toggle:visible').first()).toBeVisible()
+
+  // One with a condition this page has no control for stays as it is: shown as a whole, or refused without touching what is chosen.
+  const headers = { origin: new URL(page.url()).origin }, name = 'Unknown ' + title
+  const query = at === 'performers' ? { sort: 'name', hair: ['Teal'] } : { q: '', sort: at === 'tags' ? 'name' : 'created_at', filter: { all: [{ field: at === 'tags' ? 'name' : 'title', op: 'contains', value: 'a' }] } }
+  const made = await page.request.post('/api/v1/me/filters', { headers, data: { page: other, name, query } }); expect(made.status()).toBe(201)
+  await filters(page); await button('Saved filters').click(); await button(name).click()
+  if (at !== 'tags') { await expect(n).toHaveText('1'); await filters(page); await expect(chip).toHaveText([at === 'performers' ? 'Hair: Teal' : name]) }
+  else { await expect(saved.getByRole('alert')).toContainText('Your current filters are unchanged'); await kept() }
+  const all = await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string; query: unknown }[]
+  expect(all.find(f => f.name === name)!.query).toEqual(query)
+  for (const f of all.filter(f => f.name.endsWith(title))) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
+})
+
 test('saved filters keep editable choices across reloads', async ({ page }, info) => {
   await open(page)
   const head = page.locator('#main .head:visible')

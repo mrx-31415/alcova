@@ -3,7 +3,7 @@
   import { since, saved } from './lib/pages'
   import { tick, untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
-  import { chosen, question } from './lib/filter'
+  import { chosen, parts, question } from './lib/filter'
   import { num } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import Chips from './Chips.svelte'
@@ -63,7 +63,7 @@
 </script>
 <div class="head">
   <h1>Moments <span class="n">{total == null ? '' : num(total)}</span></h1>
-  <div class="chips">{#each chosen(app.moments) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips set={s} />{/each}</div>
+  <div class="chips">{#each chosen(app.moments) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips parts={parts(s)} />{/each}</div>
   <button class="plays" aria-label="Play previews" title={device.clips ? 'Show pictures only' : 'Play the moments in view'} aria-pressed={device.clips} disabled={device.sfw} onclick={() => device.set('clips', !device.clips)}><Icon name={device.clips ? 'pause' : 'play'} /><span>Previews</span></button>
   <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={app.moments.sort || 'created_at'} onchange={e => sort(e.currentTarget.value)}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
   {#if app.moments.sort !== 'random'}

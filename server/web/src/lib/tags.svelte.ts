@@ -19,7 +19,6 @@ export const said = (t: Tag, q: string) => !q || t.name.toLowerCase().includes(q
 /** The tags the choices let through. */
 export const chosen = () => { const q = look.q.trim().toLowerCase(); return (store.all?.tags ?? []).filter(t => fits(t) && said(t, q)) }
 export const order = (a: Tag, b: Tag) => look.sort === 'name' ? a.name.localeCompare(b.name) : (b[look.sort as 'scenes'] - a[look.sort as 'scenes']) || a.name.localeCompare(b.name)
-export const picked = () => look.cats.length + look.only.length
 export const clear = () => { look.cats = []; look.only = []; keep() }
 // A change to this file while the page is open would leave screens holding the old state: the page starts again instead.
 if (import.meta.hot) import.meta.hot.accept(() => location.reload())

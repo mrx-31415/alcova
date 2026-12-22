@@ -11,8 +11,6 @@ export const people = $state<People>({ q: was.q ?? '', sort: was.sort ?? 'scenes
 export const keep = () => { sessionStorage[KEPT] = JSON.stringify(people) }
 export const SORTS: [string, string][] = [['scenes', 'Scenes'], ['name', 'Name'], ['rating', 'Rating'], ['age', 'Age'], ['height', 'Height'], ['added', 'Added']]
 const set = (v: unknown) => v != null && (Array.isArray(v) ? v.length > 0 : typeof v === 'object' ? Object.values(v as object).some(x => x != null) : true)
-/** How many choices differ from the start, for the number on the Filter button. */
-export const picked = () => (people.loved ? 1 : 0) + (people.who ? 1 : 0) + Object.values(people.f).filter(set).length
 export const has = (...k: (keyof Details)[]) => k.some(k => set(people.f[k]))
 /** The question for the server. */
 export const body = () => ({ q: people.q.trim(), sort: people.sort, desc: people.desc, favorites: people.loved, ...(people.who ? { gender: people.who.length ? people.who : ['NONE'] } : {}), ...Object.fromEntries(Object.entries(people.f).filter(([, v]) => set(v))) })

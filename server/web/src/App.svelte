@@ -2,8 +2,9 @@
   import Backdrop from './Backdrop.svelte'
   import { untrack } from 'svelte'
   import PeoplePanel from './PeoplePanel.svelte'
-  import { people, picked } from './lib/people.svelte'
-  import { look, picked as tagsPicked } from './lib/tags.svelte'
+  import { people } from './lib/people.svelte'
+  import { peopleParts, tagParts } from './lib/picked.svelte'
+  import { look } from './lib/tags.svelte'
   import Performer from './Performer.svelte'
   import Moments from './Moments.svelte'
   import Performers from './Performers.svelte'
@@ -36,7 +37,7 @@
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.
   const listed = $derived(app.page === 'performers' ? 'performers' : app.page === 'tags' && !app.path[1] ? 'tags' : 'scenes')
-  const n = $derived(listed === 'tags' ? tagsPicked() : listed === 'performers' ? picked() : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
+  const n = $derived(listed === 'tags' ? tagParts().length : listed === 'performers' ? peopleParts().length : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
   let peopleTotal = $state<number | null>(null), momentsTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null)
   function filter() { if (app.page === 'tag' || (app.page === 'tags' && app.path[1])) { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/tags'; return } if (listed !== 'scenes' || app.page === 'scenes' || app.page === 'moments') app.panel = !app.panel; else { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/scenes' } }
   app.enter()
