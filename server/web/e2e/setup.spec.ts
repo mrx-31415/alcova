@@ -223,6 +223,29 @@ test('details are found for many performers at once, and undone one by one', asy
   await context.close()
 })
 
+test('someone who lacks a birthday is found, all of them are chosen, and once filled in they leave the list', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
+  const d = page.getByRole('dialog', { name: 'Edit performer' }), people = page.locator('.person'), born = async (v: string) => { await page.getByRole('button', { name: 'Edit', exact: true }).click(); const was = await d.getByLabel('Born').inputValue(); await d.getByLabel('Born').fill(v); await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0); return was }
+  await page.goto('/#/performer/5'); await expect(page.locator('.id h1')).toBeVisible(); const name = await page.locator('.id h1').textContent(), was = await born('')
+  // A second one, so choosing all is more than choosing the first.
+  await page.goto('/#/performer/6'); await expect(page.locator('.id h1')).not.toHaveText(name!); const other = await page.locator('.id h1').textContent(), wasOther = await born('')
+  await page.goto('/#/performers'); await expect(people).toHaveCount(6)
+  await page.locator('#side').getByRole('group', { name: 'Details missing' }).getByRole('button', { name: 'Birthday' }).click()
+  await expect(people.filter({ hasText: name! })).toBeVisible(); await expect.poll(() => people.count()).toBeLessThan(6); const n = await people.count(); expect(n).toBeGreaterThan(1); const ids = await people.evaluateAll(all => all.map(p => +(p as HTMLElement).dataset.id!))
+  // Choosing all asks for just those shown. Only the question is looked at; nothing is started.
+  let asked: { query: Record<string, unknown> } | null = null
+  await page.route('**/api/v1/performers/find-details', async r => { if (r.request().method() !== 'POST') return r.fallback(); asked = r.request().postDataJSON(); await r.fulfill({ status: 202, json: { performers: 0 } }) })
+  await page.getByRole('button', { name: 'Select several' }).click(); await people.first().click()
+  const bulk = page.getByRole('region', { name: 'Selected' }); await bulk.getByRole('button', { name: `All ${n}` }).click()
+  await expect(bulk).toContainText(`${n} selected`); await bulk.getByRole('button', { name: 'Find details' }).click(); await page.getByRole('dialog', { name: 'Find details' }).getByRole('button', { name: 'Start' }).click()
+  await expect.poll(() => asked).not.toBeNull()
+  const all = await page.request.post('/api/v1/performers/query', { headers: { origin: new URL(page.url()).origin }, data: asked!.query }); expect((await all.json()).items.map((p: { id: number }) => p.id).sort()).toEqual(ids.sort())
+  await people.filter({ hasText: name! }).click(); await expect(page.locator('.id h1')).toHaveText(name!); await born(was || '1990-01-01')
+  await page.goBack(); await expect(page.locator('#main .head:visible .chip')).toHaveText(['Missing: Birthday']); await expect(people.filter({ hasText: name! })).toHaveCount(0); await expect(people).toHaveCount(n - 1)
+  await people.filter({ hasText: other! }).click(); await expect(page.locator('.id h1')).toHaveText(other!); await born(wasOther || '1990-01-01')
+  await context.close()
+})
+
 test('the settings are a file, shown in colour, changed, refused when wrong, and kept', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
   await page.goto('/#/settings/config'); await expect(page.locator('main h2:visible')).toHaveText('Config file')

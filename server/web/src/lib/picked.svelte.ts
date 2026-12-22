@@ -1,10 +1,10 @@
 import { CUPS, span, type Part } from './filter'
 import { GENDERS } from './people'
-import { keep as keepPeople, people, type Details, type Range } from './people.svelte'
+import { keep as keepPeople, LACKS, people, type Details, type Range } from './people.svelte'
 import { keep as keepTags, look, ONLY } from './tags.svelte'
 /** What is chosen on Performers and on Tags, as text with a way to take it away, as parts() in filter.ts does for scenes. */
 const RANGES: Record<string, [string, string]> = { age: ['Age', ''], height_cm: ['Height', ' cm'], weight_kg: ['Weight', ' kg'], bust: ['Bust', '″'], cup: ['Cup', ''], waist: ['Waist', '″'], hips: ['Hips', '″'], scenes: ['Scenes', ''], rating: ['My rating', '/10'], active: ['Active in', ''] }
-const LISTS: Record<string, string> = { breast_type: 'Breasts', breasts: 'Breast size', butt: 'Butt', shape: 'Shape', build: 'Height group', hair: 'Hair', eyes: 'Eyes', ethnicity: 'Ethnicity', country: 'Country' }
+const LISTS: Record<string, string> = { breast_type: 'Breasts', breasts: 'Breast size', butt: 'Butt', shape: 'Shape', build: 'Height group', hair: 'Hair', eyes: 'Eyes', ethnicity: 'Ethnicity', country: 'Country', missing: 'Missing' }
 const YES: Record<string, [string, string]> = { tattoos: ['Tattoos', 'No tattoos'], piercings: ['Piercings', 'No piercings'], alive: ['Alive', 'Died'], linked: ['Linked to a database', 'Not linked to a database'], photo: ['Has a photo', 'No photo'] }
 /** Names of tags that performers have; a choice is kept as its number. */
 export const tagNames = $state<Record<number, string>>({})
@@ -22,7 +22,7 @@ export function peopleParts(): Part[] {
   if (people.who) add('who', who(people.who), () => { people.who = null })
   for (const [k, v] of Object.entries(people.f) as [keyof Details, unknown][]) {
     const without = () => { const { [k]: _, ...rest } = people.f; people.f = rest }
-    if (Array.isArray(v)) for (const x of v as (string | number)[]) add(`${k}:${x}`, k === 'tags' ? tagNames[+x] ?? `Tag ${x}` : `${LISTS[k] ?? k}: ${k === 'country' ? country(String(x)) : x}`, () => { const left = (people.f[k] as unknown[]).filter(y => y !== x); if (left.length) people.f = { ...people.f, [k]: left }; else without() })
+    if (Array.isArray(v)) for (const x of v as (string | number)[]) add(`${k}:${x}`, k === 'tags' ? tagNames[+x] ?? `Tag ${x}` : `${LISTS[k] ?? k}: ${k === 'country' ? country(String(x)) : k === 'missing' ? LACKS.find(([l]) => l === x)?.[1] ?? x : x}`, () => { const left = (people.f[k] as unknown[]).filter(y => y !== x); if (left.length) people.f = { ...people.f, [k]: left }; else without() })
     else if (v != null && typeof v === 'object') {
       const end = (n?: number | null) => (n == null ? '' : k === 'cup' ? CUPS[n] ?? n : k === 'rating' ? n / 10 : n), a = end((v as Range).from), b = end((v as Range).to)
       if (a !== '' || b !== '') add(k, span(...(RANGES[k] ?? [k, '']), a, b), without)

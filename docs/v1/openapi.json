@@ -7629,6 +7629,15 @@
           }
         }
       },
+      "Lack": {
+        "type": "string",
+        "description": "What can be missing about a performer.",
+        "enum": [
+          "photo",
+          "birthdate",
+          "database"
+        ]
+      },
       "LastFind": {
         "type": "object",
         "required": [
@@ -9330,6 +9339,16 @@
               "null"
             ],
             "description": "Tied to an entry at a database"
+          },
+          "missing": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Lack"
+            },
+            "description": "Lacks at least one of these"
           },
           "offset": {
             "type": "integer",

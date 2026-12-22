@@ -4,7 +4,7 @@
   import { CUPS } from './lib/filter'
   import { num } from './lib/format'
   import { GENDERS, hidden } from './lib/people'
-  import { has, keep, people, type Details, type Range } from './lib/people.svelte'
+  import { has, keep, LACKS, people, type Details, type Range } from './lib/people.svelte'
   import { clearPeople, country, peopleParts, tagNames } from './lib/picked.svelte'
   import { app } from './lib/state.svelte'
   import Chips, { onwards } from './Chips.svelte'
@@ -21,7 +21,7 @@
     keep()
   }
   type Ranges = 'age' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active'
-  type Lists = 'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country'
+  type Lists = 'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country' | 'missing'
   type Yes = 'tattoos' | 'piercings' | 'alive' | 'linked' | 'photo'
   let pause: ReturnType<typeof setTimeout>
   const typing = (k: Ranges, end: 'from' | 'to', v: string, times = 1) => { clearTimeout(pause); pause = setTimeout(() => put(k, end, v, times), 450) }
@@ -92,3 +92,4 @@
   {@render three('linked', 'At a database', 'Linked', 'Not linked')}
   {@render three('photo', 'Photo', 'Has one', 'Has none')}
 </details>
+{@render picks('missing', 'Details missing', LACKS.map(([value]) => ({ value })), v => LACKS.find(([l]) => l === v)![1])}
