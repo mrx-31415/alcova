@@ -34,3 +34,15 @@
 .empty p{margin:0;font-size:15px;max-width:34ch}
 
 @media (prefers-reduced-motion:reduce){.logo.working svg,.ghost,.ghost :is(.pic,i){animation:none}.logo.working svg{filter:drop-shadow(0 0 5px var(--accent))}.empty path{animation:none;stroke-dashoffset:0}}
+
+/* People without a photo: initials on a tile in one of the theme's colours, with the logo's arches faint behind them. Sized by the tile, from a chip to a page. */
+.letter{container-type:size;overflow:hidden;background:linear-gradient(170deg,color-mix(in srgb,var(--tint) 24%,var(--up)),var(--up))}
+.letter svg{position:absolute;left:-5%;bottom:-6%;width:110%;height:auto;aspect-ratio:1;fill:none;stroke:var(--tint);stroke-width:2.4;opacity:.35}.letter path+path{opacity:.6}
+.letter b{position:relative;font-size:24px;font-size:34cqw;line-height:1;letter-spacing:.02em}
+/* With the name on the picture they move up, clear of it. */
+:is([data-cards=over],[data-cards=glass]) .person .letter b{translate:0 -18cqh}
+[data-sfw][data-words] .letter b{visibility:hidden}
+
+/* Film grain, for themes that set --grain: a small tile of noise as a mask, so the grain takes the theme's colour. Behind the content, never over pictures. */
+html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--grain);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
+:root{--noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.2 0 0 0 -1.35'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}

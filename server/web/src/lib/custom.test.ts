@@ -12,7 +12,7 @@ function palette(id: string, mode: Mode): Palette {
   take(/:root,\[data-theme=alcova\]\{([^}]*)\}/g)
   if (mode === 'light') take(/\[data-mode=light\],\[data-theme=alcova\]\[data-mode=light\]\{([^}]*)\}/g)
   if (id !== 'alcova') { take(new RegExp(`(?:^|\\})\\[data-theme=${id}\\]\\{([^}]*)\\}`, 'gm')); if (mode === 'light') take(new RegExp(`\\[data-theme=${id}\\]\\[data-mode=light\\]\\{([^}]*)\\}`, 'g')) }
-  for (const k of ['edge', 'grid', 'glow'] as Colour[]) if (!out[k] || out[k] === 'transparent') out[k] = '#0000'
+  for (const k of ['edge', 'grid', 'glow', 'grain'] as Colour[]) if (!out[k] || out[k] === 'transparent') out[k] = '#0000'
   return out as Palette
 }
 const both = (id: string) => ({ dark: palette(id, 'dark'), light: palette(id, 'light') })
