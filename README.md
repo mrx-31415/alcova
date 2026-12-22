@@ -1,99 +1,181 @@
+<div align="center">
+
+<img src="server/web/public/icon.svg" width="96" height="96" alt="">
+
 # Alcova
 
-**A fast, good-looking home for your video library, on your own computer.** Browse it from your phone, tablet, TV or desk,
-find what you're in the mood for, and press play.
+**A fast, good-looking home for your video library.**<br>
+Browse, search and play it from your phone, tablet, TV or desk. On its own, or alongside the Stash you already have.
 
-![The scenes page, with filters at the side](docs/images/scenes.webp)
+[Get started](#get-started) · [Use it with Stash](#use-it-with-stash) · [How fast is it?](#how-fast-is-it) · [Roadmap](docs/roadmap.md)
 
-Alcova is inspired by [Stash](https://github.com/stashapp/stash), which showed how good a personal library can be when a community
-cares for it. Alcova is a separate project with its own code and its own taste: a small, quick program that feels at home on a phone.
-If you already use Stash, you can bring everything along, and keep using both.
+![The scenes page: covers in a grid, with filters at the side](docs/images/scenes.webp)
 
-> **Early days.** Today Alcova finds, shows, searches and plays your videos. It looks up the details of new scenes at StashDB
-> and others like it. Editing details by hand is what's being built now.
+<sub>The library in these pictures is made up, and the stills in it are AI-generated.</sub>
 
-## What it does
+</div>
 
-- **Finds things quickly.** Filters and search answer in milliseconds, also with tens of thousands of scenes. Include or
-  leave out tags, studios and performers, join choices with "or", and ask for one performer who fits everything.
-- **Keeps itself up to date.** New files appear by themselves, with a cover, a preview and pictures for the timeline. Files you
-  move or rename keep everything known about them.
-- **Fills in the details.** With a key for StashDB, ThePornDB or FansDB, new scenes get their title, performers, studio and cover.
-  What is certain is filled in, the rest asks you, and all of it can be undone.
-- **Plays what you have.** Files play as they are whenever your device can handle them. Otherwise only the part it can't
-  handle is converted, while you watch.
-- **Fits every screen.** One app for phone, tablet, desktop and TV remotes, dark or light.
-- **Is yours.** Ratings, favourites and history are personal, and sign-in is optional if you live alone. One switch makes
-  the screen safe for work.
-- **Keeps its hands off.** Your video files are only ever read, and nothing is sent anywhere unless you ask for it.
-- **Is open to your own scripts.** Everything the app does goes through a described API, which you can try out at `/api`.
+Alcova is a video library manager and player that runs on your own computer. Point it at your folders and it finds your videos,
+makes previews, looks up the details and keeps up as files come and go. It is one program with nothing else to install, and it only ever
+reads your video files.
 
-<img src="docs/images/phone.webp" alt="On a phone: the scenes page, and choosing filters" width="520">
+It is inspired by [Stash](https://github.com/stashapp/stash), which showed how good a personal library can be when a community cares for it.
+Alcova is a separate project with its own code and its own taste.
 
-## Speed
+> **Early days.** Browsing, playing, metadata, editing and the Stash connection work today. Plugins are part of the design and still
+> being built.
 
-Being quick is a main goal of Alcova, so it is measured. This is version 0.2.0 with a real library of 24,371 scenes, 2,425 performers and
-633,013 tags on scenes:
+## Find it, and press play
 
-| | Typical | Slowest 5% take over |
-|---|---|---|
-| Open a page of 60 scenes, anywhere in the list | 2.8 ms | 5.6 ms |
-| Filter by a tag and the tags below it | 3.0 ms | 4.1 ms |
-| Filter by four things at once | 3.7 ms | 4.5 ms |
-| Search for a word | 2.3 ms | 3.6 ms |
-| Count what is left beside every filter | 3.3 ms | 5.5 ms |
-| Open a scene | 3.4 ms | 6.0 ms |
+![Picking two tags, then a preview playing under the mouse](docs/images/browse.webp)
 
-| | Typical |
+- **Filter by nearly anything**: tags, performers, studios, ratings, length, or one performer who fits everything. Leave things out, join
+  choices with "or", and save the filters you come back to.
+- **Preview before you open.** Hover, or hold on a touch screen. The timeline shows pictures as you move along it.
+- **Moments** mark the good parts of a scene, with a page of their own to browse them.
+- **Plays what you have.** Files play as they are when your device can handle them. Otherwise only the part it can't is converted, while you watch.
+
+## Made for every screen
+
+![Alcova on a TV with a remote, on a laptop with a mouse and on a phone by touch, all in use](docs/images/devices.webp)
+
+One app that adapts to what you hold. On a phone the menu sits by your thumb, and holding a cover plays its preview. On a TV, open Alcova in
+the browser: text gets larger, and the arrow keys on the remote are enough to browse, play and go back. Apps for Android and Android TV are on the
+[roadmap](docs/roadmap.md#plugins-and-clients).
+
+Several people can use it, each with their own ratings, favourites and history, and one switch makes the screen safe for work.
+
+## Make it yours
+
+![The same page in eight different themes](docs/images/themes.webp)
+
+Over twenty themes, five card layouts and a choice of backdrops. Make your own theme with colour pickers, share it, or pick one
+[others have made](https://github.com/mrx-31415/alcova-themes).
+
+## Use it with Stash
+
+Connect Alcova to your Stash and choose how close the two should be:
+
+| | What happens |
 |---|---|
-| Look for new files, every 5 minutes | 0.13 s |
-| Look at every one of 25,157 files, once a night | 0.58 s |
-| Make the cover, preview and timeline pictures of a new video (28 minutes long) | 2.1 s |
+| **Try it** | Alcova copies your library: scenes, performers, tags, studios, markers, ratings and history. Stash is only read. |
+| **Stash → Alcova** | Changes in Stash keep coming over. Use Alcova as a new face for the Stash you have. |
+| **Stash ↔ Alcova** | What you change in Alcova goes back to Stash too. It's off until you turn it on, and first shows what would be sent. If both changed the same thing, you choose. |
+| **On its own** | Alcova doesn't need Stash. Start from your folders, or stop syncing whenever you like. |
+
+## It fills in the details
+
+With a key for StashDB, ThePornDB or FansDB, Alcova looks up new files as they are found.
+
+**When it's certain, it just does it.** It recognises the video itself, whatever the file is called, and fills in title, studio, date,
+performers with photos, description and tags.
+
+![Three files with names like IMG_4471.mp4 become scenes with titles, studios, dates and performers](docs/images/match-certain.webp)
+
+**When it isn't, it asks you.** One question at a time: your file, the likely matches, and what speaks for each. Or search with your own words.
+
+![Comparing two possible matches for a file, saying who a performer is, and choosing one](docs/images/match-choose.webp)
+
+What you filled in yourself is never replaced, and everything can be undone.
+
+## Tags that stay tidy
+
+![Opening a tree of tags from Place down to Beach, then merging three tags that mean the same](docs/images/tags.webp)
+
+- **A tree, not a pile.** Put Beach under Sea and Sea under Outdoors, and a filter on Outdoors finds them all.
+- **Tidy up** finds tags that mean the same, are spelled two ways, or are hardly used, and compares them with StashDB. Merge them in a click or two;
+  the old names keep working in search.
+
+## It does the chores
+
+- **New files appear by themselves.** Checking 25,000 files takes well under a second when nothing has changed, so Alcova can look
+  every five minutes. Files you move or rename keep everything known about them.
+- **Previews in seconds.** Cover, preview clip and timeline pictures are made together in one go: about 2 seconds for a half-hour video.
+- **Library health** gathers what could use some care: missing details, scenes without a match, files that are gone.
+
+## Built to grow
+
+- **Background work that stays out of the way.** Everything heavy goes through a queue with priorities, survives a restart, and shows its progress.
+- **Worker machines.** Let a computer with a graphics card take the heavy jobs. It joins with one line.
+- **Designed for plugins from the start.** The plan is for plugins to add to pages, settings and background work throughout the app, each with
+  only the access you allow. Most of that is still being built; the first kind, which makes performers' portraits move, works today. See the
+  [roadmap](docs/roadmap.md#plugins-and-clients).
+
+## How fast is it?
+
+| With 25,157 files on a NAS | Typical |
+|---|---|
+| Open a page of 60 scenes | 2.8 ms |
+| Filter by four things at once | 3.7 ms |
+| Search for a word | 2.3 ms |
+| Look for new files | 0.13 s |
+| Check every single file | 0.58 s |
+| Make cover, preview and timeline for a 28-minute video | 2.1 s |
 | Start the server | 0.18 s |
 | Memory in use | 184 MB |
 
-Measured on a 12th-generation Intel laptop processor with 8 threads, with the videos on a NAS. The first table is how long the server
-takes to answer; your network and your screen come on top. Try it with your own library: `scripts/speed.py` works on a copy
-of the database, and [what we measured](docs/findings.md) has the details.
-
-**Coming next:** editing, and pages for performers, moments and tags.
+<sub>Server times on a 12th-generation Intel laptop processor; your network and screen come on top.
+[All measurements](docs/findings.md), or try your own library with `scripts/speed.py`.</sub>
 
 ## Get started
 
-1. **Download** the program from the [releases](https://github.com/mrx-31415/alcova/releases). It is one file, and nothing else has
-   to be installed. There is one for Linux (Intel/AMD and arm64, Ubuntu 22.04 or newer and the like), Windows, and Mac (Apple chips).
+### With Docker Compose
 
-2. **If you use Stash, bring your library along.** Otherwise skip this step. You need Stash's database and its `blobs` folder. Both are only read.
+Save this as `compose.yaml`, or [download it](compose.yaml), and change the videos folder to yours:
 
-   ```sh
-   ./alcova --data ~/alcova move-from-stash stash-go.sqlite --pictures /path/to/blobs
-   ```
+```yaml
+services:
+  alcova:
+    image: ghcr.io/mrx-31415/alcova:latest
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"                # has to be able to read your videos
+    ports:
+      - "8600:8600"
+    volumes:
+      - alcova:/data                 # the database, previews and settings
+      - /path/to/videos:/videos:ro   # only ever read
 
-   This only looks, and tells you what it found. Add `--start` to move. If Stash knows your folders by other names, for
-   example because it runs in Docker, add `--map /data=/mnt/videos`.
-
-3. **Start it**, and open the link it prints to choose your name and password.
-
-   ```sh
-   ./alcova --data ~/alcova serve --listen 0.0.0.0:8600
-   ```
-
-   Leave out `--listen` to reach it only from the same computer.
-
-4. **Choose your folders** in Settings → Libraries. After a move from Stash they are there already, and Alcova waits with looking
-   for new files until you choose how often. If Stash was told to skip some files, name those there first.
-
-<details>
-<summary><b>With Docker</b></summary>
-
-If you bring a library from Stash, move it first, with the program or the same image. The videos need the same path in the container
-as they had then.
+volumes:
+  alcova:
+```
 
 ```sh
-docker run -d --name alcova -p 8600:8600 --user 1000:1000 \
-  -v ~/alcova:/data -v /mnt/videos:/mnt/videos:ro ghcr.io/mrx-31415/alcova
-docker logs alcova    # prints the link to set it up
+docker compose up -d
+docker compose logs alcova           # prints the link to set it up
 ```
+
+### Without Docker
+
+[Download Alcova](https://github.com/mrx-31415/alcova/releases) for Linux, Windows or Mac (Apple chips). It is one file, with nothing else to
+install. Start it, and open the link it prints:
+
+```sh
+./alcova --data ~/alcova serve --listen 0.0.0.0:8600
+```
+
+Leave out `--listen` to reach it only from the same computer.
+
+### Then
+
+Choose your name and password, and bring your videos: pick folders in **Settings → Libraries** (`/videos` with Docker), or go to
+**Settings → Connect to Stash**.
+
+<details>
+<summary><b>Move from Stash's database file instead</b></summary>
+
+For moving in one go, without connecting to a running Stash. You need Stash's database and its `blobs` folder. Both are only read. Do this
+before the first start:
+
+```sh
+./alcova --data ~/alcova move-from-stash stash-go.sqlite --pictures /path/to/blobs
+```
+
+This only looks, and tells you what it found. Add `--start` to move. If Stash knows your folders by other names, for example because it
+runs in Docker, add `--map /data=/mnt/videos`. If you run Alcova in Docker, the videos need the same path in the container as they had then.
+
+Afterwards your folders are there already, and Alcova waits with looking for new files until you choose how often in Settings → Libraries.
+If Stash was told to skip some files, name those there first.
 </details>
 
 <details>
@@ -119,11 +201,8 @@ The programs aren't signed, as that takes paid certificates. On Windows, choose 
 
 ## Take part
 
-See the [product roadmap](docs/roadmap.md) for priorities, open decisions and scoped work packages.
-
-Read the [shared workflow](AGENTS.md) and [development notes](docs/development.md) for the code map and commands. To know why something is
-the way it is, read the [decisions](docs/decisions.md), [what we measured](docs/findings.md), and the notes on
-[the database](docs/v1/database.md) and [the API](docs/v1/api.md). The [prototype](docs/prototype.md) is still here too.
+The [roadmap](docs/roadmap.md) says what's next. To work on Alcova, start with the [development notes](docs/development.md) and
+[AGENTS.md](AGENTS.md); the [decisions](docs/decisions.md) say why things are the way they are.
 
 ## Licence
 

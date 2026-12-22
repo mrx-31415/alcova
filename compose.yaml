@@ -1,0 +1,20 @@
+# Alcova with Docker Compose:
+#   1. Change the videos folder below to yours.
+#   2. docker compose up -d
+#   3. docker compose logs alcova    prints the link to set it up. From another device, put this
+#      computer's address in place of localhost.
+services:
+  alcova:
+    image: ghcr.io/mrx-31415/alcova:latest
+    container_name: alcova
+    restart: unless-stopped
+    init: true
+    user: "1000:1000" # has to be able to read your videos
+    ports:
+      - "8600:8600"
+    volumes:
+      - alcova:/data # the database, previews and settings
+      - /path/to/videos:/videos:ro # only ever read; add a line for each folder
+
+volumes:
+  alcova:
