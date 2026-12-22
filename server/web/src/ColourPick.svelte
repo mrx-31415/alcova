@@ -24,7 +24,8 @@
   function drag(e: PointerEvent & { currentTarget: HTMLElement }) {
     const el = e.currentTarget, r = el.getBoundingClientRect()
     const at = (p: PointerEvent) => { s = clamp((p.clientX - r.left) / r.width); v = 1 - clamp((p.clientY - r.top) / r.height); emit() }
-    el.setPointerCapture(e.pointerId); at(e)
+    try { el.setPointerCapture(e.pointerId) } catch { /* the drag still works while the pointer stays on the square */ }
+    at(e)
     el.onpointermove = at; el.onpointerup = el.onpointercancel = () => { el.onpointermove = null }
   }
   function keys(e: KeyboardEvent) {

@@ -420,10 +420,17 @@ test('your own theme is made, kept, refused when broken, and removed', async ({ 
   await page.getByRole('button', { name: 'Make your own' }).click()
   await pick('main', '#ff8a3d')
   await expect.poll(accent).toBe('#ff8a3d')
-  const sv = page.getByRole('slider', { name: 'Main: colour' }), box = (await sv.boundingBox())!
-  await page.mouse.move(box.x + 4, box.y + 4); await page.mouse.down(); await page.mouse.move(box.x + box.width - 4, box.y + 4, { steps: 4 })
+  const sv = page.getByRole('slider', { name: 'Main: colour' })
+  await sv.focus(); await page.keyboard.press('Shift+ArrowLeft')
   await expect.poll(accent).not.toBe('#ff8a3d')
-  await page.mouse.up()
+  await page.getByLabel('Main: hex').fill('#ff8a3d')
+  // A drag changes it on the way, not only at the end; touch clients here get no pointer events from the mouse.
+  if (!(await page.evaluate(() => matchMedia('(pointer:coarse)').matches))) {
+    const box = (await sv.boundingBox())!
+    await page.mouse.move(box.x + 4, box.y + 4); await page.mouse.down(); await page.mouse.move(box.x + box.width - 4, box.y + 4, { steps: 4 })
+    await expect.poll(accent).not.toBe('#ff8a3d')
+    await page.mouse.up()
+  }
   await page.getByLabel('Main: hex').fill('#ff8a3d')
   await noSideScroll(page)
   await pick('text', '#203038')
