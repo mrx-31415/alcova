@@ -2,7 +2,7 @@ import { blank, tidy, type Chip, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
-import { theme, type Choice } from './themes'
+import { cards, theme, type Cards, type Choice } from './themes'
 import { check, put } from './page-theme'
 import type { Custom } from './custom'
 
@@ -13,6 +13,8 @@ class Device {
   theme = $state<Choice>('alcova')
   /** Your own theme, from a file kept on this device; null when there is none or it no longer passes. */
   custom = $state<Custom | null>(null)
+  /** How scene cards are laid out; "theme" is the theme's suggestion. */
+  cards = $state<Cards>('theme')
   mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true); autoplay = $state(false)
   /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
   clips = $state(true)
@@ -30,7 +32,10 @@ class Device {
     const less = matchMedia('(prefers-reduced-motion:reduce)').matches || !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData
     this.portraits = ['always', 'hover', 'never'].includes(s.portraits) ? s.portraits : less ? 'never' : 'hover'
     this.dark = this.mode === 'auto' ? !light.matches : this.mode !== 'light'
-    root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.theme = this.theme; root.dataset.pics = this.sfwPics
+    root.dataset.mode = this.dark ? 'dark' : 'light'; root.dataset.theme = this.theme
+    this.cards = (s.cards ?? 'theme') as Cards
+    // first.js has no list of themes, so the layout in use is kept for it to put on the page before the app starts.
+    const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now; root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }
   /** Keeps your own theme on this device and uses it, if the file passes; else says why and changes nothing. */

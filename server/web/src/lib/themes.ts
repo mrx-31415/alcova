@@ -1,20 +1,32 @@
 /** The ready-made themes. Their colours live in themes.css; the first is today's look and the fallback. */
 export const THEMES = [
-  { id: 'alcova', name: 'Alcova', hint: 'Petrol and lilac', own: true },
-  { id: 'midnight', name: 'Midnight', hint: 'Pure black for OLED', own: true },
-  { id: 'ember', name: 'Ember', hint: 'Black and orange', own: true },
-  { id: 'forest', name: 'Forest', hint: 'Deep green and moss', own: true },
-  { id: 'neon', name: 'Night drive', hint: '80s neon', own: true },
-  { id: 'contrast', name: 'High contrast', hint: 'Easiest to read', own: true },
-  { id: 'onyx', name: 'Onyx', hint: 'One Dark Pro', own: false },
-  { id: 'amber', name: 'Amber', hint: 'Ayu', own: false },
-  { id: 'monolith', name: 'Monolith', hint: 'Monokai', own: false },
-  { id: 'outrun', name: 'Outrun', hint: "Synthwave '84", own: false },
-  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Shades of Purple', own: false },
-  { id: 'hearth', name: 'Hearth', hint: 'Gruvbox', own: false }
+  { id: 'alcova', name: 'Alcova', hint: 'Petrol and lilac', own: true, cards: 'below' },
+  { id: 'midnight', name: 'Midnight', hint: 'Pure black for OLED', own: true, cards: 'over' },
+  { id: 'ember', name: 'Ember', hint: 'Black and orange', own: true, cards: 'below' },
+  { id: 'forest', name: 'Forest', hint: 'Deep green and moss', own: true, cards: 'below' },
+  { id: 'neon', name: 'Night drive', hint: '80s neon', own: true, cards: 'glass' },
+  { id: 'contrast', name: 'High contrast', hint: 'Easiest to read', own: true, cards: 'below' },
+  { id: 'onyx', name: 'Onyx', hint: 'One Dark Pro', own: false, cards: 'list' },
+  { id: 'amber', name: 'Amber', hint: 'Ayu', own: false, cards: 'below' },
+  { id: 'monolith', name: 'Monolith', hint: 'Monokai', own: false, cards: 'list' },
+  { id: 'outrun', name: 'Outrun', hint: "Synthwave '84", own: false, cards: 'glass' },
+  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Shades of Purple', own: false, cards: 'glass' },
+  { id: 'hearth', name: 'Hearth', hint: 'Gruvbox', own: false, cards: 'below' }
 ] as const
 
 export type Theme = (typeof THEMES)[number]['id']
+
+/** How scene cards are laid out: a choice of its own, apart from colours. "theme" follows the theme's suggestion. */
+export const CARDS = [
+  { id: 'theme', name: "Theme's choice" }, { id: 'below', name: 'Text below' }, { id: 'over', name: 'On the picture' },
+  { id: 'glass', name: 'Glass label' }, { id: 'big', name: 'Big first' }, { id: 'list', name: 'List' },
+] as const
+export type Cards = (typeof CARDS)[number]['id']
+/** The layout in use: the one chosen, or the one the theme suggests. Your own theme may name one (own); else its base's. */
+export function cards(stored: string | null | undefined, theme: Theme, own?: Exclude<Cards, 'theme'>): Exclude<Cards, 'theme'> {
+  const c = CARDS.find(x => x.id === stored)?.id ?? 'theme'
+  return c === 'theme' ? own ?? THEMES.find(x => x.id === theme)!.cards : c
+}
 /** A ready-made theme, or your own from a file (see custom.ts). */
 export type Choice = Theme | 'custom'
 

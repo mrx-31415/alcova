@@ -470,6 +470,48 @@ test('a card lifts and says what it holds, and a scene page takes a wash from it
   await page.keyboard.press('Alt+s')
 })
 
+test('cards follow the theme until a layout is picked, in every list, and fit', async ({ page }) => {
+  await open(page)
+  const root = page.locator('html')
+  await page.goto('/#/settings/look')
+  await expect(root).toHaveAttribute('data-cards', 'below')
+  await page.getByRole('button', { name: /^Onyx/ }).click()
+  await expect(root).toHaveAttribute('data-cards', 'list')
+  await expect(page.getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
+  // Focus (or the mouse) shows a layout in the preview before it is picked.
+  await page.getByRole('button', { name: 'Glass label', exact: true }).focus()
+  await expect(root).toHaveAttribute('data-cards', 'glass')
+  await expect(page.locator('.lprev .card')).toHaveCount(3)
+  await page.getByRole('button', { name: "Theme's choice" }).focus()
+  await expect(root).toHaveAttribute('data-cards', 'list')
+  await expect(page.getByRole('button', { name: "Theme's choice" })).toHaveAttribute('aria-pressed', 'true')
+  // Your own theme can name a layout for Theme's choice.
+  await page.getByRole('button', { name: 'Make your own' }).click()
+  await page.getByLabel('Card layout').selectOption('big')
+  await page.getByRole('button', { name: 'Save and use' }).click()
+  await expect(root).toHaveAttribute('data-cards', 'big')
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await page.getByRole('button', { name: /^Onyx/ }).click()
+  for (const [name, id] of [['On the picture', 'over'], ['Glass label', 'glass'], ['Big first', 'big'], ['List', 'list']]) {
+    await page.goto('/#/settings/look')
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(root).toHaveAttribute('data-cards', id)
+    await page.goto('/#/scenes')
+    const card = page.locator('#main .grid > .card').first()
+    await expect(card).toBeVisible()
+    await noSideScroll(page)
+    // The text stays on the card, and its links can still be used.
+    const [c, t] = [await card.boundingBox(), await card.locator('.text').boundingBox()]
+    expect(t!.y + t!.height).toBeLessThanOrEqual(c!.y + c!.height + 1)
+  }
+  await page.reload()
+  await expect(root).toHaveAttribute('data-cards', 'list')
+  await page.goto('/#/settings/look')
+  await page.getByRole('button', { name: "Theme's choice" }).click()
+  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await expect(root).toHaveAttribute('data-cards', 'below')
+})
+
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `
