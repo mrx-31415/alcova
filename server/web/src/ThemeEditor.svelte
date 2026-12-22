@@ -1,0 +1,79 @@
+<script lang="ts">
+  import { FONTS, HEADINGS, parse, write, type Colour, type Custom } from './lib/custom'
+  import { baseOf, build, put } from './lib/page-theme'
+  import { device } from './lib/state.svelte'
+  import { THEMES } from './lib/themes'
+  import { onDestroy } from 'svelte'
+
+  /** The colours worth a picker; the rest follow the theme it is based on, and a file can still set them. */
+  const PICK: [Colour, string][] = [['bg', 'Background'], ['bg2', 'Cards'], ['ink', 'Text'], ['dim', 'Quiet text'], ['accent', 'Main'], ['on', 'Text on main'], ['accent2', 'Second'], ['accent3', 'Third']]
+  const root = document.documentElement
+  let draft = $state<Custom | null>(null), text = $state(''), asText = $state(false), problems = $state<string[]>([])
+  const mode = $derived(device.dark ? 'dark' : 'light')
+  const base = $derived(draft ? baseOf(draft.base).palette[mode] : null)
+
+  function open(from: Custom | null) {
+    draft = from ? structuredClone($state.snapshot(from)) : { name: 'My theme', base: device.theme === 'custom' ? 'alcova' : device.theme, dark: {}, light: {}, shape: {} }
+    text = write(draft); asText = false
+  }
+  /** While editing, the page wears the draft, under a name of its own so the kept theme is untouched. */
+  $effect(() => {
+    if (!draft) return
+    const r = asText ? parse(text) : { ok: true as const, theme: draft }
+    if (!r.ok) { problems = r.problems; return }
+    const b = build(r.theme, 'custom-draft')
+    problems = b.problems; put('custom-draft', b.css); root.dataset.theme = 'custom-draft'
+  })
+  function close() { draft = null; problems = []; put('custom-draft', null); root.dataset.theme = device.theme }
+  onDestroy(close)
+  function keep() {
+    const got = device.keep(asText ? text : write(draft!))
+    if (got.length) problems = got; else close()
+  }
+  function toText(on: boolean) {
+    if (on) text = write(draft!)
+    else { const r = parse(text); if (!r.ok) { problems = r.problems; return } draft = r.theme }
+    asText = on
+  }
+  function setColour(k: Colour, x: string) { if (draft) draft[mode] = { ...draft[mode], [k]: x } }
+  function download() {
+    const a = document.createElement('a'), name = (device.custom?.name ?? 'theme').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    a.href = URL.createObjectURL(new Blob([localStorage.customTheme ?? ''], { type: 'application/toml' })); a.download = `${name}.alcova-theme.toml`; a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  async function load(e: Event & { currentTarget: HTMLInputElement }) {
+    const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''
+    if (!f) return
+    if (f.size > 20_000) { problems = ['The file is too long for a theme']; return }
+    const t = await f.text(), r = parse(t)
+    if (!draft) open(r.ok ? r.theme : null)
+    text = t; asText = true
+  }
+</script>
+
+<h4 class="tgroup">Your own</h4>
+<div class="themes">
+  {#if device.custom}<button class="theme1" data-theme="custom" data-mode={mode} aria-pressed={device.theme === 'custom'} onclick={() => device.set('theme', 'custom')}><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><b>{device.custom.name}</b><small>From a file on this device</small></button>{/if}
+  {#if !draft}<div class="tmine">
+    <button class="do" onclick={() => open(device.custom)}>{device.custom ? 'Change' : 'Make your own'}</button>
+    <label class="do">Open a file<input type="file" accept=".toml,text/plain" hidden onchange={load} /></label>
+    {#if device.custom}<button class="do" onclick={download}>Download</button><button class="do danger" onclick={() => device.forget()}>Remove</button>{/if}
+  </div>{/if}
+</div>
+{#if draft}<div class="tedit" role="group" aria-label="Your own theme">
+  <p class="mock">The page shows it as you go. Nothing is kept until you save.</p>
+  {#if asText}<label class="fld tfile"><textarea aria-label="Theme file" bind:value={text} rows="14" spellcheck="false"></textarea></label>
+  {:else}
+    <div class="trow"><label class="fld"><span>Name</span><input bind:value={draft.name} maxlength="40" /></label>
+      <label class="fld"><span>Starts from</span><select bind:value={draft.base}>{#each THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</select></label></div>
+    <p class="mock">Colours for {mode}. Switch Colours above to change the other.</p>
+    <div class="tcols">{#each PICK as [k, label] (k)}<label class="tcol"><input type="color" value={(draft[mode][k] ?? base?.[k] ?? '#000000').slice(0, 7)} oninput={e => setColour(k, e.currentTarget.value)} /><span>{label}</span></label>{/each}</div>
+    <div class="trow">
+      <label class="fld"><span>Corners</span><input type="range" min="6" max="20" value={draft.shape.corners ?? 12} oninput={e => (draft!.shape.corners = +e.currentTarget.value)} /></label>
+      <label class="fld"><span>Headings</span><select bind:value={draft.shape.headings}><option value={undefined}>As the theme</option>{#each Object.keys(HEADINGS) as h (h)}<option>{h}</option>{/each}</select></label>
+      <label class="fld"><span>Font</span><select bind:value={draft.shape.font}><option value={undefined}>As the theme</option>{#each Object.keys(FONTS) as f (f)}<option>{f}</option>{/each}</select></label>
+    </div>
+  {/if}
+  {#if problems.length}<ul class="tproblems" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>{/if}
+  <div class="tmine"><button class="do" onclick={() => toText(!asText)}>{asText ? 'Back to the pickers' : 'Edit as a file'}</button><span></span><button class="do" onclick={close}>Cancel</button><button class="do main" disabled={problems.length > 0} onclick={keep}>Save and use</button></div>
+</div>{/if}

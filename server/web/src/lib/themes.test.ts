@@ -9,6 +9,8 @@ describe('themes', () => {
     expect(theme('no-such-theme')).toBe('alcova')
     expect(theme(undefined)).toBe('alcova')
     expect(theme('')).toBe('alcova')
+    expect(theme('custom', true)).toBe('custom')
+    expect(theme('custom', false)).toBe('alcova')
   })
   it('has colours for every theme, in dark and in light', () => {
     const read = (f: string): string => readFileSync(new URL(f, import.meta.url), 'utf8'), css = read('../themes.css') + read('../app.css')
