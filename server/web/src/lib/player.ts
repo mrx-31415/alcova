@@ -39,12 +39,18 @@ export function player({title,poster,duration,ratio,markers,sprite,back}: { titl
   line.onpointerdown=e=>{e.preventDefault();line.setPointerCapture(e.pointerId);line.focus({preventScroll:true});drag=pos(e);peek(e,drag);paint();wake()}
   line.onpointermove=e=>{const t=pos(e);if(drag!=null){drag=t;paint();peek(e,t);wake()}else if(e.pointerType==='mouse')peek(e,t)}
   line.onpointerup=()=>{if(drag==null)return;const t=drag;drag=null;tip.hidden=true;video.currentTime=Math.min(t,Math.max(0,len()-.2));paint()};line.onpointercancel=()=>{drag=null;tip.hidden=true;paint()};line.onpointerleave=()=>{if(drag==null)tip.hidden=true}
-  // A click plays or pauses. On a touch screen a tap shows the controls, and two taps at a side skip.
-  let kind='mouse',tapped=0,side=0,sum=0,hide=0;box.onpointerdown=e=>{kind=e.pointerType};const surface=e=>e.target===video||e.target.classList.contains('shade')
+  // A click or a tap plays or pauses. Two taps at a side of a touch screen skip, so there the first one waits to see whether another comes.
+  // The wait ends with nothing done when it turns out to be something else: a scroll, a control, or leaving.
+  const TWICE=320;let kind='mouse',side=0,sum=0,hide=0,late=0,twice=false,from=null;const surface=e=>e.target===video||e.target.classList.contains('shade')
+  const sideOf=e=>{const r=box.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;return x<.35?-1:x>.65?1:0},forget=()=>{clearTimeout(late);late=0;twice=false}
+  const jumpBy=s=>{sum=hide&&Math.sign(sum)===s?sum+10*s:10*s;skip(10*s);jump.textContent=(s>0?'+':'−')+Math.abs(sum)+' s';jump.className='jump '+(s>0?'r':'l');jump.hidden=false;clearTimeout(hide);hide=setTimeout(()=>{jump.hidden=true;hide=0;sum=0},700)}
+  box.onpointerdown=e=>{kind=e.pointerType;if(kind!=='touch')return;const s=surface(e)?sideOf(e):0,again=s&&s===side&&(late||hide);forget();twice=!!again;from=[e.clientX,e.clientY]}
+  box.onpointercancel=()=>{forget();from=null}
   box.onclick=e=>{if(!surface(e))return;if(kind!=='touch'){toggle();return wake()}
-    const r=box.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,s=x<.35?-1:x>.65?1:0,n=performance.now()
-    if(s&&s===side&&n-tapped<380){sum=hide&&Math.sign(sum)===s?sum+10*s:10*s;skip(10*s);jump.textContent=(s>0?'+':'−')+Math.abs(sum)+' s';jump.className='jump '+(s>0?'r':'l');jump.hidden=false;clearTimeout(hide);hide=setTimeout(()=>{jump.hidden=true;hide=0;sum=0},700)}
-    else if(box.classList.contains('show')&&!video.paused)setTimeout(()=>{if(performance.now()-tapped>=300)box.classList.remove('show')},320);else wake();tapped=n;side=s}
+    if(!from||Math.hypot(e.clientX-from[0],e.clientY-from[1])>12)return forget()
+    const s=sideOf(e),again=twice&&s===side;forget();side=s
+    if(again)jumpBy(s);else if(s)late=setTimeout(()=>{late=0;if(!gone&&box.isConnected)toggle()},TWICE);else toggle()
+    wake()}
   box.ondblclick=e=>{if(surface(e)&&kind!=='touch')full()};box.onpointermove=e=>{if(e.pointerType==='mouse')wake()};box.onpointerleave=()=>{if(!video.paused&&drag==null&&kind==='mouse')box.classList.remove('show')}
   const state=()=>{pp.replaceChildren(icon(video.paused?'play':'pause'));box.classList.toggle('paused',video.paused);big.hidden=!video.paused||!msg.hidden;if(video.paused)box.classList.add('show');else wake()},sound=()=>{mute.replaceChildren(icon(video.muted||!video.volume?'mute':'sound'));vol.value=video.muted?0:video.volume}
   video.onplay=video.onpause=state;video.onvolumechange=sound;video.ontimeupdate=video.onprogress=paint;video.onended=state;let slow=0;video.onwaiting=video.onseeking=()=>{clearTimeout(slow);slow=setTimeout(()=>wait.hidden=false,350)};video.onplaying=video.onseeked=video.oncanplay=()=>{clearTimeout(slow);wait.hidden=true}
@@ -52,5 +58,5 @@ export function player({title,poster,duration,ratio,markers,sprite,back}: { titl
   const keys=e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;const onButton=e.target.closest('button,a'),k={' ':toggle,k:toggle,ArrowLeft:()=>skip(-10),ArrowRight:()=>skip(10),j:()=>skip(-10),l:()=>skip(10),f:full,m:()=>video.muted=!video.muted,n:()=>step(1),p:()=>step(-1)}[e.key];if(!k||e.key===' '&&onButton)return;e.preventDefault();k();wake()}
   addEventListener('keydown',keys);state();sound();paint()
   return{box,video,seek,sprite:useSprite,marks:l=>{ticks.forEach(t=>t.remove());markers.splice(0,markers.length,...l);ticks=markers.map(tick);(line.firstChild as HTMLElement).append(...ticks);moment=-2;paint()},onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
-    start:(at,auto)=>{initialPosition=at;playOnMetadata=auto;video.addEventListener('loadedmetadata',metadata,{once:true})},close:()=>{gone=true;video.removeEventListener('loadedmetadata',metadata);clearTimeout(idle);clearTimeout(slow);clearTimeout(hide);removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
+    start:(at,auto)=>{initialPosition=at;playOnMetadata=auto;video.addEventListener('loadedmetadata',metadata,{once:true})},close:()=>{gone=true;video.removeEventListener('loadedmetadata',metadata);clearTimeout(idle);clearTimeout(slow);clearTimeout(hide);forget();removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
 }

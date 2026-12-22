@@ -89,3 +89,34 @@ test('holding a moment plays its clip until release, when moments don’t play b
   await cover.tap()
   await expect(page).toHaveURL(/#\/scene\/\d+\/\d+$/)
 })
+
+test('a tap on the video plays or pauses once, two at a side skip, and nothing comes late', async ({ page }) => {
+  await open(page); await page.goto('/#/scene/4'); await expect(page.locator('.player')).toBeVisible()
+  // Not every test browser plays the video, so it is played here, and what is asked of it is written down.
+  await page.clock.install()
+  await page.locator('.player video').evaluate((v: HTMLVideoElement) => {
+    const w = window as unknown as { did: string[] }; w.did = []; let paused = true, at = 30
+    Object.defineProperties(v, { paused: { get: () => paused, configurable: true }, currentTime: { get: () => at, set: (t: number) => { w.did.push(`to ${Math.round(t)}`); at = t }, configurable: true } })
+    v.play = async () => { paused = false; w.did.push('play'); v.dispatchEvent(new Event('play')) }; v.pause = () => { paused = true; w.did.push('pause'); v.dispatchEvent(new Event('pause')) }
+  })
+  await page.clock.pauseAt(new Date(Date.now() + 60_000))
+  const did = async (...what: string[]) => { expect(await page.evaluate(() => { const w = window as unknown as { did: string[] }; return w.did.splice(0) })).toEqual(what) }
+  await page.evaluate(() => { (window as unknown as { did: string[] }).did = [] })
+  const box = (await page.locator('.player').boundingBox())!, tap = (x: number, y = 0.3) => page.touchscreen.tap(box.x + box.width * x, box.y + box.height * y)
+  // In the middle at once, and once. Two quick ones there are two.
+  await tap(0.5, 0.2); await did('play'); await page.clock.runFor(1000); await did()
+  await tap(0.5, 0.2); await did('pause'); await page.clock.runFor(1000); await did()
+  // One at a side waits for a second, just under the time for two and just over it.
+  await tap(0.1); await did(); await page.clock.runFor(319); await did(); await page.clock.runFor(1); await did('play'); await page.clock.runFor(1000); await did()
+  await tap(0.1); await page.clock.runFor(310); await tap(0.1); await did('to 20'); await page.clock.runFor(300); await tap(0.1); await did('to 10'); await expect(page.locator('.jump')).toHaveText('−20 s'); await page.clock.runFor(2000); await did()
+  await tap(0.9); await tap(0.9); await did('to 20'); await expect(page.locator('.jump')).toHaveText('+10 s'); await page.clock.runFor(2000); await did()
+  // Left and then right isn't two at one side: it is one tap.
+  await tap(0.1); await tap(0.9); await did(); await page.clock.runFor(1000); await did('pause')
+  // A control, a finger that starts to scroll, and leaving: the tap before them is forgotten.
+  await tap(0.1); await page.getByRole('button', { name: 'Sound (m)' }).tap(); await page.clock.runFor(1000); await did()
+  await tap(0.1); await page.locator('.player video').evaluate(v => { for (const type of ['pointerdown', 'pointercancel']) v.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', clientX: 20, clientY: 200 })) }); await page.clock.runFor(1000); await did()
+  // A finger that moved isn't a tap, also if the browser says it was a click.
+  await page.locator('.player video').evaluate(v => { const r = v.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 40; v.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: x, clientY: y })); v.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x + 60, clientY: y })) }); await page.clock.runFor(1000); await did()
+  await tap(0.1); await page.evaluate(() => { location.hash = '#/scenes' }); await expect(page.locator('.player')).toHaveCount(0); const before = await page.evaluate(() => (window as unknown as { did: string[] }).did.splice(0)); await page.clock.runFor(1000); await did()
+  expect(before).not.toContain('play')
+})
