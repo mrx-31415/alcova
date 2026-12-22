@@ -134,6 +134,18 @@ test('facts about the file are asked for in the units people use', async ({ page
   await field('sound', 'Audio codec', 'is not known'); await side.getByRole('button', { name: 'Add', exact: true }).click(); await expect(side.locator('.chip').nth(1)).toHaveText('Audio codec is not known'); await noSideScroll(page)
 })
 
+test('gaps in scenes are found from the panel, and by how many tags or performers they have', async ({ page }) => {
+  await open(page); await filters(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
+  const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total.toLocaleString('en')
+  for (const [name, field] of [['Director', 'director'], ['Production date', 'production_date'], ['Code', 'code']]) {
+    await side.getByRole('button', { name, exact: true }).click(); await expect(side.locator('.chip')).toHaveText('Missing: ' + name); await expect(total(page)).toHaveText(await count({ field, op: 'is_null' }))
+    await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(side.locator('.chip')).toHaveCount(0)
+  }
+  await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('number of tags'); await side.getByRole('button', { name: /^Number of tags/ }).click(); await side.getByLabel('How').selectOption({ label: 'at most' }); await side.getByLabel('Value').fill('2'); await side.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(side.locator('.chip')).toHaveText('Number of tags at most 2'); await expect(total(page)).toHaveText(await count({ field: 'tag_count', op: 'lte', value: 2 })); await noSideScroll(page)
+  await page.reload(); await expect(total(page)).toHaveText(await count({ field: 'tag_count', op: 'lte', value: 2 }))
+})
+
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })

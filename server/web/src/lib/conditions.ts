@@ -10,6 +10,11 @@ export const GROUPS = ['The scene', 'The file', 'Watching', 'People', 'Links', '
 const LOOK: Record<string, Look> = {
   title: { name: 'Title', group: 'The scene', also: 'name' },
   date: { name: 'Release date', group: 'The scene', also: 'year released when' },
+  production_date: { name: 'Production date', group: 'The scene', also: 'filmed shot made when year' },
+  code: { name: 'Code', group: 'The scene', also: 'number id' },
+  director: { name: 'Director', group: 'The scene', also: 'made by who' },
+  tag_count: { name: 'Number of tags', group: 'The scene', also: 'count few' },
+  performer_count: { name: 'Number of performers', group: 'People', also: 'count nobody people' },
   details: { name: 'Details', group: 'The scene', also: 'description text about' },
   cover: { name: 'Cover', group: 'The scene', also: 'picture image thumbnail' },
   moments: { name: 'Number of moments', group: 'The scene', also: 'markers count' },

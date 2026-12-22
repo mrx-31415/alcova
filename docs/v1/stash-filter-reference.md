@@ -57,7 +57,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `AND`, `OR`, `NOT` | API | Partial. Native `all/any/not`, limited editor and different null complements. | none |
 | `id` | API | Partial. `scenes.id`, API list membership only, missing numeric operators and UI. | none |
 | `title` | UI | Partial. `scenes.title`; API eq/contains/NULL, title in search. Missing direct criterion and regex. Sort can use path for NULL title. | Emits `title`; negative null and LIKE semantics differ. |
-| `code`, `director` | UI | Stored on scenes, missing query/UI. | none |
+| `code`, `director` | UI | API/UI contains, whole text and missing; blank counts as missing. No regex. | Emits contains, equality and null. |
 | `details` | UI | Partial. Stored; FTS and API contains/NULL. Equality is unsupported and has been removed from the advertised operators by #46. | Emits `details`; eq fails preflight. |
 | `oshash`, `checksum`, `phash`, `phash_distance` | UI for oshash, checksum and distance; legacy phash API | `fingerprints` (checksum is MD5 in Stash); missing query/UI. | none |
 | `path` | UI | Partial. API played-file path eq/contains; FTS includes file words. Missing direct criterion, alternate files, and a path NULL predicate. #46 removed that unsupported operator from the catalog. | Emits `path`, subject to these differences. |
@@ -74,7 +74,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `studios` | UI | Partial. `studio_id` and parent tree; API and UI membership, UI expands descendants. Missing finite depth and standalone studio page. | Emits `studio` for supported membership, depth 0 or -1. |
 | `movies`, `groups`, `galleries` | UI including legacy movies option | Out of scope. Missing entity tables and pages. | none |
 | `tags` | UI | Partial. `scene_tags/tag_parents`; API and UI membership incl. descendants. Missing finite depth and Stash set equality. | Emits `tags` membership. |
-| `tag_count`, `performer_count` | UI | Joins stored; missing count query/UI. | none |
+| `tag_count`, `performer_count` | UI | API/UI ranges over direct links; tags below aren't counted. | Emits both. |
 | `performer_tags`, `performer_favorite` | UI | Performer tag links and private favorites stored; missing scene-traversal predicates/UI. | none |
 | `performer_age` | UI | Partial. API `age_at_scene` and UI same-performer age range use release date. Stash prefers production date when present, and compares whole years. | Emits `age_at_scene`; no null operand. |
 | `performers` | UI | Partial. `scene_performers`; flat API and UI membership, all-of and exclusions via Boolean groups. | Emits `performers` membership. |
@@ -83,7 +83,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `interactive`, `interactive_speed`, `captions` | UI | Missing data and query/UI. | none |
 | `play_duration` | UI | Missing accumulated playback seconds. Resume position and play events carry different information. | none |
 | `date` | UI | Exact for valid date equality and inclusive bounds; UI year bins. Partial on negative/null behavior and blank values. | Emits `date`. |
-| `production_date` | UI | Stored; missing query/UI. | none |
+| `production_date` | UI | API/UI by day, apart from the release date. A year or month counts as its start. | Emits `production_date`. |
 | `created_at`, `updated_at` | UI | Partial. Stored as Unix seconds; API numeric comparison/sort. Missing UI predicates. | Emits field as given; typical Stash timestamp strings fail numeric comparison. |
 | `galleries_filter`, `movies_filter`, `groups_filter` | API | Out of scope. Gallery and group/movie entities absent. At the pin the scene handler reads `MoviesFilter` through the group handler; it has no `GroupsFilter` branch. | none |
 | `performers_filter` | API | Partial. One `performer` node correlates age, height, cup, hips and selected facts. General nested PeopleQuery, tags, relationships and full Boolean operand parity are missing. | none |

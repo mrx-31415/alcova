@@ -103,9 +103,14 @@ fn sql(v: &Value, person: i64, args: &mut Vec<Sql>) -> String {
         let col = choice(f);
         return if op == "is_null" { format!("{col} IS NULL") } else { format!("coalesce({col} IN (SELECT lower(value) FROM json_each({})),0)", arg(x.to_string().into())) };
     }
+    if let "code" | "director" = f {
+        let col = format!("nullif(lower(trim(coalesce(s.{f},''))),'')");
+        return if op == "is_null" { format!("{col} IS NULL") } else { let x = arg(x.as_str().unwrap().to_string().into()); if op == "eq" { format!("coalesce({col}=lower({x}),0)") } else { format!("coalesce(instr({col},lower({x}))>0,0)") } };
+    }
     if f == "title" { return format!("instr(lower(s.title),lower({}))>0", arg(x.as_str().unwrap().to_string().into())); }
     let col = match f {
-        "date" => "CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)".into(), "duration" | "height" | "size" | "width" | "frame_rate" | "bit_rate" => format!("f.{f}"), "moments" => "(SELECT count(*) FROM markers WHERE scene_id=s.id)".into(),
+        "date" => "CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)".into(), "production_date" => "CAST(substr(replace(nullif(s.production_date,''),'-','')||'0000',1,8) AS INT)".into(),
+        "tag_count" => "(SELECT count(DISTINCT tag_id) FROM scene_tags WHERE scene_id=s.id)".into(), "performer_count" => "(SELECT count(DISTINCT performer_id) FROM scene_performers WHERE scene_id=s.id)".into(), "duration" | "height" | "size" | "width" | "frame_rate" | "bit_rate" => format!("f.{f}"), "moments" => "(SELECT count(*) FROM markers WHERE scene_id=s.id)".into(),
         "my.rating" => format!("(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id={person})"),
         "my.plays" => format!("(SELECT count(*) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
         "my.last_played" => format!("(SELECT max(at) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
@@ -130,7 +135,9 @@ fn filter(r: &mut StdRng, depth: usize) -> Value {
     let pick = |r: &mut StdRng, v: &[&'static str]| v[r.random_range(0..v.len())];
     let op = pick(r, &["eq", "gt", "gte", "lt", "lte", "is_null"]);
     let some = pick(r, &["any", "any", "is_null"]);
-    match r.random_range(0..9) {
+    match r.random_range(0..11) {
+        9 => json!({"field": pick(r, &["code", "director"]), "op": pick(r, &["contains", "eq", "is_null"]), "value": pick(r, &["Ab", "ab 1", "zz"])}),
+        10 => json!({"field": "production_date", "op": op, "value": pick(r, &["2011", "2012-03-01", "2013-05"])}),
         8 => { let some: Vec<&str> = (0..r.random_range(1..3)).map(|_| pick(r, &CODECS)).collect(); json!({"field": pick(r, &CHOICES), "op": pick(r, &["any", "any", "is_null"]), "value": some}) }
         0 | 1 => json!({"field": "tags", "op": some, "value": ids, "children": r.random_bool(0.5)}),
         2 => json!({"field": pick(r, &["performers", "studio"]), "op": some, "value": ids, "children": true}),
@@ -138,7 +145,7 @@ fn filter(r: &mut StdRng, depth: usize) -> Value {
         4 => json!({"field": "title", "op": "contains", "value": pick(r, &["A", "b1", "hid"])}),
         5 => { let mut p = json!({"in": {"type": [pick(r, &["Fake", "Natural"])]}}); for (k, a, b) in [("age", 15, 35), ("cm", 150, 185), ("cup", 0, 6), ("hips", 30, 42)] { if r.random_bool(0.4) { let x = r.random_range(a..b); p[k] = if r.random_bool(0.5) { json!([x, null]) } else { json!([x, x + 4]) }; } } if r.random_bool(0.3) { let v = p["in"].take(); p.as_object_mut().unwrap().remove("in"); p["out"] = v; } json!({"performer": p}) }
         6 => json!({"field": pick(r, &["duration", "my.rating"]), "op": "between", "value": [r.random_range(0..50), r.random_range(30..100)]}),
-        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size", "width", "frame_rate", "bit_rate"]), "op": op, "value": r.random_range(0..60)}),
+        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size", "width", "frame_rate", "bit_rate", "tag_count", "performer_count"]), "op": op, "value": r.random_range(0..60)}),
     }
 }
 
@@ -147,7 +154,8 @@ fn the_index_agrees_with_sql_for_two_people() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 300);
     a.db.write(|c| Ok(c.execute_batch("UPDATE files SET video_codec=CASE id%6 WHEN 0 THEN 'HEVC' WHEN 1 THEN 'hevc ' WHEN 2 THEN NULL WHEN 3 THEN '' WHEN 4 THEN 'av1' ELSE 'h264' END,
-        audio_codec=CASE id%4 WHEN 0 THEN NULL WHEN 1 THEN ' ' WHEN 2 THEN 'AAC' ELSE 'opus' END,container=iif(id%3,'mp4',NULL),width=nullif(id%60,7),frame_rate=nullif(id%50,3)+0.5*(id%2),bit_rate=nullif(id%40,5)")?)).unwrap();
+        audio_codec=CASE id%4 WHEN 0 THEN NULL WHEN 1 THEN ' ' WHEN 2 THEN 'AAC' ELSE 'opus' END,container=iif(id%3,'mp4',NULL),width=nullif(id%60,7),frame_rate=nullif(id%50,3)+0.5*(id%2),bit_rate=nullif(id%40,5);
+        UPDATE scenes SET code=CASE id%5 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN ' AB 1 ' WHEN 3 THEN 'xab' ELSE 'c' END,director=iif(id%3,NULL,'Ab '||id%4),production_date=CASE id%6 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN '2011' WHEN 3 THEN '2012-03' ELSE '2013-05-0'||(id%9+1) END")?)).unwrap();
     a.index.load(&a.db).unwrap();
     let r = &mut StdRng::seed_from_u64(2);
     let (mut some, mut performers) = (0, 0);
@@ -245,7 +253,8 @@ fn stash_conditions_become_the_same_question() {
         ("TAGS", "parents", list("INCLUDES", one.clone(), 0), any("parents", json!([1]), false)), ("TAGS", "children", list("INCLUDES", one.clone(), 0), any("children", json!([1]), false)), ("STUDIOS", "parents", list("INCLUDES", one.clone(), 0), any("parents", json!([1]), false)),
         ("SCENES", "organized", m("EQUALS", json!(true)), is("organized", "eq", json!(true))), ("SCENES", "organized", m("EQUALS", json!("maybe")), Value::Null), ("PERFORMERS", "filter_favorites", m("EQUALS", json!("true")), is("my.favorite", "eq", json!(true))), ("TAGS", "favorite", m("EQUALS", json!(false)), is("my.favorite", "eq", json!(false))),
         ("SCENES", "video_codec", m("EQUALS", json!("HEVC")), is("video_codec", "any", json!(["hevc"]))), ("SCENES", "video_codec", m("IS_NULL", json!("")), none("video_codec")), ("SCENES", "video_codec", m("INCLUDES", json!("26")), Value::Null), ("SCENES", "video_codec", m("EQUALS", json!(" ")), Value::Null),
-        ("SCENES", "audio_codec", m("IS_NULL", json!("")), json!({"any": [none("audio_codec"), any0("audio_codec", "none")]})), ("SCENES", "audio_codec", m("NOT_EQUALS", json!("aac")), not(any0("audio_codec", "aac"))), ("SCENES", "bitrate", m("GREATER_THAN", json!({"value": 5000000})), is("bit_rate", "gt", json!(5000000))),
+        ("SCENES", "audio_codec", m("IS_NULL", json!("")), json!({"any": [none("audio_codec"), any0("audio_codec", "none")]})), ("SCENES", "audio_codec", m("NOT_EQUALS", json!("aac")), not(any0("audio_codec", "aac"))), ("SCENES", "tag_count", m("LESS_THAN", json!({"value": 3})), is("tag_count", "lt", json!(3))), ("PERFORMERS", "tag_count", m("LESS_THAN", json!({"value": 3})), Value::Null), ("SCENES", "code", m("INCLUDES", json!("AB")), is("code", "contains", json!("AB"))), ("SCENES", "director", m("IS_NULL", json!("")), none("director")),
+        ("SCENES", "production_date", m("GREATER_THAN", json!({"value": "2012-01-01"})), is("production_date", "gt", json!("2012-01-01"))), ("SCENES", "is_missing", m("EQUALS", json!("director")), none("director")), ("SCENES", "bitrate", m("GREATER_THAN", json!({"value": 5000000})), is("bit_rate", "gt", json!(5000000))),
         ("SCENES", "stash_id_endpoint", m("IS_NULL", json!({"endpoint": at, "stashID": ""})), not(is("services", "any", json!([at])))), ("SCENES", "stash_id_endpoint", m("NOT_NULL", json!({"endpoint": at})), is("services", "any", json!([at]))),
         ("SCENES", "stash_id_endpoint", m("EQUALS", json!({"endpoint": at})), Value::Null), ("SCENES", "stash_id_endpoint", m("NOT_NULL", json!({"endpoint": at, "stashID": "abc"})), Value::Null),
         ("SCENES", "is_missing", m("EQUALS", json!("date")), none("date")), ("SCENES", "is_missing", json!("cover"), none("cover")), ("PERFORMERS", "is_missing", m("EQUALS", json!("image")), none("picture")), ("PERFORMERS", "is_missing", m("EQUALS", json!("height")), none("height_cm")), ("SCENES", "is_missing", m("EQUALS", json!("url")), Value::Null),
@@ -392,7 +401,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 5);
     a.db.write(|c| Ok(c.execute_batch("
-        UPDATE scenes SET title='Paper kite', details='A paper kite', date='2020', updated_at=12, organized=1 WHERE id IN (2,5);
+        UPDATE scenes SET title='Paper kite', details='A paper kite', date='2020', production_date='2019-05', code='pk-1', director='Ada Fern', updated_at=12, organized=1 WHERE id IN (2,5);
         UPDATE scenes SET cover=NULL WHERE id=2;
         UPDATE files SET height=720, duration=12, missing_since=1, video_codec='hevc', audio_codec='opus', container='mp4', width=1280, frame_rate=24, bit_rate=5000 WHERE id IN (2,5);
         DELETE FROM scene_performers;
@@ -426,6 +435,11 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
             let path = if moments { "/moments/query" } else { "/scenes/query" };
             let (expr, value) = match field {
                 "title" => ("s.title", json!("PAPER KITE")),
+                "code" => ("nullif(trim(s.code),'')", json!("PK-1")),
+                "director" => ("nullif(trim(s.director),'')", json!("ADA FERN")),
+                "production_date" => ("CAST(substr(replace(s.production_date,'-','')||'0000',1,8) AS INT)", json!("2019-05")),
+                "tag_count" => ("(SELECT count(*) FROM scene_tags WHERE scene_id=s.id)", json!(1)),
+                "performer_count" => ("(SELECT count(*) FROM scene_performers WHERE scene_id=s.id)", json!(1)),
                 "details" => ("s.details", json!("PAPER")),
                 "path" => ("iif(d.path='', '', d.path||'/')||f.name", json!("2X.MP4")),
                 "cover" => ("s.cover", Value::Null),
@@ -469,6 +483,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 let text = spec["kind"] == "text" || field == "moment.title";
                 let scalar = match field {
                     "date" => json!(20200000),
+                    "production_date" => json!(20190500),
                     "organized" | "my.favorite" => json!(1),
                     _ => value.clone(),
                 };
@@ -1187,6 +1202,33 @@ async fn a_tag_that_cant_be_seen_is_nowhere_in_the_tree() {
         let tags = v["tags"].as_array().unwrap();
         assert_eq!((tags.iter().any(|t| t["id"] == 11), tags.iter().any(|t| has(t, "children"))), (sees, sees), "{name}");
     }
+}
+
+/// Gaps in scenes, before and after someone fills them, merges tags and puts it all back.
+#[tokio::test(flavor = "multi_thread")]
+async fn gaps_in_scenes_follow_every_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 8);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE scenes SET organized=id IN (1,2,3),date='2020-01-02',production_date=NULL,code=NULL,director=NULL; UPDATE scenes SET director='Ada Fern',production_date='2019' WHERE id=1; UPDATE scenes SET director='  ',code='X-1' WHERE id=2;
+        DELETE FROM scene_performers; INSERT INTO scene_performers VALUES(1,1),(1,2),(2,1); DELETE FROM scene_tags; INSERT INTO scene_tags VALUES(1,4),(1,5),(1,6),(2,4),(2,5),(3,6);")?)).unwrap();
+    a.names_changed().unwrap(); a.index.load(&a.db).unwrap();
+    let one = Client::signed_in(&a, "One").await;
+    let ask = async |f: Value| { let r = one.ask("POST", "/scenes/query", Some(json!({"filter": f}))).await.json(); let mut i: Vec<i64> = r["items"].as_array().unwrap_or_else(|| panic!("{r}")).iter().map(|x| x["id"].as_i64().unwrap()).collect(); i.sort(); i };
+    let is = |f: &str, op: &str, v: Value| json!({"field": f, "op": op, "value": v});
+    let done = |f: Value| json!({"all": [is("organized", "eq", json!(true)), f]});
+    // Blank is nothing, and nobody is a number.
+    assert_eq!((ask(done(is("director", "is_null", Value::Null))).await, ask(done(is("performer_count", "eq", json!(0)))).await, ask(done(is("code", "is_null", Value::Null))).await), (vec![2, 3], vec![3], vec![1, 3]));
+    // The two dates are apart, and a year alone counts as its start.
+    assert_eq!((ask(is("production_date", "lt", json!("2019-01-01"))).await, ask(is("date", "lt", json!("2020-01-01"))).await, ask(is("production_date", "gte", json!("2020"))).await), (vec![1], vec![], vec![]));
+    // Tags 5 and 6 are below 4: what a scene gets from there isn't counted.
+    let few = is("tag_count", "lte", json!(1));
+    assert_eq!((ask(done(few.clone())).await, ask(is("tag_count", "eq", json!(3))).await), (vec![3], vec![1]));
+    let edit = one.ask("PATCH", "/scenes/2", Some(json!({"director": "Bo Reed", "code": ""}))).await; assert_eq!(edit.status, 200);
+    assert_eq!((ask(done(is("director", "is_null", Value::Null))).await, ask(is("director", "eq", json!("bo reed"))).await, ask(done(is("code", "is_null", Value::Null))).await), (vec![3], vec![2], vec![1, 2, 3]));
+    let merge = one.ask("POST", "/tags/merge", Some(json!({"into": 4, "tags": [5]}))).await; assert_eq!(merge.status, 200, "{}", merge.json());
+    assert_eq!((ask(done(few.clone())).await, ask(is("tag_count", "eq", json!(2))).await), (vec![2, 3], vec![1]));
+    for run in [merge.json()["run"].clone(), edit.json()["run"].clone()] { assert!(one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status.is_success(), "{run}"); }
+    assert_eq!((ask(done(few)).await, ask(is("tag_count", "eq", json!(3))).await, ask(is("code", "eq", json!("x-1"))).await), (vec![3], vec![1], vec![2]));
 }
 
 /// What is nearly the same, and what looks like nothing, stay apart. A rescan is followed.
