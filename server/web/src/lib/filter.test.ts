@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blank, choose, chosen, none, node, parts, question, tidy, type Choice } from './filter'
+import { blank, choose, chosen, cleared, none, node, parts, question, tidy, type Choice } from './filter'
 const make = (f: (s: Choice) => void) => { const s = none(); f(s); return s }
 const tag = (id: number, not = false) => ({ kind: 'tags' as const, id, name: 't' + id, not })
 describe('a set as a question', () => {
@@ -98,4 +98,17 @@ it('uses field defaults until the direction is overridden', () => {
     v.desc = !desc
     expect(question(v)).toMatchObject({ sort, desc: !desc, q: 'seaside' })
   }
+})
+
+it('clearing takes away what is chosen, and keeps the words and the order', () => {
+  const v = { ...blank('title'), q: 'boat', desc: true, seed: 3 }
+  v.sets[0].fav = true; v.sets.push({ ...none(), unplayed: true }); v.cur = 1
+  expect(cleared(v)).toEqual({ ...blank('title'), q: 'boat', desc: true, seed: 3 })
+})
+it('a tag and a performer with one name are told apart', () => {
+  const s = none()
+  choose(s, { kind: 'tags', id: 1, name: 'Harbour' }, false); choose(s, { kind: 'performers', id: 1, name: 'Harbour' }, false)
+  s.conds = [{ field: 'x', op: 'eq', text: 'Same' }, { field: 'y', op: 'eq', text: 'Same' }]
+  expect(new Set(parts(s).map(p => p.key)).size).toBe(4)
+  parts(s)[0].drop(); expect(parts(s).map(p => p.key)).toEqual(['performers:1', 'cond:0', 'cond:1'])
 })

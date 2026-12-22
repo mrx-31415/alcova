@@ -4,15 +4,15 @@
   import { CUPS } from './lib/filter'
   import { num } from './lib/format'
   import { GENDERS, hidden } from './lib/people'
-  import { has, keep, people, picked, type Details, type Range } from './lib/people.svelte'
+  import { has, keep, people, type Details, type Range } from './lib/people.svelte'
+  import { clearPeople, country, peopleParts, tagNames } from './lib/picked.svelte'
   import { app } from './lib/state.svelte'
+  import Chips, { onwards } from './Chips.svelte'
   import Icon from './Icon.svelte'
   /** The filters of the list of performers, where the scenes have theirs: everything about them. */
   let { total }: { total: number | null } = $props()
   let facets = $state<Schemas['PeopleFacets'] | null>(null), all = $state<Record<string, boolean>>({})
-  $effect(() => { api.get<Schemas['PeopleFacets']>('/performers/facets').then(f => (facets = f)).catch(() => {}) })
-  const land = new Intl.DisplayNames(['en'], { type: 'region' })
-  const country = (c: string) => { try { return /^[A-Z]{2}$/.test(c) ? land.of(c) ?? c : c } catch { return c } }
+  $effect(() => { api.get<Schemas['PeopleFacets']>('/performers/facets').then(f => { facets = f; for (const t of f.tags) tagNames[t.id] = t.name }).catch(() => {}) })
   const shown = $derived<string[]>(people.who ?? GENDERS.map(([g]) => g as string).filter(g => !hidden().includes(g)))
   function who(g: string, on: boolean) {
     const next = on ? [...shown, g] : shown.filter(x => x !== g)
@@ -20,7 +20,6 @@
     people.who = next.length === mine.length && next.every(x => mine.includes(x)) ? null : next
     keep()
   }
-  const clear = () => { people.loved = false; people.who = null; people.f = {}; keep() }
   type Ranges = 'age' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active'
   type Lists = 'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country'
   type Yes = 'tattoos' | 'piercings' | 'alive' | 'linked' | 'photo'
@@ -52,8 +51,9 @@
 {/snippet}
 <div class="top">
   <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
-    {#if picked()}<button onclick={clear}>Clear</button>{/if}
+    {#if peopleParts().length}<button onclick={e => { const it = e.currentTarget; clearPeople(); onwards(it) }}>Clear</button>{/if}
     <button class="x" aria-label="Close" onclick={() => (app.panel = false)}><Icon name="close" /></button></div>
+  {#if peopleParts().length}<div class="picked"><div class="set"><div class="chips"><Chips parts={peopleParts()} /></div></div></div>{/if}
 </div>
 <SavedFilters page="performers" />
 <section><label class="tick"><input type="checkbox" checked={people.loved} onchange={e => { people.loved = e.currentTarget.checked; keep() }} />Only favourites</label></section>

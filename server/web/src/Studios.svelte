@@ -28,7 +28,7 @@
 </script>
 <div class="head"><h1>Studios {#if all}<span class="n">{num(list.length)}</span>{/if}</h1>
   <label class="tick"><input type="checkbox" bind:checked={tops} />Only those at the top</label>
-  <label class="sel"><span>Sort</span><Icon name="sort" /><select bind:value={sort}><option value="scenes">Most scenes</option><option value="name">Name</option></select></label>
+  <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" bind:value={sort}><option value="scenes">Most scenes</option><option value="name">Name</option></select></label>
 </div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if all}

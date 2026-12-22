@@ -2,7 +2,7 @@
   import Empty from './Empty.svelte'
   import { tick, untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
-  import { chosen, question } from './lib/filter'
+  import { chosen, parts, question } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
@@ -89,7 +89,7 @@
 </script>
 <div class="head">
   <h1>Scenes <span class="n">{total == null ? '' : num(total)}</span></h1>
-  <div class="chips">{#each chosen(app.scenes) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips set={s} />{/each}</div>
+  <div class="chips">{#each chosen(app.scenes) as s, i (s)}{#if i}<span class="or">or</span>{/if}<Chips parts={parts(s)} />{/each}</div>
   {#if app.me?.can_edit}<button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
   <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={app.scenes.sort} onchange={e => { app.scenes.desc = undefined; app.scenes.sort = e.currentTarget.value; if (app.scenes.sort === 'random') app.scenes.seed = Math.floor(Math.random() * 1e9); app.changed() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
   {#if app.scenes.sort !== 'random'}

@@ -8,11 +8,14 @@ export type Cond = { field: string; op: string; value?: unknown; text: string; i
 export type Choice = { saved?: { name: string; filter: Node }; conds?: Cond[]; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean }
 /** A result has to fit one of the sets completely. */
 export type View = { q: string; sort: string; desc?: boolean; sets: Choice[]; cur: number; seed: number }
-export type Part = { text: string; not: boolean; flip?: () => void; drop: () => void }
+/** One thing that is chosen. Two can have the same text, such as a tag and a performer, so each has a key. */
+export type Part = { key: string; text: string; not: boolean; flip?: () => void; drop: () => void }
 
 export const none = (): Choice => ({ chips: [], any: {}, r: {}, height: 0, unplayed: false, fav: false })
 export const blank = (sort = 'date'): View => ({ q: '', sort, sets: [none()], cur: 0, seed: 7 })
 export const RANGES: Record<RangeKey, [string, string]> = { mlen: ['Moment length', ' s'], mat: ['Moment starts at', ' min'], min: ['Length', ' min'], year: ['Year', ''], stars: ['My rating', '/10'], wage: ['Performer’s age', ''], wcm: ['Performer’s height', ' cm'], wcup: ['Performer’s cup', ''], whips: ['Performer’s hips', '″'] }
+/** A range as text; an empty end is open. */
+export const span = (name: string, unit: string, a: string | number, b: string | number) => (a !== '' && b !== '' ? `${name} ${a} to ${b}${unit}` : a !== '' ? `${name} ${a}${unit} or more` : `${name} up to ${b}${unit}`)
 /** Steps as the server counts them. Sizes that hold the same share one. */
 export const CUPS = ['AA', 'A', 'B', 'C', 'D', 'DD / E', 'DDD / F', 'G', 'H', 'I', 'J', 'K', 'L', 'M']
 /** What a moment has of its own. */
@@ -28,18 +31,19 @@ const without = (s: Choice, kind: Kind) => s.chips.filter(c => c.kind === kind &
 /** Everything chosen in a set, as text with a way to take it away. */
 export function parts(s: Choice): Part[] {
   const out: Part[] = s.chips.map(c => ({
+    key: c.kind + ':' + c.id,
     text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
     flip: () => { c.not = !c.not }, drop: () => { s.chips = s.chips.filter(x => x !== c) },
   }))
-  if (s.saved) out.unshift({ text: s.saved.name, not: false, drop: () => { delete s.saved } })
+  if (s.saved) out.unshift({ key: 'saved', text: s.saved.name, not: false, drop: () => { delete s.saved } })
   for (const k of Object.keys(RANGES) as RangeKey[]) {
     const [name, unit] = RANGES[k], [a, b] = (s.r[k] ?? ['', '']).map(v => (v !== '' && k === 'wcup' ? CUPS[+v] : v))
-    if (a || b) out.push({ text: a && b ? `${name} ${a} to ${b}${unit}` : a ? `${name} ${a}${unit} or more` : `${name} up to ${b}${unit}`, not: false, drop: () => { delete s.r[k] } })
+    if (a || b) out.push({ key: k, text: span(name, unit, a, b), not: false, drop: () => { delete s.r[k] } })
   }
-  if (s.height) out.push({ text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, drop: () => { s.height = 0 } })
-  if (s.unplayed) out.push({ text: 'Not watched yet', not: false, drop: () => { s.unplayed = false } })
-  if (s.fav) out.push({ text: 'Favourites', not: false, drop: () => { s.fav = false } })
-  for (const c of s.conds ?? []) out.push({ text: c.text, not: !!c.not, flip: () => { c.not = !c.not }, drop: () => { s.conds = s.conds!.filter(x => x !== c) } })
+  if (s.height) out.push({ key: 'height', text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, drop: () => { s.height = 0 } })
+  if (s.unplayed) out.push({ key: 'unplayed', text: 'Not watched yet', not: false, drop: () => { s.unplayed = false } })
+  if (s.fav) out.push({ key: 'fav', text: 'Favourites', not: false, drop: () => { s.fav = false } })
+  for (const [i, c] of (s.conds ?? []).entries()) out.push({ key: 'cond:' + i, text: c.text, not: !!c.not, flip: () => { c.not = !c.not }, drop: () => { s.conds = s.conds!.filter(x => x !== c) } })
   return out
 }
 
@@ -93,6 +97,8 @@ export function question(v: View) {
   const sets = chosen(v).map(s => node(s))
   return { filter: sets.length ? (sets.length === 1 ? sets[0] : { any: sets }) : null, q: v.q, sort: v.sort, desc: v.desc ?? !['title', 'name'].includes(v.sort), seed: v.seed }
 }
+/** Without anything chosen. What was typed and the order aren't filters, so they stay. */
+export const cleared = (v: View): View => ({ ...blank(v.sort), q: v.q, desc: v.desc, seed: v.seed })
 /** Includes or excludes something. Asking for what it already is takes it away. */
 export function choose(s: Choice, c: Omit<Chip, 'not'>, not: boolean) {
   const old = s.chips.find(x => x.kind === c.kind && x.id === c.id)
