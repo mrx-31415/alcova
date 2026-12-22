@@ -13,7 +13,7 @@ class Device {
   /** A ready-made theme; dark or light is mode, a choice of its own. */
   theme = $state<Choice>('alcova')
   /** Your own themes, from files kept on this device; one that no longer passes is left out. */
-  own = $state.raw<{ id: string; text: string; theme: Custom }[]>([])
+  own = $state.raw<{ id: string; text: string; from?: string; theme: Custom }[]>([])
   /** The one of them that was last used, and its place; null when there is none. */
   custom = $state<Custom | null>(null)
   customId = $state<string | null>(null)
@@ -60,10 +60,10 @@ class Device {
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }
   /** Keeps a theme on this device and uses it, if the file passes: a new one, or in place of the one it changes. Else says why and changes nothing. */
-  keep(text: string, id?: string | null): string[] {
+  keep(text: string, id?: string | null, from?: string): string[] {
     const r = check(text), s = localStorage
     if (!r.ok) return r.problems
-    const kept = withFile(unpack(s.ownThemes), text, id)
+    const kept = withFile(unpack(s.ownThemes), text, id, from)
     if (!kept) return ['There is no room for more themes. Remove one first']
     s.ownThemes = JSON.stringify(kept.list); this.wear(kept.id)
     return []

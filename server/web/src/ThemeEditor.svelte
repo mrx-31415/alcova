@@ -4,6 +4,7 @@
   import { baseOf, build, put } from './lib/page-theme'
   import { device } from './lib/state.svelte'
   import { BACKDROPS, CARDS, THEMES } from './lib/themes'
+  import { shareAt } from './lib/own'
   import { onDestroy } from 'svelte'
 
   /** The colours worth a picker; the rest follow the theme it is based on, and a file can still set them. */
@@ -63,10 +64,11 @@
 <div class="themes">
   {#each device.own as o (o.id)}<button class="theme1" data-theme="own-{o.id}" data-mode={mode} aria-pressed={used?.id === o.id} onclick={() => device.wear(o.id)}><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><b>{o.theme.name}</b><small>{o.theme.by ? `By ${o.theme.by}` : 'On this device'}</small></button>{/each}
   {#if !draft}<div class="tmine">
-    {#if used}<button class="do" onclick={() => open(used.theme, used.id)}>Change</button>{/if}
+    {#if used}<button class="do" onclick={() => open(used.from ? { ...used.theme, by: undefined } : used.theme, used.id)}>Change</button>{/if}
     <button class="do" onclick={() => open(null)}>Make your own</button>
+    <a class="do" href="#/settings/look/themes">More themes</a>
     <label class="do">Open a file<input type="file" accept=".toml,text/plain" hidden onchange={load} /></label>
-    {#if used}<button class="do" onclick={download}>Download</button><button class="do danger" onclick={() => device.forget(used.id)}>Remove</button>{/if}
+    {#if used}{#if !used.from}<a class="do" href={shareAt(used.theme.name, used.text)} target="_blank" rel="noreferrer noopener" title="Opens a form on GitHub with this theme filled in">Share</a>{/if}<button class="do" onclick={download}>Download</button><button class="do danger" onclick={() => device.forget(used.id)}>Remove</button>{/if}
   </div>{/if}
 </div>
 {#if draft}<div class="tedit" role="group" aria-label="Your own theme">

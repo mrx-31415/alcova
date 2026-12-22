@@ -272,3 +272,13 @@ html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min
 /* A light theme's main colour is dark; over a picture it needs more white. */
 [data-mode=light]:is([data-cards=over],[data-cards=big]) .grid:not(.mgrid)>.card .text .from :is(a,button){--over:color-mix(in srgb,var(--accent) 28%,#fff)}
 [data-mode=light][data-cards=over] .grid:not(.mgrid)>.card .text .from :is(a,button),[data-mode=light][data-cards=big] .grid:not(.mgrid)>.card:first-child .text .from :is(a,button){color:var(--over)}
+/* More themes: each card shows its theme on a small page. */
+.shares{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:14px}
+.share1{display:grid;grid-template-rows:auto 1fr;text-align:left;border-radius:min(var(--r),16px);overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--font);box-shadow:inset 0 0 0 1px var(--line)}
+.share1[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:3px}
+.share1 .mini{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:12px 12px 10px;background:radial-gradient(160px 90px at 0 0,var(--glow),transparent 80%)}
+.share1 .mini i{height:46px;border-radius:min(calc(8px * var(--rs)),11px);background:linear-gradient(135deg,var(--accent),color-mix(in oklab,var(--accent) 35%,var(--bg2)))}.share1 .mini i+i{background:linear-gradient(135deg,var(--accent2),color-mix(in oklab,var(--accent3) 55%,var(--bg2)))}
+.share1 .what{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;align-items:center;padding:9px 12px 11px;background:var(--bg2)}
+.share1 :is(b,small){grid-column:1}.share1 b{font-stretch:var(--tight);font-weight:750;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.share1 small{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share1 .is{grid-row:1/3;grid-column:2;padding:5px 11px;border-radius:min(calc(9px * var(--rs)),12px);background:var(--accent);color:var(--on);font-size:12.5px;font-weight:650}
+.settings .head:has(+h2){margin-bottom:0}.settings .head+h2{margin-top:4px}

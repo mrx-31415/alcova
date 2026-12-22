@@ -649,6 +649,42 @@ test('several themes of your own are kept, and a file from a newer version still
   await expect(page.getByRole('button', { name: 'Download' })).toHaveCount(0)
 })
 
+test('shared themes are listed, kept with a tap, and your own can be shared', async ({ page }) => {
+  await open(page)
+  const file = (name: string, accent: string, more = '') => `alcova-theme = 1\nname = "${name}"\n${more}[dark]\naccent = "${accent}"\n`
+  let list: object[] = [
+    { id: 'calm-sea', name: 'Calm Sea', by: 'ada', hard: false, file: file('Calm Sea', '#8fd0c4') }, { id: 'faint', name: 'Faint', by: 'bea', hard: true, file: file('Faint', '#7fc8ff') + 'ink = "#222222"\n' },
+    { id: 'broken', name: 'Broken', by: 'eve', hard: false, file: file('Broken', 'url(https://example.com/a.png)') },
+  ], away = true
+  await page.route('**/api/v1/shared-themes', route => (away ? route.fulfill({ status: 500, json: { code: 'internal', message: 'The list of themes can\'t be reached right now' } }) : route.fulfill({ json: list })))
+  await page.goto('/#/settings/look'); await page.getByRole('link', { name: 'More themes' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  away = false; await page.getByRole('button', { name: 'Try again' }).click()
+  const calm = page.getByRole('button', { name: /^Calm Sea/ }), accent = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent').trim())
+  await expect(page.locator('.share1')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: /^Faint/ })).toContainText('hard to read')
+  await noSideScroll(page)
+  await calm.click()
+  await expect(calm).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(accent).toBe('#8fd0c4')
+
+  // Shared again with another colour: a tap brings it, in the same place.
+  list = [{ id: 'calm-sea', name: 'Calm Sea', by: 'ada', hard: false, file: file('Calm Sea', '#a0e0d0') }]
+  await page.reload(); await calm.click()
+  await expect.poll(accent).toBe('#a0e0d0')
+  await page.getByRole('link', { name: 'Look', exact: true }).last().click()
+  const mine = page.getByRole('button', { name: /^Calm Sea/ })
+  await expect(mine).toHaveCount(1); await expect(mine).toContainText('By ada')
+  // Someone else's theme isn't yours to share, until you made something of it.
+  const share = page.getByRole('link', { name: 'Share', exact: true })
+  await expect(share).toHaveCount(0)
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Calmer Sea'); await page.getByRole('button', { name: 'Save and use' }).click()
+  const to = new URL((await share.getAttribute('href'))!)
+  expect(to.host).toBe('github.com'); expect(to.searchParams.get('theme')).toContain('name = "Calmer Sea"'); expect(to.searchParams.get('theme')).not.toContain('by =')
+  await page.getByRole('button', { name: 'Remove' }).click()
+})
+
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `

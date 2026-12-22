@@ -1342,6 +1342,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shared-themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Themes people made and shared. The server asks the public list for them, at most every ten minutes */
+        get: operations["shared"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash": {
         parameters: {
             query?: never;
@@ -3998,6 +4015,16 @@ export interface components {
              * @default true
              */
             sprites: boolean;
+        };
+        SharedTheme: {
+            /** @description Who shared it */
+            by: string;
+            /** @description The theme's file, as text */
+            file: string;
+            /** @description Whether some of its text is hard to read */
+            hard?: boolean;
+            id: string;
+            name: string;
         };
         SignIn: {
             /** @example Alex */
@@ -7662,6 +7689,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    shared: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedTheme"][];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
