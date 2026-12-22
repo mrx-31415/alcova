@@ -12,6 +12,8 @@
   let press: { id: number; x: number; y: number } | undefined
   let skipClick = false
   const allowed = $derived(s.has_preview && !s.missing && device.previews && !device.sfw)
+  /** What the card holds, said when it lifts. */
+  const holds = $derived([allowed ? 'Plays a preview' : '', s.moments ? `${s.moments} ${s.moments === 1 ? 'moment' : 'moments'}` : ''].filter(Boolean).join(' · '))
   function leave() {
     clearTimeout(wait)
     press = undefined
@@ -78,6 +80,7 @@
       {#if s.cover}<Picture hash={s.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
       {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline muted onerror={leave}></video>{/if}
       {#if s.missing}<span class="gonefile">File missing</span>{/if}
+      {#if holds}<span class="holds">{holds}</span>{/if}
       <span class="len">{(s.height ?? 0) >= 2000 ? '4K  ' : ''}{time(s.duration)}</span>
       {#if s.my.resume_at && s.duration}<span class="done"><i style:width="{(100 * s.my.resume_at) / s.duration}%"></i></span>{/if}
     </span>

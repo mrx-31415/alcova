@@ -103,6 +103,7 @@ Three directions were tried with a real library; this is what was chosen from th
   bar's glass, heading width and glow, a backdrop glow or grid, and the font, but never where things are: card layouts
   are a setting of their own. Status colours are named by meaning (`--good`, `--warn`, `--bad`, `--info`).
 - **Your own theme** is a small file on the device, made with pickers or by hand. It is checked whole before it is used: plain colours, numbers in a range, words from a list, and text that stays readable on its background. A broken file changes nothing. ([Findings](findings.md#19-your-own-theme))
+- **Touches** live in `touches.css`, follow the theme and stop when the device asks for less motion. A scene or performer page takes a blurred wash from its own picture, never in SFW mode or High contrast. A card rises a little under the mouse or keyboard focus, gets an accent ring and says what it holds. The page colour is painted by `html` only, so backdrops behind the content (`z-index:-1`) show.
 - **Photos are plain rounded rectangles.** Arches were a nice idea and looked worse. The arch stays in the logo.
 - **The logo is the arch drawn as an A**, with a crossbar across its opening and a soft sheen at the top. It takes the
   accent of the theme, so it changes with it. Chosen over portals, bands and monograms because it reads at 16 px.

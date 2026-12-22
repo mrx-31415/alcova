@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Wash from './Wash.svelte'
   import { ask, known, scenesOf } from './lib/pages'
   import PerformerEditor from './PerformerEditor.svelte'
   import Rating from './Rating.svelte'
@@ -61,6 +62,7 @@
 </script>
 {#if wrong}<div class="head"><a class="back" href="#/performers"><Icon name="back" />Performers</a></div><p class="wrong" role="alert">{wrong}</p>
 {:else if p}
+  <Wash hash={p.picture} />
   <div class="hero">
     <Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />
     <div class="id">
