@@ -552,6 +552,21 @@ test('cards come in three sizes, and performer and studio lists follow the layou
   expect(name!.y + name!.height).toBeLessThanOrEqual(pic!.y + pic!.height + 1)
 })
 
+test('a slow first list shimmers, and an empty one draws the arch', async ({ page }) => {
+  await page.route('**/api/v1/scenes/query', async route => { await new Promise(done => setTimeout(done, 1500)); await route.continue() })
+  await page.goto('/#/scenes')
+  await expect(page.locator('#main .ghost').first()).toBeVisible()
+  await expect(page.locator('#main .card').first()).toBeVisible()
+  await expect(page.locator('#main .ghost')).toHaveCount(0)
+  await page.unroute('**/api/v1/scenes/query')
+  await page.locator('#q').fill('nothing is called this')
+  await page.keyboard.press('Enter')
+  const empty = page.locator('#main .empty')
+  await expect(empty).toContainText('Nothing matches')
+  await expect(empty.locator('svg path')).toHaveCount(3)
+  await noSideScroll(page)
+})
+
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `
@@ -654,7 +669,7 @@ test('work follows the snapshot after reconnect and keeps picture outcomes disti
   })
   await page.route('**/api/v1/jobs', route => route.fulfill({ json: snapshot }))
   await page.goto('/#/performers')
-  const indicator = page.getByRole('link', { name: 'Background work is running' })
+  const indicator = page.getByRole('link', { name: /work is running/i }).first()
   await indicator.click()
   await expect(page).toHaveURL(/#\/settings\/work$/)
   const active = page.locator('.lines[aria-live]')

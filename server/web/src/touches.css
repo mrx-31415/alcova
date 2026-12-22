@@ -12,3 +12,25 @@
 .card .holds{position:absolute;left:8px;bottom:8px;z-index:1;padding:1px 8px;border-radius:calc(7px * var(--rs,1));background:#000000b3;color:#fff;font-size:12.5px;font-weight:600;opacity:0;transform:translateY(4px);transition:opacity .2s,transform .2s;pointer-events:none}
 .card:is(:hover,:focus-within) .holds{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.card,.card .holds{transition:none}.card:is(:hover,:focus-within){transform:none}.wash{transition:none}}
+
+/* The logo shows work: while background work runs it breathes, and leads to the jobs. */
+@keyframes breathe{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 #0000)}50%{transform:scale(.88);filter:drop-shadow(0 0 7px var(--accent))}}
+.logo.working svg{transform-origin:50% 60%;animation:breathe 2.6s ease-in-out infinite}
+.logo.working{position:relative}
+
+/* Loading cards shimmer, only on a list's first load, and only if it takes a moment. */
+@keyframes shimmer{to{background-position:-200% 0}}
+@keyframes ghostin{from{opacity:0}}
+.ghost{display:flex;flex-direction:column;gap:8px;animation:ghostin .3s .35s both}
+.ghost :is(.pic,i){border-radius:var(--r);background:linear-gradient(100deg,var(--up) 35%,color-mix(in srgb,var(--up) 80%,var(--ink)) 50%,var(--up) 65%) 0 0/200% 100%;animation:shimmer 1.6s linear infinite}
+.ghost .pic{aspect-ratio:16/9}.ghost i{display:block;height:12px;width:70%;border-radius:calc(6px * var(--rs,1))}.ghost i+i{width:45%}
+
+/* Empty pages get the arch, drawn in line with the accent. */
+@keyframes draw{to{stroke-dashoffset:0}}
+.empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:44px 16px;text-align:center;color:var(--dim)}
+.empty svg{width:76px;height:76px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.empty path{stroke-dasharray:110;stroke-dashoffset:110;animation:draw 1.1s .1s cubic-bezier(.3,.7,.3,1) forwards}
+.empty .inner{opacity:.5;animation-delay:.35s}.empty .floor{opacity:.3;animation-delay:.6s}
+.empty p{margin:0;font-size:15px;max-width:34ch}
+
+@media (prefers-reduced-motion:reduce){.logo.working svg,.ghost,.ghost :is(.pic,i){animation:none}.logo.working svg{filter:drop-shadow(0 0 5px var(--accent))}.empty path{animation:none;stroke-dashoffset:0}}

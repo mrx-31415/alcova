@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Empty from './Empty.svelte'
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { ask, known, scenesOf } from './lib/pages'
@@ -11,11 +12,11 @@
   import TagEditor from './TagEditor.svelte'
   /** One tag: where it is in the tree, and its scenes. */
   let { id }: { id: number } = $props()
-  let t = $state<Schemas['Tag'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), below = $state(true), editing = $state(false), end = $state<HTMLElement>(), busy = false
+  let t = $state<Schemas['Tag'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), counted = $state(false), wrong = $state(''), below = $state(true), editing = $state(false), end = $state<HTMLElement>(), busy = false
   const query = () => ({ filter: { field: 'tags', op: 'any', value: [id], children: below }, sort: 'date', desc: true })
   async function read() { t ??= known<Schemas['Tag']>('/tags/' + id) ?? null; try { t = await ask<Schemas['Tag']>('/tags/' + id); wrong = '' } catch (e) { wrong = (e as Error).message } }
   $effect(() => { void id; untrack(() => { read(); load().catch(() => {}) }) })
-  $effect(() => { const me = id, q = scenesOf('tags', me, below), had = known<Schemas['Page']>('/scenes/query', q); if (had && !untrack(() => scenes.length)) { scenes = had.items; total = had.total } ask<Schemas['Page']>('/scenes/query', q).then(r => { if (me === id) { scenes = r.items; total = r.total } }).catch(() => {}) })
+  $effect(() => { const me = id, q = scenesOf('tags', me, below), had = known<Schemas['Page']>('/scenes/query', q); if (had && !untrack(() => scenes.length)) { scenes = had.items; counted = true; total = had.total } ask<Schemas['Page']>('/scenes/query', q).then(r => { if (me === id) { scenes = r.items; counted = true; total = r.total } }).catch(() => {}) })
   async function more() {
     if (busy || scenes.length >= total) return
     busy = true
@@ -44,6 +45,6 @@
     {#if t.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the tags below it</label>{/if}
     <button class="do" onclick={() => app.only({ kind: 'tags', id: t!.id, name: t!.name })}>Filter scenes</button></div>
   <div class="grid">{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
-  <div class="end" bind:this={end}>{#if !total}No scenes have it.{/if}</div>
+  <div class="end" bind:this={end}>{#if counted && !total}<Empty text="No scenes have it." />{/if}</div>
 {/if}
 {#if editing && t}<TagEditor {t} close={() => (editing = false)} done={(run, gone) => { editing = false; store.done = { run, said: gone === undefined ? (run ? 'Saved' : 'Nothing changed') : gone ? 'Merged' : 'Deleted' }; if (gone) location.hash = `#/tag/${gone}`; else if (gone === 0) location.hash = '#/tags'; else read() }} />{/if}
