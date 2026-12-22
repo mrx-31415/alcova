@@ -517,6 +517,9 @@ async fn every_endpoint_is_in_this_list() {
     // What clients rely on. After a change on purpose: cargo run -- openapi > docs/v1/openapi.json
     let kept = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/v1/openapi.json")).unwrap_or_default();
     assert!(kept.trim() == serve::description().trim(), "docs/v1/openapi.json is out of date: alcova openapi > docs/v1/openapi.json");
+    // release-please writes the file again with the new version, and turns 80.0 into 80. The two then differ, but only in a release.
+    let whole = kept.lines().find(|l| l.trim_end_matches(',').ends_with(".0"));
+    assert_eq!(whole, None, "give this example a number with decimals, such as 80.5, or a whole one");
 }
 
 #[tokio::test]

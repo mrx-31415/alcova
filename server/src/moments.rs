@@ -156,7 +156,7 @@ async fn clip(State(a): S, who: Who, Path(id): Path<i64>, req: Request) -> R<Res
 /// A moment as it is saved: also what a removed one was, to put it back.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
-#[schema(example = json!({"scene": 12, "seconds": 64.5, "end": 80.0, "title": "", "tags": [3, 9]}))]
+#[schema(example = json!({"scene": 12, "seconds": 64.5, "end": 80.5, "title": "", "tags": [3, 9]}))]
 pub struct MomentEdit {
     /** The scene it is in: needed to add one, and can't change */ #[serde(default)] pub scene: Option<i64>,
     /** Where it starts, in seconds */ pub seconds: f64,

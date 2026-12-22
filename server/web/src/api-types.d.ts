@@ -2991,7 +2991,7 @@ export interface components {
         /**
          * @description A moment as it is saved: also what a removed one was, to put it back.
          * @example {
-         *       "end": 80,
+         *       "end": 80.5,
          *       "scene": 12,
          *       "seconds": 64.5,
          *       "tags": [
