@@ -204,7 +204,8 @@ test('searching everything finds other names too, and Back closes it', async ({ 
 test('a scene plays, or says why not; Back returns to the same place', async ({ page }) => {
   await open(page)
   await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(200)
-  const y = await page.evaluate(() => scrollY)
+  // Cards get their real height as they come near, which can still move the page a little: what counts is where it was left.
+  await page.evaluate(() => addEventListener('click', () => { document.body.dataset.left = String(scrollY) }, { capture: true, once: true }))
   const id = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.card')].find(c => c.getBoundingClientRect().top > 120 && ![1, 2, 3, 5].includes(+c.dataset.id!))!.dataset.id)
   await page.locator(`.card[data-id="${id}"] .cover`).click()
   await expect(page.locator('.facts2 h1')).toBeVisible()
@@ -219,7 +220,8 @@ test('a scene plays, or says why not; Back returns to the same place', async ({ 
   } else await expect(page.locator('.player .oops')).toContainText("Couldn't play this", { timeout: 15_000 })
   await page.goBack()
   await expect(page.locator('.facts2')).toHaveCount(0)
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(y - 5)
+  const y = await page.evaluate(() => +document.body.dataset.left!); expect(y).toBeGreaterThan(300)
+  await expect.poll(() => page.evaluate(y => Math.abs(scrollY - y), y)).toBeLessThan(5)
 })
 
 test('a timed scene opens paused and leaving sends no play report', async ({ page }, info) => {
