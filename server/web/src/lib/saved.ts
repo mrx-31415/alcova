@@ -1,5 +1,5 @@
 import { api, type Schemas } from './api'
-import { blank, question, type Choice, type View } from './filter'
+import { blank, question, whole, type Choice, type View } from './filter'
 import { app } from './state.svelte'
 import { body, keep as keepPeople, people, SORTS as peopleSorts, type Details } from './people.svelte'
 import { keep as keepTags, look, SORTS as tagSorts } from './tags.svelte'
@@ -15,7 +15,9 @@ export function current(page: Page) {
     // What isn't chosen is left out, so filters saved before there was such a choice stay the same.
     return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}) } }
   }
-  return { query: question(app.view), editor: { ...app.view, at: undefined } }
+  // What is only switched off to look around is saved as it is with it on.
+  const all = whole(app.view)
+  return { query: question(all), editor: all }
 }
 
 const unsupported = () => { throw new Error('This filter uses choices that this page doesn’t support yet. Your current filters are unchanged.') }
@@ -80,7 +82,7 @@ export async function prepare(row: Saved) {
     const editor = structuredClone(row.editor) as unknown as View
     if (!Array.isArray(editor.sets) || !Number.isInteger(editor.cur) || !editor.sets[editor.cur] ||
       !editor.sets.every(choice)) return unsupported()
-    v.sets = editor.sets
+    v.sets = whole({ ...v, sets: editor.sets }).sets
     v.cur = editor.cur
   } else if (filter && JSON.stringify(filter) !== '{"all":[]}') {
     v.sets[0].saved = { name, filter: filter as Record<string, unknown> }

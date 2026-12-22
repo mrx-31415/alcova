@@ -4,13 +4,14 @@
   import { api, type Schemas } from './lib/api'
   import { chosen, parts, question } from './lib/filter'
   import { num } from './lib/format'
+  import { trouble, type Trouble } from './lib/trouble'
   import { app } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
   import { close, closed } from './lib/seen'
   import FindMany from './FindMany.svelte'
   import SceneCard from './SceneCard.svelte'
-  let { total = $bindable() }: { total: number | null } = $props()
+  let { total = $bindable(), why = $bindable(null) }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null } = $props()
   const SORTS = [['date', 'Release date'], ['created_at', 'Date added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['title', 'Title'], ['random', 'Shuffled']]
   let descending = $derived(question(app.scenes).desc)
   let items = $state.raw<Schemas['Card'][]>([]), problem = $state(''), end: HTMLElement
@@ -38,8 +39,8 @@
     try {
       const r = await api.post<Schemas['Page']>('/scenes/query', { ...JSON.parse(q), limit: 60 })
       // The old ones stay until the new ones are here, so nothing blinks while typing.
-      if (me === turn) { items = r.items; total = r.total; shown = r.revision; problem = '' }
-    } catch (e) { if (me === turn) { problem = (e as Error).message; items = []; total = 0 } }
+      if (me === turn) { items = r.items; total = r.total; shown = r.revision; problem = ''; why = null }
+    } catch (e) { if (me === turn) { problem = (e as Error).message; why = trouble(e); items = []; total = null } }
     finally { if (me === turn) busy = false }
     again()
   }
@@ -101,7 +102,7 @@
 <div class="box">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="grid" onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}{#if !items.length && total == null && !problem}{#each { length: 8 } as _, i (i)}<div class="ghost" aria-hidden="true"><span class="pic"></span><i></i><i></i></div>{/each}{/if}</div>
-  <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}<Empty text="There are no videos here yet.">{#if app.me?.administrator}<a class="do main start" href="#/settings/libraries">Choose a folder</a>{/if}</Empty>{:else if total === 0}<Empty text="Nothing matches. Remove a filter to see more." />{/if}</div>
+  <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}<Empty text="There are no videos here yet.">{#if app.me?.administrator}<a class="do main start" href="#/settings/libraries">Choose a folder</a>{/if}</Empty>{:else if total === 0}<Empty text="Nothing matches. Remove a filter to see more.">{#if chosen(app.scenes).length}<button class="do" onclick={() => app.explain(true)}>See why</button>{/if}</Empty>{/if}</div>
 </div>
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the scenes you want'}</b>
   <div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button>{/if}{#if many}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>

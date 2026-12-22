@@ -10,7 +10,9 @@
   import Condition from './Condition.svelte'
   import Group from './Group.svelte'
   import Icon from './Icon.svelte'
-  let { total }: { total: number | null } = $props()
+  import type { Trouble } from './lib/trouble'
+  import Why from './Why.svelte'
+  let { total, trouble }: { total: number | null; trouble: Trouble | null } = $props()
   type Counts = Schemas['Facets']
   let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([])
   const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length || s.groups?.length)), many = $derived(view.sets.length > 1)
@@ -58,6 +60,7 @@
   {/if}
   {#if app.grouping}<div class="ging" role="status"><span>Choices go into the group</span><button class="do" onclick={e => { const it = e.currentTarget; app.grouped(false); onwards(it) }}>Cancel</button><button class="do main" onclick={e => { const it = e.currentTarget; app.grouped(true); onwards(it) }}>Done</button></div>{/if}
 </div>
+{#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 <Condition />
 {#if !some && !many}<button class="addor" onclick={() => app.group()}>Add a group…</button>{/if}

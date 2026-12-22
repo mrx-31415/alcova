@@ -16,7 +16,7 @@
   let { parts }: { parts: Part[] } = $props()
 </script>
 {#each parts as p (p.key)}
-  <span class="chip" class:not={p.not}>
+  <span class="chip" class:not={p.not} class:away={p.off}>
     {#if p.flip}<button title={p.not ? 'Include instead' : 'Exclude instead'} onclick={() => { p.flip!(); app.changed() }}>{p.not ? 'Not ' : ''}{p.text}</button>{:else}<span class="fixed">{p.text}</span>{/if}
     <button class="rm" aria-label="Remove {p.text}" onclick={e => { const it = e.currentTarget; p.drop(); app.changed(); onwards(it) }}><Icon name="close" /></button>
   </span>

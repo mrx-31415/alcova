@@ -1,18 +1,21 @@
 /** What is chosen in the filter panel, and the question to the server it becomes. */
 export type Kind = 'tags' | 'performers' | 'studio' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
-export type Chip = { kind: Kind; id: number | string; name: string; not: boolean }
+/** `off` is switched off for a moment, to see what a filter does without it. It is never saved. */
+export type Chip = { kind: Kind; id: number | string; name: string; not: boolean; off?: boolean }
 export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips' | 'mlen' | 'mat'
 /** A condition on any field, with the text its chip shows. */
 /** `invert` is part of what the condition says, such as a cover being there; `not` is turning the chip around. */
-export type Cond = { field: string; op: string; value?: unknown; text: string; invert?: boolean; not?: boolean }
-export type Choice = { saved?: { name: string; filter: Node }; conds?: Cond[]; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean
+export type Cond = { field: string; op: string; value?: unknown; text: string; invert?: boolean; not?: boolean; off?: boolean }
+/** The parts a set has one of. */
+type Single = RangeKey | 'saved' | 'height' | 'unplayed' | 'fav'
+export type Choice = { /** Of the single parts, which are switched off */ away?: Single[]; /** For a group as a whole */ off?: boolean; saved?: { name: string; filter: Node }; conds?: Cond[]; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean
   /** Groups inside this one. A group is chosen from the same things as a whole set. */ groups?: Choice[]
   /** For a group: any one of its parts is enough, and whether it is turned around. A set itself always needs all of them. */ mode?: 'any'; not?: boolean
   id?: number; /** Shown as one line in the panel */ folded?: boolean }
 /** A result has to fit one of the sets completely. */
 export type View = { q: string; sort: string; desc?: boolean; sets: Choice[]; cur: number; seed: number; /** The group that is being changed, by its id; else the set itself */ at?: number }
 /** One thing that is chosen. Two can have the same text, such as a tag and a performer, so each has a key. */
-export type Part = { key: string; text: string; not: boolean; flip?: () => void; drop: () => void; /** It is a whole group, with a place of its own in the panel */ group?: boolean }
+export type Part = { key: string; text: string; not: boolean; flip?: () => void; drop: () => void; /** It is a whole group, with a place of its own in the panel */ group?: Choice; off?: boolean; /** Switches it off, or on again */ turn?: () => void; /** Why it can't find anything, whatever else is chosen */ wrong?: string }
 
 export const none = (): Choice => ({ chips: [], any: {}, r: {}, height: 0, unplayed: false, fav: false })
 export const blank = (sort = 'date'): View => ({ q: '', sort, sets: [none()], cur: 0, seed: 7 })
@@ -33,28 +36,47 @@ const without = (s: Choice, kind: Kind) => s.chips.filter(c => c.kind === kind &
 
 /** Everything chosen in a set, as text with a way to take it away. */
 export function parts(s: Choice): Part[] {
+  const single = (key: Single) => ({ key, off: !!s.away?.includes(key), turn: () => { s.away = s.away?.includes(key) ? s.away.filter(k => k !== key) : [...(s.away ?? []), key] } })
+  const gone = (key: Single) => { s.away = s.away?.filter(k => k !== key) }
   const out: Part[] = s.chips.map(c => ({
+    off: !!c.off, turn: () => { c.off = !c.off },
     key: c.kind + ':' + c.id,
     text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
     flip: () => { c.not = !c.not }, drop: () => { s.chips = s.chips.filter(x => x !== c) },
   }))
-  if (s.saved) out.unshift({ key: 'saved', text: s.saved.name, not: false, drop: () => { delete s.saved } })
+  if (s.saved) out.unshift({ ...single('saved'), text: s.saved.name, not: false, drop: () => { gone('saved'); delete s.saved } })
   for (const k of Object.keys(RANGES) as RangeKey[]) {
     const [name, unit] = RANGES[k], [a, b] = (s.r[k] ?? ['', '']).map(v => (v !== '' && k === 'wcup' ? CUPS[+v] : v))
-    if (a || b) out.push({ key: k, text: span(name, unit, a, b), not: false, drop: () => { delete s.r[k] } })
+    if (a || b) out.push({ ...single(k), text: span(name, unit, a, b), not: false, drop: () => { gone(k); delete s.r[k] }, ...(backwards(s.r[k]!) ? { wrong: BACKWARDS } : {}) })
   }
-  if (s.height) out.push({ key: 'height', text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, drop: () => { s.height = 0 } })
-  if (s.unplayed) out.push({ key: 'unplayed', text: 'Not watched yet', not: false, drop: () => { s.unplayed = false } })
-  if (s.fav) out.push({ key: 'fav', text: 'Favourites', not: false, drop: () => { s.fav = false } })
-  for (const [i, c] of (s.conds ?? []).entries()) out.push({ key: 'cond:' + i, text: c.text, not: !!c.not, flip: () => { c.not = !c.not }, drop: () => { s.conds = s.conds!.filter(x => x !== c) } })
-  for (const g of s.groups ?? []) if (filled(g)) out.push({ key: 'group:' + g.id, text: say(g), not: !!g.not, group: true, flip: () => { g.not = !g.not }, drop: () => { s.groups = s.groups!.filter(x => x !== g) } })
+  if (s.height) out.push({ ...single('height'), text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, drop: () => { gone('height'); s.height = 0 } })
+  if (s.unplayed) out.push({ ...single('unplayed'), text: 'Not watched yet', not: false, drop: () => { gone('unplayed'); s.unplayed = false } })
+  if (s.fav) out.push({ ...single('fav'), text: 'Favourites', not: false, drop: () => { gone('fav'); s.fav = false } })
+  for (const [i, c] of (s.conds ?? []).entries()) out.push({ key: 'cond:' + i, off: !!c.off, turn: () => { c.off = !c.off }, ...(c.op === 'between' && backwards(c.value as unknown[]) ? { wrong: BACKWARDS } : {}), text: c.text, not: !!c.not, flip: () => { c.not = !c.not }, drop: () => { s.conds = s.conds!.filter(x => x !== c) } })
+  for (const g of s.groups ?? []) if (parts(g).length) out.push({ key: 'group:' + g.id, off: !!g.off, turn: () => { g.off = !g.off }, text: say(g), not: !!g.not, group: g, flip: () => { g.not = !g.not }, drop: () => { s.groups = s.groups!.filter(x => x !== g) } })
   return out
 }
-/** Whether anything is chosen in it. An empty group asks for nothing, so it is left out. */
-export const filled = (s: Choice): boolean => parts(s).length > 0
+const BACKWARDS = 'The first is more than the last, so nothing fits'
+const backwards = ([a, b]: unknown[]) => a !== '' && b !== '' && (typeof a === 'string' && Number.isNaN(+a) ? a > String(b) : +(a as number) > +(b as number))
+/** Whether it asks for anything. An empty group doesn't, and neither does one with everything in it switched off. */
+export const filled = (s: Choice): boolean => parts(s).some(p => !p.off && (!p.group || filled(p.group)))
+/** Without what is switched off: as if that had never been chosen, also in a group where any is enough or that is turned around. */
+function active(s: Choice): Choice {
+  const has = (k: Single) => !s.away?.includes(k)
+  return { ...s, saved: has('saved') ? s.saved : undefined, chips: s.chips.filter(c => !c.off), conds: s.conds?.filter(c => !c.off), r: Object.fromEntries(Object.entries(s.r).filter(([k]) => has(k as RangeKey))), height: has('height') ? s.height : 0, unplayed: has('unplayed') && s.unplayed, fav: has('fav') && s.fav, groups: s.groups?.filter(g => !g.off) }
+}
+/** With everything switched on again, and no group being changed: what may be saved. */
+export function whole(v: View): View {
+  const on = ({ away: _, off: __, ...s }: Choice): Choice => ({ ...s, chips: s.chips.map(({ off: _, ...c }) => c), ...(s.conds ? { conds: s.conds.map(({ off: _, ...c }) => c) } : {}), ...(s.groups ? { groups: s.groups.map(on) } : {}) })
+  const { at: _, ...rest } = v
+  return { ...rest, sets: v.sets.map(on) }
+}
+/** Every part that is switched off, also those in groups. */
+export const switchedOff = (s: Choice): Part[] => parts(s).flatMap(p => (p.off ? [p] : p.group ? switchedOff(p.group) : []))
 /** What is chosen in a group, in words, without saying whether it is turned around. */
 export function say(s: Choice): string {
-  const all = parts(s).map(p => (p.not ? 'not ' : '') + p.text)
+  const all = parts(s).filter(p => !p.off).map(p => (p.not ? 'not ' : '') + p.text)
+  if (!all.length) return '(nothing, all of it is off)'
   return all.length === 1 ? all[0] : `(${all.join(s.mode === 'any' ? ' or ' : ' and ')})`
 }
 /** Every group in it, also those inside others, with how deep each is. */
@@ -75,13 +97,14 @@ export function dropGroup(v: View, id: number) {
 }
 /** Ends changing a group: those left empty go. */
 export function closeGroup(v: View) {
-  const without = (s: Choice) => { if (s.groups) { s.groups.forEach(without); s.groups = s.groups.filter(filled) } }
+  const without = (s: Choice) => { if (s.groups) { s.groups.forEach(without); s.groups = s.groups.filter(g => parts(g).length) } }
   v.sets.forEach(without); v.at = undefined
 }
 
 export type Node = Record<string, unknown>
 /** A set or group as a condition. `skip` leaves out what is chosen of one kind, and `but` a group, for counting what else could be. */
-export function node(s: Choice, skip?: Kind, but?: Choice): Node {
+export function node(all: Choice, skip?: Kind, but?: Choice): Node {
+  const s = active(all)
   // What belongs together, such as the two ends of a range, stays together when any one part is enough.
   const units: Node[][] = [], add = (...n: (Node | false | 0 | '')[]) => { const some = n.filter(Boolean) as Node[]; if (some.length) units.push(some) }
   const is = (field: string, op: string, value: unknown): Node => ({ field, op, value })
@@ -133,7 +156,7 @@ export function around(v: View, skip?: Kind): Node {
 }
 export const chosen = (v: View) => v.sets.filter(s => parts(s).length)
 export function question(v: View) {
-  const sets = chosen(v).map(s => node(s))
+  const sets = v.sets.filter(filled).map(s => node(s))
   return { filter: sets.length ? (sets.length === 1 ? sets[0] : { any: sets }) : null, q: v.q, sort: v.sort, desc: v.desc ?? !['title', 'name'].includes(v.sort), seed: v.seed }
 }
 /** Without anything chosen. What was typed and the order aren't filters, so they stay. */

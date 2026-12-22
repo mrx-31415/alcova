@@ -5,13 +5,14 @@
   import { api, type Schemas } from './lib/api'
   import { chosen, parts, question } from './lib/filter'
   import { num } from './lib/format'
+  import { trouble, type Trouble } from './lib/trouble'
   import { app, device } from './lib/state.svelte'
   import Chips from './Chips.svelte'
   import Icon from './Icon.svelte'
   import MomentCard from './MomentCard.svelte'
   import MomentEditor from './MomentEditor.svelte'
   /** Every moment, filtered like the scenes: tags are the moments' own. */
-  let { total = $bindable(), visible = true }: { total: number | null; visible?: boolean } = $props()
+  let { total = $bindable(), why = $bindable(null), visible = true }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null; visible?: boolean } = $props()
   const SORTS = [['created_at', 'Date added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
   let descending = $derived(question(app.moments).desc)
   let items = $state.raw<Schemas['MomentCard'][]>([]), problem = $state(''), end: HTMLElement
@@ -37,8 +38,8 @@
     try {
       const r = await api.post<Schemas['MomentPage']>('/moments/query', { ...JSON.parse(q), limit: 60 })
       // The old ones stay until the new ones are here, so nothing blinks while typing.
-      if (me === turn) { items = r.items; total = r.total; problem = '' }
-    } catch (e) { if (me === turn) { problem = (e as Error).message; items = []; total = 0 } }
+      if (me === turn) { items = r.items; total = r.total; problem = ''; why = null }
+    } catch (e) { if (me === turn) { problem = (e as Error).message; why = trouble(e); items = []; total = null } }
     finally { if (me === turn) busy = false }
   }
   $effect(() => { const q = JSON.stringify(question(app.moments)); void app.revision; untrack(() => { if (q !== asked) first(q) }) })
@@ -73,6 +74,6 @@
 {#if gone}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone = null)}><Icon name="close" /></button></div>{/if}
 <div class="box">
   <div class="grid mgrid">{#each items as m (`${m.id}:${m.seconds}`)}<MomentCard {m} edit={app.me?.can_edit ? id => (editing = items.find(x => x.id === id) ?? null) : undefined} />{/each}</div>
-  <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if total === 0}<Empty text={chosen(app.moments).length || app.moments.q ? 'Nothing matches. Remove a filter to see more.' : 'No scene has moments yet.'} />{/if}</div>
+  <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if total === 0}<Empty text={chosen(app.moments).length || app.moments.q ? 'Nothing matches. Remove a filter to see more.' : 'No scene has moments yet.'}>{#if chosen(app.moments).length}<button class="do" onclick={() => app.explain(true)}>See why</button>{/if}</Empty>{/if}</div>
 </div>
 {#if editing}<MomentEditor scene={editing.scene.id} id={editing.id} length={editing.scene.duration ?? null} close={() => (editing = null)} {done} />{/if}

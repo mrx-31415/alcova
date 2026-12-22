@@ -286,3 +286,4 @@ html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min
 @media(min-width:761px){.snav{position:sticky;top:82px;align-self:start;max-height:calc(100vh - 92px);overflow-y:auto;scrollbar-width:thin;padding:3px;margin:-3px}}
 @media(max-width:760px){.settings.in.finding .snav{display:block}.settings.in.finding .sbody{display:none}}
 .ging{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13.5px;color:var(--dim)}.ging span{flex:1}.ging .do{flex:none}
+.chip.away{opacity:.55}.chip.away>:first-child{text-decoration:line-through}
