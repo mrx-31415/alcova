@@ -99,6 +99,8 @@ class Shown {
   }
   /** What is typed in the bar while in Settings. */
   setting = $state('')
+  /** The same for the studios. */
+  studio = $state('')
   /** The address after #/, in parts. */
   path = $state<string[]>([])
   panel = $state(false); finding = $state(false)
@@ -193,7 +195,7 @@ class Shown {
       this.#before = null; this.scenes = blank(); this.moments = blank(); this.changed()
       Object.assign(people, { q: '', sort: 'scenes', loved: false, who: null, f: {} }); keepPeople()
       Object.assign(look, { q: '', sort: 'scenes', view: 'groups', group: '', cats: [], only: [], open: [], bycat: true }); keepTags()
-      store.all = null; store.done = null
+      this.studio = ''; store.all = null; store.done = null
     }
     sessionStorage['alcova.filterOwner'] = owner
   }

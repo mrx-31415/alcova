@@ -82,7 +82,6 @@
   <label class="sel"><span>Sort</span><Icon name="sort" /><select value={look.sort} onchange={e => { look.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
 </div>
 {#if store.done}<div class="strip" role="status"><span>{store.done.said}</span>{#if store.done.run}<a class="do" href="#/changes/{store.done.run}">See what changed</a><button class="do" onclick={undo}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (store.done = null)}><Icon name="close" /></button></div>{/if}
-<div class="pbar"><input type="search" class="pq" placeholder="Find a tag" aria-label="Find a tag" autocomplete="off" bind:value={look.q} /></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if store.all}
   {#if look.view === 'groups'}

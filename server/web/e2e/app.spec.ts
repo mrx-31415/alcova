@@ -188,6 +188,20 @@ test('library health counts what may need work, and each check opens the list wi
   await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
 })
 
+test('the search in the bar looks through the list on the page, and each keeps its own words', async ({ page }) => {
+  await open(page); const box = page.locator('#q'), n = page.locator('#main .head h1 .n:visible')
+  await page.goto('/#/performers'); await expect(page.locator('.person').first()).toBeVisible(); await expect(page.locator('#main input[type=search]:visible')).toHaveCount(0)
+  await page.evaluate(() => scrollTo(0, 300)); await page.keyboard.press('/'); await expect(box).toBeFocused()
+  await expect(box).toHaveAttribute('placeholder', 'Find a performer'); await box.fill('birch'); await expect(page.locator('.person')).toHaveCount(1); await expect(page).toHaveURL(/#\/performers$/)
+  expect(await page.evaluate(() => scrollY)).toBe(0); await noSideScroll(page)
+  await page.goto('/#/tags'); await expect(box).toHaveValue(''); await expect(box).toHaveAttribute('placeholder', 'Find a tag'); await box.fill('seaside'); await expect(n).toHaveText('1'); await noSideScroll(page)
+  await page.goto('/#/studios'); await expect(box).toHaveValue(''); await expect(box).toHaveAttribute('placeholder', 'Find a studio'); await box.fill('no such studio'); await expect(page.getByText('No studio has that in its name.')).toBeVisible(); await noSideScroll(page)
+  await page.goto('/#/performers'); await expect(box).toHaveValue('birch')
+  // Someone's own page has no list to search: there it finds scenes, as before.
+  await page.locator('.person').click(); await expect(page.locator('.id h1')).toBeVisible(); await expect(box).toHaveValue(''); await expect(box).toHaveAttribute('placeholder', 'Search scenes')
+  await box.fill('garden'); await expect(page).toHaveURL(/#\/scenes$/); await expect(box).toHaveValue('garden')
+})
+
 test('searching everything finds other names too, and Back closes it', async ({ page }) => {
   await open(page)
   const find = () => (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
