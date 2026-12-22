@@ -1,7 +1,7 @@
 /** Your own theme, as a small TOML file. Nothing in it reaches the page unless the whole file passes:
  *  colours are plain hex values, everything else is a number in a range or a word from a short list,
  *  so a file can neither load anything from another site nor carry CSS of its own. */
-import { THEMES, type Theme } from './themes'
+import { CARDS, THEMES, type Cards, type Theme } from './themes'
 
 export const VERSION = 1
 /** The colours a file may set, with the words the editor uses for them. */
@@ -16,7 +16,7 @@ export type Palette = Record<Colour, string>
 export type Mode = 'dark' | 'light'
 export const HEADINGS = { normal: '100%', condensed: '74%', narrow: '62%' } as const
 export const FONTS = { archivo: 'Archivo,system-ui,sans-serif', serif: "ui-serif,'Iowan Old Style',Charter,Georgia,serif", mono: "ui-monospace,'SF Mono',Menlo,Consolas,monospace" } as const
-export interface Shape { corners?: number, blur?: number, headings?: keyof typeof HEADINGS, font?: keyof typeof FONTS, capitals?: boolean }
+export interface Shape { corners?: number, blur?: number, headings?: keyof typeof HEADINGS, font?: keyof typeof FONTS, capitals?: boolean, cards?: Exclude<Cards, 'theme'> }
 export interface Custom { name: string, base: Theme, dark: Partial<Palette>, light: Partial<Palette>, shape: Shape }
 type Result = { ok: true, theme: Custom } | { ok: false, problems: string[] }
 
@@ -67,6 +67,7 @@ export function parse(text: string): Result {
       if (typeof x !== 'number' || x < lo || x > hi) problems.push(`[shape] ${k} needs a whole number from ${lo} to ${hi}`); else shape[k] = x
     } else if (k === 'headings') { if (typeof x === 'string' && x in HEADINGS) shape.headings = x as Shape['headings']; else problems.push(`[shape] headings can be ${Object.keys(HEADINGS).join(', ')}`) }
     else if (k === 'font') { if (typeof x === 'string' && x in FONTS) shape.font = x as Shape['font']; else problems.push(`[shape] font can be ${Object.keys(FONTS).join(', ')}`) }
+    else if (k === 'cards') { const ok = CARDS.map(c => c.id).filter(c => c !== 'theme'); if (typeof x === 'string' && (ok as string[]).includes(x)) shape.cards = x as Shape['cards']; else problems.push(`[shape] cards can be ${ok.join(', ')}`) }
     else if (k === 'capitals') { if (typeof x === 'boolean') shape.capitals = x; else problems.push('[shape] capitals is true or false') }
     else problems.push(`[shape] ${k} is not a setting a theme has`)
   }
