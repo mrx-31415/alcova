@@ -8544,7 +8544,7 @@
         },
         "additionalProperties": false,
         "example": {
-          "end": 80.0,
+          "end": 80.5,
           "scene": 12,
           "seconds": 64.5,
           "tags": [
