@@ -28,8 +28,8 @@ export function put(id: string, css: string | null) {
 }
 
 /** A file to keep: the theme with any pairs that are hard to read, or every reason it can't be used. */
-export function check(text: string): { ok: true, theme: Custom, css: string, warnings: string[] } | { ok: false, problems: string[] } {
+export function check(text: string): { ok: true, theme: Custom, css: string, warnings: string[], skipped: string[] } | { ok: false, problems: string[] } {
   const r = parse(text)
   if (!r.ok) return r
-  return { ok: true, theme: r.theme, ...build(r.theme) }
+  return { ...r, ...build(r.theme) }
 }

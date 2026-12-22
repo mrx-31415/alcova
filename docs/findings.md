@@ -643,6 +643,7 @@ and its cases are in `custom.test.ts`.
 ```toml
 alcova-theme = 1
 name = "Harbour"
+by = "ada"              # who made it, if it says
 based-on = "ember"      # whatever the file leaves out comes from here
 
 [dark]                  # the same names as themes.css: bg bg2 up ink dim line accent on accent2 accent3 …
@@ -668,7 +669,8 @@ npx playwright test -g "your own theme"
 |---|---|
 | Minimal file: version and name | Today's look under that name |
 | Unknown version, or none | Refused: "Theme files of version 2 are unknown here" |
-| `url(…)`, `var(…)`, `red`, a `;` or `}` in a value, an unknown key or section | Refused, line by line; nothing from the file is used |
+| `url(…)`, `var(…)`, `red`, a `;` or `}` in a value | Refused, line by line; nothing from the file is used |
+| A key, section, base or choice this version doesn't know | Left out and said; the rest is used, so a file from a newer version still opens |
 | Partly broken file | Every problem listed at once; the theme in use stays |
 | Text on its background under 4.5 to 1, accents and marks under 3 to 1, in dark or light | Kept, with a warning naming the pair and both numbers (#36 first asked for a refusal; a warning leaves the choice to the person) |
 | A see-through colour | Laid over the page before it is measured |

@@ -17,8 +17,9 @@ export type Mode = 'dark' | 'light'
 export const HEADINGS = { normal: '100%', condensed: '74%', narrow: '62%' } as const
 export const FONTS = { archivo: 'Archivo,system-ui,sans-serif', serif: "ui-serif,'Iowan Old Style',Charter,Georgia,serif", mono: "ui-monospace,'SF Mono',Menlo,Consolas,monospace" } as const
 export interface Shape { corners?: number, blur?: number, headings?: keyof typeof HEADINGS, font?: keyof typeof FONTS, capitals?: boolean, cards?: Exclude<Cards, 'theme'>, backdrop?: Texture }
-export interface Custom { name: string, base: Theme, dark: Partial<Palette>, light: Partial<Palette>, shape: Shape }
-type Result = { ok: true, theme: Custom } | { ok: false, problems: string[] }
+export interface Custom { name: string, by?: string, base: Theme, dark: Partial<Palette>, light: Partial<Palette>, shape: Shape }
+/** `skipped` is what a newer version's file has that this one doesn't know: left out and said, so the rest still works. */
+type Result = { ok: true, theme: Custom, skipped: string[] } | { ok: false, problems: string[] }
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const RANGES = { corners: [6, 20], blur: [0, 40] } as const
@@ -43,18 +44,24 @@ export function read(text: string): { values: Record<string, Record<string, stri
 
 export function parse(text: string): Result {
   if (text.length > 20_000) return { ok: false, problems: ['The file is too long for a theme'] }
-  const { values: v, problems } = read(text), top = v['']
+  const { values: v, problems } = read(text), top = v[''], skipped: string[] = []
+  const known = <T extends string>(where: string, x: unknown, all: readonly T[]): T | undefined => {
+    if (typeof x !== 'string') { problems.push(`${where} can be ${all.join(', ')}`); return }
+    if ((all as readonly string[]).includes(x)) return x as T
+    skipped.push(`${where} "${x}"`)
+  }
   if (top['alcova-theme'] !== VERSION) problems.push(top['alcova-theme'] === undefined ? 'The file needs alcova-theme = 1 at the top' : `Theme files of version ${top['alcova-theme']} are unknown here`)
   const name = top.name
   if (typeof name !== 'string' || !name.trim() || name.length > 40) problems.push('name needs to be some text, at most 40 characters')
-  const base = top['based-on'] ?? 'alcova'
-  if (!THEMES.some(t => t.id === base)) problems.push(`based-on is ${JSON.stringify(base)}; it can be one of ${THEMES.map(t => t.id).join(', ')}`)
-  for (const k of Object.keys(top)) if (!['alcova-theme', 'name', 'based-on'].includes(k)) problems.push(`${k} is not a setting a theme has`)
-  for (const s of Object.keys(v)) if (!['', 'dark', 'light', 'shape'].includes(s)) problems.push(`[${s}] is not a part a theme has`)
+  const by = top.by
+  if (by !== undefined && (typeof by !== 'string' || by.length > 40)) problems.push('by needs to be some text, at most 40 characters')
+  const base = known('based-on', top['based-on'] ?? 'alcova', THEMES.map(t => t.id)) ?? 'alcova'
+  for (const k of Object.keys(top)) if (!['alcova-theme', 'name', 'by', 'based-on'].includes(k)) skipped.push(k)
+  for (const s of Object.keys(v)) if (!['', 'dark', 'light', 'shape'].includes(s)) skipped.push(`[${s}]`)
   const palette = (mode: Mode) => {
     const out: Partial<Palette> = {}
     for (const [k, c] of Object.entries(v[mode] ?? {})) {
-      if (!(k in COLOURS)) problems.push(`[${mode}] ${k} is not a colour a theme has`)
+      if (!(k in COLOURS)) skipped.push(`[${mode}] ${k}`)
       else if (typeof c !== 'string' || !HEX.test(c)) problems.push(`[${mode}] ${k} needs a colour like "#1e333a"`)
       else out[k as Colour] = c.toLowerCase()
     }
@@ -65,19 +72,19 @@ export function parse(text: string): Result {
     if (k === 'corners' || k === 'blur') {
       const [lo, hi] = RANGES[k]
       if (typeof x !== 'number' || x < lo || x > hi) problems.push(`[shape] ${k} needs a whole number from ${lo} to ${hi}`); else shape[k] = x
-    } else if (k === 'headings') { if (typeof x === 'string' && x in HEADINGS) shape.headings = x as Shape['headings']; else problems.push(`[shape] headings can be ${Object.keys(HEADINGS).join(', ')}`) }
-    else if (k === 'font') { if (typeof x === 'string' && x in FONTS) shape.font = x as Shape['font']; else problems.push(`[shape] font can be ${Object.keys(FONTS).join(', ')}`) }
-    else if (k === 'backdrop') { const ok = BACKDROPS.map(b => b.id).filter(b => b !== 'theme'); if (typeof x === 'string' && (ok as string[]).includes(x)) shape.backdrop = x as Texture; else problems.push(`[shape] backdrop can be ${ok.join(', ')}`) }
-    else if (k === 'cards') { const ok = CARDS.map(c => c.id).filter(c => c !== 'theme'); if (typeof x === 'string' && (ok as string[]).includes(x)) shape.cards = x as Shape['cards']; else problems.push(`[shape] cards can be ${ok.join(', ')}`) }
+    } else if (k === 'headings') shape.headings = known('[shape] headings', x, Object.keys(HEADINGS) as (keyof typeof HEADINGS)[])
+    else if (k === 'font') shape.font = known('[shape] font', x, Object.keys(FONTS) as (keyof typeof FONTS)[])
+    else if (k === 'backdrop') shape.backdrop = known('[shape] backdrop', x, BACKDROPS.map(b => b.id).filter((b): b is Texture => b !== 'theme'))
+    else if (k === 'cards') shape.cards = known('[shape] cards', x, CARDS.map(c => c.id).filter((c): c is Exclude<Cards, 'theme'> => c !== 'theme'))
     else if (k === 'capitals') { if (typeof x === 'boolean') shape.capitals = x; else problems.push('[shape] capitals is true or false') }
-    else problems.push(`[shape] ${k} is not a setting a theme has`)
+    else skipped.push(`[shape] ${k}`)
   }
-  return problems.length ? { ok: false, problems } : { ok: true, theme: { name: (name as string).trim(), base: base as Theme, dark, light, shape } }
+  return problems.length ? { ok: false, problems } : { ok: true, theme: { name: (name as string).trim(), ...(by ? { by: by as string } : {}), base, dark, light, shape }, skipped }
 }
 
 /** Back to a file, for downloading and for the editor, which keeps the file as what it saves. */
 export function write(t: Custom): string {
-  const lines = [`alcova-theme = ${VERSION}`, `name = "${t.name.replace(/["\\]/g, '')}"`, `based-on = "${t.base}"`]
+  const lines = [`alcova-theme = ${VERSION}`, `name = "${t.name.replace(/["\\]/g, '')}"`, ...(t.by ? [`by = "${t.by.replace(/["\\]/g, '')}"`] : []), `based-on = "${t.base}"`]
   for (const mode of ['dark', 'light'] as const) {
     const keys = (Object.keys(COLOURS) as Colour[]).filter(k => t[mode][k])
     if (keys.length) lines.push('', `[${mode}]`, ...keys.map(k => `${k} = "${t[mode][k]}"`))

@@ -181,7 +181,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .tfile textarea{width:100%;box-sizing:border-box;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
 .tproblems{margin:0;padding:8px 12px 8px 28px;border-radius:calc(var(--r) - 4px);color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent);font-size:13px}
 .trow .fld{align-items:stretch}.trow .fld select,.tfile textarea{width:100%;min-height:42px;border:0;border-radius:calc(12px * var(--rs));background:var(--up);padding:0 12px;color:var(--ink)}.tfile textarea{padding:10px 12px;resize:vertical}.trow .fld input[type=range]{height:42px;padding:0;background:none;accent-color:var(--accent)}
-.twarn{padding:8px 12px;border-radius:calc(var(--r) - 4px);color:var(--ink);background:color-mix(in srgb,var(--warn) 14%,transparent);font-size:13px}.twarn b{color:var(--warn)}.twarn ul{margin:4px 0 0;padding-left:16px;color:var(--dim)}
+.twarn{padding:8px 12px;border-radius:calc(var(--r) - 4px);color:var(--ink);background:color-mix(in srgb,var(--warn) 14%,transparent);font-size:13px}.twarn b{color:var(--warn)}.twarn p{margin:4px 0 0;color:var(--dim)}.twarn ul{margin:4px 0 0;padding-left:16px;color:var(--dim)}
 .trow .fld{align-items:stretch}.trow .fld select,.tfile textarea{width:100%;min-height:42px;border:0;border-radius:12px;background:var(--up);padding:0 12px;color:var(--ink)}.tfile textarea{padding:10px 12px;resize:vertical}.trow .fld input[type=range]{height:42px;padding:0;background:none;accent-color:var(--accent)}
 /* Settings never scroll to follow a change below: the Cards preview grows under the mouse, and following it would move the choices away and back. */
 html[data-page=settings]{overflow-anchor:none}

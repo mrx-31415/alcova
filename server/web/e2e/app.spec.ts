@@ -612,6 +612,43 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   await expect(root).toHaveAttribute('data-bg', 'theme')
 })
 
+test('several themes of your own are kept, and a file from a newer version still opens', async ({ page }) => {
+  await open(page)
+  // An earlier version kept one file, under another name.
+  await page.evaluate(() => { localStorage.customTheme = 'alcova-theme = 1\nname = "From before"\n[dark]\naccent = "#ff8a3d"\n'; localStorage.theme = 'custom' })
+  await page.goto('/#/settings/look'); await page.reload()
+  const root = page.locator('html'), accent = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent').trim())
+  const before = page.getByRole('button', { name: /^From before/ })
+  await expect(before).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(accent).toBe('#ff8a3d')
+
+  await page.getByRole('button', { name: 'Make your own' }).click()
+  await page.getByRole('button', { name: 'Edit as a file' }).click()
+  await page.getByLabel('Theme file').fill('alcova-theme = 1\nname = "Harbour"\nby = "ada"\n[dark]\naccent = "#7fc8ff"\nsparkle = "#fff"\n')
+  await expect(page.getByRole('status').filter({ hasText: 'Left out' })).toContainText('[dark] sparkle')
+  await page.getByRole('button', { name: 'Save and use' }).click()
+  const harbour = page.getByRole('button', { name: /^Harbour/ })
+  await expect(harbour).toContainText('By ada')
+  await expect.poll(accent).toBe('#7fc8ff')
+  await noSideScroll(page)
+
+  await before.click()
+  await expect.poll(accent).toBe('#ff8a3d')
+  await page.reload()
+  await expect(before).toHaveAttribute('aria-pressed', 'true')
+  await expect(root).toHaveAttribute('data-theme', 'custom')
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await expect(before).toHaveCount(0)
+  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await harbour.click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Harbour at night')
+  await page.getByRole('button', { name: 'Save and use' }).click()
+  await expect(page.getByRole('button', { name: /^Harbour/ })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByRole('button', { name: 'Download' })).toHaveCount(0)
+})
+
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `

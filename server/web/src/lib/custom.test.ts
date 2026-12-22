@@ -20,12 +20,13 @@ const minimal = 'alcova-theme = 1\nname = "Harbour"\n'
 
 describe('custom themes', () => {
   it('reads a minimal file, based on today\'s look', () => {
-    expect(parse(minimal)).toEqual({ ok: true, theme: { name: 'Harbour', base: 'alcova', dark: {}, light: {}, shape: {} } })
+    expect(parse(minimal)).toEqual({ ok: true, theme: { name: 'Harbour', base: 'alcova', dark: {}, light: {}, shape: {} }, skipped: [] })
     expect(write({ name: 'Harbour', base: 'alcova', dark: {}, light: {}, shape: {} })).toBe('alcova-theme = 1\nname = "Harbour"\nbased-on = "alcova"\n')
   })
   it('reads every part, and writes it back the same', () => {
     const text = `alcova-theme = 1
 name = "Harbour"
+by = "ada"
 based-on = "ember" # comments are fine
 [dark]
 accent = "#FF8A3D"
@@ -45,6 +46,7 @@ backdrop = "layers"
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.theme.dark.accent).toBe('#ff8a3d')
+    expect(r.theme.by).toBe('ada')
     expect(r.theme.shape).toEqual({ corners: 10, blur: 0, headings: 'narrow', font: 'mono', capitals: true, cards: 'list', backdrop: 'layers' })
     expect(parse(write(r.theme))).toEqual(r)
   })
@@ -57,36 +59,38 @@ backdrop = "layers"
     for (const bad of ['url(https://example.com/x.png)', 'red', 'var(--accent)', '#12345', '#0d181b;background:url(//example.com)', 'rgb(0,0,0)'])
       expect(parse(`${minimal}[dark]\nbg = "${bad}"`).ok, bad).toBe(false)
     expect(parse(`${minimal}[dark]\nbg = "#000"}body{background:red`).ok).toBe(false)
-    expect(parse(`${minimal}[dark]\nbackground-image = "#000"`)).toMatchObject({ ok: false, problems: ['[dark] background-image is not a colour a theme has'] })
+    expect(parse(`${minimal}[dark]\nbackground-image = "#000"`)).toMatchObject({ ok: true, theme: { dark: {} }, skipped: ['[dark] background-image'] })
   })
   it('lists every problem in a partly broken file, and keeps nothing from it', () => {
     const r = parse(`alcova-theme = 1
 name = ""
-based-on = "nowhere"
-font = "serif"
+by = 5
+based-on = 3
 [dark]
 accent = 12
 [shape]
 corners = 99
 blur = "lots"
-headings = "tall"
-font = "Comic Sans"
+headings = 1
+font = true
 capitals = "yes"
-cards = "theme"
-backdrop = "photo"
-shadow = 1
-[extra]
+cards = 2
+backdrop = false
 what is this
 [dark]
 `)
     expect(r.ok).toBe(false)
     if (r.ok) return
     expect(r.problems).toEqual(expect.arrayContaining([
-      'name needs to be some text, at most 40 characters', expect.stringContaining('based-on is "nowhere"'), 'font is not a setting a theme has',
+      'name needs to be some text, at most 40 characters', 'by needs to be some text, at most 40 characters', expect.stringContaining('based-on can be alcova, midnight'),
       '[dark] accent needs a colour like "#1e333a"', '[shape] corners needs a whole number from 6 to 20', '[shape] blur needs a whole number from 0 to 40',
-      '[shape] headings can be normal, condensed, narrow', '[shape] font can be archivo, serif, mono', '[shape] capitals is true or false', '[shape] cards can be below, over, glass, big, list', '[shape] backdrop can be plain, gradient, facets, layers, rings, beams, silk, bokeh, halftone, stars, grain',
-      '[shape] shadow is not a setting a theme has', '[extra] is not a part a theme has', 'Line 17: not understood', 'Line 18: [dark] comes twice',
+      '[shape] headings can be normal, condensed, narrow', '[shape] font can be archivo, serif, mono', '[shape] capitals is true or false',
+      '[shape] cards can be below, over, glass, big, list', expect.stringMatching(/^\[shape\] backdrop can be plain, .*grain$/), 'Line 15: not understood', 'Line 16: [dark] comes twice',
     ]))
+  })
+  it('leaves out what a newer version added, says so, and uses the rest', () => {
+    const r = parse(`${minimal}based-on = "from-later"\nmood = "calm"\n[dark]\naccent = "#ff8a3d"\nsparkle = "#fff"\n[shape]\ncorners = 8\nbackdrop = "aurora"\nshadow = 1\n[sound]\nclick = true`)
+    expect(r).toEqual({ ok: true, theme: { name: 'Harbour', base: 'alcova', dark: { accent: '#ff8a3d' }, light: {}, shape: { corners: 8 } }, skipped: ['based-on "from-later"', 'mood', '[sound]', '[dark] sparkle', '[shape] backdrop "aurora"', '[shape] shadow'] })
   })
   it('refuses keys given twice and files that are far too long', () => {
     expect(read('a = 1\na = 2').problems).toEqual(['Line 2: a comes twice'])
