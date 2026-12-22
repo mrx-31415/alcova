@@ -194,7 +194,7 @@ class Shown {
     if (sessionStorage['alcova.filterOwner'] && sessionStorage['alcova.filterOwner'] !== owner) {
       this.#before = null; this.scenes = blank(); this.moments = blank(); this.changed()
       Object.assign(people, { q: '', sort: 'scenes', loved: false, who: null, f: {} }); keepPeople()
-      Object.assign(look, { q: '', sort: 'scenes', view: 'groups', group: '', cats: [], only: [], open: [], bycat: true }); keepTags()
+      Object.assign(look, { q: '', sort: 'scenes', view: 'groups', group: '', cats: [], only: [], under: [], above: [], uses: {}, open: [], bycat: true }); keepTags()
       this.studio = ''; store.all = null; store.done = null
     }
     sessionStorage['alcova.filterOwner'] = owner

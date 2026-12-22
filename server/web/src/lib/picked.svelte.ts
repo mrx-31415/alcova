@@ -1,7 +1,8 @@
 import { CUPS, span, type Part } from './filter'
 import { GENDERS } from './people'
 import { keep as keepPeople, LACKS, people, type Details, type Range } from './people.svelte'
-import { keep as keepTags, look, ONLY } from './tags.svelte'
+import { byId, keep as keepTags, look } from './tags.svelte'
+import { ONLY, open, USES, type Uses } from './tag-filter'
 /** What is chosen on Performers and on Tags, as text with a way to take it away, as parts() in filter.ts does for scenes. */
 const RANGES: Record<string, [string, string]> = { age: ['Age', ''], height_cm: ['Height', ' cm'], weight_kg: ['Weight', ' kg'], bust: ['Bust', '″'], cup: ['Cup', ''], waist: ['Waist', '″'], hips: ['Hips', '″'], scenes: ['Scenes', ''], rating: ['My rating', '/10'], active: ['Active in', ''] }
 const LISTS: Record<string, string> = { breast_type: 'Breasts', breasts: 'Breast size', butt: 'Butt', shape: 'Shape', build: 'Height group', hair: 'Hair', eyes: 'Eyes', ethnicity: 'Ethnicity', country: 'Country', missing: 'Missing' }
@@ -33,5 +34,8 @@ export function peopleParts(): Part[] {
 export const clearPeople = () => { people.loved = false; people.who = null; people.f = {}; keepPeople() }
 export function tagParts(): Part[] {
   const out = (k: 'only' | 'cats', name: (v: string) => string): Part[] => look[k].map(v => ({ key: `${k}:${v}`, text: name(v), not: false, drop: () => { look[k] = look[k].filter(x => x !== v); keepTags() } }))
-  return [...out('only', v => ONLY.find(([o]) => o === v)?.[1] ?? v), ...out('cats', v => (v ? `Category: ${v}` : 'Category: none'))]
+  const names = look.under.length + look.above.length ? byId() : new Map<number, { name: string }>()
+  const of = (k: 'under' | 'above', word: string): Part[] => look[k].map(id => ({ key: `${k}:${id}`, text: `${word} ${names.get(id)?.name ?? `tag ${id}`}`, not: false, drop: () => { look[k] = look[k].filter(x => x !== id); keepTags() } }))
+  const uses = (Object.keys(USES) as Uses[]).filter(k => !open(look.uses[k])).map((k): Part => ({ key: k, text: span(USES[k][0], '', look.uses[k]!.from ?? '', look.uses[k]!.to ?? ''), not: false, drop: () => { const { [k]: _, ...rest } = look.uses; look.uses = rest; keepTags() } }))
+  return [...out('only', v => ONLY[v]?.[0] ?? v), ...of('under', 'Below'), ...of('above', 'Above'), ...uses, ...out('cats', v => (v ? `Category: ${v}` : 'Category: none'))]
 }

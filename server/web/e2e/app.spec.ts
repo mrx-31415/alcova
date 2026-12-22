@@ -1052,6 +1052,35 @@ test('tags are shown in groups and as a tree, filtered, and each has a page', as
   await page.getByLabel('With the tags below it').uncheck(); await expect(page.locator('.head .n').last()).not.toHaveText(String(all))
 })
 
+test('tags are filtered by where they are in the tree, their other names and how much they are used', async ({ page }, info) => {
+  await open(page); type T = { name: string; scenes: number; total: number; moments: number; aliases: string[]; id: number; parents: number[]; children: number[] }
+  const all = ((await (await page.request.get('/api/v1/tags')).json()) as { tags: T[] }).tags, place = all.find(t => t.name === 'Place')!
+  const side = page.locator('#side'), n = page.locator('#main .head:visible h1 .n'), chip = side.locator('.picked .chip'), clear = () => side.getByRole('button', { name: 'Clear', exact: true }).click()
+  await page.goto('/#/tags'); await expect(n).toHaveText(String(all.length)); await filters(page)
+  // Below Place, in groups and in the tree, where Place itself is only there to show where they are.
+  const below = all.filter(t => place.children.includes(t.id)); expect(below.length).toBeGreaterThan(1)
+  await side.getByLabel('Anywhere below a tag').fill('place'); await side.locator('.tpick .sug button').first().click()
+  await expect(chip).toHaveText(['Below Place']); await expect(n).toHaveText(String(below.length)); await noSideScroll(page)
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Tree', includeHidden: true }).dispatchEvent('click')
+  const rows = page.locator('.tree .trow[data-id]'); await expect(rows.filter({ hasNot: page.locator('xpath=self::*[contains(@class,"dim")]') }).first()).toBeAttached()
+  await expect(page.locator(`.tree .trow.dim[data-id="${place.id}"]`)).toHaveCount(1); await expect(n).toHaveText(String(below.length))
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Groups', includeHidden: true }).dispatchEvent('click')
+  // Saved, and the same after a reload.
+  await side.getByLabel('Scenes with the tag itself from').fill('30'); const both = below.filter(t => t.scenes >= 30).length
+  await expect(chip).toHaveText(['Below Place', 'Scenes with the tag itself 30 or more']); await expect(n).toHaveText(String(both))
+  const saved = side.getByRole('group', { name: 'Saved filters' }), title = `Under Place ${info.project.name} ${info.retry}`, button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+  await clear(); await expect(n).toHaveText(String(all.length)); await expect(side.getByLabel('Scenes with the tag itself from')).toHaveValue('')
+  await page.reload(); await filters(page); await button('Saved filters').click(); await button(title).click(); await expect(n).toHaveText(String(both))
+  await filters(page); await expect(chip).toHaveText(['Below Place', 'Scenes with the tag itself 30 or more']); await clear()
+  const mine = (await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string }[]; await page.request.delete('/api/v1/me/filters/' + mine.find(f => f.name === title)!.id, { headers: { origin: new URL(page.url()).origin } })
+  // Scenes only through a tag below, and other names.
+  await side.getByLabel('Scenes only through tags below from').fill('1'); await expect(n).toHaveText(String(all.filter(t => t.total > t.scenes).length)); await clear()
+  await side.getByLabel('Moments from').fill('1'); await expect(n).toHaveText(String(all.filter(t => t.moments > 0).length)); await clear()
+  await side.getByLabel('With other names', { exact: true }).check(); await expect(n).toHaveText(String(all.filter(t => t.aliases.length).length)); await closeFilters(page)
+  await page.getByLabel('Find a tag', { exact: true }).first().fill('seaside'); await expect(n).toHaveText('1'); await expect(page.locator('.tile')).toContainText('also Seaside')
+})
+
 test('moments are listed and filtered by their own tags, and open their scene at that time', async ({ page }) => {
   const n = page.locator('#main .head h1 .n:visible')
   await page.goto('/#/moments'); await expect(page.locator('#main .card:visible').first()).toBeVisible()
