@@ -60,6 +60,12 @@ fn condition(page: &str, name: &str, c: &Value, gone: &HashSet<i64>, all: &mut V
         ("tags", "children") => "children",
         ("scenes", "organized") => { all.push(json!({"field": "organized", "op": "eq", "value": boolean()?})); return Ok(()); }
         (_, "filter_favorites" | "favorite") => { all.push(json!({"field": "my.favorite", "op": "eq", "value": boolean()?})); return Ok(()); }
+        ("scenes", "video_codec") => {
+            // Ours are whole words from a short list, so only a whole word can be kept exactly.
+            let is = || match c["value"].as_str() { Some(w) if !w.trim().is_empty() => Ok(json!({"field": name, "op": "any", "value": [w.trim().to_lowercase()]})), _ => bail!("{name} has the value {}", c["value"]) };
+            all.push(match modifier { "IS_NULL" => null(name), "NOT_NULL" => not(null(name)), "EQUALS" => is()?, "NOT_EQUALS" => not(is()?), m => bail!("{name} {m}") });
+            return Ok(());
+        }
         (_, "stash_id_endpoint") => {
             let (at, id) = (c["value"]["endpoint"].as_str().unwrap_or(""), c["value"]["stashID"].as_str().unwrap_or(""));
             ensure!(id.is_empty() && !at.is_empty(), "{name} with a certain id");

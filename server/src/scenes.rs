@@ -5,7 +5,7 @@ use rand::{SeedableRng, seq::SliceRandom};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
 use utoipa::ToSchema;
@@ -41,7 +41,17 @@ pub struct Card {
 #[derive(Serialize, ToSchema, Clone, Default)]
 pub struct Mine { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, pub plays: i64, pub last_played: Option<i64>, pub o: i64, /** Where to go on, in seconds */ pub resume_at: f64 }
 #[derive(Serialize, ToSchema)]
-pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet> }
+pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet>,
+    /** For each field of the kind `choice` in `/fields`: the values found, lower case. Files it isn't known of are in none */ pub choices: BTreeMap<String, Vec<ChoiceCount>> }
+#[derive(Serialize, ToSchema)]
+pub struct ChoiceCount { #[schema(example = "hevc")] pub value: String, pub count: u64 }
+impl Facets {
+    pub fn new((total, [tags, performers, studios], choices): (usize, [Vec<index::Count>; 3], index::Choices)) -> Self {
+        let f = |l: Vec<index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
+        let choices = choices.into_iter().map(|(field, l)| (field.into(), l.into_iter().map(|(value, count)| ChoiceCount { value, count }).collect())).collect();
+        Self { total, tags: f(tags), performers: f(performers), studios: f(studios), choices }
+    }
+}
 #[derive(Serialize, ToSchema)]
 pub struct Facet { pub id: i64, pub name: String, pub count: u64 }
 #[derive(Serialize, ToSchema)]
@@ -68,17 +78,17 @@ pub struct Service { /** Its address */ pub service: String, pub id: String, #[s
 #[derive(Serialize, ToSchema)]
 pub struct File { pub path: String, pub size: i64, pub width: Option<i64>, pub height: Option<i64>, pub video_codec: Option<String>, pub audio_codec: Option<String>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64> }
 #[derive(Serialize, ToSchema)]
-pub struct Field { pub field: &'static str, pub label: &'static str, /** Operand kind: `number`, `date`, `time`, `text`, `text list`, `yesno`, `picture`, or what the ids are of */ pub kind: &'static str, pub ops: Vec<&'static str>, pub sortable: bool }
+pub struct Field { pub field: &'static str, pub label: &'static str, /** Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */ pub kind: &'static str, pub ops: Vec<&'static str>, pub sortable: bool }
 
 pub fn fields() -> Vec<Field> {
     [("title", "Title", "text", true), ("date", "Release date", "date", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
-     ("size", "File size in bytes", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
+     ("size", "File size in bytes", "number", true), ("video_codec", "Video codec", "choice", false), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
      ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
             _ if field == "details" => vec!["contains", "is_null"],
             _ if field == "path" => vec!["contains", "eq"],
-            "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "text list" => vec!["any", "is_null"],
+            "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "text list" | "choice" => vec!["any", "is_null"],
             _ if field == "age_at_scene" => vec!["eq", "gt", "gte", "lt", "lte", "between"], _ => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null"],
         } }).collect()
 }
@@ -112,9 +122,7 @@ pub fn page(a: &App, who: &Who, q: &SceneQuery) -> Result<Page> {
 }
 pub fn facets(a: &App, who: &Who, q: &SceneQuery) -> Result<Facets> {
     a.db.read(|c| {
-        let (total, [tags, performers, studios]) = a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000))?;
-        let f = |l: Vec<index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
-        Ok(Facets { total, tags: f(tags), performers: f(performers), studios: f(studios) })
+        Ok(Facets::new(a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000))?))
     })
 }
 

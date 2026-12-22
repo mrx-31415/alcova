@@ -36,9 +36,11 @@ impl Bits {
 pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>> }
 
 pub const NUMBERS: [&str; 8] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized"];
+/// What a file has one of, from a short list, such as its codec. Kept as numbers for the words, lower case.
+pub const CHOICES: [&str; 1] = ["video_codec"];
 pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume"];
 const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,
-    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL
+    s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,f.video_codec
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
 /// Slots in ascending order, then those without a value.
@@ -64,6 +66,8 @@ struct Data {
     title: Vec<Box<str>>,   // lower case, or the path if there is no title
     has: Vec<[bool; 4]>,    // title, details, cover, file
     path: Vec<Box<str>>,    // lower case
+    choices: [Vec<u32>; CHOICES.len()], // a place in `said`, 0 = not known
+    said: Vec<Box<str>>,
     dates: Vec<Option<Box<str>>>,
     people_of: Vec<Box<[i64]>>,
     tags: HashMap<i64, RoaringBitmap>,
@@ -109,6 +113,17 @@ pub fn age(born: &str, at: &str) -> Option<f64> {
 fn or_nan(v: Option<i64>) -> f64 { v.map_or(f64::NAN, |v| v as f64) }
 
 impl Data {
+    fn choice(&self, field: &str) -> Option<&[u32]> { CHOICES.iter().position(|f| *f == field).map(|i| &self.choices[i][..]) }
+    /// For each field with a short list, how many of these slots have each value, most first.
+    fn choices(&self, slots: impl Iterator<Item = u32>) -> Choices {
+        let mut n = vec![[0u64; CHOICES.len()]; self.said.len().max(1)];
+        for s in slots { for (i, l) in self.choices.iter().enumerate() { n[l[s as usize] as usize][i] += 1; } }
+        CHOICES.iter().enumerate().map(|(i, f)| {
+            let mut v: Vec<(String, u64)> = self.said.iter().zip(&n).skip(1).filter(|(_, n)| n[i] > 0).map(|(w, n)| (w.to_string(), n[i])).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            (*f, v)
+        }).collect()
+    }
     fn slot(&self, id: i64) -> Option<u32> { self.ids.binary_search(&id).ok().map(|i| i as u32) }
 
     fn load(c: &Connection) -> Result<Self> {
@@ -147,6 +162,11 @@ impl Data {
         self.has.push([title.is_some(), r.get(13)?, r.get(14)?, r.get(15)?]);
         self.title.push(title.map_or_else(|| path.clone(), |t| t.to_lowercase().into()));
         self.path.push(path);
+        for i in 0..CHOICES.len() {
+            let word = r.get::<_, Option<String>>(16 + i)?.map(|w| w.trim().to_lowercase()).unwrap_or_default();
+            let at = self.said.iter().position(|s| **s == *word).unwrap_or_else(|| { if self.said.is_empty() { self.said.push("".into()); } if !word.is_empty() { self.said.push(word.into()); } self.said.len() - 1 });
+            self.choices[i].push(at as u32);
+        }
         Ok(())
     }
     /// Reads some scenes again, also new ones. False if that can't be done in place, such as when one is gone.
@@ -166,6 +186,7 @@ impl Data {
                     self.ids.pop();
                     for n in &mut self.numbers { n.swap_remove(i); }
                     self.studio.swap_remove(i); self.library.swap_remove(i); self.title.swap_remove(i); self.has.swap_remove(i); self.path.swap_remove(i); self.dates.swap_remove(i);
+                    for l in &mut self.choices { l.swap_remove(i); }
                     for set in self.tags.values_mut().chain(self.people.values_mut()).chain(self.services.values_mut()) { set.remove(s); }
                     s
                 }
@@ -343,6 +364,7 @@ impl Ask<'_> {
             let flag = |k: usize| Bits::filter(n, |i| !d.has[i][k]);
             return Ok(match field {
                 "studio" => Bits::filter(n, |i| d.studio[i] == 0),
+                f if CHOICES.contains(&f) => { let v = d.choice(f).unwrap(); Bits::filter(n, |i| v[i] == 0) }
                 "performers" => Bits::filter(n, |i| d.people_of[i].is_empty()),
                 "tags" => self.from_sets(d.tags.values()).not(),
                 "services" => self.from_sets(d.services.values()).not(),
@@ -360,6 +382,13 @@ impl Ask<'_> {
                 let a = value.as_array().ok_or_else(|| anyhow!("services needs a list"))?;
                 ensure!(a.iter().all(Value::is_string), "services needs a list of addresses");
                 return Ok(self.from_sets(a.iter().filter_map(|s| d.services.get(s.as_str()?))));
+            }
+            f if CHOICES.contains(&f) => {
+                ensure!(op == "any", "{field} supports \"any\" and \"is_null\", not {op:?}");
+                let a = value.as_array().filter(|a| !a.is_empty() && a.iter().all(Value::is_string)).ok_or_else(|| anyhow!("{field} needs a list of texts"))?;
+                let want: Vec<u32> = a.iter().filter_map(|w| { let w = w.as_str()?.trim().to_lowercase(); d.said.iter().skip(1).position(|s| **s == *w).map(|i| i as u32 + 1) }).collect();
+                let v = d.choice(f).unwrap();
+                return Ok(Bits::filter(n, |i| want.contains(&v[i])));
             }
             "details" => {
                 ensure!(op == "contains", "details supports \"contains\" and \"is_null\", not {op:?}");
@@ -498,6 +527,8 @@ impl Ask<'_> {
     }
 }
 
+/// Per field, its values and how many have each.
+pub type Choices = Vec<(&'static str, Vec<(String, u64)>)>;
 pub struct Count { pub id: i64, pub name: String, pub count: u64 }
 pub struct Hit { pub id: i64, pub name: String, pub also: Option<String>, pub picture: Option<String>, pub scenes: u64 }
 
@@ -529,7 +560,7 @@ impl Index {
     }
 
     /// How many matching scenes each tag, performer and studio has, most first.
-    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3])> {
+    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3], Choices)> {
         let d = self.data();
         let b = Ask { d: &d, c, who }.matching(filter, words)?;
         let total = b.count();
@@ -542,7 +573,7 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios)]))
+        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios)], d.choices(b.slots())))
     }
 
     /// Ids of the matching moments, in order: `created_at` (when added), `date` and `title` of the scene, `seconds` into it,
@@ -576,7 +607,7 @@ impl Index {
         Ok(out.into_iter().map(|i| m[i].id).collect())
     }
     /// How many matching moments each tag (their own), performer and studio has, most first.
-    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3])> {
+    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3], Choices)> {
         let d = self.data();
         let b = Ask { d: &d, c, who }.matching_moments(filter, q)?;
         let (mut tags, mut people, mut studios): (HashMap<i64, u64>, HashMap<i64, u64>, HashMap<i64, u64>) = Default::default();
@@ -592,7 +623,7 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios)]))
+        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
     }
     /// The scene of a moment, if this person can see it.
     pub fn moment_scene(&self, who: &Viewer, moment: i64) -> Option<i64> {

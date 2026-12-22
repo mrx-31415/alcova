@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { find, input, look, make, ready, step, unit, ways, type Field } from './conditions'
+import { find, input, look, make, ready, step, unit, ways, word, type Field } from './conditions'
 
 const f = (field: string, kind: string, ops: string[]): Field => ({ field, label: field + ' label', kind, ops, sortable: true })
 const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
 const FIELDS = [f('title', 'text', ['contains', 'eq', 'is_null']), f('duration', 'number', NUM), f('size', 'number', NUM), f('date', 'date', NUM),
   f('created_at', 'time', NUM), f('cover', 'picture', ['is_null']), f('organized', 'yesno', NUM), f('services', 'text list', ['any', 'is_null']),
-  f('tags', 'tags', ['any', 'is_null']), f('path', 'text', ['contains', 'eq']), f('mystery', 'number', ['eq'])]
+  f('tags', 'tags', ['any', 'is_null']), f('path', 'text', ['contains', 'eq']), f('mystery', 'number', ['eq']), f('video_codec', 'choice', ['any', 'is_null'])]
 const by = (name: string) => FIELDS.find(x => x.field === name)!
 const way = (name: string, label: string) => ways(by(name)).find(w => w.label === label)!
 
 describe('finding a field', () => {
   it('groups what fits every word, and leaves out what has a list of its own', () => {
     expect(find(FIELDS, '').map(([g, l]) => [g, l.map(x => x.field)])).toEqual([
-      ['The scene', ['title', 'date', 'created_at', 'cover', 'organized']], ['The file', ['duration', 'size', 'path']], ['Links', ['services']], ['Other', ['mystery']]])
+      ['The scene', ['title', 'date', 'created_at', 'cover', 'organized']], ['The file', ['duration', 'size', 'path', 'video_codec']], ['Links', ['services']], ['Other', ['mystery']]])
     expect(find(FIELDS, 'Length')[0][1].map(x => x.field)).toEqual(['duration'])
     expect(find(FIELDS, 'stashdb')[0][1].map(x => x.field)).toEqual(['services'])
     expect(find(FIELDS, 'file big')[0][1].map(x => x.field)).toEqual(['size'])
@@ -69,5 +69,13 @@ describe('the condition', () => {
     expect(make(by('created_at'), way('created_at', 'on or before'), ['2024-05-01']).value).toBe(start + 86399)
     expect(make(by('created_at'), way('created_at', 'on or after'), ['2024-05-01']).value).toBe(start)
     expect(make(by('created_at'), way('created_at', 'on'), ['2024-05-01'])).toEqual({ field: 'created_at', op: 'between', value: [start, start + 86399], text: 'Added on 2024-05-01' })
+  })
+  it('is one or more of a short list, or not known', () => {
+    const f = by('video_codec'), is = way('video_codec', 'is')
+    expect([ready(f, is, []), ready(f, is, ['av1']), ready(f, way('video_codec', 'is not known'), [])]).toEqual([false, true, true])
+    expect(make(f, is, ['hevc', 'av1'])).toEqual({ field: 'video_codec', op: 'any', value: ['hevc', 'av1'], text: 'Video codec is HEVC (H.265) or AV1' })
+    expect(make(f, way('video_codec', 'is not'), ['h264'])).toEqual({ field: 'video_codec', op: 'any', value: ['h264'], text: 'Video codec is not H.264', invert: true })
+    expect(make(f, way('video_codec', 'is not known'), [])).toEqual({ field: 'video_codec', op: 'is_null', text: 'Video codec is not known' })
+    expect(word('odd')).toBe('ODD')
   })
 })

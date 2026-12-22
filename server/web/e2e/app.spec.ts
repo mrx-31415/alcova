@@ -108,6 +108,21 @@ test('a studio can be included, then left out, and stays after a reload', async 
   if (!phone(page)) { await page.locator('.head').getByRole('button', { name: 'Remove Paper Kite' }).click(); await expect(total(page)).toHaveText('150') }
 })
 
+for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there are, on ${at}, and is still there after a reload`, async ({ page }) => {
+  await open(page); await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
+  const { choices, total: all } = (await (await page.request.post(`/api/v1/${at}/facets`, { headers, data: {} })).json()) as { total: number; choices: { video_codec: { value: string; count: number }[] } }, codecs = choices.video_codec
+  expect(codecs[0].value).toBe('h264')
+  const pick = async (word: string) => { await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('codec'); await side.getByRole('button', { name: 'Video codec' }).click(); if (word) await side.getByLabel('How').selectOption({ label: word }) }
+  await pick(''); const list = side.getByRole('group', { name: 'Video codec' }); await expect(list.getByRole('button')).toHaveCount(codecs.length); await expect(side.getByText('Choose one or more')).toBeVisible()
+  await list.getByRole('button', { name: /^H\.264/ }).click(); await expect(list.getByRole('button', { name: /^H\.264/ })).toHaveText(new RegExp(`${codecs[0].count.toLocaleString('en')}$`))
+  await expect(side.getByText(`${codecs[0].count.toLocaleString('en')} would match`)).toBeVisible(); await noSideScroll(page); await side.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(n).toHaveText(codecs[0].count.toLocaleString('en')); await expect(side.locator('.chip')).toHaveText('Video codec is H.264')
+  await page.reload(); await expect(n).toHaveText(codecs[0].count.toLocaleString('en')); await filters(page)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await pick('is not'); await list.getByRole('button', { name: /^H\.264/ }).click(); await side.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(n).toHaveText((all - codecs[0].count).toLocaleString('en')); await expect(side.locator('.chip')).toHaveText('Video codec is not H.264')
+})
+
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })
