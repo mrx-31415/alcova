@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blank, choose, chosen, cleared, none, node, parts, question, tidy, type Choice } from './filter'
+import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, target, none, node, parts, question, tidy, type Choice } from './filter'
 const make = (f: (s: Choice) => void) => { const s = none(); f(s); return s }
 const tag = (id: number, not = false) => ({ kind: 'tags' as const, id, name: 't' + id, not })
 describe('a set as a question', () => {
@@ -111,4 +111,51 @@ it('a tag and a performer with one name are told apart', () => {
   s.conds = [{ field: 'x', op: 'eq', text: 'Same' }, { field: 'y', op: 'eq', text: 'Same' }]
   expect(new Set(parts(s).map(p => p.key)).size).toBe(4)
   parts(s)[0].drop(); expect(parts(s).map(p => p.key)).toEqual(['performers:1', 'cond:0', 'cond:1'])
+})
+
+describe('groups', () => {
+  const tag = (id: number) => ({ kind: 'tags' as const, id, name: 'T' + id })
+  const has = (id: number) => ({ field: 'tags', op: 'any', value: [id], children: true })
+  /** (T1 or T2) and not (T3 and T4 and a length of 5 to 30 minutes) */
+  function both() {
+    const v = blank()
+    addGroup(v); choose(target(v), tag(1), false); choose(target(v), tag(2), false); closeGroup(v)
+    addGroup(v); const g = target(v); g.mode = undefined; g.not = true; choose(g, tag(3), false); choose(g, tag(4), false); g.r.min = ['5', '30']; closeGroup(v)
+    return v
+  }
+  const length = [{ field: 'duration', op: 'gte', value: 300 }, { field: 'duration', op: 'lt', value: 1860 }]
+  it('ask for exactly what was built, and say it', () => {
+    const v = both()
+    expect(question(v).filter).toEqual({ all: [{ any: [has(1), has(2)] }, { not: { all: [has(3), has(4), ...length] } }] })
+    expect(parts(v.sets[0]).map(p => (p.not ? 'not ' : '') + p.text)).toEqual(['(T1 or T2)', 'not (T3 and T4 and Length 5 to 30 min)'])
+    parts(v.sets[0])[1].flip!(); expect(node(v.sets[0]).all).toContainEqual({ all: [has(3), has(4), ...length] })
+    parts(v.sets[0])[0].drop(); expect(parts(v.sets[0]).map(p => p.key)).toEqual(['group:2'])
+  })
+  it('keep the two ends of a range together when any part is enough, and two ranges on one field apart', () => {
+    const v = blank(); addGroup(v); const g = target(v)
+    g.r.min = ['5', '30']; g.conds = [{ field: 'duration', op: 'gte', value: 7200, text: 'Length at least 120 min' }]; choose(g, tag(9), true)
+    expect(question(v).filter).toEqual({ all: [{ any: [{ not: has(9) }, { all: length }, { field: 'duration', op: 'gte', value: 7200 }] }] })
+    expect(say(g)).toBe('(not T9 or Length 5 to 30 min or Length at least 120 min)')
+  })
+  it('go inside each other, and what is being changed stays the same one when others go', () => {
+    const v = both(), [first, second] = v.sets[0].groups!
+    v.at = second.id; addGroup(v); const inner = target(v); inner.fav = true
+    expect(groups(v.sets[0]).map(([g, depth]) => [g.id, depth])).toEqual([[1, 1], [2, 1], [3, 2]])
+    dropGroup(v, first.id!); expect(target(v)).toBe(inner)
+    expect(question(v).filter).toEqual({ all: [{ not: { all: [has(3), has(4), ...length, { any: [{ field: 'my.favorite', op: 'eq', value: true }] }] } }] })
+    expect(say(second)).toBe('(T3 and T4 and Length 5 to 30 min and Favourites)')
+    dropGroup(v, second.id!); expect([v.at, target(v) === v.sets[0], question(v).filter]).toEqual([undefined, true, null])
+  })
+  it('ask for nothing while empty, and go when they are left so', () => {
+    const v = blank(); v.sets[0].fav = true; addGroup(v); addGroup(v)
+    expect(question(v).filter).toEqual({ all: [{ field: 'my.favorite', op: 'eq', value: true }] }); expect(parts(v.sets[0])).toHaveLength(1)
+    closeGroup(v); expect([v.at, v.sets[0].groups]).toEqual([undefined, []])
+  })
+  it('are counted within the rest of the filter', () => {
+    const v = both(); choose(v.sets[0], tag(5), false)
+    expect(around(v)).toEqual(node(v.sets[0]))
+    v.at = 1; expect(around(v)).toEqual({ all: [has(5), { not: { all: [has(3), has(4), ...length] } }] })
+    v.at = 2; expect(around(v)).toEqual({ all: [has(5), { any: [has(1), has(2)] }, has(3), has(4), ...length] })
+    addGroup(v); expect(around(v, 'tags')).toEqual({ all: [has(5), { any: [has(1), has(2)] }] })
+  })
 })

@@ -7,7 +7,7 @@
 </script>
 <script lang="ts">
   import { find, input, look, make, ready, step, unit, ways, word } from './lib/conditions'
-  import { question, type View } from './lib/filter'
+  import { question, target, type View } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
@@ -38,7 +38,7 @@
     const me = ++turn
     if (!field || !way || !ok) { count = null; return }
     const v = $state.snapshot(app.view) as View
-    v.sets[v.cur].conds = [...(v.sets[v.cur].conds ?? []), make(field, way, vals)]
+    const s = target(v); s.conds = [...(s.conds ?? []), make(field, way, vals)]
     const t = setTimeout(() => api.post<{ total: number }>(app.page === 'moments' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 0 })
       .then(r => { if (me === turn) count = r.total }).catch(() => { if (me === turn) count = null }), 250)
     return () => clearTimeout(t)

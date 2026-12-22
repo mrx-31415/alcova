@@ -1,5 +1,5 @@
 import { api, type Schemas } from './api'
-import { blank, question, type View } from './filter'
+import { blank, question, type Choice, type View } from './filter'
 import { app } from './state.svelte'
 import { body, keep as keepPeople, people, SORTS as peopleSorts, type Details } from './people.svelte'
 import { keep as keepTags, look, SORTS as tagSorts } from './tags.svelte'
@@ -15,7 +15,7 @@ export function current(page: Page) {
     // What isn't chosen is left out, so filters saved before there was such a choice stay the same.
     return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}) } }
   }
-  return { query: question(app.view), editor: app.view }
+  return { query: question(app.view), editor: { ...app.view, at: undefined } }
 }
 
 const unsupported = () => { throw new Error('This filter uses choices that this page doesn’t support yet. Your current filters are unchanged.') }
@@ -23,6 +23,13 @@ const strings = (a: unknown): a is string[] => Array.isArray(a) && a.every(x => 
 
 const ids = (a: unknown): a is number[] => Array.isArray(a) && a.every(x => Number.isInteger(x))
 const spans = (a: unknown): a is Record<string, Span> => !!a && typeof a === 'object' && Object.entries(a).every(([k, s]) => k in USES && s && typeof s === 'object' && Object.entries(s).every(([e, n]) => (e === 'from' || e === 'to') && typeof n === 'number'))
+
+const choice = (s: unknown): s is Choice => {
+  const c = s as Choice
+  return !!c && !!c.any && !!c.r && Array.isArray(c.chips) && c.chips.every(c => typeof c.name === 'string' && typeof c.kind === 'string') &&
+    (c.conds == null || (Array.isArray(c.conds) && c.conds.every(c => typeof c?.field === 'string' && typeof c.op === 'string' && typeof c.text === 'string'))) &&
+    (c.groups == null || (Array.isArray(c.groups) && c.groups.every(g => choice(g) && Number.isInteger(g.id))))
+}
 
 /** Prepare before changing the page. A saved query can also come from Stash or an API client. */
 export async function prepare(row: Saved) {
@@ -72,8 +79,7 @@ export async function prepare(row: Saved) {
   if (row.editor) {
     const editor = structuredClone(row.editor) as unknown as View
     if (!Array.isArray(editor.sets) || !Number.isInteger(editor.cur) || !editor.sets[editor.cur] ||
-      editor.sets.some(s => !s.any || !s.r || !Array.isArray(s.chips) || s.chips.some(c => typeof c.name !== 'string' || typeof c.kind !== 'string') ||
-      (s.conds != null && (!Array.isArray(s.conds) || s.conds.some(c => typeof c?.field !== 'string' || typeof c.op !== 'string' || typeof c.text !== 'string'))))) return unsupported()
+      !editor.sets.every(choice)) return unsupported()
     v.sets = editor.sets
     v.cur = editor.cur
   } else if (filter && JSON.stringify(filter) !== '{"all":[]}') {
