@@ -7,11 +7,11 @@
   import Icon from './Icon.svelte'
   import TagPick from './TagPick.svelte'
   /** Adds or changes a moment. The scene plays in here, from the start to the end, so what is marked can be seen. */
-  let { scene, id, at = 0, length = null, close, done }: {
-    scene: number; id?: number; at?: number; length?: number | null; close: () => void
+  let { scene, id, at = 0, first = [], length = null, close, done }: {
+    scene: number; id?: number; at?: number; /** Tags it starts with */ first?: number[]; length?: number | null; close: () => void
     done: (saved: Schemas['MomentSaved'] | null, removed?: Schemas['MomentEdit']) => void
   } = $props()
-  let start = $state(untrack(() => Math.max(0, at))), end = $state<number | null>(null), title = $state(''), tags = $state<number[]>([])
+  let start = $state(untrack(() => Math.max(0, at))), end = $state<number | null>(null), title = $state(''), tags = $state<number[]>(untrack(() => [...first]))
   let wrong = $state(''), busy = $state(false), ready = $state(untrack(() => !id)), box = $state<HTMLDialogElement>(), v = $state<HTMLVideoElement>()
   let failed = $state('')
   $effect(() => { box?.showModal() })

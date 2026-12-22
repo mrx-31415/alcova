@@ -325,6 +325,11 @@ test('a moment is added on its scene, edited, found by its length, removed, put 
   await d.getByRole('button', { name: 'Make Picnic the main tag' }).click(); await expect(d.locator('.ec').first()).toContainText('Picnic')
   await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0)
   await expect(marks.locator('.mk')).toHaveCount(1); await expect(marks.locator('.mk .len')).toHaveText('0:10–0:15')
+  // A quick one beside it: only its tag, kept by the server at the start, where the video is. Then it goes again.
+  await page.locator('.player').getByRole('button', { name: 'Add a moment (a)' }).click(); const q = page.getByRole('dialog', { name: 'Quick moment' })
+  await q.getByLabel('Tag', { exact: true }).fill('beach'); await q.getByLabel('Tag', { exact: true }).press('Enter'); await expect(q).toHaveCount(0)
+  await expect(marks.locator('.mk')).toHaveCount(2); await expect(marks.locator('.mk .what').first()).toHaveText('Beach'); await expect(page.locator('.player .tick2')).toHaveCount(2)
+  await marks.getByRole('button', { name: /^Edit Beach at/ }).click(); await page.getByRole('dialog', { name: 'Edit moment' }).getByRole('button', { name: 'Remove', exact: true }).click(); await expect(marks.locator('.mk')).toHaveCount(1)
   // Earlier by a tenth of a second at a time, and the title goes: then its main tag names it.
   await marks.getByRole('button', { name: 'Edit Kite at 0:10' }).click()
   const e = page.getByRole('dialog', { name: 'Edit moment' })

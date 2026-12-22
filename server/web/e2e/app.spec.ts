@@ -328,6 +328,35 @@ test('a scene plays, or says why not; Back returns to the same place', async ({ 
   await expect.poll(() => page.evaluate(y => Math.abs(scrollY - y), y)).toBeLessThan(5)
 })
 
+test('a quick moment is saved once at the time it was asked for, or goes to the whole editor, or is forgotten', async ({ page }) => {
+  await open(page); await page.goto('/#/scene/4'); const video = page.locator('.player video'); await expect(video).toBeAttached()
+  // Not every test browser plays the video, so where it is and whether it plays is played here.
+  await video.evaluate((v: HTMLVideoElement) => {
+    let paused = false, at = 12.34; const w = window as unknown as { move: (t: number) => void }; w.move = t => (at = t)
+    Object.defineProperties(v, { paused: { get: () => paused, configurable: true }, currentTime: { get: () => at, set: (t: number) => { at = t }, configurable: true } })
+    v.play = async () => { paused = false; v.dispatchEvent(new Event('play')) }; v.pause = () => { paused = true; v.dispatchEvent(new Event('pause')) }
+  })
+  const sent: Record<string, unknown>[] = []; let fail = true, answer = () => {}; const asked = new Promise<void>(ok => (answer = ok))
+  await page.route('**/api/v1/moments', async r => { if (r.request().method() !== 'POST') return r.fallback(); sent.push(r.request().postDataJSON()); await asked; if (fail) await r.abort(); else await r.fulfill({ status: 201, json: { moment: {}, saved: {} } }) })
+  const d = page.getByRole('dialog', { name: 'Quick moment' }), tag = d.getByLabel('Tag', { exact: true }), playing = () => video.evaluate((v: HTMLVideoElement) => !v.paused), add = () => page.locator('.player').getByRole('button', { name: 'Add a moment (a)' }).click()
+  // Cancel saves nothing, and the video goes on.
+  await page.locator('.player').dispatchEvent('pointermove', { pointerType: 'mouse' }); await add(); await expect(d).toContainText('Moment at 0:12.3'); await expect(tag).toBeFocused(); expect(await playing()).toBe(false); await noSideScroll(page)
+  await tag.fill('boa'); await tag.press('Escape'); await expect(d).toHaveCount(0); expect(await playing()).toBe(true); await expect(page).toHaveURL(/#\/scene\/4$/); expect(sent).toEqual([])
+  // By key. Without a tag nothing is saved either.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await page.keyboard.press('a'); await expect(tag).toBeFocused(); await tag.press('Enter'); await expect(d.getByRole('alert')).toHaveText('Type a tag first')
+  await tag.fill('zzz'); await tag.press('Enter'); await expect(d.getByRole('alert')).toHaveText('No tag has that name'); expect(sent).toEqual([])
+  // The time is the one it was asked at, also when saving fails first and is tried again.
+  await page.evaluate(() => (window as unknown as { move: (t: number) => void }).move(80)); await tag.fill('b'); await expect(d.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+  await tag.press('ArrowDown'); await expect(d.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true'); const second = await d.getByRole('option').nth(1).textContent()
+  await tag.press('Enter'); await tag.press('Enter'); await expect.poll(() => sent.length).toBe(1); answer(); await expect(d.getByRole('alert')).toContainText("It isn't saved"); expect(sent).toHaveLength(1); expect(await playing()).toBe(false)
+  fail = false; await d.getByRole('button', { name: 'Try again' }).click(); await expect(d).toHaveCount(0); expect(sent).toHaveLength(2); expect(sent[1]).toEqual(sent[0]); expect(sent[1]).toMatchObject({ scene: 4, seconds: 12.3, end: null }); expect(await playing()).toBe(true)
+  const tags = ((await (await page.request.get('/api/v1/tags')).json()) as { tags: { id: number; name: string }[] }).tags; expect(sent[1].tags).toEqual([tags.find(t => t.name === second)!.id])
+  // Shift and Enter takes the time and the tag to the whole editor, and saves nothing by itself.
+  await page.evaluate(() => { (window as unknown as { move: (t: number) => void }).move(33.3); (document.activeElement as HTMLElement)?.blur() }); await page.keyboard.press('a'); await tag.fill('picnic'); await tag.press('Shift+Enter')
+  const whole = page.getByRole('dialog', { name: 'Add a moment' }); await expect(d).toHaveCount(0); await expect(whole.getByLabel('Start, time')).toHaveValue('0:33.3'); await expect(whole.locator('.ec')).toHaveText(['Picnic']); expect(sent).toHaveLength(2)
+  await whole.getByRole('button', { name: 'Cancel' }).click(); await expect(whole).toHaveCount(0); expect(sent).toHaveLength(2)
+})
+
 test('a timed scene opens paused and leaving sends no play report', async ({ page }, info) => {
   await page.addInitScript(() => {
     const play = HTMLMediaElement.prototype.play
