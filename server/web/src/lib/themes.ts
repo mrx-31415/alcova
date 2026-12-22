@@ -15,8 +15,12 @@ export const THEMES = [
 ] as const
 
 export type Theme = (typeof THEMES)[number]['id']
+/** A ready-made theme, or your own from a file (see custom.ts). */
+export type Choice = Theme | 'custom'
 
-/** A stored value from an older or newer version may name a theme this one lacks: then it is today's look. */
-export function theme(stored: string | null | undefined): Theme {
+/** A stored value from an older or newer version may name a theme this one lacks: then it is today's look.
+ *  So is "custom" once its file is gone or no longer passes. */
+export function theme(stored: string | null | undefined, custom = false): Choice {
+  if (stored === 'custom' && custom) return 'custom'
   return THEMES.find(t => t.id === stored)?.id ?? 'alcova'
 }

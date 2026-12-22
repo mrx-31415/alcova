@@ -634,3 +634,55 @@ serves every plugin that needs one.
 by the server, and the same plugin folder on both sides, so there is nothing new for a plugin to support. Before
 shipping: confine the worker program on its computer as section 15 lists, let a worker say goodbye, and send its
 progress pictures. Running the soft smile on the GPU box is the first real use.
+
+## 19. Your own theme
+For [U8](https://github.com/mrx-31415/alcova/issues/36): a theme made on the device, from pickers under Settings, Look
+or from a small TOML file, on top of the [ready-made themes](decisions.md). The checker is `server/web/src/lib/custom.ts`
+and its cases are in `custom.test.ts`.
+
+```toml
+alcova-theme = 1
+name = "Harbour"
+based-on = "ember"      # whatever the file leaves out comes from here
+
+[dark]                  # the same names as themes.css: bg bg2 up ink dim line accent on accent2 accent3 …
+accent = "#ff8a3d"
+
+[light]
+accent = "#c2410c"
+
+[shape]
+corners = 10            # 6 to 20
+blur = 0                # how see-through the top bar is, 0 to 40
+headings = "condensed"  # normal, condensed, narrow
+font = "serif"          # archivo, serif, mono: only what the device has
+capitals = true
+```
+
+```sh
+cd server/web && npx vitest run src/lib/custom.test.ts
+npx playwright test -g "your own theme"
+```
+
+| Case | What happens |
+|---|---|
+| Minimal file: version and name | Today's look under that name |
+| Unknown version, or none | Refused: "Theme files of version 2 are unknown here" |
+| `url(…)`, `var(…)`, `red`, a `;` or `}` in a value, an unknown key or section | Refused, line by line; nothing from the file is used |
+| Partly broken file | Every problem listed at once; the theme in use stays |
+| Text on its background under 4.5 to 1, accents and marks under 3 to 1, in dark or light | Refused, naming the pair and both numbers |
+| A see-through colour | Laid over the page before it is measured |
+| The twelve ready-made themes | Pass the same pairs; five colours moved slightly to get there |
+| Reload | The kept theme is on the page before the app starts, like the others |
+| Remove, or a stored theme that no longer passes | Back to Alcova |
+
+The file can hold nothing but hex colours, numbers in a range and words from a short list, and the page's rule is
+built from those and from the values the app's own stylesheet gives the base theme. So there is no way to ask
+another site for anything, nor to write CSS of one's own; the browser test fails on any outside request.
+
+**Transparency and fonts.** Keep `blur` and the alpha in a colour, measured over the page. Leave fonts to the three
+families every system has, so a theme never downloads one; a font of one's own would have to be a file kept with
+the theme, which is for later.
+
+**Recommendation.** Ship it per device, as here. A shared list of themes others made fits the same file, so a
+registry only has to hand out files that this checker reads; plugins need more than that and are their own question.

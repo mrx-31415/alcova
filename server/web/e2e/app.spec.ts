@@ -412,6 +412,41 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   await page.evaluate(() => { localStorage.removeItem('theme') })
 })
 
+test('your own theme is made, kept, refused when broken, and removed', async ({ page }) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const root = page.locator('html'), accent = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent').trim())
+  const pick = async (what: string, v: string) => { await page.getByRole('button', { name: `Change ${what}` }).click(); await page.getByLabel(new RegExp(`^${what}: hex$`, 'i')).fill(v) }
+  await page.getByRole('button', { name: 'Make your own' }).click()
+  await pick('main', '#ff8a3d')
+  await expect.poll(accent).toBe('#ff8a3d')
+  const sv = page.getByRole('slider', { name: 'Main: colour' }), box = (await sv.boundingBox())!
+  await page.mouse.move(box.x + 4, box.y + 4); await page.mouse.down(); await page.mouse.move(box.x + box.width - 4, box.y + 4, { steps: 4 })
+  await expect.poll(accent).not.toBe('#ff8a3d')
+  await page.mouse.up()
+  await page.getByLabel('Main: hex').fill('#ff8a3d')
+  await noSideScroll(page)
+  await pick('text', '#203038')
+  await expect(page.getByRole('alert')).toContainText('text on background')
+  await expect(page.getByRole('button', { name: 'Save and use' })).toBeDisabled()
+  await page.getByLabel('Text: hex').fill('#f4f0ea')
+  await page.getByRole('button', { name: 'Save and use' }).click()
+  await expect(root).toHaveAttribute('data-theme', 'custom')
+  await page.reload()
+  await expect(root).toHaveAttribute('data-theme', 'custom')
+  await expect.poll(accent).toBe('#ff8a3d')
+
+  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Edit as a file' }).click()
+  await page.getByLabel('Theme file').fill('alcova-theme = 1\nname = "x"\n[dark]\nbg = "url(https://example.com/a.png)"\n')
+  await expect(page.getByRole('alert')).toContainText('bg needs a colour')
+  await expect(page.getByRole('button', { name: 'Save and use' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(accent).toBe('#ff8a3d')
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await expect(root).toHaveAttribute('data-theme', 'alcova')
+})
+
 test('a new scene is found by other words, filled in, and put back', async ({ page }, { project }) => {
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `
