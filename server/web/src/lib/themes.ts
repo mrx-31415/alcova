@@ -1,17 +1,26 @@
 /** The ready-made themes. Their colours live in themes.css; the first is today's look and the fallback. */
 export const THEMES = [
-  { id: 'alcova', name: 'Alcova', hint: 'Petrol and lilac', own: true, cards: 'over' },
-  { id: 'midnight', name: 'Midnight', hint: 'Pure black for OLED', own: true, cards: 'over' },
-  { id: 'ember', name: 'Ember', hint: 'Black and orange', own: true, cards: 'below' },
-  { id: 'forest', name: 'Forest', hint: 'Deep green and moss', own: true, cards: 'below' },
-  { id: 'neon', name: 'Night drive', hint: '80s neon', own: true, cards: 'glass' },
-  { id: 'contrast', name: 'High contrast', hint: 'Easiest to read', own: true, cards: 'below' },
-  { id: 'onyx', name: 'Onyx', hint: 'One Dark Pro', own: false, cards: 'list' },
-  { id: 'amber', name: 'Amber', hint: 'Ayu', own: false, cards: 'below' },
-  { id: 'monolith', name: 'Monolith', hint: 'Monokai', own: false, cards: 'list' },
-  { id: 'outrun', name: 'Outrun', hint: "Synthwave '84", own: false, cards: 'glass' },
-  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Shades of Purple', own: false, cards: 'glass' },
-  { id: 'hearth', name: 'Hearth', hint: 'Gruvbox', own: false, cards: 'below' }
+  { id: 'alcova', name: 'Alcova', hint: 'Petrol and lilac', cards: 'over' },
+  { id: 'midnight', name: 'Midnight', hint: 'Pure black for OLED', cards: 'over' },
+  { id: 'nightfall', name: 'Nightfall', hint: 'Tokyo Night', cards: 'over' },
+  { id: 'onyx', name: 'Onyx', hint: 'One Dark Pro', cards: 'list' },
+  { id: 'lapis', name: 'Lapis', hint: 'Deep blue and gold', cards: 'over' },
+  { id: 'lagoon', name: 'Lagoon', hint: 'Doki, turquoise', cards: 'glass' },
+  { id: 'sprout', name: 'Sprout', hint: 'Vue', cards: 'below' },
+  { id: 'forest', name: 'Forest', hint: 'Deep green and moss', cards: 'below' },
+  { id: 'copper', name: 'Copper', hint: 'Copper and patina', cards: 'below' },
+  { id: 'ember', name: 'Ember', hint: 'Black and orange', cards: 'below' },
+  { id: 'hearth', name: 'Hearth', hint: 'Gruvbox', cards: 'below' },
+  { id: 'amber', name: 'Amber', hint: 'Ayu', cards: 'below' },
+  { id: 'garnet', name: 'Garnet', hint: 'Ruby', cards: 'over' },
+  { id: 'blossom', name: 'Blossom', hint: 'Doki, cherry pink', cards: 'glass' },
+  { id: 'sorbet', name: 'Sorbet', hint: 'Peach, mint and lilac', cards: 'glass' },
+  { id: 'neon', name: 'Night drive', hint: '80s neon', cards: 'glass' },
+  { id: 'outrun', name: 'Outrun', hint: "Synthwave '84", cards: 'glass' },
+  { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Shades of Purple', cards: 'glass' },
+  { id: 'monolith', name: 'Monolith', hint: 'Monokai', cards: 'list' },
+  { id: 'inkwash', name: 'Ink wash', hint: 'Black, white and paper', cards: 'list' },
+  { id: 'contrast', name: 'High contrast', hint: 'Easiest to read', cards: 'below' },
 ] as const
 
 export type Theme = (typeof THEMES)[number]['id']
