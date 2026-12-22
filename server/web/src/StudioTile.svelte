@@ -17,7 +17,7 @@
   .stl-card small { color: var(--dim); }
   .stl-card:hover b { color: var(--accent); }
   /* One still fills it; with three, one large and two stacked. Pictures are cropped, never squashed. */
-  .stl-pics { display: grid; aspect-ratio: 16 / 9; gap: 3px; border-radius: 14px; overflow: hidden; background: var(--up); }
+  .stl-pics { display: grid; aspect-ratio: 16 / 9; gap: 3px; border-radius: calc(14px * var(--rs)); overflow: hidden; background: var(--up); }
   .stl-pics[data-n='2'] { grid-template-columns: 1fr 1fr; }
   .stl-pics[data-n='3'] { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
   .stl-pics[data-n='3'] > span:first-child { grid-row: span 2; }

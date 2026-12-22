@@ -55,7 +55,7 @@
 <style>
   .hl-lead { margin: -4px 0 18px; max-width: 640px; }
   .hl { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-  .hl-card { display: grid; grid-template-columns: 64px 1fr 20px; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 16px; background: var(--up); text-align: left; }
+  .hl-card { display: grid; grid-template-columns: 64px 1fr 20px; gap: 12px; align-items: center; padding: 14px 16px; border-radius: calc(16px * var(--rs)); background: var(--up); text-align: left; }
   .hl-card:hover, .hl-card:focus-visible { background: color-mix(in srgb, var(--accent) 14%, var(--up)); }
   .hl-n { font-size: 24px; font-variant-numeric: tabular-nums; text-align: right; }
   .hl-card span { display: grid; gap: 2px; min-width: 0; }

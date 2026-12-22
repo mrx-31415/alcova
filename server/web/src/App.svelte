@@ -130,7 +130,7 @@
 {/if}
 
 <style>
-  #bar .work-link { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 20px; color: var(--dim); }
+  #bar .work-link { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: calc(20px * var(--rs)); color: var(--dim); }
   #bar .work-link:hover, #bar .work-link[aria-current] { color: var(--ink); background: var(--up); }
   @media (max-width: 760px) { #bar .work-link { display: none; } }
 </style>

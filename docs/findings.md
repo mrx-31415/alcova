@@ -652,7 +652,7 @@ accent = "#ff8a3d"
 accent = "#c2410c"
 
 [shape]
-corners = 10            # 6 to 20
+corners = 10            # 6 to 20; buttons, fields and bars round in step
 blur = 0                # how see-through the top bar is, 0 to 40
 headings = "condensed"  # normal, condensed, narrow
 font = "serif"          # archivo, serif, mono: only what the device has
@@ -670,7 +670,7 @@ npx playwright test -g "your own theme"
 | Unknown version, or none | Refused: "Theme files of version 2 are unknown here" |
 | `url(…)`, `var(…)`, `red`, a `;` or `}` in a value, an unknown key or section | Refused, line by line; nothing from the file is used |
 | Partly broken file | Every problem listed at once; the theme in use stays |
-| Text on its background under 4.5 to 1, accents and marks under 3 to 1, in dark or light | Refused, naming the pair and both numbers |
+| Text on its background under 4.5 to 1, accents and marks under 3 to 1, in dark or light | Kept, with a warning naming the pair and both numbers (#36 first asked for a refusal; a warning leaves the choice to the person) |
 | A see-through colour | Laid over the page before it is measured |
 | The twelve ready-made themes | Pass the same pairs; five colours moved slightly to get there |
 | Reload | The kept theme is on the page before the app starts, like the others |

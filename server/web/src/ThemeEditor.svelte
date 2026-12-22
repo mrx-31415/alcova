@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { FONTS, HEADINGS, parse, write, type Colour, type Custom } from './lib/custom'
+  import { COLOURS, FONTS, HEADINGS, parse, write, type Colour, type Custom } from './lib/custom'
+  import ColourPick from './ColourPick.svelte'
   import { baseOf, build, put } from './lib/page-theme'
   import { device } from './lib/state.svelte'
   import { THEMES } from './lib/themes'
@@ -7,8 +8,10 @@
 
   /** The colours worth a picker; the rest follow the theme it is based on, and a file can still set them. */
   const PICK: [Colour, string][] = [['bg', 'Background'], ['bg2', 'Cards'], ['ink', 'Text'], ['dim', 'Quiet text'], ['accent', 'Main'], ['on', 'Text on main'], ['accent2', 'Second'], ['accent3', 'Third']]
+  const MORE = (Object.entries(COLOURS) as [Colour, string][]).filter(([k]) => !PICK.some(([p]) => p === k))
+  let picking = $state<Colour | null>('accent'), more = $state(false)
   const root = document.documentElement
-  let draft = $state<Custom | null>(null), text = $state(''), asText = $state(false), problems = $state<string[]>([])
+  let draft = $state<Custom | null>(null), text = $state(''), asText = $state(false), problems = $state<string[]>([]), warnings = $state<string[]>([])
   const mode = $derived(device.dark ? 'dark' : 'light')
   const base = $derived(draft ? baseOf(draft.base).palette[mode] : null)
 
@@ -20,11 +23,11 @@
   $effect(() => {
     if (!draft) return
     const r = asText ? parse(text) : { ok: true as const, theme: draft }
-    if (!r.ok) { problems = r.problems; return }
+    if (!r.ok) { problems = r.problems; warnings = []; return }
     const b = build(r.theme, 'custom-draft')
-    problems = b.problems; put('custom-draft', b.css); root.dataset.theme = 'custom-draft'
+    problems = []; warnings = b.warnings; put('custom-draft', b.css); root.dataset.theme = 'custom-draft'
   })
-  function close() { draft = null; problems = []; put('custom-draft', null); root.dataset.theme = device.theme }
+  function close() { draft = null; problems = []; warnings = []; put('custom-draft', null); root.dataset.theme = device.theme }
   onDestroy(close)
   function keep() {
     const got = device.keep(asText ? text : write(draft!))
@@ -35,7 +38,8 @@
     else { const r = parse(text); if (!r.ok) { problems = r.problems; return } draft = r.theme }
     asText = on
   }
-  function setColour(k: Colour, x: string) { if (draft) draft[mode] = { ...draft[mode], [k]: x } }
+  function setColour(k: Colour, x: string) { if (draft && /^#[0-9a-f]{3,8}$/i.test(x)) draft[mode] = { ...draft[mode], [k]: x.toLowerCase() } }
+  const now = (k: Colour) => draft?.[mode][k] ?? base?.[k] ?? '#000000'
   function download() {
     const a = document.createElement('a'), name = (device.custom?.name ?? 'theme').toLowerCase().replace(/[^a-z0-9]+/g, '-')
     a.href = URL.createObjectURL(new Blob([localStorage.customTheme ?? ''], { type: 'application/toml' })); a.download = `${name}.alcova-theme.toml`; a.click()
@@ -67,13 +71,15 @@
     <div class="trow"><label class="fld"><span>Name</span><input bind:value={draft.name} maxlength="40" /></label>
       <label class="fld"><span>Starts from</span><select bind:value={draft.base}>{#each THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</select></label></div>
     <p class="mock">Colours for {mode}. Switch Colours above to change the other.</p>
-    <div class="tcols">{#each PICK as [k, label] (k)}<label class="tcol"><input type="color" value={(draft[mode][k] ?? base?.[k] ?? '#000000').slice(0, 7)} oninput={e => setColour(k, e.currentTarget.value)} /><span>{label}</span></label>{/each}</div>
+    <div class="tcols">{#each more ? [...PICK, ...MORE] : PICK as [k, label] (k)}<div class="tcol" class:on={picking === k}><button class="sw" style:--c={now(k)} aria-label="Change {label.toLowerCase()}" aria-pressed={picking === k} onclick={() => (picking = k)}></button><span>{label}</span></div>{/each}<button class="do tmore" onclick={() => (more = !more)}>{more ? 'Fewer colours' : 'More colours'}</button></div>
+    {#if picking}{@const k = picking}{@const label = [...PICK, ...MORE].find(([c]) => c === k)?.[1] ?? k}<ColourPick value={now(k)} {label} set={x => setColour(k, x)} />{/if}
     <div class="trow">
       <label class="fld"><span>Corners</span><input type="range" min="6" max="20" value={draft.shape.corners ?? 12} oninput={e => (draft!.shape.corners = +e.currentTarget.value)} /></label>
       <label class="fld"><span>Headings</span><select bind:value={draft.shape.headings}><option value={undefined}>As the theme</option>{#each Object.keys(HEADINGS) as h (h)}<option>{h}</option>{/each}</select></label>
       <label class="fld"><span>Font</span><select bind:value={draft.shape.font}><option value={undefined}>As the theme</option>{#each Object.keys(FONTS) as f (f)}<option>{f}</option>{/each}</select></label>
     </div>
   {/if}
-  {#if problems.length}<ul class="tproblems" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>{/if}
+  {#if problems.length}<ul class="tproblems" role="alert">{#each problems as p (p)}<li>{p}</li>{/each}</ul>
+  {:else if warnings.length}<div class="twarn" role="status"><b>Hard to read</b><ul>{#each warnings as p (p)}<li>{p}</li>{/each}</ul></div>{/if}
   <div class="tmine"><button class="do" onclick={() => toText(!asText)}>{asText ? 'Back to the pickers' : 'Edit as a file'}</button><span></span><button class="do" onclick={close}>Cancel</button><button class="do main" disabled={problems.length > 0} onclick={keep}>Save and use</button></div>
 </div>{/if}

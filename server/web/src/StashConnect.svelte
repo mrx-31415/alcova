@@ -337,15 +337,15 @@
     .importActions .main{flex:1}
   }
   label{font-weight:600}
-  input:not([type=checkbox]){width:100%;margin-top:7px;padding:12px 14px;border:none;border-radius:12px;background:var(--up);font-size:16px;font-weight:400}
+  input:not([type=checkbox]){width:100%;margin-top:7px;padding:12px 14px;border:none;border-radius:calc(12px * var(--rs));background:var(--up);font-size:16px;font-weight:400}
   small,.copyHelp{color:var(--dim);font-weight:400}
   .copyHelp{margin:5px 0 14px}
   .counts{display:flex;gap:12px;margin:8px 0 24px;color:var(--dim);font-size:14px}
-  .counts>div{flex:1;background:var(--bg2);border-radius:14px;padding:14px;min-width:0}
+  .counts>div{flex:1;background:var(--bg2);border-radius:calc(14px * var(--rs));padding:14px;min-width:0}
   .counts b{display:block;color:var(--ink);font-size:24px;overflow-wrap:anywhere}
   .tally{display:grid;gap:4px;width:100%;font-size:14px}
   .tally>div{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
-  .tally b{background:var(--up);border-radius:10px;padding:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .tally b{background:var(--up);border-radius:calc(10px * var(--rs));padding:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
   .tally .th{color:var(--dim)}
   .complete{display:flex;align-items:center;gap:10px}
   .complete :global(svg){flex:none;width:26px;height:26px;background:#15804a;color:white;border-radius:50%;padding:4px}
@@ -362,16 +362,16 @@
   .buttons{margin-top:16px}
   .row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%}
   .row h3{margin:0}
-  .insync{margin:0 0 14px;padding:8px 12px;border-radius:12px;background:color-mix(in srgb,#3fb950 18%,var(--up))}
+  .insync{margin:0 0 14px;padding:8px 12px;border-radius:calc(12px * var(--rs));background:color-mix(in srgb,#3fb950 18%,var(--up))}
   .insync.out{background:color-mix(in srgb,#d29922 22%,var(--up))}
   .row.send{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
   .dry{margin-top:10px;width:100%}
   .how{display:block;margin-top:10px}
-  .how select{display:block;margin-top:7px;padding:10px 12px;border:none;border-radius:12px;background:var(--up);font-size:16px;max-width:100%}
+  .how select{display:block;margin-top:7px;padding:10px 12px;border:none;border-radius:calc(12px * var(--rs));background:var(--up);font-size:16px;max-width:100%}
   .sub{margin:22px 0 2px}
   .choices .buttons{margin-top:10px}
   .both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
-  .both>div{background:var(--up);border-radius:10px;padding:8px 10px;min-width:0}
+  .both>div{background:var(--up);border-radius:calc(10px * var(--rs));padding:8px 10px;min-width:0}
   .both small{display:block}
   a.do{display:grid;place-items:center}
   @media(max-width:480px){.counts{gap:7px;font-size:13px;flex-wrap:wrap}.counts>div{padding:10px;flex-basis:40%}}

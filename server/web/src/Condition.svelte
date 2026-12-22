@@ -83,17 +83,17 @@
   .cnd-add :global(svg) { width: 18px; height: 18px; }
   .cnd-list { display: grid; max-height: 320px; overflow-y: auto; margin: 0 -8px; }
   .cnd-list h5 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 10px 8px 2px; font-weight: 650; }
-  .cnd-list button { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding: 0 8px; border-radius: 9px; text-align: left; }
+  .cnd-list button { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding: 0 8px; border-radius: calc(9px * var(--rs)); text-align: left; }
   .cnd-list button:hover, .cnd-list button:focus-visible { background: var(--up); }
   .cnd-list small, .cnd-head small { color: var(--dim); font-size: 13px; font-weight: 450; }
   .cnd-head { display: flex; align-items: center; gap: 6px; }
-  .cnd-head button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; margin-left: -6px; }
+  .cnd-head button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: calc(9px * var(--rs)); margin-left: -6px; }
   .cnd-head button:hover { background: var(--up); }
   .cnd-head :global(svg) { width: 18px; height: 18px; }
   .cnd-how { grid-template-columns: 1fr; }
   .cnd-how:not(.alone):has(input + input) { grid-template-columns: 1fr 1fr; }
   .cnd-how:not(.alone):has(input + input) select { grid-column: 1 / -1; }
   .cnd-do { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
-  .cnd-ok { height: 40px; padding: 0 22px; border-radius: 12px; background: var(--accent); color: var(--on); font-weight: 650; }
+  .cnd-ok { height: 40px; padding: 0 22px; border-radius: calc(12px * var(--rs)); background: var(--accent); color: var(--on); font-weight: 650; }
   .cnd-ok:disabled { opacity: .45; cursor: default; }
 </style>
