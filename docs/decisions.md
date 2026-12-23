@@ -19,7 +19,7 @@ What the tests and discussions settled, and why. Change them when there's a reas
   one job per lane, so nobody blocks anybody. Playback cuts background work to one job per lane.
 - Previews are made ahead. On demand only moves them to the front.
 - The source of every value is recorded. Automation fills empty fields and never overwrites a person.
-- Only certain matches are applied; unclear ones wait for review. Unknown tags are counted, not created.
+- Only certain matches are applied; unclear ones wait for review. What a service knew nothing of is remembered, to filter on. Unknown tags are counted, not created.
 - **What makes a match certain** (the rules of the Scene Import plugin, which proved stricter than the prototype's):
   - The same MD5, if Stash had one. Then the same oshash with a length within 1 second. Then a phash within 8 bits
     with a length within 5 seconds. Only the strongest kind found is compared, and there it has to be the only one.

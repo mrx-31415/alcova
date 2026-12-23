@@ -1,9 +1,9 @@
 <script module lang="ts">
   import { api, type Schemas } from './lib/api'
   import type { Field } from './lib/conditions'
-  // The fields are the same for everyone and don't change while the page is open.
   let asked: Promise<Field[]> | null = null
-  const load = () => (asked ??= api.get<Field[]>('/fields').catch(e => { asked = null; throw e }))
+  /** Asked again each time a new condition is begun, as a database can have been added. */
+  const load = (again = false) => ((again ? (asked = null) : asked) ?? (asked = api.get<Field[]>('/fields').catch(e => { asked = null; throw e })))
 </script>
 <script lang="ts">
   import { untrack } from 'svelte'
@@ -18,7 +18,7 @@
   const way = $derived(field ? ways(field)[w] : null), ok = $derived(!!field && !!way && ready(field, way, vals))
   const found = $derived(find(fields, typed))
 
-  function start() { open = true; failed = false; load().then(f => (fields = f)).catch(() => (failed = true)) }
+  function start() { open = true; failed = false; load(true).then(f => (fields = f)).catch(() => (failed = true)) }
   // The condition that is being changed, and whether what fits it is left out.
   let was = $state.raw<Cond | null>(null), not = $state(false)
   const made = () => ({ ...make(field!, way!, vals), ...(was && not ? { not: true } : {}), ...(was?.off ? { off: true } : {}) })

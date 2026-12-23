@@ -42,10 +42,11 @@ const LOOK: Record<string, Look> = {
   'my.watched': { name: 'Time watched', group: 'Watching', also: 'total duration minutes long played', unit: 'min', scale: 60, near: 0.5 },
   'my.watched_part': { name: 'How much I watched', group: 'Watching', also: 'percent part twice whole times length total', unit: '%', near: 0.5 },
   age_at_scene: { name: 'Age of someone in it', group: 'People', also: 'performer old young years' },
+  lookup: { name: 'On any database', group: 'Links', also: 'site stashdb lookup looked up found missing unlinked match suggestion waiting review' },
   services: { name: 'Linked to a service', group: 'Links', also: 'stashdb stash id metadata known' },
 }
 
-export const look = (f: Field): Look => LOOK[f.field] ?? { name: f.label, group: 'Other' }
+export const look = (f: Field): Look => LOOK[f.field] ?? (f.kind === 'lookup' ? { name: `On ${f.label}`, group: 'Links', also: 'database site lookup found missing unlinked match suggestion waiting' } : null) ?? { name: f.label, group: 'Other' }
 // Tags, performers, studios and folders have lists of their own in the panel.
 export const usable = (f: Field) => !['tags', 'performers', 'studios', 'folders', 'scenes'].includes(f.kind)
 
@@ -57,6 +58,7 @@ export function find(fields: Field[], typed: string): [string, Field[]][] {
   return GROUPS.map(g => [g, shown.filter(f => look(f).group === g)] as [string, Field[]]).filter(([, l]) => l.length)
 }
 
+const LOOKED = [['a match is waiting', 'waiting'], ['nothing found', 'nothing'], ['no lookup known', 'unknown'], ['linked', 'linked']]
 /** The ways this field can be compared, only those the server can answer. */
 export function ways(f: Field): Way[] {
   const has = (op: string) => f.ops.includes(op), out: Way[] = []
@@ -64,6 +66,8 @@ export function ways(f: Field): Way[] {
   const when = f.kind === 'date' || f.kind === 'time'
   switch (f.kind) {
     case 'yesno': add({ op: 'eq', label: 'yes', value: true, needs: 0 }); add({ op: 'eq', label: 'no', value: false, needs: 0 }); break
+    // How far looking up a scene got. The first word is about the site, as that is the name of the field.
+    case 'lookup': for (const [label, state] of LOOKED) if (state !== 'linked' || f.field !== 'lookup') add({ op: 'any', label, value: [state], needs: 0 }); break
     case 'picture': add({ op: 'is_null', label: 'is there', not: true, needs: 0 }); add({ op: 'is_null', label: 'is missing', needs: 0 }); break
     // Which of them are chosen from a list.
     case 'choice': add({ op: 'any', label: 'is', needs: 1 }); add({ op: 'any', label: 'is not', not: true, needs: 1 }); add({ op: 'is_null', label: 'is not known', needs: 0 }); add({ op: 'is_null', label: 'is known', not: true, needs: 0 }); break
@@ -118,7 +122,7 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
   let v: unknown, text: string
   if (f.kind === 'choice' && w.needs) { const some = typed.filter(Boolean); v = some; text = `${name} ${w.label} ${some.map(word).join(' or ')}` }
-  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.kind === 'text list' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.kind === 'text list' || f.kind === 'lookup' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
   else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
   else {
     // "On" a day of a time is the whole of that day.

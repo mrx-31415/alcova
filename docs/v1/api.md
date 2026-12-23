@@ -57,6 +57,11 @@ A query is a tree, and also what a saved filter stores:
 
 - `my.` marks personal fields (`my.rating`, `my.favorite`, `my.plays`, `my.last_played`). They always mean
   the person asking; no request can name someone else.
+- `lookup` is how far looking up a scene got, and `lookup:` with a service's address the same at that one:
+  `{"field": "lookup:https://stashdb.org/graphql", "op": "any", "value": ["nothing"]}`. `waiting` is a match someone has to
+  look at, `linked` tied to it, `nothing` that it was asked and knew nothing of the file, and `unknown` that Alcova doesn't
+  know of a lookup. Each scene is in one of them. Filtering asks no service anything. Only those who may edit can ask for
+  it, and `GET /fields` lists the services there are for them.
 - `my.watched` is all the seconds you watched a scene, `my.watched_part` the same in percent of its length (200 is twice),
   and `my.unfinished` whether there is somewhere to go on. A scene you never opened has no `my.watched`, so `is_null`
   finds it; one you only opened has 0. Stopped part-way without a play:

@@ -33,7 +33,7 @@ impl Bits {
 
 /// Who asks: whose `my.` fields these are, and which libraries they may see. None means all of them.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>> }
+pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>>, /** May change things, so also sees what waits for review */ pub edits: bool }
 
 pub const NUMBERS: [&str; 14] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "production_date"];
 /// Those of them that are dates, kept as text and compared by day.
@@ -47,6 +47,9 @@ pub const SILENT: &str = "none";
 pub const MINE: [&str; 8] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume", "my.watched", "my.unfinished"];
 /// How much of it someone watched, in hundredths of its length: worked out when it is asked for, as either can change.
 pub const PART: &str = "my.watched_part";
+/// How far looking up a scene got, at any service, or at one with its address after a colon.
+pub const LOOKUP: &str = "lookup";
+const LOOKED: [&str; 4] = ["waiting", "linked", "nothing", "unknown"];
 const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,f.width,f.frame_rate,f.bit_rate,
     (SELECT count(*) FROM scene_tags WHERE scene_id=s.id),(SELECT count(*) FROM scene_performers WHERE scene_id=s.id),s.production_date,
     s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,trim(coalesce(s.code,''))<>'',trim(coalesce(s.director,''))<>'',
@@ -390,6 +393,11 @@ impl Ask<'_> {
             ensure!(!a.is_empty(), "{field} needs at least one id");
             Ok(a)
         };
+        if let Some(service) = field.strip_prefix(LOOKUP).and_then(|r| if r.is_empty() { Some(None) } else { r.strip_prefix(':').map(Some) }) {
+            ensure!(self.who.edits, "only someone who may edit can filter by {LOOKUP:?}");
+            let want = value.as_array().filter(|a| op == "any" && !a.is_empty() && a.iter().all(|v| v.as_str().is_some_and(|v| LOOKED.contains(&v)))).ok_or_else(|| anyhow!("{LOOKUP} supports \"any\" with a list of {}", LOOKED.join(", ")))?;
+            return self.looked_up(service, |state| want.iter().any(|w| w == state));
+        }
         if op == "is_null" {
             let flag = |k: usize| Bits::filter(n, |i| !d.has[i][k]);
             return Ok(match field {
@@ -477,6 +485,29 @@ impl Ask<'_> {
         ensure!(["eq", "gt", "gte", "lt", "lte"].contains(&op), "{field} supports eq, gt, gte, lt, lte, between and is_null, not {op:?}");
         let x = number(value)?;
         Ok(match op { "eq" => test(&|v| v == x), "gt" => test(&|v| v > x), "gte" => test(&|v| v >= x), "lt" => test(&|v| v < x), _ => test(&|v| v <= x) })
+    }
+    /// Scenes by how far looking them up got. It changes in the background and is seldom asked for, so it is read each time.
+    fn looked_up(&self, service: Option<&str>, want: impl Fn(&str) -> bool) -> Result<Bits> {
+        let (d, n) = (self.d, self.n());
+        let read = |sql: &str| -> Result<Bits> {
+            let mut b = Bits::new(n, false);
+            let mut q = self.c.prepare_cached(sql)?;
+            let mut rows = q.query([service])?;
+            while let Some(r) = rows.next()? { if let Some(s) = d.slot(r.get(0)?) { b.set(s); } }
+            Ok(b)
+        };
+        let tied = match service { Some(s) => self.from_sets(d.services.get(s).into_iter()), None => self.from_sets(d.services.values()) };
+        // What a service suggests for a scene that is tied to it already isn't waiting for anyone.
+        let waiting = read("SELECT DISTINCT m.item FROM matches m WHERE m.kind='scene' AND m.state='open' AND (?1 IS NULL OR m.service=?1)
+            AND NOT EXISTS(SELECT 1 FROM external_ids e WHERE e.kind='scene' AND e.item=m.item AND e.service=m.service)")?;
+        let nothing = read("SELECT DISTINCT scene_id FROM not_found WHERE ?1 IS NULL OR service=?1")?;
+        // The first that fits counts, so every scene is in one of them.
+        let (mut left, mut all) = (Bits::new(n, true), Bits::new(n, false));
+        for (state, b) in LOOKED.iter().zip([waiting, tied, nothing, Bits::new(n, true)]) {
+            if want(state) { all = all.or(&b.clone().and(&left)); }
+            left = left.and(&b.not());
+        }
+        Ok(all)
     }
     fn numbers(&self, field: &str) -> Result<std::borrow::Cow<'_, [f64]>> {
         if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
@@ -850,6 +881,14 @@ impl Index {
     pub fn seen(&self, who: &Viewer, scenes: Vec<i64>) -> Vec<i64> {
         let d = self.data();
         scenes.into_iter().filter(|s| d.slot(*s).is_some_and(|s| who.libraries.as_ref().is_none_or(|l| l.contains(&d.library[s as usize])))).collect()
+    }
+    /// The addresses of the services that scenes this person sees are linked to.
+    pub fn services(&self, c: &Connection, who: &Viewer) -> Vec<String> {
+        let d = self.data();
+        let seen: RoaringBitmap = Ask { d: &d, c, who }.visible().slots().collect();
+        let mut l: Vec<String> = d.services.iter().filter(|(_, s)| !s.is_disjoint(&seen)).map(|(e, _)| e.clone()).collect();
+        l.sort();
+        l
     }
     pub fn can_see(&self, who: &Viewer, scene: i64) -> bool {
         let d = self.data();

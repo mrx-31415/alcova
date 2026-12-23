@@ -2524,7 +2524,7 @@ export interface components {
         };
         Field: {
             field: string;
-            /** @description Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */
+            /** @description Operand kind: `lookup` (how far looking up got: `waiting`, `linked`, `nothing`, `unknown`), `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */
             kind: string;
             label: string;
             ops: string[];

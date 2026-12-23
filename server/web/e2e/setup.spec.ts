@@ -69,6 +69,11 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await page.getByRole('button', { name: 'Undo all' }).click()
   const ready = page.locator('.npart', { hasText: 'Ready to add' })
   await expect(ready).toContainText("a performer you don't have yet: Nell Harrow"); await expect(total(list)).toHaveText('0')
+  // It is found among all scenes too, as one whose match waits at that database.
+  // Of the other 150, one is linked elsewhere, and nothing is known of the rest.
+  const ask = async (name: string, how: string) => { await list.locator('#side').getByRole('button', { name: 'Add a condition' }).click(); await list.locator('#side').getByRole('searchbox', { name: 'Find a field' }).fill('match'); await list.locator('#side').getByRole('button', { name, exact: true }).click(); await list.locator('#side').getByLabel('How').selectOption({ label: how }); await list.locator('#side').getByRole('button', { name: 'Add', exact: true }).click() }
+  await list.locator('#q').fill(''); await expect(total(list)).toHaveText('151'); await ask('On 127.0.0.1', 'a match is waiting'); await expect(total(list)).toHaveText('1'); await expect(list.locator('#side .chip')).toHaveText('On 127.0.0.1: a match is waiting')
+  await list.locator('#side').getByRole('button', { name: 'Clear', exact: true }).click(); await ask('On any database', 'no lookup known'); await expect(total(list)).toHaveText('149'); await list.locator('#side').getByRole('button', { name: 'Clear', exact: true }).click(); await list.locator('#q').fill('nell harrow'); await expect(total(list)).toHaveText('0')
   await ready.getByRole('button', { name: 'Add', exact: true }).click(); await expect(filled).toContainText('Chosen by you')
   await filled.getByRole('button', { name: 'Undo' }).click(); await expect(ready).toBeVisible()
   const its = (await ready.locator('a.nfile').getAttribute('href'))!
