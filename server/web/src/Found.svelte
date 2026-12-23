@@ -4,14 +4,14 @@
   import { time } from './lib/format'
   import Icon from './Icon.svelte'
   /** Moments a plugin found in this scene. They wait here until someone adds them or says no. */
-  let { scene, frame, seek, changed }: { scene: number; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void } = $props()
+  let { scene, frame, seek, changed, ended }: { scene: number; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
   type Found = Schemas['FoundMoments']
   let f = $state<Found | null>(null), wrong = $state(''), busy = $state(false), off = $state<number[]>([]), run = $state<{ id: number; n: number } | null>(null), said = $state<number[]>([])
   const looking = $derived(f?.looking === 'waiting' || f?.looking === 'working')
   const chosen = $derived((f?.moments ?? []).filter(m => !off.includes(m.id)))
   const words = (n: number) => `${n} ${n === 1 ? 'moment' : 'moments'}`
   /** What the plugin isn't sure of is there, but not chosen. */
-  function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; f = x }
+  function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => looking); f = x; if (was && x.looking === 'done') ended?.() }
   async function ask(g: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await g() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const at = `/scenes/${untrack(() => scene)}/found`
   $effect(() => { api.get<Found>(at).then(show, e => (wrong = (e as Error).message)) })

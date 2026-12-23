@@ -6,7 +6,7 @@ use crate::db::now;
 use crate::plugins::{self, Input, Prepared};
 use crate::problem::{Json, Path, Problem, R};
 use crate::scenes::Ref;
-use crate::{App, lookup, work};
+use crate::{App, lookup, tracks, work};
 use anyhow::{Result, anyhow, bail, ensure};
 use axum::extract::State;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -29,9 +29,9 @@ pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!
 
 // The kind ----------------------------------------------------------------------------------------
 
-struct Video { path: std::path::PathBuf, id: String, bytes: u64, length: f64 }
+pub struct Video { path: std::path::PathBuf, pub id: String, bytes: u64, length: f64 }
 /// The scene's file as it is now. None without one that is there, or of unknown length.
-fn video(c: &Connection, scene: i64) -> Result<Option<Video>> {
+pub fn video(c: &Connection, scene: i64) -> Result<Option<Video>> {
     let row: Option<(String, i64, i64, i64, Option<f64>)> = c.prepare_cached(&format!("SELECT {},f.id,f.size,f.mtime_ns,f.duration FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE s.id=?1 AND f.missing_since IS NULL", crate::scenes::PATH))?
         .query_row([scene], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?;
     Ok(row.and_then(|(path, id, size, mtime, length)| Some(Video {
@@ -40,7 +40,7 @@ fn video(c: &Connection, scene: i64) -> Result<Option<Video>> {
 }
 /// The plugin that is on and finds moments, with its name and fingerprint. Asked with every scene page, so it only
 /// reads: looking through the plugins folder, which also writes, is for the plugins page and the work in the background.
-fn finder(a: &App) -> Result<Option<(String, String, String)>> {
+pub fn finder(a: &App) -> Result<Option<(String, String, String)>> {
     let row: Option<(String, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT id,base FROM plugins WHERE state='on' AND EXISTS(SELECT 1 FROM json_each(granted,'$.adds') WHERE value=?1)")?.query_row([MOMENTS], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
     let Some((id, base)) = row else { return Ok(None) };
     let name = std::fs::read_to_string(plugins::folder(a, &id).join("plugin.toml")).ok().and_then(|t| plugins::parse_manifest(&t).ok()).map_or_else(|| id.clone(), |m| m.name);
@@ -62,6 +62,12 @@ pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Said { pub label: String, pub start: f64, #[serde(default)] pub end: Option<f64>, #[serde(default)] pub sure: Option<f64> }
+/// A plugin's word for something, without the space around it.
+pub fn label(s: &str) -> Result<String> {
+    let s = s.trim();
+    ensure!((1..=60).contains(&s.chars().count()) && !s.chars().any(char::is_control), "A label must be one line of 1 to 60 characters");
+    Ok(s.to_string())
+}
 /// Everything a plugin returned, if all of it keeps to the rules.
 pub fn check(result: &Value, length: f64) -> Result<Vec<Said>> {
     let all = result["moments"].as_array().ok_or_else(|| anyhow!("Its result has no list of moments"))?;
@@ -69,8 +75,7 @@ pub fn check(result: &Value, length: f64) -> Result<Vec<Said>> {
     let within = |t: f64| t.is_finite() && (0.0..=length + 0.5).contains(&t);
     all.iter().map(|v| {
         let mut s: Said = serde_json::from_value(v.clone()).map_err(|e| anyhow!("One of its moments isn't one: {e}"))?;
-        s.label = s.label.trim().to_string();
-        ensure!((1..=60).contains(&s.label.chars().count()) && !s.label.chars().any(char::is_control), "A label must be one line of 1 to 60 characters");
+        s.label = label(&s.label)?;
         ensure!(within(s.start), "It found a moment at {} seconds, outside the video", s.start);
         ensure!(s.end.is_none_or(|e| within(e) && e > s.start), "It found a moment that ends before it starts, or after the video");
         ensure!(s.sure.is_none_or(|x| (0.0..=1.0).contains(&x)), "How sure it is must be between 0 and 1");
@@ -79,7 +84,7 @@ pub fn check(result: &Value, length: f64) -> Result<Vec<Said>> {
 }
 
 /// The tag a label stands for. A label seen for the first time gets the tag with its name, if there is just one.
-fn tag_of(c: &Connection, plugin: &str, label: &str) -> Result<Option<i64>> {
+pub fn tag_of(c: &Connection, plugin: &str, label: &str) -> Result<Option<i64>> {
     if let Some(t) = c.prepare_cached("SELECT tag_id FROM plugin_labels WHERE plugin=?1 AND label=?2")?.query_row([plugin, label], |r| r.get(0)).optional()? { return Ok(t); }
     let named: Option<i64> = c.prepare_cached("SELECT id FROM tags WHERE name=?1 COLLATE NOCASE")?.query_row([label], |r| r.get(0)).optional()?;
     let tag = match named {
@@ -94,7 +99,8 @@ fn tag_of(c: &Connection, plugin: &str, label: &str) -> Result<Option<i64>> {
 }
 
 pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) -> Result<()> {
-    let said = check(result, ctx["length"].as_f64().unwrap_or(0.0))?;
+    let length = ctx["length"].as_f64().unwrap_or(0.0);
+    let (said, seen) = (check(result, length)?, tracks::check(result, length)?);
     a.db.write(|c| {
         // Replaced while the plugin looked at it: what it found is about another video.
         if video(c, scene)?.map(|v| v.id).as_deref() != ctx["file"].as_str() { bail!("The file changed while the plugin looked at it") }
@@ -108,6 +114,7 @@ pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) ->
             c.prepare_cached("INSERT INTO plugin_found(scene_id,plugin,label,seconds,end_seconds,sure,at) VALUES(?1,?2,?3,?4,?5,?6,?7)")?.execute(params![scene, plugin, s.label, s.start, s.end, s.sure, now()])?;
             n += 1;
         }
+        tracks::keep(c, plugin, scene, ctx["file"].as_str().unwrap_or_default(), seen.as_ref())?;
         c.execute("INSERT OR REPLACE INTO plugin_looks VALUES(?1,?2,?3,?4,?5,?6)", params![scene, plugin, ctx["file"].as_str(), ctx["base"].as_str(), n, now()])?;
         Ok(())
     })

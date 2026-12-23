@@ -42,7 +42,10 @@ fn fake_portrait_plugin() {
         if input["kind"] == "moments" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
             if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
-            say(&json!({"type": "result", "job": job, "moments": serde_json::from_str::<Value>(settings["moments"].as_str().unwrap_or("")).unwrap_or_default()}).to_string());
+            let said: Value = serde_json::from_str(settings["moments"].as_str().unwrap_or("")).unwrap_or_default();
+            let mut r = if said.is_object() { said } else { json!({"moments": said}) };
+            r["type"] = json!("result"); r["job"] = json!(job);
+            say(&r.to_string());
             continue
         }
         // A job gets the photo and its own folders, and nothing else of the library.

@@ -1327,6 +1327,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes/{id}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a plugin saw over a scene's video, and where its intro ends
+         * @description Which tracks count as the start is the person's own setting `skip_to`, a list of labels. Without it, the plugin's own choice counts.
+         */
+        get: operations["tracks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/{id}/use": {
         parameters: {
             query?: never;
@@ -4803,6 +4823,40 @@ export interface components {
             /** @description Their lists are being read */
             working: boolean;
         };
+        Track: {
+            /** @description Start and end of each stretch, in seconds */
+            blocks: [
+                number,
+                number
+            ][];
+            /**
+             * Format: double
+             * @description When it is first clearly seen
+             */
+            first?: number | null;
+            /** @description The plugin's own word for it */
+            label: string;
+            /** @description From 0 to 100 every `spacing` seconds from the start, or -1 where it couldn't tell */
+            scores: number[];
+            /** @description Whether you skip to it */
+            skip_to: boolean;
+            tag?: components["schemas"]["Ref"] | null;
+        };
+        Tracks: {
+            /** @description The plugin they are from. None while no such plugin is on */
+            plugin?: string | null;
+            rows: components["schemas"]["Track"][];
+            /**
+             * Format: double
+             * @description Where the intro ends, if it has one
+             */
+            skip?: number | null;
+            /**
+             * Format: double
+             * @description Seconds between two scores
+             */
+            spacing: number;
+        };
         /** @example {} */
         Undo: {
             /** @description Only for these performers */
@@ -8133,6 +8187,36 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    tracks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tracks"];
                 };
             };
             /** @description It didn't work. `code` says why */

@@ -356,7 +356,7 @@ impl Running {
 /// Looking through a whole video takes longer than drawing a portrait, and says more.
 pub(crate) fn limits_of(m: &Manifest) -> worker::Limits {
     let l = limits();
-    if m.permissions.adds.iter().any(|k| k == found::MOMENTS) { worker::Limits { deadline: l.deadline * 12, max_line: 256 << 10, max_messages: l.max_messages * 4, ..l } } else { l }
+    if m.permissions.adds.iter().any(|k| k == found::MOMENTS) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
 }
 #[cfg(not(test))]
 pub(crate) fn limits() -> worker::Limits { worker::Limits::default() }

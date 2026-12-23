@@ -1,0 +1,74 @@
+//! Tracks below the player: what a plugin may say, who sees it, and where a person skips to.
+use crate::plugin_tests::{install, run};
+use crate::tests::{Client, library};
+use crate::{App, tracks};
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const MANIFEST: &str = "manifest = 1\nid = \"finder\"\nname = \"Fake finder\"\nversion = \"1\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"moments\"]\nreads = [\"scene.video\"]\n[settings]\nmoments = \"\"\n";
+async fn says(a: &Arc<App>, c: &Client<'_>, said: Value) {
+    let r = c.ask("PUT", "/plugins/finder", Some(json!({"on": true, "settings": {"moments": said.to_string()}}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(c.ask("POST", "/scenes/1/found/look", None).await.status, StatusCode::OK);
+    run(a);
+}
+fn labels(t: &Value) -> Vec<&str> { t["rows"].as_array().unwrap().iter().map(|r| r["label"].as_str().unwrap()).collect() }
+
+#[test]
+fn what_tracks_a_plugin_may_have() {
+    let ok = |t: Value| tracks::check(&json!({"moments": [], "tracks": t}), 100.0);
+    assert_eq!(ok(Value::Null).unwrap(), None);
+    assert!(tracks::check(&json!({"moments": []}), 100.0).unwrap().is_none());
+    let t = ok(json!({"spacing": 10, "rows": [{"label": " Run ", "blocks": [[0, 10], [10, 100.4]], "scores": [0, 100, -1], "first": 3, "start": true}, {"label": "Jump"}]})).unwrap().unwrap();
+    assert_eq!((t.rows[0].label.as_str(), t.rows[0].blocks.len(), t.rows[1].start), ("Run", 2, false));
+    let row = |r: Value| json!({"spacing": 10, "rows": [r]});
+    for (bad, why) in [
+        (json!({"spacing": 0, "rows": []}), "between scores"), (json!({"rows": []}), "missing field"), (json!([]), "aren't tracks"),
+        (json!({"spacing": 10, "rows": vec![json!({"label": "x"}); 2]}), "two tracks"), (json!({"spacing": 10, "rows": (0..61).map(|i| json!({"label": format!("x{i}")})).collect::<Vec<_>>()}), "more than 60"),
+        (row(json!({"label": ""})), "label"), (row(json!({"label": "x", "colour": "red"})), "unknown field"), (row(json!({"label": "x", "first": 200})), "outside"),
+        (row(json!({"label": "x", "blocks": [[5, 5]]})), "blocks"), (row(json!({"label": "x", "blocks": [[10, 20], [15, 30]]})), "blocks"), (row(json!({"label": "x", "blocks": [[90, 120]]})), "blocks"),
+        (row(json!({"label": "x", "blocks": vec![[1, 2]; 501]})), "more than 500"), (row(json!({"label": "x", "scores": [101]})), "from 0 to 100"), (row(json!({"label": "x", "scores": [-2]})), "from 0 to 100"),
+        (row(json!({"label": "x", "scores": vec![1; 12]})), "after the video"),
+    ] { let e = ok(bad.clone()).unwrap_err().to_string(); assert!(e.contains(why), "{bad}: {e}"); }
+    // A long video with many rows, each within its length.
+    let many = json!({"moments": [], "tracks": {"spacing": 10, "rows": (0..60).map(|i| json!({"label": format!("x{i}"), "scores": vec![1; 1801]})).collect::<Vec<_>>()}});
+    assert!(tracks::check(&many, 18010.0).unwrap_err().to_string().contains("108000 scores"));
+}
+
+#[tokio::test]
+async fn tracks_are_for_everyone_who_sees_the_scene_and_each_person_skips_to_their_own() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100; DELETE FROM markers; DELETE FROM jobs")?)).unwrap();
+    install(&a, "finder", MANIFEST);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let none = json!({"plugin": null, "spacing": 0.0, "skip": null, "rows": []});
+    assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json(), none);
+    says(&a, &one, json!({"moments": [{"label": "tag3", "start": 30}], "tracks": {"spacing": 10, "rows": [
+        {"label": "tag3", "blocks": [[30, 60]], "scores": [0, 5, 20, 95, 97, 90, 3, 0, 0, 0], "first": 27.5, "start": true}, {"label": "Walk", "blocks": [[8, 30]]}, {"label": "Unseen", "start": true}]}})).await;
+    let r = two.ask("GET", "/scenes/1/tracks", None).await.json();
+    assert_eq!((&r["plugin"], &r["spacing"], &r["skip"], labels(&r)), (&json!("Fake finder"), &json!(10.0), &json!(27.5), vec!["tag3", "Walk", "Unseen"]), "someone who may not edit sees them too");
+    assert_eq!((&r["rows"][0]["tag"]["id"], &r["rows"][0]["scores"][4], &r["rows"][1]["tag"], &r["rows"][1]["first"]), (&json!(3), &json!(97), &Value::Null, &json!(8.0)));
+    assert_eq!(two.ask("GET", "/scenes/5/tracks", None).await.status, StatusCode::NOT_FOUND);
+    // Their own choice, which changes nothing for the other person. What isn't a list counts as no choice.
+    for (own, skip) in [(json!(["Walk", "tag3"]), json!(8.0)), (json!([]), Value::Null), (json!(["Gone"]), Value::Null), (json!("Walk"), json!(27.5)), (json!([1]), json!(27.5)), (json!(7), json!(27.5)), (Value::Null, json!(27.5))] {
+        assert_eq!(two.ask("PATCH", "/me", Some(json!({"settings": {"skip_to": own}}))).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(two.ask("GET", "/scenes/1/tracks", None).await.json()["skip"], skip, "{own}");
+        assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json()["skip"], json!(27.5));
+    }
+    // Wrong tracks fail the whole look, and those before stay. An intro of a few seconds isn't skipped.
+    says(&a, &one, json!({"moments": [], "tracks": {"spacing": 10, "rows": [{"label": "x", "blocks": [[90, 300]]}]}})).await;
+    assert_eq!(labels(&one.ask("GET", "/scenes/1/tracks", None).await.json()).len(), 3);
+    says(&a, &one, json!({"moments": [], "tracks": {"spacing": 10, "rows": [{"label": "tag3", "first": 4, "start": true}]}})).await;
+    let r = one.ask("GET", "/scenes/1/tracks", None).await.json();
+    assert_eq!((labels(&r), &r["skip"]), (vec!["tag3"], &Value::Null));
+    // They are about that file: another one has none. Nor are they shown while the plugin is off, or kept when it has none.
+    a.db.write(|c| Ok(c.execute("UPDATE files SET size=size+1 WHERE id=1", [])?)).unwrap();
+    assert_eq!(labels(&one.ask("GET", "/scenes/1/tracks", None).await.json()), Vec::<&str>::new());
+    a.db.write(|c| Ok(c.execute("UPDATE files SET size=size-1 WHERE id=1", [])?)).unwrap();
+    says(&a, &one, json!([])).await;
+    assert_eq!(labels(&one.ask("GET", "/scenes/1/tracks", None).await.json()), Vec::<&str>::new());
+    one.ask("PUT", "/plugins/finder", Some(json!({"on": false}))).await;
+    assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json(), none);
+}

@@ -1702,3 +1702,35 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await row.getByRole('textbox', { name: 'Tag for Somersault' }).fill('a'); await row.locator('.sug button').first().click()
   await expect(row).toContainText('Chosen'); expect(Object.keys(put[0] as object)).toEqual(['Somersault'])
 })
+
+test('tracks a plugin made show below the player, and the intro is skipped to where each person chose', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here. Scene 4 is long enough to have an intro.
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') { const b = route.request().postDataJSON(); chosen = b.settings.skip_to; return route.fulfill({ status: 204 }) }
+    const r = await route.fetch(), j = await r.json()
+    await route.fulfill({ response: r, json: { ...j, settings: { ...j.settings, skip_to: chosen }, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+  })
+  let chosen: string[] | null = null
+  const row = (label: string, first: number, start = false) => ({ label, tag: null, blocks: [[first, first + 2]], scores: [0, 40, 90, 95, -1, 20], first, start })
+  const rows = [row('Walking', 9), row('Jumping over a rather long and high fence', 12, true), ...['Three', 'Four', 'Five', 'Six', 'Seven'].map((l, i) => row(l, 14 + i))]
+  await page.route('**/api/v1/scenes/4/tracks', route => {
+    const all = rows.map(({ start, ...r }) => ({ ...r, skip_to: chosen ? chosen.includes(r.label) : start })), first = all.filter(r => r.skip_to).map(r => r.first)
+    return route.fulfill({ json: { plugin: 'Finder', spacing: 4, skip: first.length ? Math.min(...first) : null, rows: all } })
+  })
+  await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: { plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: [] } }))
+  await page.goto('/#/scene/4')
+  const box = page.locator('.tracks'), video = page.locator('.player video'), skip = page.locator('.player').getByRole('button', { name: 'Skip intro' }), at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+  await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(6); await box.getByRole('button', { name: 'All 7' }).click()
+  await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(7); await noSideScroll(page)
+  // The button shows from the start until there, and goes there.
+  await expect(skip).toBeVisible(); await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(0)
+  await skip.click(); await expect.poll(at).toBeGreaterThanOrEqual(11.9); await expect(skip).toBeHidden()
+  await video.evaluate((v: HTMLVideoElement) => { v.pause(); v.currentTime = 1 }); await expect(skip).toBeVisible()
+  // Another choice of one's own.
+  await box.getByRole('button', { name: 'Skip to…' }).click(); await noSideScroll(page)
+  await box.getByRole('checkbox', { name: 'Walking' }).check()
+  await expect.poll(() => chosen).toEqual(['Jumping over a rather long and high fence', 'Walking'])
+  await expect(skip).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await page.keyboard.press('s')
+  await expect.poll(at).toBeGreaterThanOrEqual(8.9); expect(await at()).toBeLessThan(12)
+})

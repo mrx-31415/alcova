@@ -12,6 +12,7 @@ mod people_find;
 mod runs;
 mod filters;
 mod found;
+mod tracks;
 mod icons;
 mod index;
 mod lookup;
@@ -52,6 +53,8 @@ mod lookup_tests;
 mod plugin_tests;
 #[cfg(test)]
 mod found_tests;
+#[cfg(test)]
+mod track_tests;
 #[cfg(test)]
 mod stash_copy_tests;
 #[cfg(test)]

@@ -4149,6 +4149,48 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/tracks": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "What a plugin saw over a scene's video, and where its intro ends",
+        "description": "Which tracks count as the start is the person's own setting `skip_to`, a list of labels. Without it, the plugin's own choice counts.",
+        "operationId": "tracks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tracks"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/use": {
       "post": {
         "tags": [
@@ -13934,6 +13976,105 @@
           "working": {
             "type": "boolean",
             "description": "Their lists are being read"
+          }
+        }
+      },
+      "Track": {
+        "type": "object",
+        "required": [
+          "label",
+          "blocks",
+          "scores",
+          "skip_to"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": false,
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "format": "double"
+                },
+                {
+                  "type": "number",
+                  "format": "double"
+                }
+              ]
+            },
+            "description": "Start and end of each stretch, in seconds"
+          },
+          "first": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "When it is first clearly seen"
+          },
+          "label": {
+            "type": "string",
+            "description": "The plugin's own word for it"
+          },
+          "scores": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "From 0 to 100 every `spacing` seconds from the start, or -1 where it couldn't tell"
+          },
+          "skip_to": {
+            "type": "boolean",
+            "description": "Whether you skip to it"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref",
+                "description": "The tag it stands for"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Tracks": {
+        "type": "object",
+        "required": [
+          "spacing",
+          "rows"
+        ],
+        "properties": {
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin they are from. None while no such plugin is on"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            }
+          },
+          "skip": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where the intro ends, if it has one"
+          },
+          "spacing": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds between two scores"
           }
         }
       },
