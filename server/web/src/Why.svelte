@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api } from './lib/api'
-  import { blank, parts, question, switchedOff, type Choice, type View } from './lib/filter'
+  import { blank, filled, parts, question, switchedOff, type Choice, type View } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import type { Trouble } from './lib/trouble'
+  import Venn from './Venn.svelte'
   import { long, place, tightest, weigh } from './lib/weigh'
   /** The whole filter as a list, where each part can be switched off for a moment to see what changes. Nothing here is saved. */
   let { total, trouble }: { total: number | null; trouble: Trouble | null } = $props()
@@ -16,6 +17,13 @@
   const known = new Map<string, Promise<number>>()
   const tight = $derived(tightest(Object.values(bars))), several = $derived(Object.values(bars).filter(b => b.top && b.more != null))
   const stuck = $derived(!now && several.length > 1 && several.every(b => !b.more))
+  // Two or three parts are drawn too, also while one of them is off, so that it doesn't come and go. What is off is as it was counted, never ahead of the numbers. More can't be told apart as circles.
+  const circles = $derived.by(() => {
+    if (sets.length > 1) return null
+    const s = sets[0], at = s && String(app.view.sets.indexOf(s)), q = app.view.q.trim()
+    const all = [...(s ? parts(s).map(p => ({ name: (p.not ? 'Not ' : '') + p.text, off: !!p.off || (!!p.group && !filled(p.group)), bar: bars[place(at!, p)] })) : []), ...(q ? [{ name: `“${q}”`, off: false, bar: bars.q }] : [])]
+    return all.length === 2 || all.length === 3 ? all.map(({ name, off, bar }) => ({ name, off: bar ? bar.more == null : off, alone: bar?.alone, more: bar?.more })) : null
+  })
   function count(path: string, v: View) {
     const { filter, q } = question(v), key = JSON.stringify([path, filter, q]), old = known.get(key)
     if (old) return old
@@ -55,6 +63,7 @@
 <div class="why" role="region" aria-label="What each part does">
   <div class="whead"><h4>Switch parts off</h4><button class="addor" onclick={() => app.explain(false)}>Done</button></div>
   <p class="wsay" class:bad={trouble} role="status">{#if trouble}{trouble.wrong ? 'The server can’t use this filter' : 'The server couldn’t be asked'}: {trouble.text}{:else if total == null}Counting…{:else if total}{num(total)} {what[total === 1 ? 0 : 1]} fit{total === 1 ? 's' : ''}{off ? `, with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{:else}Nothing fits{off ? `, also with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{/if}</p>
+  {#if circles}<Venn of={circles} {now} />{/if}
   {#each sets as s, i (s)}{#if i}<small class="or1">or else</small>{/if}{@render list(s, false, String(app.view.sets.indexOf(s)))}{/each}
   {#if app.view.q}<p class="hint2">The search counts too: “<span class="word">{app.view.q}</span>”.</p>{@render bar('q')}{/if}
   <!-- Both are always there, on top of each other, so that nothing below moves when the other one is shown. -->

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { addGroup, blank, choose, closeGroup, parts, question, target } from './filter'
-import { long, tightest, weigh } from './weigh'
+import { areas, long, tightest, weigh } from './weigh'
 const T = (id: number) => ({ kind: 'tags' as const, id, name: 'T' + id }), has = (id: number) => ({ field: 'tags', op: 'any', value: [id], children: true })
 const fav = { field: 'my.favorite', op: 'eq', value: true }
 test('each part is counted alone and left out, also in groups and those turned around', () => {
@@ -29,4 +29,16 @@ test('bars grow by a step for each ten times more, and only one part can be the 
   const w = (at: string, more?: number, top = true) => ({ at, top, more })
   expect(tightest([w('a', 3), w('b', 9), w('c', 50, false), w('d')])).toBe('b')
   expect([tightest([w('a', 9)]), tightest([w('a', 9), w('b', 9)]), tightest([w('a', 0), w('b', -4)]), tightest([])]).toEqual([null, null, null, null])
+})
+test('the areas of two and three circles add up to what each part has alone', () => {
+  // Made of single things: which of the three each one fits.
+  const things = ['0', '0', '0', '1', '2', '2', '01', '01', '02', '12', '012', '012', '012'], fit = (...is: number[]) => things.filter(t => is.every(i => t.includes(String(i)))).length
+  const three = [0, 1, 2].map(i => ({ alone: fit(i), more: fit(...[0, 1, 2].filter(x => x !== i)) - fit(0, 1, 2) }))
+  expect(areas(three, fit(0, 1, 2))).toEqual({ '0': 3, '1': 1, '2': 2, '01': 2, '02': 1, '12': 1, '012': 3 })
+  // The one in the middle is off: the first and the last are left, in their own places.
+  const two = [{ alone: fit(0), more: fit(2) - fit(0, 2) }, { alone: fit(1) }, { alone: fit(2), more: fit(0) - fit(0, 2) }], found = areas(two, fit(0, 2))
+  expect(found).toEqual({ '0': 5, '2': 3, '02': 4 }); expect(found['0'] + found['02']).toBe(fit(0))
+  expect(areas([{ alone: 5, more: 90 }, { alone: 7 }], 5)).toEqual({ '0': 5 }); expect(areas([{ alone: 5 }, { alone: 7 }], 100)).toEqual({})
+  // Counted a moment apart, a library that changes can't give less than nothing.
+  expect(areas([{ alone: 1, more: 0 }, { alone: 3, more: 0 }], 2)).toEqual({ '0': 0, '1': 1, '01': 2 })
 })

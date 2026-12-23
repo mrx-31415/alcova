@@ -34,3 +34,18 @@ export function tightest(all: { at: string; top: boolean; more?: number }[]): st
   const some = all.filter(w => w.top && w.more != null), most = Math.max(0, ...some.map(w => w.more!)), first = some.filter(w => w.more === most)
   return some.length > 1 && most > 0 && first.length === 1 ? first[0].at : null
 }
+/** For a drawing of two or three circles: how many are in each area, by the places of the circles it is in, such as `02` for only the first and the last.
+ *  The counts of the bars are enough: without one of three is what the other two share. One that is switched off counts for nothing. */
+export function areas(all: { alone: number; more?: number }[], now: number): Record<string, number> {
+  const on = all.map((p, i) => ({ i, alone: p.alone, rest: now + (p.more ?? 0), on: p.more != null })).filter(p => p.on), out: Record<string, number> = {}
+  const put = (key: string, n: number) => { out[key] = Math.max(0, n) }
+  if (on.length > 1) for (const p of on) {
+    const others = on.filter(x => x !== p)
+    // Shared with each other one, less what all of them share.
+    const shared = others.map(o => (on.length === 2 ? now : on.find(x => x !== p && x !== o)!.rest))
+    put(String(p.i), p.alone - shared.reduce((a, b) => a + b, 0) + (on.length === 3 ? now : 0))
+    if (on.length === 3) put(others.map(o => o.i).join(''), p.rest - now)
+  }
+  if (on.length) put(on.map(p => p.i).join(''), now)
+  return out
+}
