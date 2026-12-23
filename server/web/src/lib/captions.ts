@@ -25,8 +25,8 @@ export function captions(v: HTMLVideoElement, id: number, ready: (turn: () => st
       const t = document.createElement('track')
       t.kind = 'subtitles'; t.label = called(c); if (c.language) t.srclang = c.language
       t.src = `/api/v1/scenes/${id}/captions/${encodeURIComponent(c.file)}`
-      // Above the player's buttons, unless the file says where.
-      t.addEventListener('load', () => { for (const q of t.track.cues ?? []) if (q instanceof VTTCue && q.line === 'auto') q.line = -4 })
+      // Above the player's buttons, unless the file says where. One that is on the screen already moves only once it is shown again, below.
+      t.addEventListener('load', () => { for (const q of t.track.cues ?? []) if (q instanceof VTTCue && q.line === 'auto') q.line = -4; t.track.mode = 'hidden' })
       v.append(t)
       return t
     })
