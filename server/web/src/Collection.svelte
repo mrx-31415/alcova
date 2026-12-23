@@ -15,11 +15,14 @@
   /** One collection: its scenes in order, and where to go on. */
   let { id }: { id: number } = $props()
   const me = untrack(() => id), scenes = `/collections/${me}/scenes`
-  let k = $state<Schemas['Collection'] | null>(known<Schemas['Collection']>('/collections/' + me) ?? null), wrong = $state(''), end = $state<HTMLElement>(), busy = false, turn = 0
+  let k = $state<Schemas['Collection'] | null>(known<Schemas['Collection']>('/collections/' + me) ?? null), wrong = $state(''), end = $state<HTMLElement>(), busy = false, turn = 0, held = false
   going.id = me
   const had = known<Schemas['Page']>(scenes)
   let items = $state.raw<Schemas['Card'][]>(had?.items ?? []), total = $state<number | null>(had?.total ?? null), editing = $state(false), ordering = $state(false)
+  // While its order is being changed here, what was asked before is out of date. It is read again when that is done.
+  const hold = () => { held = true; turn++ }
   async function read() {
+    if (held) return
     const now = ++turn
     try {
       // As many as were shown stay shown.
@@ -76,7 +79,7 @@
   </section>
   <Did changed={read} />
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  {#if ordering}<CollectionOrder collection={me} {items} total={total ?? items.length} put={l => (items = l)} done={read} />
+  {#if ordering}<CollectionOrder collection={me} {items} total={total ?? items.length} put={l => (items = l)} {hold} done={() => { held = false; read() }} />
   {:else}<div class="grid kin" onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>{/if}
   <div class="end" bind:this={end}>{#if total === 0}<Empty text="No scenes in it yet. Add them from a scene’s own page, or choose several under Scenes with Select."><a class="do main start" href="#/scenes">Go to Scenes</a></Empty>{/if}</div>
 {/if}

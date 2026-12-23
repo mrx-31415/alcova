@@ -7,18 +7,18 @@
   import Picture from './Picture.svelte'
   /** The scenes of a collection as rows, to put in another order: dragged by the handle, moved with the arrow keys on it, or given a number. */
   type Card = Schemas['Card']
-  let { collection, items, total, put, done }: { collection: number; items: Card[]; total: number; /** Shows them in this order */ put: (l: Card[]) => void; /** After it was saved, or wasn't */ done: () => void } = $props()
+  let { collection, items, total, put, hold, done }: { collection: number; items: Card[]; total: number; /** Shows them in this order */ put: (l: Card[]) => void; /** The order here is newer than what the server has: nothing else may take its place */ hold: () => void; /** After it was saved, or wasn't */ done: () => void } = $props()
   let dragging = $state(0), wrong = $state(''), list = $state<HTMLElement>(), from = 0, y = 0, frame = 0
   const at = (id: number) => items.findIndex(s => s.id === id)
   function place(id: number, to: number) { const i = at(id); if (to < 0 || to >= items.length || to === i) return false; const l = [...items]; l.splice(to, 0, ...l.splice(i, 1)); put(l); return true }
   // One at a time, in the order they were made: a later one counts on the one before it.
-  let last: Promise<unknown> = Promise.resolve()
-  const save = (id: number, to: number) => { wrong = ''; last = last.then(async () => {
+  let last: Promise<unknown> = Promise.resolve(), waiting = 0
+  const save = (id: number, to: number) => { wrong = ''; waiting++; hold(); last = last.then(async () => {
     try { const r = await api.post<Schemas['CollectionChanged']>(`/collections/${collection}/move`, { scene: id, to: to + 1 }); if (r.run) did(r.run, `Moved to ${num(to + 1)}`) } catch (e) { wrong = (e as Error).message }
-    if (!dragging) done()
+    if (!--waiting && !dragging) done()
   }) }
   // The row moves while it is dragged, which would lose a pointer captured by its handle, so the window follows it.
-  function grab(e: PointerEvent, id: number) { if (e.button) return; e.preventDefault(); dragging = id; from = at(id); y = e.clientY; addEventListener('pointermove', drag); addEventListener('pointerup', drop); addEventListener('pointercancel', drop); frame = requestAnimationFrame(creep) }
+  function grab(e: PointerEvent, id: number) { if (e.button) return; e.preventDefault(); hold(); dragging = id; from = at(id); y = e.clientY; addEventListener('pointermove', drag); addEventListener('pointerup', drop); addEventListener('pointercancel', drop); frame = requestAnimationFrame(creep) }
   function drag(e: PointerEvent) { y = e.clientY; follow() }
   function follow() {
     if (!dragging || !list) return
@@ -27,7 +27,7 @@
   }
   /** Near an edge of the screen the page moves along. */
   function creep() { const up = 110 - y, down = y - (innerHeight - 110); if (up > 0 || down > 0) { scrollBy(0, up > 0 ? -Math.min(16, up / 4) : Math.min(16, down / 4)); follow() } frame = requestAnimationFrame(creep) }
-  function drop() { removeEventListener('pointermove', drag); removeEventListener('pointerup', drop); removeEventListener('pointercancel', drop); cancelAnimationFrame(frame); const id = dragging; dragging = 0; if (id && at(id) !== from) save(id, at(id)) }
+  function drop() { removeEventListener('pointermove', drag); removeEventListener('pointerup', drop); removeEventListener('pointercancel', drop); cancelAnimationFrame(frame); const id = dragging; dragging = 0; if (!id) return; if (at(id) !== from) save(id, at(id)); else if (!waiting) done() }
   onDestroy(drop)
   function arrow(e: KeyboardEvent, id: number) {
     const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0

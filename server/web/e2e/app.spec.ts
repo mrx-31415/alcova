@@ -1218,6 +1218,24 @@ test('a collection is put in another order, gets another picture, and plays on',
   await page.request.delete('/api/v1/collections/' + id, { headers })
 })
 
+test('a row dragged while the list is read again stays where it was put', async ({ page, baseURL }) => {
+  const headers = { origin: baseURL! }; await open(page)
+  const [a, b, c, d] = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name: 'Tides ' + Math.random().toString(36).slice(2, 8), scenes: [d, a, b, c] } })).json()
+  const saved = async () => ((await (await page.request.get(`/api/v1/collections/${id}/scenes`)).json()).items as { id: number }[]).map(s => s.id)
+  await page.goto('/#/collection/' + id); await page.getByRole('button', { name: 'Order', exact: true }).click()
+  const rows = page.locator('li[data-row]'), row = (i: number) => page.locator(`li[data-row="${i}"]`), shown = () => rows.evaluateAll(l => l.map(x => +(x as HTMLElement).dataset.row!)); await expect(rows).toHaveCount(4)
+  // The list that is read again after one move comes while the next row is dragged already: the drag stays, and is saved.
+  const list = (u: URL) => u.pathname.endsWith(`/collections/${id}/scenes`); let slow = 0
+  await page.route(list, async r => { slow++; await new Promise(f => setTimeout(f, 700)); await r.continue() })
+  const held = page.waitForResponse(r => list(new URL(r.url()))); await row(d).locator('.grip').focus(); await page.keyboard.press('ArrowDown'); await expect.poll(() => slow).toBe(1); await expect.poll(shown).toEqual([a, d, b, c])
+  // The bar that says so pushes the rows down, so they are measured after it.
+  await expect(page.locator('main .strip:visible')).toContainText('Moved to 2')
+  const f2 = (await row(a).locator('.grip').boundingBox())!, t2 = (await row(d).boundingBox())!; await page.mouse.move(f2.x + f2.width / 2, f2.y + f2.height / 2); await page.mouse.down(); await page.mouse.move(f2.x + 20, t2.y + t2.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c])
+  await held; await page.waitForTimeout(200); expect(await shown()).toEqual([d, a, b, c]); await page.mouse.up(); await page.unroute(list, undefined); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c]);
+  await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Select several' }).click()
