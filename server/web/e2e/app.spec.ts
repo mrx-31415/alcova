@@ -250,7 +250,7 @@ test('studios are listed, and each has a page with the studios below it, and can
   await page.goto('/#/studios')
   const cards = page.locator('.stl-card')
   await page.getByLabel('Find a studio').fill('harbour'); await expect(cards).toHaveCount(2); await expect(cards.filter({ hasText: 'Harbour Nights' })).toContainText('in Blue Harbour')
-  await page.getByLabel('Only those at the top').check(); await expect(cards).toHaveCount(1); await noSideScroll(page)
+  await filters(page); await page.locator('#side').getByLabel('Only those at the top').check(); await closeFilters(page); await expect(cards).toHaveCount(1); await noSideScroll(page)
   await cards.getByText('Blue Harbour').click()
   await expect(page.locator('main h1:visible')).toHaveText('Blue Harbour')
   await expect(page.locator('.sth .tfacts')).toContainText('74 scenes'); await expect(page.locator('.sth .tfacts')).toContainText('37 of its own')
@@ -263,6 +263,22 @@ test('studios are listed, and each has a page with the studios below it, and can
   await expect(page.locator('main h1:visible')).toHaveText('Harbour Nights'); await expect(page.getByRole('navigation', { name: 'Above it' })).toContainText('Blue Harbour')
   await page.getByRole('button', { name: 'Filter scenes' }).click()
   await expect(page).toHaveURL(/#\/scenes$/); await expect(total(page)).toHaveText('37')
+})
+
+test('studios are filtered by what they lack, where they are and how many scenes they have', async ({ page }) => {
+  await open(page); await page.goto('/#/studios'); const names = page.locator('.stl-card b:visible'), n = page.locator('#main .head:visible h1 .n'), side = page.locator('#side')
+  type S = { name: string; aliases: string[]; linked: boolean; described: boolean; own: number; scenes: number; parent: number | null }
+  const all = (await (await page.request.get('/api/v1/studios')).json()) as S[], those = (f: (s: S) => boolean) => all.filter(f).map(s => s.name)
+  await expect(names).toHaveText(all.map(s => s.name)); await filters(page); await expect(side.locator('h2 .n')).toHaveText(String(all.length))
+  await side.getByLabel('Not linked to a database').check(); const unlinked = those(s => !s.linked); expect(unlinked.length).toBeGreaterThan(0); expect(unlinked.length).toBeLessThan(all.length); await expect(names).toHaveText(unlinked); await expect(side.locator('.chip')).toHaveText(['Not linked to a database'])
+  await side.getByLabel('With other names').check(); await expect(names).toHaveText(those(s => !s.linked && s.aliases.length > 0)); await expect(side.locator('.chip')).toHaveCount(2)
+  // Kept through a reload, and taken away at the title.
+  await page.reload(); await expect(n).toHaveText(String(those(s => !s.linked && s.aliases.length > 0).length)); await page.locator('#main .head:visible').getByRole('button', { name: 'Remove With other names' }).click(); await expect(names).toHaveText(unlinked)
+  await filters(page); await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(names).toHaveCount(all.length)
+  const most = Math.max(...all.map(s => s.own)); await side.getByLabel('Its own scenes to').fill(String(most - 1)); await expect(names).toHaveText(those(s => s.own < most)); await noSideScroll(page)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await closeFilters(page)
+  // Another name finds it too.
+  await page.getByRole('searchbox', { name: 'Find a studio' }).fill('night quay'); await expect(names).toHaveText(['Harbour Nights'])
 })
 
 test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {

@@ -4206,12 +4206,18 @@ export interface components {
             scenes: number;
         };
         StudioCard: {
+            /** @description Its other names */
+            aliases: string[];
             /** @description Studios right below it */
             below: number;
             /** @description Covers of up to three of its newest scenes */
             covers: string[];
+            /** @description Whether it has a description */
+            described: boolean;
             /** Format: int64 */
             id: number;
+            /** @description Tied to an entry at a database */
+            linked: boolean;
             name: string;
             /**
              * Format: int64

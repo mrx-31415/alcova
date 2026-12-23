@@ -18,6 +18,7 @@ pub struct StudioCard {
     pub id: i64, pub name: String, pub picture: Option<String>, /** The one right above it, if you see it */ pub parent: Option<i64>,
     /** Scenes you can see, with those of the studios below it */ pub scenes: u64, /** Only its own */ pub own: u64, /** Studios right below it */ pub below: usize,
     /** Covers of up to three of its newest scenes */ pub covers: Vec<String>,
+    /** Its other names */ pub aliases: Vec<String>, /** Tied to an entry at a database */ pub linked: bool, /** Whether it has a description */ pub described: bool,
 }
 /// Every studio you see scenes of, most scenes first. The list is sent whole: a library has a few thousand at most
 #[utoipa::path(get, path = "/studios", tag = "Studios", responses((status = 200, body = Vec<StudioCard>)))]
@@ -27,11 +28,15 @@ async fn list(State(a): S, who: Who) -> R<Json<Vec<StudioCard>>> {
             let rows = a.index.studios(c, &who.viewer)?;
             let ids: std::collections::HashSet<i64> = rows.iter().map(|r| r.id).collect();
             let mut q = c.prepare_cached("SELECT cover FROM scenes WHERE id=?1 AND cover IS NOT NULL")?;
+            let mut names = c.prepare_cached("SELECT alias FROM aliases WHERE kind='studio' AND item=?1 ORDER BY alias")?;
+            let mut about = c.prepare_cached("SELECT EXISTS(SELECT 1 FROM external_ids WHERE kind='studio' AND item=?1),EXISTS(SELECT 1 FROM studios WHERE id=?1 AND trim(coalesce(details,''))<>'')")?;
             let mut out = vec![];
             for r in rows {
+                let aliases = names.query_map([r.id], |x| x.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+                let (linked, described) = about.query_row([r.id], |x| Ok((x.get(0)?, x.get(1)?)))?;
                 let mut covers = vec![];
                 for s in &r.newest { if let Some(h) = q.query_row([s], |x| x.get::<_, String>(0)).optional()? { covers.push(h); } }
-                out.push(StudioCard { id: r.id, name: r.name, picture: r.picture, parent: r.parent.filter(|p| ids.contains(p)), scenes: r.scenes, own: r.own, below: r.below, covers });
+                out.push(StudioCard { id: r.id, name: r.name, picture: r.picture, parent: r.parent.filter(|p| ids.contains(p)), scenes: r.scenes, own: r.own, below: r.below, covers, aliases, linked, described });
             }
             Ok(out)
         })?;
