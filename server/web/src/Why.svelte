@@ -5,6 +5,7 @@
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import type { Trouble } from './lib/trouble'
+  import Petals from './Petals.svelte'
   import Venn, { type Circle } from './Venn.svelte'
   import { against, inside, long, place, tightest, weigh } from './lib/weigh'
   /** The whole filter as a list, where each part can be switched off for a moment to see what changes. Nothing here is saved. */
@@ -28,6 +29,8 @@
     const s = sets[0], at = s && String(app.view.sets.indexOf(s)), q = app.view.q.trim()
     const all = [...(s ? named(s, key => bars[at + '/' + key]) : []), ...(q ? [{ name: `“${q}”`, off: false, bar: bars.q }] : [])]
     if (all.length < 4) return drawn(all)
+    // More than this can't be read as circles, so there the others are one.
+    if (all.length <= 7) return all.map(({ name, off, bar }) => ({ name, off: bar ? bar.more == null : off, alone: bar?.alone, more: bar?.more }))
     // There from the start, so that nothing below moves when the numbers come.
     if (all.filter(p => !p.off).length < 2) return null
     const counted = all.flatMap(p => (p.bar ? [{ name: p.name, ...p.bar }] : [])), it = counted.length === all.length ? against(counted, now) : null
@@ -79,7 +82,7 @@
 <div class="why" role="region" aria-label="What each part does">
   <div class="whead"><h4>Switch parts off</h4><button class="addor" onclick={() => app.explain(false)}>Done</button></div>
   <p class="wsay" class:bad={trouble} role="status">{#if trouble}{trouble.wrong ? 'The server can’t use this filter' : 'The server couldn’t be asked'}: {trouble.text}{:else if total == null}Counting…{:else if total}{num(total)} {what[total === 1 ? 0 : 1]} fit{total === 1 ? 's' : ''}{off ? `, with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{:else}Nothing fits{off ? `, also with ${off === 1 ? 'one part' : off + ' parts'} off` : ''}{/if}</p>
-  {#if circles}<Venn of={circles} {now} />{/if}
+  {#if circles && circles.length > 3}<Petals of={circles} {now} />{:else if circles}<Venn of={circles} {now} />{/if}
   {#each sets as s, i (s)}{#if i}<small class="or1">or else</small>{/if}{@render list(s, false, String(app.view.sets.indexOf(s)))}{/each}
   {#if app.view.q}<p class="hint2">The search counts too: “<span class="word">{app.view.q}</span>”.</p>{@render bar('q')}{/if}
   <!-- Both are always there, on top of each other, so that nothing below moves when the other one is shown. -->
