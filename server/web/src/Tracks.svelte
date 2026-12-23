@@ -54,7 +54,8 @@
   .tname input { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
   .tlane { height: 24px; overflow: hidden; border-radius: calc(6px * var(--rs)); background: var(--bg2); cursor: pointer; }
   .tlane svg { display: block; width: 100%; height: 100%; }
-  path { fill: var(--accent); opacity: .3; } rect { fill: var(--accent); opacity: .75; }
+  /* Icons everywhere else are drawn with lines; these are shapes. */
+  path, rect { fill: var(--accent); stroke: none; } path { opacity: .3; } rect { opacity: .75; }
   .tnow { position: absolute; top: 0; bottom: 0; left: calc(var(--names) + 12px); width: calc(100% - var(--names) - 12px); transform: translateX(calc(var(--at) * 100%)); border-left: 2px solid var(--ink); pointer-events: none; }
   .tgrid { overflow: hidden; }
   .lnk { min-height: 32px; }
