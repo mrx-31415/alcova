@@ -6,7 +6,7 @@
   import { app } from './lib/state.svelte'
   import type { Trouble } from './lib/trouble'
   import Venn, { type Circle } from './Venn.svelte'
-  import { inside, long, place, tightest, weigh } from './lib/weigh'
+  import { against, inside, long, place, tightest, weigh } from './lib/weigh'
   /** The whole filter as a list, where each part can be switched off for a moment to see what changes. Nothing here is saved. */
   let { total, trouble }: { total: number | null; trouble: Trouble | null } = $props()
   const sets = $derived(app.view.sets.filter(s => parts(s).length)), off = $derived(sets.reduce((n, s) => n + switchedOff(s).length, 0))
@@ -26,7 +26,12 @@
   const circles = $derived.by(() => {
     if (sets.length > 1) return null
     const s = sets[0], at = s && String(app.view.sets.indexOf(s)), q = app.view.q.trim()
-    return drawn([...(s ? named(s, key => bars[at + '/' + key]) : []), ...(q ? [{ name: `“${q}”`, off: false, bar: bars.q }] : [])])
+    const all = [...(s ? named(s, key => bars[at + '/' + key]) : []), ...(q ? [{ name: `“${q}”`, off: false, bar: bars.q }] : [])]
+    if (all.length < 4) return drawn(all)
+    // There from the start, so that nothing below moves when the numbers come.
+    if (all.filter(p => !p.off).length < 2) return null
+    const counted = all.flatMap(p => (p.bar ? [{ name: p.name, ...p.bar }] : [])), it = counted.length === all.length ? against(counted, now) : null
+    return [{ name: it?.one.name ?? '', off: !it, alone: it?.one.alone, more: it?.one.more }, { name: 'Everything else', off: !it, ...it?.rest }]
   })
   function count(path: string, v: View) {
     const { filter, q } = question(v), key = JSON.stringify([path, filter, q]), old = known.get(key)
@@ -67,7 +72,7 @@
       <label class="tick"><input type="checkbox" checked={!p.off} onchange={() => { p.turn!(); app.changed() }} aria-label={`${p.not ? 'Not ' : ''}${p.text}`} /><span class="word">{#if i}<small>{s.mode === 'any' ? 'or' : 'and'}</small>{/if} {#if p.not}<b>not</b>{' '}{/if}{p.group ? (p.group.mode === 'any' ? 'any of' : 'all of') : p.text}</span></label>
       {#if p.wrong && !p.off}<p class="back1">{p.wrong}</p>{/if}
       {@render bar(place(at, p))}
-      {#if p.group}{@const of = drawn(named(p.group, key => groups[place(at, p)]?.of[key]))}{#if of}<div class="own1" class:faded={p.off || dim}><Venn group {of} now={groups[place(at, p)]?.now ?? 0} any={p.group.mode === 'any'} not={!!p.group.not} fits={bars[place(at, p)]?.alone} /></div>{/if}{/if}
+      {#if p.group}{@const of = drawn(named(p.group, key => groups[place(at, p)]?.of[key]))}{#if of}<div class="own1" class:faded={p.off || dim}><small>The group by itself, without the rest of the filter</small><Venn group {of} now={groups[place(at, p)]?.now ?? 0} any={p.group.mode === 'any'} not={!!p.group.not} fits={bars[place(at, p)]?.alone} /></div>{/if}{/if}
       {#if p.group}{@render list(p.group, dim || !!p.off, place(at, p))}{/if}
     </div>{/each}</div>
 {/snippet}
@@ -95,7 +100,7 @@
   .bar small { display: block; min-height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tight .len1 i { background: var(--accent); } .tight .more { color: var(--ink); font-weight: 700; } .scale { display: grid; } .scale p { grid-area: 1 / 1; } .scale .away { visibility: hidden; }
   @media (prefers-reduced-motion: reduce) { .len1 :is(i, b) { transition: none; } }
-  .own1 { margin-left: 30px; } .faded { opacity: .55; }
+  .own1 { margin-left: 30px; } .own1 small { display: block; margin-bottom: 2px; } .faded { opacity: .55; }
   .back1 { margin: 0 0 4px 30px; font-size: 13.5px; } .or1 { display: block; margin-top: 6px; font-weight: 600; }
   small { color: var(--dim); } .hint2 { margin-top: 6px; }
   @media (pointer: coarse) { .tick { min-height: 44px; } }
