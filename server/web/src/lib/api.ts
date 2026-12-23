@@ -7,7 +7,7 @@ export class Problem extends Error {
 /** Called when the server no longer knows who this is. */
 export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {}, /** Called as a change is sent, with its answer to come. */ changing: (_answer: Promise<unknown>) => {} }
 // Questions with a body, such as a search or a lookup, change nothing.
-const changes = (method: string, path: string) => method !== 'GET' && !/\/(query|facets|names|search|look-up)$/.test(path)
+const changes = (method: string, path: string) => method !== 'GET' && !/\/(query|facets|names|search|look-up|(scenes|moments)\/folders)$/.test(path)
 function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const answer = send<T>(method, path, body, keepalive)
   if (changes(method, path)) on.changing(answer)
