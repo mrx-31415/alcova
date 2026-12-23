@@ -65,6 +65,10 @@ A query is a tree, and also what a saved filter stores:
 - The interface makes sets joined by "or", each with everything in it required: `{"any": [{"all": […]}, {"all": […]}]}`.
   Any other tree is allowed here, also ones the interface can't show.
 - On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
+- A custom field is a condition too, as `custom:` and its name: `{"field": "custom:shelf", "op": "gte", "value": 4}`, for
+  scenes and moments. `contains` and `eq` compare text without capitals, `gt`, `gte`, `lt`, `lte`, `between` and `eq`
+  with a number only numbers, and `is_null` finds those without it. A name nobody uses finds nothing and is no mistake.
+  `POST /performers/query` takes the same as `custom`: a list of `field` (without `custom:`), `op`, `value` and `not`.
 - `GET /fields` lists scene fields, their operand kinds, supported operations and whether they can be
   sorted. Moments accept the same fields and use their own tags for `tags`. The table below lists the
   additional moment fields. Performers have a separate query interface.
@@ -104,7 +108,7 @@ Scenes that belong together, in an order of their own. They are everyone's, like
 
 | | |
 |---|---|
-| `GET /custom/{kind}` | The names of custom fields in use on `scene` or `performer`, of those you see |
+| `GET /custom/{kind}` | The names of custom fields in use on `scene` or `performer`, of those you see, and whether each holds only `numbers` |
 | `GET`, `PATCH /custom/{kind}/{id}` | The custom fields of one. `fields` sets them by name: a number or text, and `null` takes one away. They keep their type, can be undone, and are never sent to Stash |
 | `GET /collections`, `GET /collections/{id}` | Those with a scene you see. One of them also says where you go on (`next`) |
 | `GET /collections/{id}/scenes?offset=&limit=` | Its scenes, in order, as cards |

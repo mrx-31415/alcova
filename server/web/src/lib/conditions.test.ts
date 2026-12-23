@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { find, input, look, make, ready, step, taken, unit, ways, word, type Field } from './conditions'
+import { find, input, look, lost, make, own, ready, step, taken, tests, unit, untested, ways, word, type Field } from './conditions'
 
 const f = (field: string, kind: string, ops: string[]): Field => ({ field, label: field + ' label', kind, ops, sortable: true })
 const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
@@ -97,5 +97,24 @@ describe('changing a condition', () => {
   })
   it('knows nothing of one that was put another way', () => {
     expect(taken(by('duration'), { field: 'duration', op: 'gte', value: 60, text: 'Long ones' })).toBeNull(); expect(taken(by('cover'), { field: 'cover', op: 'eq', text: 'Cover' })).toBeNull()
+  })
+})
+
+describe('custom fields', () => {
+  it('are asked about by what they hold', () => {
+    expect(ways(own('shelf', true)).map(w => w.label)).toEqual(['at least', 'at most', 'between', 'exactly', 'is empty', 'is not empty'])
+    expect(ways(own('lent to', false)).map(w => w.label)).toEqual(['contains', 'is exactly', 'is empty', 'is not empty'])
+    expect(find([own('Lent to', false)], 'lent')).toEqual([['Custom fields', [own('Lent to', false)]]])
+  })
+  it('go to the list of performers and come back the same', () => {
+    const made = [own('fans', true), own('agent', false)].flatMap(x => ways(x).map(w => make(x, w, x.kind === 'number' ? ['5', '9.5'] : ['Birch'])))
+    expect(tests(made).map(untested)).toEqual(made)
+    expect(tests([{ ...made[0], not: true }, { ...made[1], off: true }])).toEqual([{ field: 'fans', op: 'gte', value: 5, not: true }])
+    expect(untested({ field: 'fans', op: 'gte', value: 5, not: true })).toEqual({ ...made[0], not: true })
+    for (const bad of [{ field: 'x', op: 'near', value: 1 }, { field: 'x', op: 'between', value: 1 }, { field: 'x', op: 'gte' }]) expect(untested(bad)).toBeNull()
+  })
+  it('can still be changed when nothing has them any more', () => {
+    const c = make(own('shelf', true), ways(own('shelf', true))[0], ['4'])
+    expect(taken(lost(c)!, c)).toEqual({ way: 0, values: ['4'] }); expect(lost({ field: 'title', op: 'eq', value: 'x', text: '' })).toBeUndefined()
   })
 })

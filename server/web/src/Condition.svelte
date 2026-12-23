@@ -4,38 +4,48 @@
   // The fields are the same for everyone and don't change while the page is open.
   let asked: Promise<Field[]> | null = null
   const load = () => (asked ??= api.get<Field[]>('/fields').catch(e => { asked = null; throw e }))
+  /** Custom fields come and go, so they are asked for each time. */
+  export const owned = (kind: 'scene' | 'performer') => api.get<Schemas['CustomName'][]>('/custom/' + kind).then(l => l.map(n => own(n.field, n.numbers)))
+  /** Where the conditions are kept, for another page than the scenes and moments. */
+  export type Place = { load: () => Promise<Field[]>; list: () => Cond[]; put: (l: Cond[]) => void; count: (l: Cond[]) => Promise<number>; /** Before the number in `app.editing` */ key: string }
 </script>
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { find, input, look, make, ready, step, taken, unit, ways, word } from './lib/conditions'
+  import { find, input, look, lost, make, own, ready, step, taken, unit, ways, word } from './lib/conditions'
   import { question, target, type Cond, type View } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
 
+  const scenes: Place = {
+    load: () => Promise.all([load(), owned('scene').catch(() => [])]).then(l => l.flat()), key: 'cond:',
+    list: () => app.set.conds ?? [], put: l => { app.set.conds = l; app.changed() },
+    count: l => { const v = $state.snapshot(app.view) as View; target(v).conds = l; return api.post<{ total: number }>(app.page === 'moments' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 0 }).then(r => r.total) },
+  }
+  let { at: spot = scenes }: { at?: Place } = $props()
   let fields = $state<Field[]>([]), failed = $state(false), open = $state(false), typed = $state('')
   let field = $state<Field | null>(null), w = $state(0), vals = $state<unknown[]>(['', '']), count = $state<number | null>(null)
   const way = $derived(field ? ways(field)[w] : null), ok = $derived(!!field && !!way && ready(field, way, vals))
   const found = $derived(find(fields, typed))
 
-  function start() { open = true; failed = false; load().then(f => (fields = f)).catch(() => (failed = true)) }
+  function start() { open = true; failed = false; spot.load().then(f => (fields = f)).catch(() => (failed = true)) }
   // The condition that is being changed, and whether what fits it is left out.
   let was = $state.raw<Cond | null>(null), not = $state(false)
   const made = () => ({ ...make(field!, way!, vals), ...(was && not ? { not: true } : {}), ...(was?.off ? { off: true } : {}) })
   /** The conditions with this one among them: in the place of the one being changed, else after the others. */
   const placed = (all: Cond[] = [], at: number, c?: Cond) => (at < 0 ? [...all, ...(c ? [c] : [])] : all.flatMap((x, i) => (i === at ? (c ? [c] : []) : [x])))
-  const place = () => (was ? (app.set.conds ?? []).indexOf(was) : -1)
+  const place = () => (was ? spot.list().indexOf(was) : -1)
   function change(at: number) {
-    const c = app.set.conds?.[at]; if (!c) return
+    const c = spot.list()[at]; if (!c) return
     field = null; open = true; failed = false
-    load().then(l => {
-      fields = l; const f = l.find(x => x.field === c.field); if (!f || !app.set.conds?.includes(c)) return close()
+    spot.load().then(l => {
+      fields = l; const f = l.find(x => x.field === c.field && taken(x, c)) ?? lost(c) ?? l.find(x => x.field === c.field); if (!f || !spot.list().includes(c)) return close()
       was = c; not = !!c.not; pick(f); const t = taken(f, c); if (t) { w = t.way; if (t.values.length) vals = t.values }
     }).catch(() => (failed = true))
   }
-  $effect(() => { const k = app.editing; if (k.startsWith('cond:')) untrack(() => { app.editing = ''; change(+k.slice(5)) }) })
+  $effect(() => { const k = app.editing; if (k.startsWith(spot.key)) untrack(() => { app.editing = ''; change(+k.slice(spot.key.length)) }) })
   // Taken away meanwhile, or another filter was opened: there is nothing left to change.
-  $effect(() => { if (was && !app.set.conds?.includes(was)) untrack(close) })
+  $effect(() => { if (was && !spot.list().includes(was)) untrack(close) })
   function close() { was = null; not = false; open = false; field = null; typed = ''; vals = ['', '']; w = 0 }
   // The values of a field with a short list, with how many of what is shown have each.
   let choices = $state<{ value: string; count: number }[] | null>(null)
@@ -47,9 +57,7 @@
   }
   function add() {
     if (!field || !way || !ok) return
-    const s = app.set
-    const at = place(), c = made(); close(); s.conds = placed(s.conds, at, c)
-    app.changed()
+    const at = place(), c = made(); close(); spot.put(placed(spot.list(), at, c))
   }
 
   // How many would be left, asked a moment after the typing stops.
@@ -57,10 +65,9 @@
   $effect(() => {
     const me = ++turn
     if (!field || !way || !ok) { count = null; return }
-    const v = $state.snapshot(app.view) as View
-    const s = target(v); s.conds = placed(s.conds, untrack(place), made())
-    const t = setTimeout(() => api.post<{ total: number }>(app.page === 'moments' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 0 })
-      .then(r => { if (me === turn) count = r.total }).catch(() => { if (me === turn) count = null }), 250)
+    const all = $state.snapshot(placed(spot.list(), untrack(place), made())) as Cond[]
+    const t = setTimeout(() => spot.count(all)
+      .then(n => { if (me === turn) count = n }).catch(() => { if (me === turn) count = null }), 250)
     return () => clearTimeout(t)
   })
   const focus = (el: HTMLElement) => { el.focus() }

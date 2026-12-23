@@ -1,6 +1,7 @@
 import { api, type Schemas } from './api'
-import { blank, question, whole, type Choice, type View } from './filter'
+import { blank, question, whole, type Choice, type Cond, type View } from './filter'
 import { app } from './state.svelte'
+import { untested, type Test } from './conditions'
 import { body, keep as keepPeople, people, SORTS as peopleSorts, type Details } from './people.svelte'
 import { keep as keepTags, look, SORTS as tagSorts } from './tags.svelte'
 import { ONLY, open, USES, type Span } from './tag-filter'
@@ -68,10 +69,12 @@ export async function prepare(row: Saved) {
         }
       }
     }
+    let own: Cond[] | undefined
+    if (f.custom != null) { const l = Array.isArray(f.custom) ? (f.custom as Test[]).map(untested) : [null]; if (l.some(c => !c)) return unsupported(); own = l as Cond[] }
     if (typeof loved !== 'boolean' || (gender != null && !strings(gender))) return unsupported()
     const who = gender?.[0] === 'NONE' ? [] : gender ?? null
     await api.post('/performers/query', { q, sort: order, desc, favorites: loved, gender, ...f, limit: 1 })
-    return () => { Object.assign(people, { q, sort: order, desc: desc ?? undefined, loved, who, f: f as Details }); keepPeople() }
+    return () => { Object.assign(people, { q, sort: order, desc: desc ?? undefined, loved, who, f: (own ? { ...f, custom: own } : f) as Details }); keepPeople() }
   }
   if (Object.keys(rest).some(k => k !== 'limit' && k !== 'offset')) return unsupported()
   const v = blank(sort)

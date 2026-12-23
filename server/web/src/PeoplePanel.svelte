@@ -4,9 +4,11 @@
   import { CUPS } from './lib/filter'
   import { num } from './lib/format'
   import { GENDERS, hidden } from './lib/people'
-  import { has, keep, LACKS, people, type Details, type Range } from './lib/people.svelte'
+  import { body, has, keep, LACKS, people, type Details, type Range } from './lib/people.svelte'
   import { clearPeople, country, peopleParts, tagNames } from './lib/picked.svelte'
   import { app } from './lib/state.svelte'
+  import Condition, { owned, type Place } from './Condition.svelte'
+  import { tests } from './lib/conditions'
   import Chips, { onwards } from './Chips.svelte'
   import Icon from './Icon.svelte'
   /** The filters of the list of performers, where the scenes have theirs: everything about them. */
@@ -19,6 +21,13 @@
     const mine: string[] = GENDERS.map(([g]) => g as string).filter(g => !hidden().includes(g))
     people.who = next.length === mine.length && next.every(x => mine.includes(x)) ? null : next
     keep()
+  }
+  // Custom fields are asked about the way scenes are, when anyone has some.
+  let named = $state(false)
+  $effect(() => { void app.revision; owned('performer').then(l => (named = l.length > 0)).catch(() => {}) })
+  const own: Place = {
+    load: () => owned('performer'), key: 'custom:', list: () => people.f.custom ?? [], put: l => { people.f = { ...people.f, custom: l }; keep() },
+    count: l => api.post<Schemas['People']>('/performers/query', { ...body(), custom: tests(l), limit: 0 }).then(r => r.total),
   }
   type Ranges = 'age' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active'
   type Lists = 'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country' | 'missing'
@@ -92,4 +101,5 @@
   {@render three('linked', 'At a database', 'Linked', 'Not linked')}
   {@render three('photo', 'Photo', 'Has one', 'Has none')}
 </details>
+{#if named || has('custom')}<section><h4>Custom fields</h4><Condition at={own} /></section>{/if}
 {@render picks('missing', 'Details missing', LACKS.map(([value]) => ({ value })), v => LACKS.find(([l]) => l === v)![1])}

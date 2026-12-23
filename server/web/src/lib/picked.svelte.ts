@@ -1,4 +1,4 @@
-import { CUPS, span, type Part } from './filter'
+import { CUPS, span, type Cond, type Part } from './filter'
 import { GENDERS } from './people'
 import { keep as keepPeople, LACKS, people, type Details, type Range } from './people.svelte'
 import { byId, keep as keepTags, look } from './tags.svelte'
@@ -25,7 +25,8 @@ export function peopleParts(): Part[] {
   if (people.who) add('who', who(people.who), () => { people.who = null })
   for (const [k, v] of Object.entries(people.f) as [keyof Details, unknown][]) {
     const without = () => { const { [k]: _, ...rest } = people.f; people.f = rest }
-    if (Array.isArray(v)) for (const x of v as (string | number)[]) add(`${k}:${x}`, k === 'tags' ? tagNames[+x] ?? `Tag ${x}` : `${LISTS[k] ?? k}: ${k === 'country' ? country(String(x)) : k === 'missing' ? LACKS.find(([l]) => l === x)?.[1] ?? x : x}`, () => { const left = (people.f[k] as unknown[]).filter(y => y !== x); if (left.length) people.f = { ...people.f, [k]: left }; else without() })
+    if (k === 'custom') (v as Cond[]).forEach((c, i) => out.push({ key: `custom:${i}`, text: c.text, not: !!c.not, edit: true, drop: () => { const left = people.f.custom!.filter((_, j) => j !== i); if (left.length) people.f = { ...people.f, custom: left }; else without(); keepPeople() } }))
+    else if (Array.isArray(v)) for (const x of v as (string | number)[]) add(`${k}:${x}`, k === 'tags' ? tagNames[+x] ?? `Tag ${x}` : `${LISTS[k] ?? k}: ${k === 'country' ? country(String(x)) : k === 'missing' ? LACKS.find(([l]) => l === x)?.[1] ?? x : x}`, () => { const left = (people.f[k] as unknown[]).filter(y => y !== x); if (left.length) people.f = { ...people.f, [k]: left }; else without() })
     else if (v != null && typeof v === 'object') {
       const end = (n?: number | null) => (n == null ? '' : k === 'cup' ? CUPS[n] ?? n : k === 'rating' ? n / 10 : n), a = end((v as Range).from), b = end((v as Range).to)
       if (a !== '' || b !== '') add(k, span(...(RANGES[k] ?? [k, '']), a, b), without, true)
