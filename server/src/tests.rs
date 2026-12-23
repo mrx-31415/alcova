@@ -370,6 +370,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("delete", "/collections/{id}", "/collections/X", ""),
+    ("get", "/custom/{kind}", "/custom/scene", ""), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
@@ -1445,4 +1446,38 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+#[tokio::test]
+async fn custom_fields_keep_their_type_and_stay_with_what_is_seen() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE people SET can_edit=1 WHERE id=2; INSERT INTO custom_fields VALUES('scene',1,'shelf',4),('scene',1,'Lent to','Edda'),('scene',1,'weight',1.5),('scene',1,'code','5'),('scene',5,'secret','hidden'),('scene',2,'shelf',NULL)")?)).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let of = async |scene: i64| one.ask("GET", &format!("/custom/scene/{scene}"), None).await.json();
+    let start = json!([{"field": "code", "value": "5"}, {"field": "Lent to", "value": "Edda"}, {"field": "shelf", "value": 4}, {"field": "weight", "value": 1.5}]);
+    assert_eq!((of(1).await, of(2).await, of(3).await), (start.clone(), json!([{"field": "shelf", "value": null}]), json!([])));
+    // Names only of what someone sees. 5 is in a library person two doesn't have.
+    assert_eq!(one.ask("GET", "/custom/scene", None).await.json().as_array().unwrap().iter().map(|n| (n["field"].as_str().unwrap().to_string(), n["count"].as_u64().unwrap())).collect::<Vec<_>>()[0], ("shelf".into(), 2));
+    assert!(!String::from_utf8_lossy(&two.ask("GET", "/custom/scene", None).await.body).contains("secret"));
+    for m in ["GET", "PATCH"] { assert_eq!(two.ask(m, "/custom/scene/5", (m == "PATCH").then(|| json!({"fields": {"a": 1}}))).await.status, 404, "{m}"); }
+    // Changed, added and taken away in one go, each with its type, and back.
+    let r = one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"shelf": "4", "weight": 2, " place ": "attic", "code": null, "Lent to": "Edda"}}))).await.json();
+    assert_eq!(r["fields"], json!([{"field": "Lent to", "value": "Edda"}, {"field": "place", "value": "attic"}, {"field": "shelf", "value": "4"}, {"field": "weight", "value": 2}]));
+    let said = one.ask("GET", &format!("/runs/{}", r["run"]), None).await.json();
+    assert_eq!((said["scenes"][0]["changes"].as_array().unwrap().len(), &said["run"]["name"]), (4, &json!("Changed custom fields")), "{said}");
+    // Changed again since: that one stays when the first is undone.
+    one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"place": "cellar"}}))).await;
+    assert_eq!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status, 200);
+    assert_eq!(of(1).await, json!([{"field": "code", "value": "5"}, {"field": "Lent to", "value": "Edda"}, {"field": "place", "value": "cellar"}, {"field": "shelf", "value": 4}, {"field": "weight", "value": 1.5}]));
+    assert_eq!(one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"shelf": 4}}))).await.json()["run"], Value::Null, "nothing changed");
+    for bad in [json!({"": 1}), json!({"x": [1]}), json!({"x": true}), json!({"x": 18446744073709551615u64}), json!({"n".repeat(65): 1})] { assert_eq!(one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": bad}))).await.json()["error"]["field"], "fields"); }
+    // The same for a performer, whose change is listed as theirs.
+    let r = one.ask("PATCH", "/custom/performer/1", Some(json!({"fields": {"agent": "Birch"}}))).await.json();
+    let said = one.ask("GET", &format!("/runs/{}", r["run"]), None).await.json();
+    assert_eq!((&said["people"][0]["changes"][0]["field"], &said["people"][0]["changes"][0]["after"]), (&json!("custom:agent"), &json!("Birch")), "{said}");
+    assert_eq!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status, 200);
+    assert_eq!(one.ask("GET", "/custom/performer/1", None).await.json(), json!([]));
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
+    assert_eq!((two.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"a": 1}}))).await.status, two.ask("GET", "/custom/scene/1", None).await.status), (StatusCode::FORBIDDEN, StatusCode::OK));
 }

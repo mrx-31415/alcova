@@ -151,6 +151,7 @@ fn whose<'a>(field: &'a str) -> Option<(&'a str, i64)> { let (f, p) = field.spli
 /// What a field holds now, as JSON. Lists are in a fixed order, so they can be compared.
 pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Value> {
     let many = |sql: &str| -> Result<Value> { Ok(c.prepare_cached(sql)?.query_map([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?.collect::<rusqlite::Result<Vec<_>>>()?.into()) };
+    if let Some(f) = field.strip_prefix(crate::custom::MARK) { return crate::custom::value(c, kind, item, f); }
     match (kind, field) {
         ("scene", "performers") => many("SELECT performer_id FROM scene_performers WHERE scene_id=?1 ORDER BY 1"),
         ("scene", "tags") => many("SELECT tag_id FROM scene_tags WHERE scene_id=?1 ORDER BY 1"),
@@ -174,6 +175,7 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
 }
 pub(crate) fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<()> {
     let each = |clear: &str, add: &str| -> Result<()> { c.execute(clear, [item])?; for (i, x) in v.as_array().into_iter().flatten().enumerate() { match x.as_i64() { Some(n) => c.execute(add, params![item, n, i as i64])?, None => c.execute(add, params![item, x.as_str(), i as i64])? }; } Ok(()) };
+    if let Some(f) = field.strip_prefix(crate::custom::MARK) { return crate::custom::put(c, kind, item, f, param(v)); }
     match (kind, field) {
         // Someone may have removed the person or tag since; then it simply isn't put back.
         ("scene", "performers") => each("DELETE FROM scene_performers WHERE scene_id=?1", "INSERT OR IGNORE INTO scene_performers SELECT ?1,id FROM performers WHERE id=?2 AND ?3>=0"),

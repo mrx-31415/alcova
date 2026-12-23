@@ -1154,6 +1154,23 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await expect(mine).toContainText('Taken out of ' + name); await expect(mine.getByRole('link', { name })).toHaveCount(0)
 })
 
+for (const kind of ['scene', 'performer']) test(`custom fields of a ${kind} are shown, changed and put back`, async ({ page, baseURL }, { project }) => {
+  // Every kind of client has one of its own, as they all run at once.
+  const id = 1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name), at = `/api/v1/custom/${kind}/${id}`, headers = { origin: baseURL! }, page_text = 'Kept in the attic, behind the kites. '.repeat(20).trim()
+  const saved = async () => Object.fromEntries(((await (await page.request.get(at)).json()) as { field: string; value: unknown }[]).map(f => [f.field, f.value]))
+  await page.request.patch(at, { headers, data: { fields: { ...Object.fromEntries(Object.keys(await saved()).map(k => [k, null])), shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' } } })
+  await page.goto(`/#/${kind}/${id}`); const box = page.locator('section.custom'), value = (n: string) => box.locator('dl > div', { has: page.getByText(n, { exact: true }) }).locator('dd')
+  await expect(value('shelf')).toHaveText('4'); await expect(value('page').getByRole('link')).toHaveAttribute('href', 'https://example.org/kites'); await noSideScroll(page)
+  await expect(value('notes')).not.toHaveText(page_text); await box.getByRole('button', { name: 'Show all of notes' }).click(); await expect(value('notes')).toHaveText(page_text)
+  // A number stays a number and a text a text. A new one is typed at the end, and one is taken away.
+  const d = page.getByRole('dialog', { name: 'Edit custom fields' }); await box.getByRole('button', { name: 'Edit fields' }).click()
+  await d.getByLabel('Value of shelf').fill('6'); await d.getByLabel('Value of code').fill('7'); await d.getByRole('button', { name: 'Remove page' }).click(); await d.getByRole('button', { name: 'Another field' }).click()
+  const last = d.locator('.cname').last(); await expect(last).toBeFocused(); await d.getByLabel(/^Value of field/).fill('3.5'); await d.getByRole('button', { name: 'Save' }).click(); await expect(d.getByRole('alert')).toHaveText('Give every field a name')
+  await last.fill('weight'); await noSideScroll(page); await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0)
+  await expect(value('weight')).toHaveText('3.5'); expect(await saved()).toEqual({ shelf: 6, code: '7', notes: page_text, weight: 3.5 })
+  await box.getByRole('button', { name: 'Undo' }).click(); await expect(value('shelf')).toHaveText('4'); expect(await saved()).toEqual({ shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' })
+})
+
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Select several' }).click()

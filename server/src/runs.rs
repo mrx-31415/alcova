@@ -60,7 +60,7 @@ pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Delete collection" => "Deleted a collection".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Delete collection" => "Deleted a collection".into(), "Custom fields" => "Changed custom fields".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -227,7 +227,9 @@ fn changes(a: &App, c: &Connection, who: &Who, run: i64, kind: &str, scene: i64)
         } else if field == "organized" {
             out.push(FieldChange { field: field_name, before: Some(if b.as_i64() == Some(1) { "Yes" } else { "No" }.into()), after: Some(if f.as_i64() == Some(1) { "Yes" } else { "No" }.into()), added: vec![], removed: vec![], from });
         } else {
-            out.push(FieldChange { field: field_name, before: names(&b).pop(), after: names(&f).pop(), added: vec![], removed: vec![], from });
+            // A custom value can be a whole page of text.
+            let short = |v: Option<String>| v.map(|t| if field.starts_with(crate::custom::MARK) && t.chars().count() > 300 { t.chars().take(300).collect::<String>() + "…" } else { t });
+            out.push(FieldChange { field: field_name, before: short(names(&b).pop()), after: short(names(&f).pop()), added: vec![], removed: vec![], from });
         }
     }
     Ok((out, matched))
