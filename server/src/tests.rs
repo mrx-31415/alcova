@@ -1576,6 +1576,13 @@ async fn watching_is_filtered_on_as_it_happens() {
     assert_eq!(found(&two, json!({"not": is("my.watched", "is_null", Value::Null)})).await, [0i64; 0]);
     let watch = async |scene: i64, position: f64, watched: f64| assert_eq!(two.ask("POST", "/me/plays", Some(json!({"scene": scene, "position": position, "watched": watched}))).await.status, StatusCode::OK);
     watch(1, 5.0, 0.0).await; watch(2, 50.0, 6.0).await; watch(3, 99.0, 100.0).await; watch(3, 99.0, 100.0).await; watch(3, 30.0, 10.0).await; watch(4, 40.0, 5.0).await;
+    // Moments follow along, also when the same was asked right before.
+    let moments = async || two.ask("POST", "/moments/query", Some(json!({"filter": is("my.watched", "is_null", Value::Null)}))).await.json();
+    let before = moments().await;
+    let scene = before["items"][0]["scene"]["id"].as_i64().unwrap();
+    watch(scene, 0.0, 0.0).await;
+    assert!(moments().await["total"].as_i64() < before["total"].as_i64(), "{scene} is still not opened");
+    a.db.write(|c| Ok(c.execute("DELETE FROM progress WHERE scene_id=?1", [scene])?)).unwrap(); a.changed_mine(2, scene).unwrap();
     // Longer than it lasts, in every way it can be asked.
     assert_eq!((found(&two, is("my.watched_part", "gt", json!(100))).await, found(&two, is("my.watched", "gt", json!(200))).await), (vec![3], vec![3]));
     // Stopped part-way without it counting as a play.
