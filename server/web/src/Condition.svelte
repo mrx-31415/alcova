@@ -79,7 +79,7 @@
     <button class="cnd-add" onclick={start}><Icon name="plus" />Add a condition</button>
   {:else if !field}
     <h4>Add a condition</h4>
-    <input type="search" placeholder="Find a field, like length or codec" aria-label="Find a field" bind:value={typed} use:focus
+    <input type="search" placeholder={spot === scenes ? 'Find a field, like length or codec' : 'Find a field'} aria-label="Find a field" bind:value={typed} use:focus
       onkeydown={e => { keys(e); if (e.key === 'Enter' && found.length) { e.preventDefault(); pick(found[0][1][0]) } }} />
     <div class="cnd-list">
       {#if failed}<p class="none">The fields couldn't be loaded. <button class="addor" onclick={start}>Try again</button></p>
