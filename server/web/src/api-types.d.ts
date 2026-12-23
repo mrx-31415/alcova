@@ -992,6 +992,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The labels a plugin has used for moments, and the tag each stands for */
+        get: operations["labels"];
+        /** Choose which tag a plugin's label stands for. Moments added before keep theirs */
+        put: operations["set_labels"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plugins/{id}/media": {
         parameters: {
             query?: never;
@@ -1204,6 +1222,41 @@ export interface paths {
         head?: never;
         /** Changes a scene. Only what is sent changes; all of it can be undone at once */
         patch: operations["edit_scene"];
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The moments a plugin found in a scene, that wait for an answer */
+        get: operations["found"];
+        put?: never;
+        /** Add found moments to the scene, or say no to them */
+        post: operations["answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/found/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered */
+        post: operations["look"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/scenes/{id}/look-up": {
@@ -2066,6 +2119,34 @@ export interface components {
             /** @description Its whole address, on the computer Alcova runs on */
             path: string;
         };
+        /**
+         * @example {
+         *       "add": [
+         *         4,
+         *         5
+         *       ],
+         *       "refuse": [
+         *         6
+         *       ]
+         *     }
+         */
+        Answer: {
+            /** @description Make these moments */
+            add?: number[];
+            /** @description Not these: they aren't proposed again */
+            refuse?: number[];
+            /** @description Take back a no */
+            reopen?: number[];
+        };
+        Answered: {
+            added: number;
+            found: components["schemas"]["FoundMoments"];
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`, if any were added
+             */
+            run?: number | null;
+        };
         /** @description What one service did for a new scene. */
         Asked: {
             /** @example StashDB */
@@ -2693,6 +2774,41 @@ export interface components {
              */
             waiting: number;
         };
+        FoundMoment: {
+            /** Format: double */
+            end?: number | null;
+            /** Format: int64 */
+            id: number;
+            /** @description The plugin's own word for it */
+            label: string;
+            /** Format: double */
+            seconds: number;
+            /**
+             * Format: double
+             * @description From 0 to 1, if the plugin says
+             */
+            sure?: number | null;
+            tag?: components["schemas"]["Ref"] | null;
+        };
+        FoundMoments: {
+            /**
+             * Format: int64
+             * @description When it last looked
+             */
+            at?: number | null;
+            /**
+             * Format: double
+             * @description How far it is, from 0 to 1
+             */
+            done?: number | null;
+            /** @description Why it didn't work */
+            error?: string | null;
+            looking: components["schemas"]["Looking"];
+            /** @description What waits for an answer, in order */
+            moments: components["schemas"]["FoundMoment"][];
+            /** @description The plugin that looks for moments. Without one there is nothing to ask */
+            plugin?: string | null;
+        };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
         Heard: {
@@ -2828,6 +2944,10 @@ export interface components {
              * @description Scenes you can see that aren't linked to it yet, in libraries that look things up
              */
             unlinked: number;
+        };
+        Label: {
+            label: string;
+            tag?: components["schemas"]["Ref"] | null;
         };
         /**
          * @description What can be missing about a performer.
@@ -3058,6 +3178,8 @@ export interface components {
             /** @description The services asked, and what each said */
             services: components["schemas"]["Asked"][];
         };
+        /** @enum {string} */
+        Looking: "no" | "waiting" | "working" | "failed" | "done";
         Made: {
             /** Format: int64 */
             id: number;
@@ -7216,6 +7338,78 @@ export interface operations {
             };
         };
     };
+    labels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Label"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    set_labels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Tag ids by label; `null` for none. Labels left out stay as they are */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "Long jump": 3
+                 *     }
+                 */
+                "application/json": {
+                    [key: string]: number | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Label"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     free: {
         parameters: {
             query?: never;
@@ -7715,6 +7909,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Edited"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    found: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundMoments"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answered"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundMoments"];
                 };
             };
             /** @description It didn't work. `code` says why */

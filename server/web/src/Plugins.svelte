@@ -3,6 +3,7 @@
   import { ago, bytes, num } from './lib/format'
   import { body, people, SORTS } from './lib/people.svelte'
   import { app } from './lib/state.svelte'
+  import PluginLabels from './PluginLabels.svelte'
   /** Plugins the administrator put in the server's plugins folder: what each may do, what it made, and which performers it makes it for. */
   type Plugin = Schemas['Plugin']
   let all = $state<Plugin[] | null>(null), wrong = $state(''), note = $state(''), busy = $state(false), sure = $state('')
@@ -12,8 +13,8 @@
   const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); all = all!.map(x => (x.id === id ? p : x))
     // Settings that need a plugin show or hide with it.
     if (change.on != null && app.me) app.me.made_by = (await api.get<Schemas['Me']>('/me')).made_by }, done)
-  const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers' }
-  const READS: Record<string, string> = { 'performer.photo': "Performers' photos" }
+  const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'Moments it finds, once you agree to each' }
+  const READS: Record<string, string> = { 'performer.photo': "Performers' photos", 'scene.video': 'The video of a scene it is asked to look at' }
   function may(p: Schemas['Permissions']) {
     return [...p.adds.map(a => `Adds ${(KINDS[a] ?? a).toLowerCase()}`), ...p.reads.map(r => `Reads ${(READS[r] ?? r).toLowerCase()}`), ...(p.store ? [`Keeps up to ${bytes(p.store)} of its own`] : []),
       ...(p.sites.length ? [`Reaches ${p.sites.join(', ')}`] : ['Reaches no other sites']), ...(p.gpu ? ['Uses the graphics card'] : [])]
@@ -39,10 +40,11 @@
         <div><h3>{p.name ?? p.id}{#if p.version} <small>{p.version}</small>{/if}</h3>
           {#if p.problem}<p class="wrong">{p.problem}</p>{:else if p.state === 'waiting'}<p>This version asks for more than you allowed. It is off until you agree.</p>{:else}<p>{p.state === 'on' ? 'On' : 'Off'}{p.media ? `. Made ${num(p.media)}, ${bytes(p.media_bytes)}` : ''}{p.store_bytes ? `. Keeps ${bytes(p.store_bytes)} of its own` : ''}</p>{/if}</div>
         {#if p.asks}<div class="lines"><div><span><b>{p.state === 'on' ? 'May' : 'Turning it on allows it to'}</b>{#each may(p.asks) as m (m)}<small class:new1={more(p).includes(m)}>{m}</small>{/each}</span>
-          {#if p.state === 'on'}<button class="do" disabled={busy} onclick={() => put(p.id, { on: false })}>Turn off</button>{:else}<button class="do main" disabled={busy} onclick={() => put(p.id, { on: true }, 'On. It starts with the first performers by itself.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button>{/if}</div></div>
+          {#if p.state === 'on'}<button class="do" disabled={busy} onclick={() => put(p.id, { on: false })}>Turn off</button>{:else}<button class="do main" disabled={busy} onclick={() => put(p.id, { on: true }, p.asks!.adds.includes('portrait-clip') ? 'On. It starts with the first performers by itself.' : 'On. Ask it to look on the page of a scene.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button>{/if}</div></div>
           {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div class="wrap1"><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
             <button class="do" disabled={busy} title="Filter and sort the performers list first" onclick={() => put(p.id, { selection: { query: { ...body(), photo: true }, limit: p.selection.limit } }, 'It uses the performers list as it is now')}>Use the list as it is now</button></div>
             <div><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}
+          {#if p.state === 'on' && p.asks.adds.includes('moments')}<PluginLabels id={p.id} />{/if}
           {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{k.replaceAll('_', ' ')}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={k} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={k} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}

@@ -3015,6 +3015,114 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/labels": {
+      "get": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "The labels a plugin has used for moments, and the tag each stands for",
+        "operationId": "labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Label"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Choose which tag a plugin's label stands for. Moments added before keep theirs",
+        "operationId": "set_labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Tag ids by label; `null` for none. Labels left out stay as they are",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "example": {
+                "Long jump": 3
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Label"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/plugins/{id}/media": {
       "delete": {
         "tags": [
@@ -3715,6 +3823,137 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Edited"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/found": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "The moments a plugin found in a scene, that wait for an answer",
+        "operationId": "found",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundMoments"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Add found moments to the scene, or say no to them",
+        "operationId": "answer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Answer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answered"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/found/look": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered",
+        "operationId": "look",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundMoments"
                 }
               }
             }
@@ -6245,6 +6484,69 @@
           "path": "/mnt/videos"
         }
       },
+      "Answer": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Make these moments"
+          },
+          "refuse": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Not these: they aren't proposed again"
+          },
+          "reopen": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Take back a no"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "add": [
+            4,
+            5
+          ],
+          "refuse": [
+            6
+          ]
+        }
+      },
+      "Answered": {
+        "type": "object",
+        "required": [
+          "added",
+          "found"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "found": {
+            "$ref": "#/components/schemas/FoundMoments"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`, if any were added"
+          }
+        }
+      },
       "Asked": {
         "type": "object",
         "description": "What one service did for a new scene.",
@@ -7867,6 +8169,103 @@
           }
         }
       },
+      "FoundMoment": {
+        "type": "object",
+        "required": [
+          "id",
+          "seconds",
+          "label"
+        ],
+        "properties": {
+          "end": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "label": {
+            "type": "string",
+            "description": "The plugin's own word for it"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "sure": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From 0 to 1, if the plugin says"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref",
+                "description": "The tag it will get. Without one, the label becomes its title"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "FoundMoments": {
+        "type": "object",
+        "required": [
+          "looking",
+          "moments"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last looked"
+          },
+          "done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How far it is, from 0 to 1"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it didn't work"
+          },
+          "looking": {
+            "$ref": "#/components/schemas/Looking"
+          },
+          "moments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundMoment"
+            },
+            "description": "What waits for an answer, in order"
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin that looks for moments. Without one there is nothing to ask"
+          }
+        }
+      },
       "Gender": {
         "type": "string",
         "enum": [
@@ -8290,6 +8689,28 @@
             "type": "integer",
             "format": "int64",
             "description": "Scenes you can see that aren't linked to it yet, in libraries that look things up"
+          }
+        }
+      },
+      "Label": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref",
+                "description": "The tag its moments get"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -8802,6 +9223,16 @@
             "description": "The services asked, and what each said"
           }
         }
+      },
+      "Looking": {
+        "type": "string",
+        "enum": [
+          "no",
+          "waiting",
+          "working",
+          "failed",
+          "done"
+        ]
       },
       "Made": {
         "type": "object",

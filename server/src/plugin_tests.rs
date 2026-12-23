@@ -38,6 +38,13 @@ fn fake_portrait_plugin() {
         let hash = input["photo_hash"].as_str().unwrap_or("none").to_string();
         let result = |media: Value| json!({"type": "result", "job": job, "media": media}).to_string();
         let error = |message: &str| json!({"type": "error", "job": job, "message": message}).to_string();
+        // Asked to look for moments: says what the setting tells it to, if it got the video and nothing else.
+        if input["kind"] == "moments" {
+            let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+            if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            say(&json!({"type": "result", "job": job, "moments": serde_json::from_str::<Value>(settings["moments"].as_str().unwrap_or("")).unwrap_or_default()}).to_string());
+            continue
+        }
         // A job gets the photo and its own folders, and nothing else of the library.
         let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
         if keys != ["kind", "out", "photo", "photo_hash", "store"] { say(&error(&format!("unexpected input {keys:?}"))); continue }
@@ -133,7 +140,7 @@ fn which(program: &str) -> String {
 fn manifest(id: &str, version: &str, extra: &str) -> String {
     format!("manifest = 1\nid = \"{id}\"\nname = \"Fake portraits\"\nversion = \"{version}\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"portrait-clip\"]\nreads = [\"performer.photo\"]\nstore = \"10 MB\"\n{extra}\n[settings]\nmode = \"good\"\nffmpeg = \"\"\n")
 }
-fn install(a: &App, id: &str, text: &str) {
+pub(crate) fn install(a: &App, id: &str, text: &str) {
     let dir = a.data.join("plugins").join(id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("plugin.toml"), text).unwrap();
@@ -154,8 +161,8 @@ async fn turn_on(c: &Client<'_>, settings: Value) -> Value {
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     r.json()
 }
-fn run(a: &Arc<App>) { work::finish(a) }
-fn failures(a: &App) -> Vec<String> {
+pub(crate) fn run(a: &Arc<App>) { work::finish(a) }
+pub(crate) fn failures(a: &App) -> Vec<String> {
     a.db.write(|c| {
         let v = c.prepare("SELECT error FROM jobs WHERE kind='plugin' AND state='failed'")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         c.execute("DELETE FROM jobs WHERE kind='plugin'", [])?;

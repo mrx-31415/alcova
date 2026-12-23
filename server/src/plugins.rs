@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, work};
+use crate::{App, found, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -25,9 +25,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 1] = ["performer.photo"];
+const READS: [&str; 2] = ["performer.photo", found::VIDEO];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 1] = [PORTRAIT];
+const ADDS: [&str; 2] = [PORTRAIT, found::MOMENTS];
 
 /// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
@@ -99,6 +99,9 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if let Some(r) = m.reads.iter().find(|r| !READS.contains(&r.as_str())) { return Err(format!("It asks to read {r}, which Alcova doesn't offer")) }
     if let Some(a) = m.adds.iter().find(|a| !ADDS.contains(&a.as_str())) { return Err(format!("It asks to add {a}, which Alcova doesn't offer")) }
     if m.adds.is_empty() { return Err("It adds nothing".into()) }
+    for (adds, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO)] {
+        if m.adds.iter().any(|a| a == adds) && !m.reads.iter().any(|r| r == reads) { return Err(format!("To add {adds} it has to ask to read {reads}")) }
+    }
     let store = m.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
     if let Some(s) = m.sites.iter().find(|s| s.is_empty() || s.contains(['/', ':', ' '])) { return Err(format!("The site {s} isn't a host name")) }
     let settings = serde_json::to_value(&m.settings).map_err(|e| e.to_string())?.as_object().cloned().unwrap_or_default();
@@ -343,13 +346,18 @@ impl Running {
         let dir = folder(a, &m.id);
         std::fs::create_dir_all(dir.join("work"))?;
         let (program, args) = command(&dir, &m.command)?;
-        let w = Arc::new(Mutex::new(Worker::new(&program, &args, &dir.join("work"), limits())));
+        let w = Arc::new(Mutex::new(Worker::new(&program, &args, &dir.join("work"), limits_of(m))));
         all.insert(m.id.clone(), w.clone());
         Ok(w)
     }
     pub fn stop(&self, id: &str) { if let Some(w) = self.0.lock().unwrap().remove(id) { w.lock().unwrap().stop("turned off"); } }
 }
 
+/// Looking through a whole video takes longer than drawing a portrait, and says more.
+pub(crate) fn limits_of(m: &Manifest) -> worker::Limits {
+    let l = limits();
+    if m.permissions.adds.iter().any(|k| k == found::MOMENTS) { worker::Limits { deadline: l.deadline * 12, max_line: 256 << 10, max_messages: l.max_messages * 4, ..l } } else { l }
+}
 #[cfg(not(test))]
 pub(crate) fn limits() -> worker::Limits { worker::Limits::default() }
 #[cfg(test)]
@@ -375,6 +383,8 @@ pub fn pass(a: &App, id: &str) -> Result<usize> {
     let row: Option<(String, String, Option<i64>, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,selection,chosen_by,base FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?))?;
     let Some((state, selection, Some(chooser), base)) = row else { return Ok(0) };
     if state != "on" { return Ok(0) }
+    // Only portraits are made without being asked for.
+    if !manifest(a, id)?.is_some_and(|m| m.permissions.adds.iter().any(|k| k == PORTRAIT)) { return Ok(0) }
     let Some(who) = a.db.read(|c| crate::auth::person(c, chooser, Scope::Read, None))? else { return Ok(0) };
     let s: Selection = serde_json::from_str(&selection).unwrap_or_default();
     let mut chosen = crate::performers::every(a, &who, PeopleQuery { photo: Some(true), ..s.query })?;
@@ -457,26 +467,32 @@ pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwra
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), k => bail!("Alcova doesn't know the kind {k}") }
+}
+
+/// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.
+pub fn working(a: &App, id: &str, kind: &str) -> Result<Option<(Manifest, String, Value)>> {
+    let Some(m) = manifest(a, id)? else { return Ok(None) };
+    let row: Option<(String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,base,settings FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
+    let Some((state, base, chosen)) = row else { return Ok(None) };
+    if state != "on" || !m.permissions.adds.iter().any(|k| k == kind) { return Ok(None) }
+    let settings = Value::Object(settings_of(&m, &serde_json::from_str(&chosen).unwrap_or_default()));
+    Ok(Some((m, base, settings)))
 }
 
 fn portrait_job(a: &App, performer: i64, options: &Value) -> Result<Option<Prepared>> {
-    let id = options["plugin"].as_str().unwrap_or_default().to_string();
-    let Some(m) = manifest(a, &id)? else { return Ok(None) };
-    let row: Option<(String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,base,settings FROM plugins WHERE id=?1", [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
-    let Some((state, base, chosen)) = row else { return Ok(None) };
-    if state != "on" || !m.permissions.adds.iter().any(|k| k == PORTRAIT) { return Ok(None) }
+    let id = kind_plugin(options);
+    let Some((m, base, settings)) = working(a, &id, PORTRAIT)? else { return Ok(None) };
     let photo: Option<(String, i64, i64)> = a.db.read(|c| Ok(c.query_row("SELECT p.picture,coalesce(x.width,0),coalesce(x.height,0) FROM performers p LEFT JOIN pictures x ON x.hash=p.picture WHERE p.id=?1 AND p.picture IS NOT NULL", [performer], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
     let Some((photo, pw, ph)) = photo else { return Ok(None) };
     let current = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3 AND photo=?4 AND base=?5")?.exists(params![performer, id, PORTRAIT, photo, base])?))?;
     if current { return Ok(None) }
     let original = crate::stash::picture(&a.data.join("pictures"), &photo);
     let Ok(meta) = std::fs::metadata(&original) else { return Ok(None) };
-    let settings = Value::Object(settings_of(&m, &serde_json::from_str(&chosen).unwrap_or_default()));
     let fields = json!({"kind": PORTRAIT, "photo_hash": photo}).as_object().cloned().unwrap_or_default();
     // A picture is kept under the hash of its bytes already.
     let files = vec![Input { name: "photo".into(), path: original, hash: photo.clone(), bytes: meta.len() }];

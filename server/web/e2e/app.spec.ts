@@ -1652,3 +1652,53 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   else await expect(first.locator('video')).toHaveCount(0)
   await noSideScroll(page)
 })
+
+test('moments a plugin found wait below the scene until someone adds them or says no', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  const all = [{ id: 1, label: 'jump', tag: { id: 3, name: 'Jumping over a rather long and high fence' }, seconds: 1, end: 3, sure: 0.93 }, { id: 2, label: 'Somersault', tag: null, seconds: 2, end: null, sure: 0.31 }, { id: 3, label: 'run', tag: { id: 4, name: 'Running' }, seconds: 4, end: null, sure: null }]
+  let left: typeof all = [], looking = 'no', asked = 0, undone = 0
+  const sent: Record<string, number[]>[] = []
+  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? 0.4 : null, error: null, at: looking === 'done' ? 1 : null, moments: left })
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const r = await route.fetch(), j = await r.json()
+    await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+  })
+  await page.route('**/api/v1/scenes/4/found/look', route => { looking = 'working'; asked = 0; return route.fulfill({ json: found() }) })
+  await page.route('**/api/v1/scenes/4/found', async route => {
+    const r = route.request()
+    if (r.method() === 'GET') { if (looking === 'working' && ++asked > 1) { looking = 'done'; left = all } return route.fulfill({ json: found() }) }
+    const b = r.postDataJSON(); sent.push(b)
+    left = b.reopen ? all.filter(m => left.includes(m) || b.reopen.includes(m.id)) : left.filter(m => ![...(b.add ?? []), ...(b.refuse ?? [])].includes(m.id))
+    await route.fulfill({ json: { run: b.add?.length ? 77 : null, added: b.add?.length ?? 0, found: found() } })
+  })
+  await page.route('**/api/v1/runs/77/undo', route => { undone++; left = all; return route.fulfill({ json: {} }) })
+  await page.goto('/#/scene/4')
+  const box = page.locator('.found')
+  await box.getByRole('button', { name: 'Find moments' }).click()
+  await expect(box.getByRole('status')).toContainText('Finder is looking through the video, 40%'); await expect(box.getByRole('progressbar')).toBeVisible()
+  await expect(box.getByRole('heading')).toHaveText('Finder found 3 moments'); await noSideScroll(page)
+  // What it isn't sure of is there, but has to be chosen.
+  await expect(box.getByRole('checkbox', { name: 'Add Somersault at 0:02' })).not.toBeChecked(); await expect(box).toContainText('31% sure · no tag')
+  // Playing one goes there and answers nothing.
+  await box.getByRole('button', { name: 'Play Running at 0:04' }).click(); expect(sent).toEqual([])
+  // A no can be taken back.
+  await box.getByRole('button', { name: 'Not Somersault at 0:02' }).click()
+  await expect(box.getByRole('heading')).toHaveText('Finder found 2 moments'); await box.getByRole('button', { name: 'Undo' }).click()
+  await expect(box.getByRole('heading')).toHaveText('Finder found 3 moments')
+  // Only those chosen are added, and undoing brings them back.
+  await box.getByRole('button', { name: 'Add 2 moments' }).click()
+  await expect(box.getByRole('status')).toContainText('Added 2 moments'); await expect(box.getByRole('heading')).toHaveText('Finder found 1 moment'); await noSideScroll(page)
+  await box.getByRole('button', { name: 'Undo' }).click(); await expect(box.getByRole('heading')).toHaveText('Finder found 3 moments')
+  expect([sent, undone]).toEqual([[{ refuse: [2] }, { reopen: [2] }, { add: [1, 3] }], 1])
+
+  // The administrator chooses which tag a word of the plugin's adds.
+  let tag: { id: number; name: string } | null = null; const put: unknown[] = []
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', asks: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, granted: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, place: 'here', workers: [], selection: { query: {}, limit: null } }] }))
+  await page.route('**/api/v1/plugins/finder/labels', route => { if (route.request().method() === 'PUT') { put.push(route.request().postDataJSON()); tag = { id: 3, name: 'Chosen' } } return route.fulfill({ json: [{ label: 'Somersault', tag }] }) })
+  await page.goto('/#/settings/plugins'); const row = page.locator('[data-plugin="finder"]')
+  await expect(row).toContainText('Reads the video of a scene it is asked to look at'); await expect(row).toContainText('No tag')
+  await row.getByRole('button', { name: 'Change the tag for Somersault' }).click(); await noSideScroll(page)
+  await row.getByRole('textbox', { name: 'Tag for Somersault' }).fill('a'); await row.locator('.sug button').first().click()
+  await expect(row).toContainText('Chosen'); expect(Object.keys(put[0] as object)).toEqual(['Somersault'])
+})

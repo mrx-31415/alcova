@@ -312,7 +312,7 @@ impl Machine {
         if ready.supervisor.is_none() {
             let m = crate::plugins::parse_manifest(&std::fs::read_to_string(dir.join("plugin.toml"))?).map_err(|e| anyhow!(e))?;
             let (program, args) = crate::plugins::command(&dir, &m.command)?;
-            ready.supervisor = Some(worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits()));
+            ready.supervisor = Some(worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits_of(&m)));
         }
         let sup = ready.supervisor.as_mut().unwrap();
         let beat = Beat::start(&self.s, &lease);
@@ -345,6 +345,8 @@ impl Machine {
             }
         };
         let _ = std::fs::remove_dir_all(&out);
+        // Photos are small and asked for again; a video is large and looked at once.
+        if let Some(v) = job["files"]["video"]["hash"].as_str() { let _ = std::fs::remove_file(self.home.join("cache/files").join(v)); }
         what
     }
 }

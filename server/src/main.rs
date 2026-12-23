@@ -11,6 +11,7 @@ mod performers;
 mod people_find;
 mod runs;
 mod filters;
+mod found;
 mod icons;
 mod index;
 mod lookup;
@@ -49,6 +50,8 @@ mod file_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod plugin_tests;
+#[cfg(test)]
+mod found_tests;
 #[cfg(test)]
 mod stash_copy_tests;
 #[cfg(test)]

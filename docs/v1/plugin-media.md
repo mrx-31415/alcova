@@ -154,8 +154,8 @@ For this kind of plugin the list grows:
 
 | Permission | Example in the manifest | Says |
 |---|---|---|
-| Read | `reads = ["performer.photo"]` | What the job's input may hold |
-| Add | `adds = ["portrait-clip"]` | Which kinds it may add |
+| Read | `reads = ["performer.photo"]`, `["scene.video"]` | What the job's input may hold |
+| Add | `adds = ["portrait-clip"]`, `["moments"]` ([plugin moments](plugin-moments.md)) | Which kinds it may add |
 | Store | `store = "50 GB"` | That it keeps a store, and its most |
 | Sites | `sites = ["models.example.org"]` | Which sites it may reach, and only those. None by default |
 | Graphics card | `gpu = true` | That it may use one when there is one |
