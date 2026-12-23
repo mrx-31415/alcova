@@ -136,6 +136,7 @@ pub fn same(c: &Connection, kind: &str, service: &str, n: &Named) -> Result<Opti
 const COLUMNS: [&str; 9] = ["title", "date", "production_date", "code", "director", "details", "studio_id", "cover", "organized"];
 pub(crate) const TAG: [&str; 4] = ["name", "details", "picture", "category_id"];
 const STUDIO: [&str; 4] = ["name", "parent_id", "details", "picture"];
+const COLLECTION: [&str; 3] = ["name", "details", "picture"];
 const MOMENT: [&str; 4] = ["title", "seconds", "end_seconds", "tag_id"];
 const PERSON: [&str; 19] = ["name", "disambiguation", "weight_kg", "details", "gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "measurements", "breast_type", "tattoos", "piercings", "picture"];
 pub(crate) fn one(c: &Connection, sql: &str, item: i64) -> Result<Value> {
@@ -163,6 +164,7 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         ("scene", f) if COLUMNS.contains(&f) => one(c, &format!("SELECT {f} FROM scenes WHERE id=?1"), item),
         ("performer", f) if PERSON.contains(&f) => one(c, &format!("SELECT {f} FROM performers WHERE id=?1"), item),
         ("studio", f) if STUDIO.contains(&f) => one(c, &format!("SELECT {f} FROM studios WHERE id=?1"), item),
+        ("collection", f) if COLLECTION.contains(&f) => one(c, &format!("SELECT {f} FROM collections WHERE id=?1"), item),
         ("moment", "tags") => many("SELECT tag_id FROM marker_tags WHERE marker_id=?1 ORDER BY 1"),
         ("moment", f) if MOMENT.contains(&f) => one(c, &format!("SELECT {f} FROM markers WHERE id=?1"), item),
         (_, f) if let Some((what, person)) = whose(f) => one(c, &if what == "rating" { format!("SELECT (SELECT rating FROM ratings WHERE person_id={person} AND kind='{kind}' AND item=?1)") }
@@ -170,7 +172,7 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         _ => anyhow::bail!("no field {kind}.{field}"),
     }
 }
-fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<()> {
+pub(crate) fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<()> {
     let each = |clear: &str, add: &str| -> Result<()> { c.execute(clear, [item])?; for (i, x) in v.as_array().into_iter().flatten().enumerate() { match x.as_i64() { Some(n) => c.execute(add, params![item, n, i as i64])?, None => c.execute(add, params![item, x.as_str(), i as i64])? }; } Ok(()) };
     match (kind, field) {
         // Someone may have removed the person or tag since; then it simply isn't put back.
@@ -189,6 +191,7 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
         (_, "services") => each(&format!("DELETE FROM external_ids WHERE kind='{kind}' AND item=?1"), &format!("INSERT INTO external_ids(kind,item,service,id,updated_at) SELECT '{kind}',?1,substr(?2,1,instr(?2,' ')-1),substr(?2,instr(?2,' ')+1),unixepoch() WHERE ?3>=0")),
         ("scene", f) if COLUMNS.contains(&f) => { let sql = format!("UPDATE scenes SET {f}=?2,updated_at=?3 WHERE id=?1"); match v.as_i64() { Some(n) => c.execute(&sql, params![item, n, now()])?, None => c.execute(&sql, params![item, v.as_str(), now()])? }; Ok(()) }
         ("studio", f) if STUDIO.contains(&f) => { c.execute(&format!("UPDATE studios SET {f}=?2,updated_at=?3 WHERE id=?1"), params![item, param(v), now()])?; Ok(()) }
+        ("collection", f) if COLLECTION.contains(&f) => { c.execute(&format!("UPDATE collections SET {f}=?2,updated_at=?3 WHERE id=?1"), params![item, param(v), now()])?; Ok(()) }
         ("moment", "tags") => each("DELETE FROM marker_tags WHERE marker_id=?1", "INSERT OR IGNORE INTO marker_tags SELECT ?1,id FROM tags WHERE id=?2 AND ?3>=0"),
         ("moment", f) if MOMENT.contains(&f) => { c.execute(&format!("UPDATE markers SET {f}=?2 WHERE id=?1"), params![item, param(v)])?; Ok(()) }
         (_, f) if let Some((what, person)) = whose(f) => {
@@ -390,9 +393,11 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             touched.insert(*item);
         }
         let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='scene'")?.exists([run])?;
-        let names = whole && all.iter().any(|r| r.0 != "scene");
+        let names = whole && all.iter().any(|r| r.0 != "scene" && r.0 != "collection");
         // Someone who was here already was only tied to the service.
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
+            // Its scenes come back or go before the collection itself can go, below.
+            if kind == "collection" { crate::collections::undo(c, *item, field, &serde_json::from_str(before)?, &serde_json::from_str(after)?)?; continue; }
             if field == "gone" { crate::tags::restore(c, run, *item, before)?; continue; }
             if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? {
                 put(c, kind, *item, field, &serde_json::from_str(before)?)?;
@@ -407,6 +412,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
         // Who and what was added for these scenes goes as well, unless something uses it or someone worked on it since.
         // A studio goes before the one above it, which was made first.
         for (kind, item, ..) in all.iter().filter(|r| r.2 == "made") {
+            if kind == "collection" { crate::collections::undo(c, *item, "made", &Value::Null, &Value::Null)?; continue; }
             let free = if kind == "performer" { "DELETE FROM performers WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scene_performers WHERE performer_id=?1) AND NOT EXISTS(SELECT 1 FROM ratings WHERE kind='performer' AND item=?1) AND NOT EXISTS(SELECT 1 FROM favorites WHERE kind='performer' AND item=?1)" }
                 else if kind == "tag" { "DELETE FROM tags WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scene_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM performer_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM markers WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM tag_parents WHERE ?1 IN (parent_id,child_id))" }
                 else { "DELETE FROM studios WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scenes WHERE studio_id=?1) AND NOT EXISTS(SELECT 1 FROM studios WHERE parent_id=?1)" };

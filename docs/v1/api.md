@@ -99,6 +99,20 @@ A query is a tree, and also what a saved filter stores:
 Tickets let players outside the browser work without giving them a key. Pictures also need a session, and
 the server checks that the person can see something that uses them.
 
+## Collections
+Scenes that belong together, in an order of their own. They are everyone's, like tags, and whoever may edit changes them.
+
+| | |
+|---|---|
+| `GET /collections`, `GET /collections/{id}` | Those with a scene you see. One of them also says where you go on (`next`) |
+| `GET /collections/{id}/scenes?offset=&limit=` | Its scenes, in order, as cards |
+| `POST /collections` | Make one: `name`, and `scenes` or a `query` as for `/scenes/query`, whose order is kept |
+| `POST /collections/{id}/add`, `/remove` | Add scenes at the end, or take them out |
+| `PATCH`, `DELETE /collections/{id}` | Name and description, or delete it. The scenes stay |
+
+A scene is in a collection once. Each change answers with a `run`, which `POST /runs/{id}/undo` puts back. Scenes you can't
+see aren't counted or listed, and stay where they are when you change the rest. `GET /scenes/{id}` lists its `collections`.
+
 ## New scenes and services
 Built. For whoever may edit; services for administrators only.
 

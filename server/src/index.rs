@@ -838,6 +838,11 @@ impl Index {
             (if top == *t { None } else { d.names["tags"].iter().find(|n| n.id == top).map(|n| n.name.clone()) }, Self::uses(&d, &seen, "tags", *t))
         }).collect()
     }
+    /// Those of these scenes this person sees, in the same order.
+    pub fn seen(&self, who: &Viewer, scenes: Vec<i64>) -> Vec<i64> {
+        let d = self.data();
+        scenes.into_iter().filter(|s| d.slot(*s).is_some_and(|s| who.libraries.as_ref().is_none_or(|l| l.contains(&d.library[s as usize])))).collect()
+    }
     pub fn can_see(&self, who: &Viewer, scene: i64) -> bool {
         let d = self.data();
         d.slot(scene).is_some_and(|s| who.libraries.as_ref().is_none_or(|l| l.contains(&d.library[s as usize])))

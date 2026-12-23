@@ -42,19 +42,25 @@ pub struct Matched { pub service: String, pub page: Option<String> }
 /// What a run did with one tag.
 #[derive(Serialize, ToSchema)]
 pub struct RunTag { pub id: i64, pub name: String, /** `changed`, `merged`, `deleted` or `undone` */ pub state: String, /** For a merge: the tag it went into */ pub into: Option<String>, pub changes: Vec<FieldChange>, /** Services it was linked to */ pub matched: Vec<Matched> }
+/// What a run did with one collection.
+#[derive(Serialize, ToSchema)]
+pub struct RunCollection {
+    pub id: i64, pub name: String, /** `made`, `changed`, `deleted` or `undone` */ pub state: String,
+    /** Scenes it put in */ pub added: usize, /** Scenes it took out */ pub removed: usize, /** Its name, description and `scenes`, by title: at most twenty each way */ pub changes: Vec<FieldChange>,
+}
 /// What a run did with one performer.
 #[derive(Serialize, ToSchema)]
 pub struct RunPerson { pub id: i64, pub name: String, /** For `/pictures/{hash}` */ pub picture: Option<String>, /** `changed`, `suggested`, `nothing` or `undone` */ pub state: String, pub changes: Vec<FieldChange>, pub matched: Vec<Matched> }
 #[derive(Serialize, ToSchema)]
 pub struct Report { pub run: RunInfo, /** Of the state asked for, newest scene first */ pub scenes: Vec<RunScene>, /** How many of that state there are */ pub total: usize,
     /** Performers it looked at, of the state asked for, by name: the same offset and limit page them */ pub people: Vec<RunPerson>, /** How many of those there are */ pub people_total: usize,
-    /** Tags it changed, merged or deleted */ pub tags: Vec<RunTag>, /** Performers, studios and tags it made, that are still there */ pub made: Vec<Made> }
+    /** Tags it changed, merged or deleted */ pub tags: Vec<RunTag>, /** Collections it made, changed or deleted */ pub collections: Vec<RunCollection>, /** Performers, studios and tags it made, that are still there */ pub made: Vec<Made> }
 #[derive(Serialize, ToSchema)]
 pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Delete collection" => "Deleted a collection".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -84,6 +90,9 @@ fn info(a: &App, c: &Connection, who: &Who, run: i64) -> Result<Option<(RunInfo,
     let all = states(c, run)?;
     let people = people_states(c, run)?;
     let tags: i64 = c.query_row("SELECT count(DISTINCT item) FROM changes WHERE run_id=?1 AND kind='tag' AND NOT (field='aliases' AND EXISTS(SELECT 1 FROM changes g WHERE g.run_id=?1 AND g.kind='tag' AND g.field='gone'))", [run], |r| r.get(0))?;
+    let kept = crate::collections::did(c, run)?;
+    if !crate::collections::theirs(a, c, who, &kept)? { return Ok(None); }
+    let tags = tags + kept.iter().map(|d| d.id).collect::<std::collections::BTreeSet<_>>().len() as i64;
     // A run with a scene or performer someone can't see isn't theirs to look at.
     if (all.is_empty() && people.is_empty() && tags == 0 && copy.is_none()) || !all.keys().all(|s| a.index.can_see(&who.viewer, *s)) || !people.keys().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some()) { return Ok(None); }
     let mut n = Counts::default();
@@ -125,7 +134,7 @@ async fn run(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Part>) 
             let (changes, matched) = changes(&a, c, &who, id, "scene", card.id)?;
             out.push(RunScene { state: all[&card.id].into(), changes, matched, scene: card });
         }
-        let made = c.prepare_cached("SELECT kind,item FROM changes WHERE run_id=?1 AND field='made'")?.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
+        let made = c.prepare_cached("SELECT kind,item FROM changes WHERE run_id=?1 AND field='made' AND kind<>'collection'")?.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
             .into_iter().filter_map(|(k, i)| { let list = match k.as_str() { "performer" => "performers", "studio" => "studio", _ => "tags" }; Some(Made { name: a.index.name(c, &who.viewer, list, i)?, kind: k, id: i }) }).collect();
         let mut them: Vec<(i64, String, Option<String>)> = people.iter().filter(|(_, s)| q.state.as_deref().is_none_or(|w| w == **s))
             .filter_map(|(p, _)| c.query_row("SELECT name,picture FROM performers WHERE id=?1", [p], |r| Ok((*p, r.get(0)?, r.get(1)?))).ok()).collect();
@@ -152,8 +161,35 @@ async fn run(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Part>) 
                 tags.push(RunTag { id: *t, name: name(*t).unwrap_or_default(), state: if undone { "undone" } else { "changed" }.into(), into: None, changes, matched });
             }
         }
-        Ok(Json(Report { run: info, total: chosen.len(), scenes: out, made, people: listed, people_total, tags }))
+        let collections = collections(c, id, undone)?;
+        Ok(Json(Report { run: info, total: chosen.len(), scenes: out, made, people: listed, people_total, tags, collections }))
     })).await
+}
+
+fn collections(c: &Connection, run: i64, undone: bool) -> Result<Vec<RunCollection>> {
+    use crate::collections::list_of;
+    let mut title = c.prepare_cached("SELECT coalesce(s.title,f.name,'Untitled') FROM scenes s LEFT JOIN files f ON f.id=s.file_id WHERE s.id=?1")?;
+    let mut out: Vec<RunCollection> = vec![];
+    for d in crate::collections::did(c, run)? {
+        if out.last().is_none_or(|x| x.id != d.id) { out.push(RunCollection { id: d.id, name: d.name.clone(), state: "changed".into(), added: 0, removed: 0, changes: vec![] }); }
+        let x = out.last_mut().unwrap();
+        let text = |v: &Value| v.as_str().map(String::from);
+        match d.field.as_str() {
+            "made" => x.state = "made".into(),
+            "gone" => x.state = "deleted".into(),
+            "scenes" => {
+                let (b, f) = (list_of(&d.before), list_of(&d.after));
+                let (was, is): (std::collections::HashSet<i64>, std::collections::HashSet<i64>) = (b.iter().copied().collect(), f.iter().copied().collect());
+                let (more, less): (Vec<i64>, Vec<i64>) = (f.into_iter().filter(|s| !was.contains(s)).collect(), b.into_iter().filter(|s| !is.contains(s)).collect());
+                let mut titles = |l: &[i64]| -> Vec<String> { l.iter().take(20).filter_map(|s| title.query_row([s], |r| r.get(0)).ok()).collect() };
+                x.changes.push(FieldChange { field: "scenes".into(), before: None, after: None, added: titles(&more), removed: titles(&less), from: None });
+                (x.added, x.removed) = (more.len(), less.len());
+            }
+            _ => x.changes.push(FieldChange { before: text(&d.before), after: text(&d.after), field: d.field, added: vec![], removed: vec![], from: None }),
+        }
+    }
+    if undone { for x in &mut out { x.state = "undone".into(); } }
+    Ok(out)
 }
 
 /// A scene's changes in a run, as people read them.

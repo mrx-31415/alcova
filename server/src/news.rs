@@ -164,7 +164,8 @@ async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -
                 let open: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM runs WHERE id=?1 AND undone_at IS NULL)", [id], |r| r.get(0))?;
                 // Tags are everyone's who may edit.
                 let tags = c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='tag'")?.exists([id])?;
-                (open && (!people.is_empty() || tags) && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
+                let kept = crate::collections::did(c, id)?;
+                (open && (!people.is_empty() || tags || !kept.is_empty()) && crate::collections::theirs(&a, c, &who, &kept)? && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
             } s => s.map(|_| ()) }))?)?; }
         }
         Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref(), b.performers.as_deref())? }))

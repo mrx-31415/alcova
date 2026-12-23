@@ -9,6 +9,8 @@
   import { day, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import Databases from './Databases.svelte'
+  import Collect from './Collect.svelte'
+  import Did from './Did.svelte'
   import Editor from './Editor.svelte'
   import MomentEditor from './MomentEditor.svelte'
   import QuickMoment from './QuickMoment.svelte'
@@ -36,7 +38,7 @@
     } catch (e) { if (i === id) problem = (e as Error).message }
   }
 
-  let editing = $state(false), saved = $state<number | null>(null)
+  let editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
   const edited = (e: Schemas['Edited']) => { editing = false; if (s && e.scene.id === s.id) s = { ...e.scene, my: s.my }; saved = e.run ?? null }
   async function unsave(run: number) { await api.post(`/runs/${run}/undo`, {}); saved = null; await again() }
   /** Reads it again after a change, without taking the page down meanwhile. */
@@ -79,7 +81,7 @@
     if (x.missing) p.fail('The file is missing from disk.')
     else {
       if (device.sfw) hush(v)
-      p.start(Number(app.path[2]), device.autoplay)
+      p.start(Number(app.path[2]), device.autoplay || app.path[3] === 'play')
       stop = play(v, x.id, p.fail, h => (v.dataset.how = h))
     }
     return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); stop(); p.box.remove(); view = null; void saved } }
@@ -131,6 +133,9 @@
       {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
       {#if quick}<QuickMoment scene={s.id} at={quick.at} close={goOn} done={m => { goOn(); marked(m) }} more={first => { marking = { at: quick!.at, first }; quick = null }} />{/if}
       {#if s.details}<section><h2>About</h2><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}
+      {#if s.collections.length || app.me?.can_edit}<section class="incol"><div class="mhead"><h2>Collections</h2>{#if app.me?.can_edit}<button class="do" onclick={() => (collecting = true)}><Icon name="plus" />Add to a collection</button>{/if}</div>
+        <Did changed={again} />
+        {#if s.collections.length}<div class="cat">{#each s.collections as k (k.id)}<a class="ft" href="#/collection/{k.id}">{k.name}</a>{/each}</div>{/if}</section>{/if}
       <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
       {#if groups.length}<section class="tagged"><h2>Tags <span class="n">{groups.reduce((n, g) => n + g[1].reduce((m, c) => m + c[1].length, 0), 0)}</span></h2>{#each groups as [name, cats] (name)}<div class="tg"><h3>{name}</h3><div class="cats">{#each cats as [c, tags] (c)}<div class="cat">{#if c}<span class="cn">{c}</span>{/if}{#each tags as t (t.id)}<button class="ft" onclick={() => app.only({ kind: 'tags', id: t.id, name: t.name })}>{t.name}</button>{/each}</div>{/each}</div></div>{/each}</section>{/if}
       <section class="file"><h2>File</h2><p>{#if s.file}{[s.file.width && `${s.file.width} × ${s.file.height}`, s.file.video_codec, s.file.audio_codec, s.file.frame_rate && `${Math.round(s.file.frame_rate * 100) / 100} frames/s`, `${num(Math.round(s.file.size / 1e7) / 100)} GB`].filter(Boolean).join(' · ')}{:else}This scene has no file.{/if}</p>
@@ -140,5 +145,6 @@
     </div>
   </div>
   {/key}
+  {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
   {#if editing}<Editor {s} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => (editing = false)} />{/if}
 {/if}
