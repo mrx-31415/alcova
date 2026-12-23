@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
-  import { did } from './lib/collections.svelte'
+  import { did, going } from './lib/collections.svelte'
   import { ask, known } from './lib/pages'
   import { num, time } from './lib/format'
   import { app } from './lib/state.svelte'
@@ -15,6 +15,7 @@
   let { id }: { id: number } = $props()
   const me = untrack(() => id), scenes = `/collections/${me}/scenes`
   let k = $state<Schemas['Collection'] | null>(known<Schemas['Collection']>('/collections/' + me) ?? null), wrong = $state(''), end = $state<HTMLElement>(), busy = false, turn = 0
+  going.id = me
   const had = known<Schemas['Page']>(scenes)
   let items = $state.raw<Schemas['Card'][]>(had?.items ?? []), total = $state<number | null>(had?.total ?? null), editing = $state(false)
   async function read() {

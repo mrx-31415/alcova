@@ -1173,6 +1173,11 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await expect(page).toHaveURL(new RegExp(`#/scene/${ids[0]}/0/play$`)); await expect(page.locator('.facts2 h1')).toBeVisible()
   await page.unrouteAll(); await go({ scene: ids[1], part: 2, at: 65.4 }); await page.goto('/#/scenes'); await page.reload(); await page.goto('/#/collection/' + id)
   await expect(page.getByRole('link', { name: 'Continue with 2 from 1:05' })).toHaveAttribute('href', `#/scene/${ids[1]}/65/play`)
+  // Step by step through it, from the first to the last and back.
+  await page.goto('/#/scene/' + ids[0]); const turn = page.getByRole('navigation', { name, exact: true }), next = turn.getByRole('link', { name: 'Next in ' + name }), before = turn.getByRole('link', { name: 'Previous in ' + name })
+  await expect(turn).toContainText('1 of 3'); await expect(before).toHaveCount(0); await noSideScroll(page); await next.click()
+  await expect(page).toHaveURL(new RegExp(`#/scene/${ids[1]}$`)); await expect(turn).toContainText('2 of 3'); await next.click(); await expect(turn).toContainText('3 of 3'); await expect(next).toHaveCount(0)
+  await before.click(); await expect(page).toHaveURL(new RegExp(`#/scene/${ids[1]}$`)); await expect(turn.getByRole('link', { name: name + ', 2 of 3' })).toHaveAttribute('href', '#/collection/' + id)
   // From a scene: a link to it, another made in the same step, and out of it again.
   await page.goto('/#/scene/' + ids[2]); const mine = page.locator('.incol')
   await expect(mine.getByRole('link', { name, exact: true })).toHaveAttribute('href', '#/collection/' + id)

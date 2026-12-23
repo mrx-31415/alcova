@@ -59,8 +59,8 @@ pub struct Scene {
     #[serde(flatten)] pub card: Card,
     pub code: Option<String>, pub director: Option<String>, pub details: Option<String>, pub organized: bool, pub created_at: i64,
     pub cast: Vec<Cast>, pub tags: Vec<SceneTag>, pub moments_list: Vec<Moment>, pub links: Vec<String>,
-    /// The collections it is in, by name
-    pub collections: Vec<Ref>,
+    /// The collections it is in, by name, and what comes before and after it there
+    pub collections: Vec<crate::collections::In>,
     /// Where else this scene is known, such as StashDB
     pub services: Vec<Service>,
     /// Whether `/link-icon` has icons for the sites in `links`
@@ -176,7 +176,7 @@ pub fn one(a: &App, who: &Who, id: i64) -> Result<Option<Scene>> {
         let moments_list = c.prepare_cached("SELECT m.id,coalesce(m.title,t.name,''),m.seconds,m.end_seconds FROM markers m LEFT JOIN tags t ON t.id=m.tag_id WHERE m.scene_id=?1 ORDER BY m.seconds")?
             .query_map([id], |r| Ok(Moment { id: r.get(0)?, title: r.get(1)?, seconds: r.get(2)?, end_seconds: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?;
         let links = c.prepare_cached("SELECT url FROM links WHERE kind='scene' AND item=?1 ORDER BY position")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        let collections = crate::collections::of_scene(c, id)?;
+        let collections = crate::collections::of_scene(a, c, who, id)?;
         let services: Vec<Service> = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='scene' AND item=?1 ORDER BY service")?.query_map([id], |r| { let (service, id): (String, String) = (r.get(0)?, r.get(1)?); Ok(Service { name: crate::services::name(&service), page: crate::services::page(&service, &id), service, id }) })?.collect::<rusqlite::Result<_>>()?;
         let file = c.prepare_cached(&format!("SELECT {PATH},f.size,f.width,f.height,f.video_codec,f.audio_codec,f.frame_rate,f.bit_rate {FILE}"))?
             .query_row([id], |r| Ok(File { path: r.get(0)?, size: r.get(1)?, width: r.get(2)?, height: r.get(3)?, video_codec: r.get(4)?, audio_codec: r.get(5)?, frame_rate: r.get(6)?, bit_rate: r.get(7)? })).optional()?;

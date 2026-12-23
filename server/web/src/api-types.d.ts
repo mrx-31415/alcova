@@ -2754,6 +2754,26 @@ export interface components {
             studios?: number[];
             tags?: number[];
         };
+        /** @description A collection a scene is in, and its place there among the scenes this person sees. */
+        In: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description The scene after it
+             */
+            next?: number | null;
+            /** @description Scenes you can see in it */
+            of: number;
+            /** @description Its number in the collection, from 1 */
+            part: number;
+            /**
+             * Format: int64
+             * @description The scene before it
+             */
+            previous?: number | null;
+        };
         Inside: {
             /** @description Whole addresses */
             folders: string[];
@@ -4031,8 +4051,8 @@ export interface components {
         Scene: components["schemas"]["Card"] & {
             cast: components["schemas"]["Cast"][];
             code?: string | null;
-            /** @description The collections it is in, by name */
-            collections: components["schemas"]["Ref"][];
+            /** @description The collections it is in, by name, and what comes before and after it there */
+            collections: components["schemas"]["In"][];
             /** Format: int64 */
             created_at: number;
             details?: string | null;

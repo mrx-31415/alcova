@@ -918,7 +918,9 @@ async fn collections_keep_their_order_and_can_be_undone() {
     assert_eq!((r.status, &r.json()["scenes"]), (StatusCode::CREATED, &json!(3)), "a scene is in it once");
     let (made, id) = (r.json()["run"].clone(), r.json()["id"].as_i64().unwrap());
     assert_eq!(order(id).await.unwrap(), [7, 3, 9]);
-    assert_eq!(one.ask("GET", "/scenes/3", None).await.json()["collections"], json!([{"id": id, "name": "Paper kites"}]));
+    assert_eq!(one.ask("GET", "/scenes/3", None).await.json()["collections"], json!([{"id": id, "name": "Paper kites", "part": 2, "of": 3, "previous": 7, "next": 9}]));
+    let ends = async |scene: i64| { let k = one.ask("GET", &format!("/scenes/{scene}"), None).await.json()["collections"][0].clone(); (k["previous"].clone(), k["next"].clone()) };
+    assert_eq!((ends(7).await, ends(9).await), ((Value::Null, json!(3)), (json!(3), Value::Null)), "the first and the last");
     // Names are told apart without looking at capitals, and have to be there.
     for name in ["paper KITES", "  "] { assert_eq!(one.ask("POST", "/collections", Some(json!({"name": name}))).await.json()["error"]["field"], "name", "{name}"); }
     // Adding goes to the end, and says how many were new.
@@ -988,6 +990,10 @@ async fn a_collection_shows_only_scenes_you_see_and_where_you_go_on() {
     let k = two.ask("GET", &at(&mixed), None).await.json();
     assert_eq!((&k["scenes"], &k["first"], &k["duration"], &k["next"]), (&json!(2), &json!(1), &json!(200.0), &Value::Null));
     assert_eq!(two.ask("GET", &at(&theirs), None).await.status, 404);
+    // Before and after a scene come those this person sees: 5 is skipped for two, and there is nothing after 2.
+    let around = async |who: &Client<'_>, scene: i64| { let k = who.ask("GET", &format!("/scenes/{scene}"), None).await.json()["collections"][0].clone(); json!([k["part"], k["of"], k["previous"], k["next"]]) };
+    assert_eq!((around(&one, 1).await, around(&two, 1).await), (json!([2, 4, 5, 2]), json!([1, 2, null, 2])));
+    assert_eq!((around(&one, 2).await, around(&two, 2).await), (json!([3, 4, 1, 10]), json!([2, 2, 1, null])));
     // As a filter: found and counted by what each may see. Scenes 1 and 2 have moments of their own.
     a.db.write(|c| Ok(c.execute_batch("DELETE FROM markers; INSERT INTO markers(id,scene_id,seconds,created_at) VALUES(900,1,5,0),(901,1,9,0),(902,5,5,0),(903,3,5,0)")?)).unwrap();
     a.names_changed().unwrap();
