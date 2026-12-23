@@ -279,6 +279,20 @@ for (const at of ['scenes', 'moments']) test(`a filter is changed by tapping it,
   await side.getByRole('button', { name: 'Add a group…' }).click(); await from.fill('2015'); await from.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
   await side.locator('.grp').getByRole('button', { name: 'Year 2015 or more', exact: true }).click(); await expect(from).toHaveValue('2015'); await expect(from).toBeFocused(); await page.keyboard.type('2016'); await page.keyboard.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(side.locator('.grp .chip')).toHaveText(['Year 2016 or more']); await expect(side.locator('.set > .chips .chip')).toHaveText(['Year 2021 or more']); await noSideScroll(page)
+  // A group opens too, also a folded one that is left out, and stays as it is.
+  await side.locator('.grp').getByRole('button', { name: 'Not', exact: true }).click(); await side.getByRole('button', { name: 'Fold the group' }).click(); await closeFilters(page); const left = chips.filter({ hasText: '2016' }); await expect(left).toHaveText(/^Not /)
+  await left.getByRole('button').first().click(); await expect(side.getByLabel("How the group's parts go together")).toBeFocused(); await expect(left).toHaveText(/^Not /)
+})
+
+for (const at of ['scenes', 'moments']) test(`tapping a tag or a tick shows where it was chosen, and never turns it around, on ${at}`, async ({ page }) => {
+  await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), chips = page.locator('#main .head:visible .chip'), list = side.locator('section', { has: page.getByRole('heading', { name: 'Performers', exact: true }) }), row = list.locator('li').first(), name = (await row.locator('.what').textContent())!
+  await row.locator('.yes').click(); await side.getByLabel('Favourites', { exact: true }).check(); await expect(chips).toHaveText([name, 'Favourites']); await closeFilters(page)
+  await chips.getByRole('button', { name, exact: true }).click(); await expect(row.locator('.yes')).toBeFocused(); await expect(row).toBeInViewport(); await expect(chips).toHaveText([name, 'Favourites'])
+  // Leaving it out is the button beside it, and there it opens the next time.
+  await row.getByRole('button', { name: 'Exclude ' + name }).click(); await expect(chips).toHaveText(['Not ' + name, 'Favourites']); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Not ' + name, exact: true }).click(); await expect(row.getByRole('button', { name: 'Exclude ' + name })).toBeFocused(); await expect(chips).toHaveText(['Not ' + name, 'Favourites']); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Favourites', exact: true }).click(); await expect(side.getByLabel('Favourites', { exact: true })).toBeFocused(); await expect(side.getByLabel('Favourites', { exact: true })).toBeChecked()
 })
 
 test('ages of performers and scenes of studios are changed by tapping them too', async ({ page }) => {

@@ -15,7 +15,7 @@
   const pick = (x: Item, not: boolean) => { choose(set, { kind, id: x.id, name: x.name }, not); app.changed() }
 </script>
 {#snippet row(x: Item, c?: Chip)}
-  <li class:in={c && !c.not} class:out={c?.not}>
+  <li data-edit={c && `${kind}:${x.id}`} class:in={c && !c.not} class:out={c?.not}>
     <button class="yes" aria-pressed={!!c && !c.not} title="Include" onclick={() => pick(x, false)}><span class="mark">{#if c && !c.not}<Icon name="check" />{/if}</span><span class="what">{x.name}</span>{#if !c?.not && counts.get(x.id) != null}<i>{num(counts.get(x.id)!)}</i>{/if}</button>
     <button class="no" aria-pressed={!!c?.not} aria-label="Exclude {x.name}" title="Exclude" onclick={() => pick(x, true)}><Icon name="minus" /></button>
   </li>

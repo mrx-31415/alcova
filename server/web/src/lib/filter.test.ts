@@ -29,9 +29,9 @@ describe('a set as a question', () => {
     expect(node(s).all).toEqual([{ field: 'title', op: 'contains', value: 'rain' }, { not: { field: 'cover', op: 'is_null' } }])
     const [title, cover] = parts(s)
     expect([title.text, cover.not]).toEqual(['Title contains “rain”', false])
-    title.flip!()
+    s.conds![0].not = true
     expect((node(s).all as unknown[])[0]).toEqual({ not: { field: 'title', op: 'contains', value: 'rain' } })
-    cover.flip!()
+    s.conds![1].not = true
     expect((node(s).all as unknown[])[1]).toEqual({ field: 'cover', op: 'is_null' })
     cover.drop()
     expect(s.conds).toHaveLength(1)
@@ -49,8 +49,7 @@ describe('what is shown as chosen', () => {
   it('says it in words, and each can be taken away or turned around', () => {
     const s = make(s => { s.chips = [tag(1), { kind: 'missing', id: 'date', name: 'Date', not: false }, { kind: 'w.type', id: 'Fake', name: 'Fake', not: true }]; s.r = { min: ['5', ''], year: ['', '2020'], wcup: ['4', '5'], whips: ['', ''] }; s.height = 2000; s.unplayed = true; s.fav = true })
     expect(parts(s).map(p => p.text)).toEqual(['t1', 'Missing: Date', 'Performer: Fake', 'Length 5 min or more', 'Year up to 2020', 'Performer’s cup D to DD / E', '4K', 'Not watched yet', 'Favourites'])
-    parts(s)[0].flip!()
-    expect(s.chips[0].not).toBe(true)
+    s.chips[0].not = true; expect(parts(s)[0].not).toBe(true)
     while (parts(s).length) parts(s)[0].drop()
     expect(s).toEqual({ ...none(), r: { whips: ['', ''] } })
     s.height = 720
@@ -128,7 +127,7 @@ describe('groups', () => {
     const v = both()
     expect(question(v).filter).toEqual({ all: [{ any: [has(1), has(2)] }, { not: { all: [has(3), has(4), ...length] } }] })
     expect(parts(v.sets[0]).map(p => (p.not ? 'not ' : '') + p.text)).toEqual(['(T1 or T2)', 'not (T3 and T4 and Length 5 to 30 min)'])
-    parts(v.sets[0])[1].flip!(); expect(node(v.sets[0]).all).toContainEqual({ all: [has(3), has(4), ...length] })
+    v.sets[0].groups!.at(-1)!.not = false; expect(node(v.sets[0]).all).toContainEqual({ all: [has(3), has(4), ...length] })
     parts(v.sets[0])[0].drop(); expect(parts(v.sets[0]).map(p => p.key)).toEqual(['group:2'])
   })
   it('keep the two ends of a range together when any part is enough, and two ranges on one field apart', () => {

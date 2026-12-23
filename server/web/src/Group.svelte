@@ -9,7 +9,7 @@
   const on = $derived(app.view.at === g.id), own = $derived(parts(g).filter(p => !p.group)), some = $derived(parts(g).length > 0)
   const change = (f: () => void) => { f(); app.changed() }
 </script>
-<div class="grp" class:on class:not={g.not} role="group" aria-label={some ? `Group: ${g.not ? 'not ' : ''}${say(g)}` : 'Empty group'}>
+<div class="grp" data-edit="group:{g.id}" class:on class:not={g.not} role="group" aria-label={some ? `Group: ${g.not ? 'not ' : ''}${say(g)}` : 'Empty group'}>
   <div class="gtop">
     <button class="fold" aria-expanded={!g.folded} aria-label={g.folded ? 'Unfold the group' : 'Fold the group'} onclick={() => change(() => { g.folded = !g.folded })}><svg viewBox="0 0 24 24" class:up={!g.folded} aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     {#if g.folded}<span class="gsum word">{g.not ? 'Not ' : ''}{some ? say(g) : 'empty'}</span>

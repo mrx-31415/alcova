@@ -180,7 +180,7 @@ class Shown {
       if (this.grouping && this.view.at !== p.of.id) this.grouped(true)
       const at = this.view.sets.findIndex(s => s === p.of || groups(s).some(([g]) => g === p.of))
       if (at < 0) return
-      this.view.cur = at
+      this.view.cur = at; if (p.group) p.group.folded = false
       if (p.of.id != null && this.view.at !== p.of.id) { p.of.folded = false; this.group(p.of.id) } else this.changed()
     }
     if (!matchMedia('(min-width:1080px)').matches) this.panel = true
