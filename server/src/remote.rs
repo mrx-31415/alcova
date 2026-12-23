@@ -52,13 +52,26 @@ pub struct Worker {
     #[schema(example = "Ready")] pub state: Option<String>,
     /// Its system, processor and graphics card, as it said
     #[schema(value_type = Object, example = json!({"os": "linux", "arch": "x86_64", "cpus": 16, "gpu": "NVIDIA GeForce RTX 2070"}))] pub system: Value,
+    /// Not heard for two minutes: it sleeps, is off or has no network
+    pub asleep: bool,
+    /// Whether `workers.toml` on the server has a command that wakes it. The command itself is never shown
+    pub wakes: bool,
+    /// How waking it goes, if it sleeps and a job needed it
+    #[schema(example = "Waking it")] pub waking: Option<String>,
 }
 /// The worker machines
 #[utoipa::path(get, path = "/workers", tag = "Server", responses((status = 200, body = Vec<Worker>)))]
 async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
     who.must_administer()?;
-    blocking(move || Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id,w.hash IS NOT NULL,w.state,w.system FROM workers w LEFT JOIN job_leases l ON l.worker_id=w.id ORDER BY w.id")?
-        .query_map([], |r| Ok(Worker { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, seen_at: r.get(3)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() }))?.collect::<rusqlite::Result<_>>()?))?))).await
+    blocking(move || {
+        let told = crate::wake::Told::of(&a);
+        Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id,w.hash IS NOT NULL,w.state,w.system FROM workers w LEFT JOIN job_leases l ON l.worker_id=w.id ORDER BY w.id")?
+            .query_map([], |r| {
+                let (id, name, seen_at): (i64, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(3)?);
+                let asleep = crate::wake::asleep(seen_at);
+                Ok(Worker { wakes: told.wakes(&name), waking: if asleep { told.say(id) } else { None }, asleep, id, name, seen_at, created_at: r.get(2)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() })
+            })?.collect::<rusqlite::Result<_>>()?))?))
+    }).await
 }
 
 #[derive(Deserialize, ToSchema)]

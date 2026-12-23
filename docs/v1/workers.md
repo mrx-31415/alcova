@@ -34,6 +34,25 @@ on, downloads its models, and takes jobs. Background work shows each machine as 
 doing, such as "downloading models, 60%"), **Ready**, **Working**, **Asleep** or **Needs attention**, with the
 reason in plain words. Nothing has to be read in a terminal.
 
+### Waking a machine that sleeps
+
+A machine that isn't heard for two minutes shows as **Asleep or off**. If you know a command that wakes it, put it in
+`workers.toml` in the server's data folder, under the machine's name as Alcova shows it:
+
+```toml
+["Upstairs"]
+wake = "wakeonlan 00:00:5e:00:53:01"
+```
+
+- Alcova runs it when a job waits that only a sleeping machine can take, as the user the server runs as, with `sh`
+  (or `cmd` on Windows). With Docker it runs inside the container, so what it calls has to be there.
+- A command may take five minutes and should end without an error. If it fails, or the machine doesn't answer within
+  two minutes, Background work says so and Alcova tries again after 2, 4, 8 minutes and so on, up to an hour. The
+  jobs wait meanwhile and don't fail. A changed command is used at once.
+- Nothing is woken while work is paused, or for a plugin that may also run on the server.
+- The file is edited on the server only. The app shows that there is a command, never the command, and can't change
+  it: otherwise whoever reaches the app as an administrator could run programs on the server.
+
 What can't be automatic is said plainly, never failed on silently:
 - **A graphics driver.** Without one the worker says "The graphics card needs its driver" and works on the
   processor meanwhile.
@@ -144,7 +163,7 @@ Each is its own pull request, and everything works after each.
 | 1 | [X12](https://github.com/mrx-31415/alcova/issues/101) (#119) | Kinds own their inputs and results; named files fetched by hash, in ranges; a worker that knows no kinds. The portrait clip is the first kind |
 | 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) (Linux done, over plain requests; the WebSocket and running here through it to come) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status under Background work; running here through the same path |
 | 3 | [X14](https://github.com/mrx-31415/alcova/issues/122) | Plugins and their runtimes delivered to workers, pinned by hash; models downloaded and cached; updates with Alcova; the bootstrapping test |
-| 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (Wake-on-LAN); a Windows worker for real; AutoSeek's moments as the second kind |
+| 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (done, with a command of your own); a Windows worker for real; AutoSeek's moments as the second kind |
 
 ## Not in scope
 

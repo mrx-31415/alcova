@@ -4649,6 +4649,8 @@ export interface components {
         };
         /** @description A worker machine. Plugins pick the ones their jobs may go to. */
         Worker: {
+            /** @description Not heard for two minutes: it sleeps, is off or has no network */
+            asleep: boolean;
             /** Format: int64 */
             created_at: number;
             /** Format: int64 */
@@ -4674,6 +4676,13 @@ export interface components {
             state?: string | null;
             /** @description Its system, processor and graphics card, as it said */
             system: Record<string, never>;
+            /** @description Whether `workers.toml` on the server has a command that wakes it. The command itself is never shown */
+            wakes: boolean;
+            /**
+             * @description How waking it goes, if it sleeps and a job needed it
+             * @example Waking it
+             */
+            waking?: string | null;
         };
     };
     responses: never;

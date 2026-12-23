@@ -40,6 +40,7 @@ mod tags;
 mod themes;
 mod work;
 mod worker;
+mod wake;
 
 #[cfg(test)]
 mod file_tests;

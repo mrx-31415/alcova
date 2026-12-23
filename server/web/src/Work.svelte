@@ -16,9 +16,11 @@
   // A line with this computer's own name in it would only work here.
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
   const system = (w: Schemas['Worker']) => { const s = w.system as { os?: string; arch?: string; gpu?: string | null }; return s.os ? [s.os[0].toUpperCase() + s.os.slice(1), s.arch, s.gpu ?? 'no graphics card'].join(', ') : '' }
-  const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.job ? 'Working on a job' : `${w.state ?? 'Joined'} · ${w.seen_at ? `seen ${ago(w.seen_at)}` : 'not seen yet'}`
+  const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.asleep ? `${w.waking ?? 'Asleep or off'} · seen ${ago(w.seen_at!)}` : w.job ? 'Working on a job' : `${w.state ?? 'Joined'} · ${w.seen_at ? `seen ${ago(w.seen_at)}` : 'not seen yet'}`
   const readMachines = async () => { machines = await api.get<Schemas['Worker'][]>('/workers') }
   readMachines().catch(e => (wrong = e.message))
+  // One falls asleep without telling, so ask now and then. A failed question leaves what was there.
+  $effect(() => { const t = setInterval(() => readMachines().catch(() => {}), 15_000); return () => clearInterval(t) })
   const addMachine = () => save(async () => { made = await api.post<Schemas['Joining']>('/workers', { name: machine }); machine = ''; await readMachines() })
   const again = (w: Schemas['Worker']) => save(async () => { made = await api.post<Schemas['Joining']>(`/workers/${w.id}/join`, {}) })
   const removeMachine = (w: Schemas['Worker']) => save(async () => { await api.delete(`/workers/${w.id}`); if (made?.id === w.id) made = null; await readMachines(); note = `${w.name} was removed` })
@@ -98,7 +100,7 @@
   <h2>Worker machines</h2>
   <div class="sets">
     <div class="set1 tall" id="s-machines"><div><h3>Other computers</h3><p>They take plugins' heavy jobs, such as ones for a graphics card. Each plugin picks the machines it uses.</p></div>
-      {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div class="wrap1"><span><b>{w.name}</b><small>{status(w)}</small>{#if system(w)}<small>{system(w)}</small>{/if}</span><span class="buttons"><button class="do" onclick={() => again(w)}>Set up again</button><button class="do" onclick={() => removeMachine(w)}>Remove</button></span></div>{/each}</div>{/if}
+      {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div class="wrap1"><span><b>{w.name}</b><small>{status(w)}</small>{#if system(w)}<small>{system(w)}</small>{/if}{#if w.wakes}<small>Alcova wakes it when a job needs it</small>{/if}</span><span class="buttons"><button class="do" onclick={() => again(w)}>Set up again</button><button class="do" onclick={() => removeMachine(w)}>Remove</button></span></div>{/each}</div>{/if}
       <form class="mkkey" onsubmit={e => { e.preventDefault(); addMachine() }}><input aria-label="Name" placeholder="Name" required bind:value={machine} /><button class="do">Add worker machine</button></form>
       {#if made}<div class="mock" role="status"><p>On {made.name}, run this in a terminal within 10 minutes. It works once:</p><code class="key1">{line(made)}</code>{#if local}<p>This page was opened as {location.hostname}, which only works on this computer: open Alcova by its address on the network to get a line for another one.</p>{/if}</div>{/if}
     </div>
