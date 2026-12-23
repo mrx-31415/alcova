@@ -18,7 +18,7 @@ const HELLO: Duration = Duration::from_secs(30);
 const WAIT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(5) };
 /// Progress is sent at most this often, and at least this often while a plugin is quiet, which keeps the lease.
 const EVERY: Duration = Duration::from_secs(1);
-const HEARTBEAT: Duration = Duration::from_secs(20);
+const HEARTBEAT: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(20) };
 /// Files are fetched in parts of this size, so a large one carries on where it stopped.
 const PART: u64 = 8 << 20;
 /// A plugin that couldn't be set up is tried again after this long, or when it changes.
@@ -184,7 +184,12 @@ impl Machine {
 
     pub(crate) fn round(&mut self, jobs: Option<usize>) -> Result<usize> {
         let w = self.hello(&self.state.clone())?;
-        if w.program != crate::remote::program_hash()? && !cfg!(test) { return self.update() }
+        if w.program != crate::remote::program_hash()? && !cfg!(test) {
+            let r = self.update();
+            // Said with the next hello: a machine that can't update takes no jobs, so it isn't ready.
+            if let Err(e) = &r { self.state = format!("Needs attention: it couldn't start Alcova's new version ({e:#})").chars().take(120).collect(); }
+            return r
+        }
         self.prepare(&w.plugins)?;
         let ids: Vec<String> = self.ready.keys().cloned().collect();
         let state = if !self.failed.is_empty() {
@@ -233,7 +238,17 @@ impl Machine {
             if self.failed.get(&w.id).is_some_and(|f| f.0 == w.hash && f.1.elapsed() < RETRY) { continue }
             self.ready.remove(&w.id);
             self.hello(&format!("Setting up {}", w.id))?;
-            match self.set_up(w) {
+            // Setting up may take many minutes. Without a word meanwhile it would seem asleep.
+            let hello = Hello { system: self.system.clone(), state: format!("Setting up {}", w.id) };
+            let (done, wait) = std::sync::mpsc::channel::<()>();
+            let made = std::thread::scope(|s| {
+                let server = &self.s;
+                s.spawn(move || while wait.recv_timeout(HEARTBEAT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) { let _ = server.post("/work/hello", &hello); });
+                let made = self.set_up(w);
+                drop(done);
+                made
+            });
+            match made {
                 Ok(dir) => { self.failed.remove(&w.id); self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None }); }
                 Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), format!("{e:#}").chars().take(80).collect())); }
             }
@@ -410,4 +425,4 @@ pub(crate) fn fetch(s: &Server, f: &Value, cache: &Path, part_size: u64) -> Resu
     Ok(path)
 }
 
-fn last_line(b: &[u8]) -> String { String::from_utf8_lossy(b).lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it failed").trim().chars().take(200).collect() }
+pub(crate) fn last_line(b: &[u8]) -> String { String::from_utf8_lossy(b).lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it failed").trim().chars().take(200).collect() }

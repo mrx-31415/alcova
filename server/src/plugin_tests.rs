@@ -660,6 +660,68 @@ async fn a_worker_that_goes_away_loses_its_job_and_the_server_makes_it_itself() 
 }
 
 #[tokio::test]
+async fn a_sleeping_machine_is_woken_when_a_job_needs_it_and_says_how_that_went() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    new_worker(&admin, "fake", "Attic").await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let file = a.data.join("workers.toml");
+    let woken = || std::fs::read_to_string(a.data.join("woken")).unwrap_or_default().lines().count();
+    let sql = |q: &str| a.db.write(|c| Ok(c.execute_batch(q)?)).unwrap();
+    let look = || crate::wake::look(&a).unwrap();
+    // A string in JSON is one in TOML too.
+    let says = |then: &str| std::fs::write(&file, format!("[Upstairs]\nwake = {}\n", json!(format!("echo x>>\"{}\"{then}", a.data.join("woken").display())))).unwrap();
+    let first = || async { admin.ask("GET", "/workers", None).await.json()[0].clone() };
+    says("");
+    // Awake, nothing is done, and the command isn't shown.
+    look();
+    let w = first().await;
+    assert_eq!((woken(), &w["asleep"], &w["wakes"], &w["waking"]), (0, &json!(false), &json!(true), &Value::Null));
+    assert!(!w.to_string().contains("woken"));
+    // Another machine that is awake can take the job, so this one sleeps on.
+    sql("UPDATE workers SET seen_at=1 WHERE name='Upstairs'");
+    look();
+    assert_eq!((woken(), &first().await["asleep"]), (0, &json!(true)));
+    // Nor is it woken while work is paused, or for a job that may run here.
+    sql("UPDATE workers SET seen_at=1");
+    a.work.settings.lock().unwrap().paused = true;
+    look();
+    a.work.settings.lock().unwrap().paused = false;
+    sql("UPDATE plugins SET place='either'");
+    look();
+    sql("UPDATE plugins SET place='away'");
+    assert_eq!(woken(), 0);
+    // The job needs it: it is woken once, and has a while to answer.
+    look(); look();
+    assert_eq!((woken(), first().await["waking"].as_str()), (1, Some("Waking it")));
+    // It answers, so all is well. Asleep again later, it is woken again.
+    Client::new(&a).as_worker(&key, "POST", "/work/claim", Some(json!({"plugins": ["none"]}).to_string().into_bytes())).await;
+    look();
+    assert_eq!((&first().await["waking"], a.waking.lock().unwrap().len()), (&Value::Null, 0));
+    sql("UPDATE workers SET seen_at=1");
+    look();
+    assert_eq!(woken(), 2);
+    // A changed command is tried at once. One that fails says why, and isn't tried again right away.
+    says("&& echo no answer&& exit 1");
+    look(); look();
+    assert_eq!((woken(), first().await["waking"].as_str()), (3, Some("Couldn't wake it: no answer")));
+    // Failing to wake it isn't the job's fault.
+    assert_eq!(waiting(&a).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(), ["waiting"]);
+    // A mistake in the file is said where the machine is shown.
+    std::fs::write(&file, "[Upstairs]\nwoke = 1\n").unwrap();
+    assert!(crate::wake::look(&a).is_err());
+    let w = first().await;
+    assert!(w["waking"].as_str().unwrap().contains("workers.toml has a mistake") && w["wakes"] == false, "{w}");
+    // Without the file, nothing happens.
+    std::fs::remove_file(&file).unwrap();
+    look();
+    assert_eq!((woken(), failures(&a)), (3, vec![]));
+}
+
+#[tokio::test]
 async fn what_a_worker_returns_is_checked_like_what_a_plugin_here_makes() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path()).await;

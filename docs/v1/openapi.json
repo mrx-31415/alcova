@@ -13241,9 +13241,15 @@
           "name",
           "created_at",
           "joined",
-          "system"
+          "system",
+          "asleep",
+          "wakes"
         ],
         "properties": {
+          "asleep": {
+            "type": "boolean",
+            "description": "Not heard for two minutes: it sleeps, is off or has no network"
+          },
           "created_at": {
             "type": "integer",
             "format": "int64"
@@ -13287,6 +13293,18 @@
           "system": {
             "type": "object",
             "description": "Its system, processor and graphics card, as it said"
+          },
+          "wakes": {
+            "type": "boolean",
+            "description": "Whether `workers.toml` on the server has a command that wakes it. The command itself is never shown"
+          },
+          "waking": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How waking it goes, if it sleeps and a job needed it",
+            "example": "Waking it"
           }
         }
       }

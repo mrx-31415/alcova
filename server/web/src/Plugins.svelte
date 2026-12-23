@@ -49,7 +49,7 @@
           <div class="lines"><div class="wrap1"><span><b>Where it runs</b><small>{PLACES[p.place][1]}</small></span>
             <div class="seg" role="group" aria-label="Where it runs">{#each Object.entries(PLACES) as [k, [label]] (k)}<button aria-pressed={p.place === k} disabled={busy} onclick={() => put(p.id, { place: k as Schemas['Place'] })}>{label}</button>{/each}</div></div>
             {#if p.place !== 'here'}
-              {#each machines as w (w.id)}<div><span><b>{w.name}</b><small>{w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="flip" role="switch" aria-checked={p.workers.includes(w.id)} aria-label={`Use ${w.name}`} disabled={busy} onclick={() => pick(p, w.id, !p.workers.includes(w.id))}><i></i></button></div>
+              {#each machines as w (w.id)}<div><span><b>{w.name}</b><small>{w.asleep ? `${w.waking ?? 'Asleep or off'}, seen ${ago(w.seen_at!)}` : w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="flip" role="switch" aria-checked={p.workers.includes(w.id)} aria-label={`Use ${w.name}`} disabled={busy} onclick={() => pick(p, w.id, !p.workers.includes(w.id))}><i></i></button></div>
               {:else}<div><span><b>No worker machines yet</b><small><a href="#/settings/work">Add one under Background work</a></small></span></div>{/each}
             {/if}
           </div>
