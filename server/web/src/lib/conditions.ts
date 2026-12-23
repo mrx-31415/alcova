@@ -125,3 +125,18 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   }
   return { field: f.field, op: w.op, ...(v === undefined ? {} : { value: v }), text, ...(w.not ? { invert: true } : {}) }
 }
+
+/** What was chosen and typed for a condition, to change it: the opposite of make. Nothing if it wasn't made here. */
+export function taken(f: Field, c: Cond): { way: number; values: string[] } | null {
+  const given = (Array.isArray(c.value) ? c.value : [c.value]) as (string | number)[], { scale = 1 } = look(f)
+  const day = (at: number) => { const d = new Date(at * 1000), two = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` }
+  // Without what counting in another unit leaves far behind the point.
+  const back = (v: string | number) => (f.kind === 'time' ? day(+v) : input(f) === 'number' ? String(+(+v / scale).toPrecision(10)) : String(v))
+  const all = ways(f)
+  for (const [way, w] of all.entries()) {
+    // Exactly a number can be sent as just around it, so the middle is tried too.
+    const tries = !w.needs ? [[]] : f.kind === 'choice' ? [given.map(String)] : w.needs === 2 ? [given.map(back)] : [[back(given[0])], ...(input(f) === 'number' && given.length === 2 ? [[back((+given[0] + +given[1]) / 2)]] : [])]
+    for (const values of tries) { if (values.length < w.needs) continue; const m = make(f, w, values); if (m.text === c.text && m.op === c.op && !m.invert === !c.invert) return { way, values } }
+  }
+  return null
+}

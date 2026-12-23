@@ -15,7 +15,8 @@ export type Choice = { /** Of the single parts, which are switched off */ away?:
 /** A result has to fit one of the sets completely. */
 export type View = { q: string; sort: string; desc?: boolean; sets: Choice[]; cur: number; seed: number; /** The group that is being changed, by its id; else the set itself */ at?: number }
 /** One thing that is chosen. Two can have the same text, such as a tag and a performer, so each has a key. */
-export type Part = { key: string; text: string; not: boolean; flip?: () => void; drop: () => void; /** It is a whole group, with a place of its own in the panel */ group?: Choice; off?: boolean; /** Switches it off, or on again */ turn?: () => void; /** Why it can't find anything, whatever else is chosen */ wrong?: string }
+export type Part = { key: string; text: string; not: boolean; flip?: () => void; drop: () => void; /** It is a whole group, with a place of its own in the panel */ group?: Choice; off?: boolean; /** Switches it off, or on again */ turn?: () => void; /** Why it can't find anything, whatever else is chosen */ wrong?: string
+  /** It has values that can be changed in the panel, where its key says */ edit?: boolean; /** The set or group it is in */ of?: Choice }
 
 export const none = (): Choice => ({ chips: [], any: {}, r: {}, height: 0, unplayed: false, fav: false })
 export const blank = (sort = 'date'): View => ({ q: '', sort, sets: [none()], cur: 0, seed: 7 })
@@ -47,12 +48,12 @@ export function parts(s: Choice): Part[] {
   if (s.saved) out.unshift({ ...single('saved'), text: s.saved.name, not: false, drop: () => { gone('saved'); delete s.saved } })
   for (const k of Object.keys(RANGES) as RangeKey[]) {
     const [name, unit] = RANGES[k], [a, b] = (s.r[k] ?? ['', '']).map(v => (v !== '' && k === 'wcup' ? CUPS[+v] : v))
-    if (a || b) out.push({ ...single(k), text: span(name, unit, a, b), not: false, drop: () => { gone(k); delete s.r[k] }, ...(backwards(s.r[k]!) ? { wrong: BACKWARDS } : {}) })
+    if (a || b) out.push({ ...single(k), text: span(name, unit, a, b), not: false, edit: true, of: s, drop: () => { gone(k); delete s.r[k] }, ...(backwards(s.r[k]!) ? { wrong: BACKWARDS } : {}) })
   }
-  if (s.height) out.push({ ...single('height'), text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, drop: () => { gone('height'); s.height = 0 } })
+  if (s.height) out.push({ ...single('height'), text: s.height >= 2000 ? '4K' : `${s.height}p or better`, not: false, edit: true, of: s, drop: () => { gone('height'); s.height = 0 } })
   if (s.unplayed) out.push({ ...single('unplayed'), text: 'Not watched yet', not: false, drop: () => { gone('unplayed'); s.unplayed = false } })
   if (s.fav) out.push({ ...single('fav'), text: 'Favourites', not: false, drop: () => { gone('fav'); s.fav = false } })
-  for (const [i, c] of (s.conds ?? []).entries()) out.push({ key: 'cond:' + i, off: !!c.off, turn: () => { c.off = !c.off }, ...(c.op === 'between' && backwards(c.value as unknown[]) ? { wrong: BACKWARDS } : {}), text: c.text, not: !!c.not, flip: () => { c.not = !c.not }, drop: () => { s.conds = s.conds!.filter(x => x !== c) } })
+  for (const [i, c] of (s.conds ?? []).entries()) out.push({ key: 'cond:' + i, edit: true, of: s, off: !!c.off, turn: () => { c.off = !c.off }, ...(c.op === 'between' && backwards(c.value as unknown[]) ? { wrong: BACKWARDS } : {}), text: c.text, not: !!c.not, flip: () => { c.not = !c.not }, drop: () => { s.conds = s.conds!.filter(x => x !== c) } })
   for (const g of s.groups ?? []) if (parts(g).length) out.push({ key: 'group:' + g.id, off: !!g.off, turn: () => { g.off = !g.off }, text: say(g), not: !!g.not, group: g, flip: () => { g.not = !g.not }, drop: () => { s.groups = s.groups!.filter(x => x !== g) } })
   return out
 }

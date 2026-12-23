@@ -254,6 +254,42 @@ for (const at of ['scenes', 'moments']) test(`a group is drawn by itself, whethe
   await group.getByLabel("How the group's parts go together").selectOption('any'); await numbers('.lit').toEqual([neither]); await expect(drawing).toHaveAccessibleName(new RegExp(`none of them: ${neither}$`)); await noSideScroll(page)
 })
 
+for (const at of ['scenes', 'moments']) test(`a filter is changed by tapping it, on ${at}`, async ({ page }) => {
+  await page.goto('/#/' + at); const head = page.locator('#main .head:visible'), n = head.locator('h1 .n').first(); await expect(n).toHaveText(/\d/)
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, from = side.getByLabel('Year from', { exact: true }), chips = head.locator('.chip')
+  const count = async (...all: unknown[]) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter: { all }, limit: 0 } })).json()) as { total: number }).total.toLocaleString('en')
+  const since = (year: string) => ({ field: 'date', op: 'gte', value: year }), tags = (value: number) => ({ field: 'tag_count', op: 'lte', value })
+  // A year: its box is there with the year selected, so that typing replaces it.
+  await filters(page); await from.fill('2019'); await from.press('Enter'); await expect(chips).toHaveText(['Year 2019 or more']); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Year 2019 or more', exact: true }).click(); await expect(from).toBeFocused(); await expect(from).toBeInViewport(); await expect(from).toHaveValue('2019')
+  await page.keyboard.type('2021'); await page.keyboard.press('Enter'); await expect(chips).toHaveText(['Year 2021 or more']); await expect(n).toHaveText(await count(since('2021')))
+  // A condition opens with what was chosen and typed, and takes its own place again.
+  await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('number of tags'); await side.getByRole('button', { name: /^Number of tags/ }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: 'at most' }); await side.getByLabel('Value').fill('2'); await side.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(chips).toHaveText(['Year 2021 or more', 'Number of tags at most 2']); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Number of tags at most 2', exact: true }).click(); const box = side.getByRole('region', { name: 'Change a condition' })
+  await expect(box.getByLabel('How', { exact: true })).toBeFocused(); await expect(box.getByLabel('How', { exact: true }).locator('option:checked')).toHaveText('at most'); await expect(box.getByLabel('Value')).toHaveValue('2')
+  await box.getByLabel('Value').fill('3'); await expect(box.getByText(`${await count(since('2021'), tags(3))} would match`)).toBeVisible(); await box.getByRole('button', { name: 'Change', exact: true }).click()
+  await expect(chips).toHaveText(['Year 2021 or more', 'Number of tags at most 3']); await expect(n).toHaveText(await count(since('2021'), tags(3))); await expect(box).toHaveCount(0)
+  // Turned around, and left as it was on Cancel.
+  await side.getByRole('button', { name: 'Number of tags at most 3', exact: true }).click(); await box.getByLabel('Leave out what fits this').check(); await box.getByRole('button', { name: 'Change', exact: true }).click(); await expect(n).toHaveText(await count(since('2021'), { not: tags(3) }))
+  await side.getByRole('button', { name: 'Not Number of tags at most 3', exact: true }).click(); await expect(box.getByLabel('Leave out what fits this')).toBeChecked(); await box.getByLabel('Value').fill('9'); await box.getByRole('button', { name: 'Cancel' }).click(); await expect(chips).toHaveText(['Year 2021 or more', 'Not Number of tags at most 3'])
+  // Taken away while it is open, there is nothing left to change.
+  await side.getByRole('button', { name: 'Not Number of tags at most 3', exact: true }).click(); await expect(box).toBeVisible(); await side.getByRole('button', { name: 'Remove Number of tags at most 3' }).click(); await expect(box).toHaveCount(0); await expect(chips).toHaveText(['Year 2021 or more'])
+  // In a group it is the group's own that is changed.
+  await side.getByRole('button', { name: 'Add a group…' }).click(); await from.fill('2015'); await from.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
+  await side.locator('.grp').getByRole('button', { name: 'Year 2015 or more', exact: true }).click(); await expect(from).toHaveValue('2015'); await expect(from).toBeFocused(); await page.keyboard.type('2016'); await page.keyboard.press('Enter'); await side.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(side.locator('.grp .chip')).toHaveText(['Year 2016 or more']); await expect(side.locator('.set > .chips .chip')).toHaveText(['Year 2021 or more']); await noSideScroll(page)
+})
+
+test('ages of performers and scenes of studios are changed by tapping them too', async ({ page }) => {
+  const side = page.locator('#side'), chips = page.locator('#main .head:visible .chip')
+  await page.goto('/#/performers'); await expect(page.locator('.person:visible').first()).toBeVisible(); await filters(page)
+  await side.getByText('About them', { exact: true }).click(); await side.getByLabel('Age from').fill('30'); await side.getByLabel('Age from').press('Tab'); await side.getByText('About them', { exact: true }).click(); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Age 30 or more', exact: true }).click(); await expect(side.getByLabel('Age from')).toBeFocused(); await page.keyboard.type('35'); await page.keyboard.press('Enter'); await expect(chips).toHaveText(['Age 35 or more']); await closeFilters(page)
+  await page.goto('/#/studios'); await expect(page.locator('.stl-card:visible').first()).toBeVisible(); await filters(page); await side.getByLabel('Its own scenes from').fill('1'); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Its own scenes 1 or more', exact: true }).click(); await expect(side.getByLabel('Its own scenes from')).toBeFocused()
+})
+
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })

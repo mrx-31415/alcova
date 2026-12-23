@@ -1,5 +1,5 @@
 import type { Need } from './settings'
-import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whole, type Chip, type View } from './filter'
+import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whole, groups, type Chip, type Part, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
@@ -171,6 +171,20 @@ class Shown {
     this.#whole ??= $state.snapshot(this.view) as View
     if (id == null) addGroup(this.view); else this.view.at = id
     this.changed()
+  }
+  /** The part whose values are being changed, by its key, until the panel has opened it. */
+  editing = $state('')
+  /** Opens a part where it was chosen: in its own set or group, with the panel open where it isn't always. */
+  edit(p: Part) {
+    if (p.of) {
+      if (this.grouping && this.view.at !== p.of.id) this.grouped(true)
+      const at = this.view.sets.findIndex(s => s === p.of || groups(s).some(([g]) => g === p.of))
+      if (at < 0) return
+      this.view.cur = at
+      if (p.of.id != null && this.view.at !== p.of.id) { p.of.folded = false; this.group(p.of.id) } else this.changed()
+    }
+    if (!matchMedia('(min-width:1080px)').matches) this.panel = true
+    this.editing = p.key
   }
   dropGroup(id: number) { dropGroup(this.view, id); if (this.view.at == null) this.#whole = null; this.changed() }
   /** Ends it: with what is chosen now, or as it was. */

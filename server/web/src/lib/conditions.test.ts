@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { find, input, look, make, ready, step, unit, ways, word, type Field } from './conditions'
+import { find, input, look, make, ready, step, taken, unit, ways, word, type Field } from './conditions'
 
 const f = (field: string, kind: string, ops: string[]): Field => ({ field, label: field + ' label', kind, ops, sortable: true })
 const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
@@ -84,5 +84,18 @@ describe('the condition', () => {
     expect(make(f, way('video_codec', 'is not'), ['h264'])).toEqual({ field: 'video_codec', op: 'any', value: ['h264'], text: 'Video codec is not H.264', invert: true })
     expect(make(f, way('video_codec', 'is not known'), [])).toEqual({ field: 'video_codec', op: 'is_null', text: 'Video codec is not known' })
     expect(word('odd')).toBe('ODD')
+  })
+})
+
+describe('changing a condition', () => {
+  it('gives back what was chosen and typed, for every field and way', () => {
+    const typed: Record<string, string[]> = { number: ['29.97', '60.5'], text: ['sea side', ''], date: ['2020-02-03', '2021-11-30'] }
+    for (const f of FIELDS) for (const [i, w] of ways(f).entries()) {
+      const values = !w.needs ? [] : f.kind === 'choice' ? ['h264', 'hevc'] : typed[input(f)].slice(0, w.needs)
+      expect([f.field, w.label, taken(f, make(f, w, values))]).toEqual([f.field, w.label, { way: i, values }])
+    }
+  })
+  it('knows nothing of one that was put another way', () => {
+    expect(taken(by('duration'), { field: 'duration', op: 'gte', value: 60, text: 'Long ones' })).toBeNull(); expect(taken(by('cover'), { field: 'cover', op: 'eq', text: 'Cover' })).toBeNull()
   })
 })
