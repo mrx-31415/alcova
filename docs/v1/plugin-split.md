@@ -9,6 +9,14 @@ the questions of [X4](https://github.com/mrx-31415/alcova/issues/40) (recommenda
 [X5](https://github.com/mrx-31415/alcova/issues/41) (Auto Seek) and
 [X6](https://github.com/mrx-31415/alcova/issues/42) (new releases).
 
+## Speed comes first
+
+- **No page waits for a plugin.** Pages read what is already kept. With no such plugin on, they don't even ask.
+- **What a plugin adds comes after the page,** in a request of its own, so a slow or failed one changes nothing else.
+- **Only finished results are swapped in,** at once. Until then the ones before show.
+- **Heavy work gives way:** one job per plugin at a time, at low priority, or on a worker machine.
+- Each step measures its own requests with a large library before it leaves draft.
+
 ## The split
 
 The line goes between what each part needs to know, not between the pages it had in Stash.
@@ -86,6 +94,8 @@ minutes and more memory than a component gets. Pages never wait for it.
   performers, with Curator's own pairs, Climb and the ladder. Then studios and tags, tournaments and quick rounds.
 - **It learns from what Alcova already keeps.** Which parts of a video were watched
   ([U6](https://github.com/mrx-31415/alcova/issues/34)) may be added if that is decided. It is never required.
+- **Lanes first, maps after.** The maps of Insights are more than half of a rebuild, and nothing else needs them. So lanes
+  are handed over as soon as they are ready, and the maps are made afterwards, less often.
 - **It runs on the server** unless the administrator picks a worker machine, and is told that people's histories
   would go there.
 
@@ -161,8 +171,20 @@ explanations are Go code that can be kept once, with the library as input and an
 around it for each app. Reading Stash, its hooks and its interface stay in the Stash layer. Auto Seek's scanning and models can be
 shared the same way.
 
-The first step in Curator is to find out how cleanly that part comes loose. If it doesn't, the choice between
-moving it and writing it again comes back here.
+**It comes loose.** The build of Curator 0.78.1 ran without changes on a database that held only made-up scenes, tags,
+performers and plays, in a container without network or Stash. Two runs gave the same model.
+
+| Made-up library | Whole build | Without the maps | After one changed rating, without the maps | Memory |
+|---|---|---|---|---|
+| 6,000 scenes | 39 s | 17 s | | 0.5 GB |
+| 24,000 scenes | 215–221 s | 98 s | 47 s | 2–3.5 GB; 0.4 GB after one change |
+
+The 24,000-scene library had 8,000 tags and 10,000 performers. The times are from a desktop with 8 threads that was busy
+with other work, given 3 or 4 of them, so they are upper bounds rather than exact. Its memory follows the limit it is
+given: 3.5 GB in a 4 GB container, 2 GB when told to stay near 1.2 GB, in the same time. So Alcova gives it a limit.
+
+Of the 47 seconds, 35 go to how alike performers are. A rating may not change that; if so, keeping it between builds
+could bring an update to about 12 seconds. That is checked first in step 4.
 
 ## Order
 
@@ -190,7 +212,11 @@ different libraries.
 
 ## Still to decide
 
-1. **Is Discover a component or a program?** A component fits: it is small and only needs Alcova's questions. But the
-   server can't load components yet, so step 5 either waits for that or starts as a program.
-2. **How often does Curator build?** Suggested: soon after new answers, otherwise once a night if something changed.
-3. **What is step 2's cap on tracks?** To be measured with long videos before the format is fixed.
+1. **Is Discover a component or a program?** Suggested: a program. The server runs programs today and can't load
+   components yet. It uses only Alcova's questions, so it can become a component later without changing what it does.
+2. **How often does Curator build?** Suggested: the lanes a few minutes after the last new answer, rating or play, never
+   while a video is being converted, and at most every half hour. The maps once a night if something changed.
+
+Settled since the first version: **tracks** hold at most 60 rows and 108,000 scores in all, which is every row of a
+five-hour video at ten seconds. Forty rows of a four-hour video are 137 KB, and 39 KB as sent. A protocol line may be
+1 MB for plugins that find moments.
