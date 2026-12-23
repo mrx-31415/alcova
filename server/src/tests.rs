@@ -382,6 +382,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
+    ("get", "/duplicates", "/duplicates?kind=same", ""),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
@@ -1445,4 +1446,44 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+/// Copies are found among what someone sees and what is there, and what they don't see never makes another a copy.
+#[tokio::test]
+async fn files_that_are_there_twice_are_found_among_what_is_seen() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 30);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM fingerprints; UPDATE files SET missing_since=NULL,size=1000+id,duration=600;
+        INSERT INTO scene_files SELECT f.id,s.id FROM scenes s JOIN files f ON f.id=s.file_id WHERE NOT EXISTS(SELECT 1 FROM scene_files WHERE file_id=f.id)")?)).unwrap();
+    // Two files of scenes in the library both see, and one in the other.
+    let of = |library: &str| a.db.read(|c| Ok(c.prepare(&format!("SELECT s.id,f.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE r.library_id{library} ORDER BY s.id"))?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
+    let (seen, hidden) = (of("=1"), of("<>1"));
+    let print = |file: i64, kind: &str, v: &str| a.db.write(|c| Ok(c.execute("INSERT OR REPLACE INTO fingerprints(file_id,type,value) VALUES(?1,?2,?3)", (file, kind, v))?)).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=1 WHERE id=2", [])?)).unwrap();
+    let ask = async |who: &Client, kind: &str| { let r = who.ask("GET", &format!("/duplicates?kind={kind}"), None).await; assert_eq!(r.status, StatusCode::OK); r.json() };
+    let ids = |v: &Value| v["groups"].as_array().unwrap().iter().map(|g| { let mut l: Vec<i64> = g["scenes"].as_array().unwrap().iter().map(|s| s["scene"]["id"].as_i64().unwrap()).collect(); l.sort(); l }).collect::<Vec<_>>();
+    // The same as one that only the first person sees: nobody else hears of it.
+    for (_, f) in [seen[0], hidden[0]] { print(f, "oshash", "aa"); print(f, "phash", "0f0f0f0f0f0f0f0f"); a.db.write(|c| Ok(c.execute("UPDATE files SET size=5000 WHERE id=?1", [f])?)).unwrap(); }
+    let mut both = vec![seen[0].0, hidden[0].0]; both.sort();
+    assert_eq!((ids(&ask(&one, "same").await), ids(&ask(&two, "same").await)), (vec![both.clone()], vec![]));
+    let v = ask(&two, "alike").await;
+    assert_eq!((&v["same"], &v["alike"], &v["other_length"], v["unknown"].as_i64().unwrap()), (&json!(0), &json!(0), &json!(0), seen.len() as i64 - 1));
+    // Another file whose pictures look alike, and one that is shorter too.
+    print(seen[1].1, "phash", "0f0f0f0f0f0f0f0e"); print(seen[2].1, "phash", "0f0f0f0f0f0f0f0d");
+    a.db.write(|c| Ok(c.execute("UPDATE files SET duration=60 WHERE id=?1", [seen[2].1])?)).unwrap();
+    let mut pair = vec![seen[0].0, seen[1].0]; pair.sort();
+    let mut three = vec![seen[0].0, seen[1].0, seen[2].0]; three.sort();
+    assert_eq!((ids(&ask(&two, "alike").await), ids(&ask(&two, "other_length").await)), (vec![pair], vec![three]));
+    let g = ask(&two, "alike").await["groups"][0].clone();
+    assert_eq!(g["extra"], 1000 + seen[1].1, "all but the largest");
+    assert!(g["scenes"].as_array().unwrap().iter().all(|s| s["files"][0]["plays"] == true && s["files"][0]["library"].is_string()));
+    // One that isn't there any more isn't a copy, and pages go on where the last ended.
+    a.db.write(|c| Ok(c.execute("UPDATE files SET missing_since=1 WHERE id=?1", [seen[1].1])?)).unwrap();
+    assert!(ids(&ask(&two, "alike").await).is_empty());
+    let r = one.ask("GET", "/duplicates?kind=same&offset=1", None).await.json();
+    assert_eq!((&r["same"], r["groups"].as_array().unwrap().len()), (&json!(1), 0));
+    for bad in ["kind=same&differ=9", "kind=same&limit=101", "kind=else"] { assert_eq!(one.ask("GET", &format!("/duplicates?{bad}"), None).await.status, StatusCode::BAD_REQUEST, "{bad}"); }
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
+    assert_eq!(two.ask("GET", "/duplicates?kind=same", None).await.status, StatusCode::FORBIDDEN);
 }

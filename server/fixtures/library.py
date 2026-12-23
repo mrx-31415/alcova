@@ -39,7 +39,10 @@ for i in range(1,151):
     f,v,a,box=KINDS[i-1 if i<=3 else 0]; name=f'{i:03} '+A[i%10].lower()+os.path.splitext(f)[1]; h=f'{i:016x}'
     # The time it was changed is the one the library says: a full scan then finds it unchanged, and keeps the made-up lengths.
     os.link(f'{out}/{f}',f'{out}/videos/new/{name}'); os.utime(f'{out}/videos/new/{name}',(STAMP,STAMP)); add('files',id=i,basename=name,parent_folder_id=2,size=os.path.getsize(f'{out}/{f}'),mod_time=T,created_at=T,updated_at=T)
-    add('video_files',file_id=i,duration=24.0 if i<=3 else 24.0+i*20,video_codec=v,format=box,audio_codec=a,width=640,height=2160 if i%25==0 else 1080 if i%2 else 720,frame_rate=24.0,bit_rate=900000); add('files_fingerprints',file_id=i,type='oshash',fingerprint=h)
+    add('video_files',file_id=i,duration=24.0 if i<=3 else 24.0+(143 if i==144 else i)*20,video_codec=v,format=box,audio_codec=a,width=640,height=2160 if i%25==0 else 1080 if i%2 else 720,frame_rate=24.0,bit_rate=900000); add('files_fingerprints',file_id=i,type='oshash',fingerprint=h)
+    # 141 and 142 are one file twice; 143 and 144 look alike and are as long; 145 and 146 look alike, and one is longer.
+    if i in (141,142): add('files_fingerprints',file_id=i,type='md5',fingerprint='made-up-copy')
+    if 143<=i<=146: add('files_fingerprints',file_id=i,type='phash',fingerprint=(0x0f0f0f0f0f0f0f0f if i<145 else 0x3333333333333333)^(i%2))
     if i%2: os.link(out+'/preview.mp4',f'{out}/generated/screenshots/{h}.mp4')
     if i%3: os.link(out+'/sprite.jpg',f'{out}/generated/vtt/{h}_sprite.jpg')
     if i==4: os.makedirs(f'{out}/generated/markers/{h}'); os.link(out+'/sprite.jpg',f'{out}/generated/markers/{h}/10.jpg') # one moment with Stash's picture

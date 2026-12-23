@@ -470,6 +470,86 @@
         }
       }
     },
+    "/api/v1/duplicates": {
+      "get": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Files that are there more than once",
+        "description": "Only files you can see count, and only those that are there. `same` compares fingerprints of the file itself,\nthe other two those of its pictures.",
+        "operationId": "duplicates",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Which groups",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "same",
+                "alike",
+                "other_length"
+              ]
+            }
+          },
+          {
+            "name": "differ",
+            "in": "query",
+            "description": "How many of the 64 bits of the fingerprints of their pictures may differ, at most 8",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 4,
+              "maximum": 8,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Duplicates"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -7314,6 +7394,131 @@
           }
         }
       },
+      "DuplicateFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "plays",
+          "name",
+          "folder",
+          "library",
+          "size",
+          "same"
+        ],
+        "properties": {
+          "audio_codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bit_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "duration": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "folder": {
+            "type": "string",
+            "description": "The folder in the library it is in, empty for the library's own"
+          },
+          "frame_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "library": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plays": {
+            "type": "boolean",
+            "description": "Whether the scene plays this one"
+          },
+          "same": {
+            "type": "integer",
+            "description": "Files with the same number are the very same",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "video_codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "Duplicates": {
+        "type": "object",
+        "required": [
+          "same",
+          "alike",
+          "other_length",
+          "unknown",
+          "groups"
+        ],
+        "properties": {
+          "alike": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "description": "The groups asked for, those with most to save first"
+          },
+          "other_length": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "same": {
+            "type": "integer",
+            "description": "Groups of each kind",
+            "minimum": 0
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "Files whose pictures have no fingerprint yet, or one that says nothing, so only the very same file is found",
+            "minimum": 0
+          }
+        }
+      },
       "Edited": {
         "type": "object",
         "required": [
@@ -7878,6 +8083,26 @@
           "NON_BINARY"
         ]
       },
+      "Group": {
+        "type": "object",
+        "required": [
+          "extra",
+          "scenes"
+        ],
+        "properties": {
+          "extra": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes of all but the largest file"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InGroup"
+            }
+          }
+        }
+      },
       "Heard": {
         "type": "object",
         "required": [
@@ -8048,6 +8273,25 @@
           "tags": [
             1
           ]
+        }
+      },
+      "InGroup": {
+        "type": "object",
+        "required": [
+          "scene",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateFile"
+            },
+            "description": "Its files that are in this group, the one that plays first"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
         }
       },
       "Inside": {
