@@ -225,6 +225,8 @@ photo's access rules. X11 tests it with moving performer portraits, and X12 lets
 computer with a graphics card. [Workers](v1/workers.md) is the design X12 starts: one bridge for every plugin's
 jobs, here or on any computer and system, set up with one download and one pairing link. X13–X15 are its next
 stages.
+[Auto Seek, Curator and Discover as plugins](v1/plugin-split.md) proposes how X4, X5 and X6 fit together: which
+plugins they become, what each may read, and in which order.
 
 | Issue | Package | Deliverable | After | Codex | Effort | Claude | Effort |
 |---|---|---|---|---|---|---|---|

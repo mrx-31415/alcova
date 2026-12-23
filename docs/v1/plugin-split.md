@@ -1,0 +1,196 @@
+# Auto Seek, Curator and Discover as plugins
+
+**Proposal, for review.** How [Auto Seek](https://github.com/mrx-31415/stash-auto-seek) and
+[Curator](https://github.com/mrx-31415/stash-curator), two plugins for Stash, come to Alcova: which plugins they
+become, what each may read, what Alcova has to draw and keep for them, and in which order. Nothing here is built.
+
+It follows the [plugin decisions](../decisions.md#plugins) and uses [workers](workers.md) for heavy work. It widens
+the questions of [X4](https://github.com/mrx-31415/alcova/issues/40) (recommendations),
+[X5](https://github.com/mrx-31415/alcova/issues/41) (Auto Seek) and
+[X6](https://github.com/mrx-31415/alcova/issues/42) (new releases).
+
+## The split
+
+The line goes between what each part needs to know, not between the pages it had in Stash.
+
+| Plugin | Does | Reads | Never gets |
+|---|---|---|---|
+| **Auto Seek** | Finds where things happen in a video: proposed moments, tracks for the timeline, where to skip to | One scene's video at a time | Anything about people, or other scenes |
+| **Curator** | Learns a person's taste: lanes with reasons, scores, matchup pairs, the ladder, Insights | The catalogue that person may see, and that person's history, ratings and answers | Video, other sites, other people |
+| **Discover** | Finds scenes that aren't in the library: today's Expand, later Performer Hunt | A short list of starting points, and what a stash-box answers | History, ratings, answers, scores, keys |
+
+Each works alone. Picking covers with a model (Auto Cover) is a fourth plugin for the cover slot, with models of its
+own, and isn't part of this design.
+
+**Alcova keeps** access, playing, reviewing, undo, everything on the screen, and every answer a person gives. It also
+has the plain way to do each thing, for when a plugin is off, slow or missing.
+
+## What Alcova draws: five general views
+
+A plugin has no code in the interface. These views take data from any plugin, and phone and TV apps can draw the same.
+
+| View | A plugin gives | Without a plugin |
+|---|---|---|
+| **Tracks** under the player | Named rows over time: blocks, and a score from 0 to 100 for the curve between them | No tracks; moments as now |
+| **Ranked list** | Scenes in order, each with reasons | A simple order: unwatched, favourites and well-rated performers first |
+| **This or that** | Pairs of performers, studios or tags, and the ladder made from the answers | The page isn't there |
+| **Map** | Points with a place and a group, and the groups' names | The page isn't there |
+| **Leads** | Scenes that aren't here, as a grid and a deck to swipe | The page isn't there |
+
+"Your taste" in Insights needs only lists, shares and small lines, which the general description of an interface as
+data should cover.
+
+Names are Alcova's own items wherever they can be: a track or a reason points to a tag, a performer or a studio by
+ID. So it is translated, linked and hidden like that item everywhere else.
+
+## Auto Seek
+
+One job per scene, of the **moments** kind that [workers](workers.md#1-jobs-kinds-own-their-inputs-and-results)
+plans, on the server or a worker machine. Its result has three optional parts:
+
+| Part | What | Checked |
+|---|---|---|
+| `moments` | Start, end, label, how sure | Inside the video, known labels, at most 1,000 |
+| `tracks` | Rows of blocks and scores, with their spacing | Inside the video, in order, values 0–100, a cap on rows and size |
+| `firsts` | For each label, when it is first clearly seen | Inside the video |
+
+- **Moments are proposals.** They wait for review and are added as one run that can be undone. One that was refused
+  isn't proposed again, and one that a person edited is theirs: a new scan never replaces it.
+- **Labels are matched to tags once,** in the plugin's settings: Alcova suggests a tag by name and alias, and the
+  administrator decides. A label without a tag still shows as a track.
+- **Skip intro** is Alcova's button. Which labels count as the start is each person's own setting, so choosing
+  another needs no new scan.
+- **Tracks and moments belong to the scene** and are the same for everyone who may see it. They are made again when
+  the file, the model or a setting that changes them does; the old ones stay until then.
+- Scene tags, automatic adding, many scenes at once and a timeline that fills in while scanning come later.
+
+## Curator
+
+A program Alcova starts and watches, not a component in the sandbox: building a model of a large library takes
+minutes and more memory than a component gets. Pages never wait for it.
+
+1. Alcova writes a **snapshot** for one person: only scenes they may see, with tags, performers, studios, plays, Os,
+   ratings, favourites and answers. No paths, file names or keys, and nothing about anyone else.
+2. Curator builds and returns a whole **edition**: lanes, scores, the ladder, a supply of pairs, Insights.
+3. Alcova checks it (known IDs, no scene twice, sizes) and swaps it in at once. Until then, and if the build fails,
+   the one before stays.
+4. **Every request applies access again.** A scene, or a reason naming a performer, that the person can't see any more
+   is left out, however old the edition is.
+
+- **One taste per person.** Nobody sees another person's lanes, answers or Insights, administrators included. Each
+  person turns recommendations on for themselves; until they do, no snapshot of them is made.
+- **Reasons are data:** a kind from a list, the items it is about, and how much it counts, for or against. Alcova writes
+  the sentence.
+- **All seven lanes** come together, since they are read from one model. A lane plays on like a collection does.
+- **Matchups:** Curator sends pairs ahead, so the next is there at once and a pick never waits for a build. First
+  performers, with Curator's own pairs, Climb and the ladder. Then studios and tags, tournaments and quick rounds.
+- **It learns from what Alcova already keeps.** Which parts of a video were watched
+  ([U6](https://github.com/mrx-31415/alcova/issues/34)) may be added if that is decided. It is never required.
+- **It runs on the server** unless the administrator picks a worker machine, and is told that people's histories
+  would go there.
+
+### Answers belong to Alcova
+
+Matchup answers, tag likes, "not interested" and "why" answers are kept in Alcova's database per person, beside ratings
+and favourites. They are in its backups and survive removing Curator. The ladder and everything learned is Curator's,
+and can always be made again from them.
+
+Answers are kept as they were given, one row each with a time, so an answer can be undone and another plugin can
+learn from the same ones. Matchups never change a rating unless the person asks for it.
+
+### Bringing answers from Curator for Stash
+
+Someone who already answered hundreds of questions shouldn't start over:
+
+- It works on a copy of Curator's database, which is only read. The answers go to the person who does it.
+- Curator knows items by Stash's IDs. Alcova has those for a library copied from or synced with Stash, so that comes
+  first.
+- **Brought over:** performer, studio and tag matchups, tag likes, thumbs and "why" answers, the shortlist and hidden leads.
+- **Left behind:** models, lanes and caches, which are made again, and plays, which come from Stash itself.
+- A preview counts what will come and what has no match here. Doing it twice adds nothing twice, and it is one run
+  that can be undone.
+
+## Discover
+
+Discover asks what is new around a few starting points and gathers the answers into leads. Alcova does the asking:
+
+1. Alcova hands Discover the person's **starting points**: some performers, studios and tags with their IDs at the
+   stash-box. Without Curator these are favourites. With it, the person can let Curator suggest them.
+2. Discover asks for scenes around them through a small set of questions Alcova offers, such as "scenes with this
+   performer since this date". Alcova adds the key, keeps to a limit and asks only the databases that are set up.
+3. Alcova marks which leads are already in the library, by ID and fingerprint, counting only what the person may see.
+4. Alcova asks Curator to **score** the leads. Without Curator they are sorted by date.
+
+**What this keeps private, and what it doesn't.** The stash-box sees which performers, studios and tags are asked
+about, as it does with Curator today, and Discover sees that same list. That says something about a person's taste,
+so the page says it before the first search, and the person can choose the starting points themselves. History,
+ratings, answers and scores stay in Alcova and Curator.
+
+- **Leads are kept per person.** In a shared list, one person's leads would show another's favourites.
+- **Nothing is asked by itself** until the person turns on a schedule.
+- **First version:** the grid, filters, shortlist, "not interested", "already here", and the deck. Then sending one
+  scene to Whisparr, always by a press, with the address and key kept by Alcova. Then Performer Hunt.
+
+### Scoring, the only link between the two
+
+Alcova sends Curator a list of candidates described by tags, performers, studio and date, for one person. Curator
+returns a score and reasons for each. It doesn't learn where they came from, and Discover never sees the scores.
+Scoring uses the edition that is there and isn't a build. If no answer comes in time, the leads show sorted by date.
+
+## New permissions
+
+| Permission | Gives | For |
+|---|---|---|
+| `scene.video` | The video of the scene the job is about (planned in workers) | Auto Seek |
+| `catalogue` | Scenes, tags, performers and studios one person may see, without paths | Curator |
+| `person.taste` | That person's plays, Os, ratings, favourites and answers | Curator |
+| `person.starts` | That person's starting points, and nothing on why | Discover |
+| `service.search` | Alcova's own questions to the databases that are set up | Discover |
+
+The administrator allows a plugin these; `person.*` also needs each person's own yes.
+**A plugin can't have `person.taste` together with `service.search` or sites of its own.**
+
+This rule covers what Alcova hands over. A program could still open a connection itself until programs are confined
+([X15](https://github.com/mrx-31415/alcova/issues/123)). Until then Curator only comes from the official source, and
+the page doesn't claim more than that.
+
+## One ranking for Stash and Alcova
+
+Whether the Stash plugins keep growing isn't decided, and doesn't have to be. Curator's features, model, lanes and
+explanations are Go code that can be kept once, with the library as input and an edition as output, and a thin layer
+around it for each app. Reading Stash, its hooks and its interface stay in the Stash layer. Auto Seek's scanning and models can be
+shared the same way.
+
+The first step in Curator is to find out how cleanly that part comes loose. If it doesn't, the choice between
+moving it and writing it again comes back here.
+
+## Order
+
+Each step is useful alone and is its own pull request or a few. Auto Seek and Curator share little and can be built side by side.
+
+| Step | What | Shows |
+|---|---|---|
+| 1 | Auto Seek: moments for review | That workers carry a second kind |
+| 2 | Tracks under the player, and Skip intro | That a plugin can fill a view without code in it |
+| 3 | Answers in Alcova, the simple ranked list, and Curator as its provider with made-up data (X4) | Access, no history, a slow or failing plugin |
+| 4 | Curator for real: seven lanes with reasons, and bringing answers over | Speed and memory with 25,000 scenes |
+| 5 | Discover: leads, shortlist and deck, scored by Curator | The link between two plugins |
+| 6 | Performer matchups and the ladder; then studios and tags | Answers that change the lanes |
+| 7 | Insights: "Your taste", then the maps | |
+
+Every step is tested with fake plugins that answer wrongly, late or not at all, and with two people who may see
+different libraries.
+
+## Left out for now
+
+- Curator's Prune, performer takes and comments.
+- Several plugins mixed into one ranked list: a slot has one provider.
+- Learning from other people's taste.
+- Installing and updating plugins, which is [X3](https://github.com/mrx-31415/alcova/issues/39).
+
+## Still to decide
+
+1. **Is Discover a component or a program?** A component fits: it is small and only needs Alcova's questions. But the
+   server can't load components yet, so step 5 either waits for that or starts as a program.
+2. **How often does Curator build?** Suggested: soon after new answers, otherwise once a night if something changed.
+3. **What is step 2's cap on tracks?** To be measured with long videos before the format is fixed.
