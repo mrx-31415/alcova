@@ -128,6 +128,9 @@ fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> String {
         "my.favorite" => format!("EXISTS(SELECT 1 FROM favorites WHERE kind='scene' AND item=s.id AND person_id={person})"),
         "my.o" => format!("(SELECT count(*) FROM history WHERE what='o' AND scene_id=s.id AND person_id={person})"),
         "my.resume" => format!("coalesce((SELECT resume_at FROM progress WHERE scene_id=s.id AND person_id={person}),0)"),
+        "my.unfinished" => format!("EXISTS(SELECT 1 FROM progress WHERE scene_id=s.id AND person_id={person} AND resume_at>0)"),
+        "my.watched" => format!("(SELECT watched FROM progress WHERE scene_id=s.id AND person_id={person})"),
+        "my.watched_part" => format!("(SELECT watched*100/nullif(f.duration,0) FROM progress WHERE scene_id=s.id AND person_id={person})"),
         "age_at_scene" => years.into(), "moment.seconds" => "m.seconds".into(), "moment.length" => "(m.end_seconds-m.seconds)".into(), "moment.created_at" => "m.created_at".into(),
         _ => format!("s.{f}"),
     };
@@ -173,7 +176,7 @@ fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
         4 => json!({"field": "title", "op": "contains", "value": pick(r, &["A", "b1", "hid"])}),
         5 => { let mut p = json!({"in": {"type": [pick(r, &["Fake", "Natural"])]}}); for (k, a, b) in [("age", 15, 35), ("cm", 150, 185), ("cup", 0, 6), ("hips", 30, 42)] { if r.random_bool(0.4) { let x = r.random_range(a..b); p[k] = if r.random_bool(0.5) { json!([x, null]) } else { json!([x, x + 4]) }; } } if r.random_bool(0.3) { let v = p["in"].take(); p.as_object_mut().unwrap().remove("in"); p["out"] = v; } json!({"performer": p}) }
         6 => json!({"field": pick(r, &["duration", "my.rating"]), "op": "between", "value": [r.random_range(-1..50), r.random_range(30..100)]}),
-        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "created_at", "updated_at", "my.favorite", "my.o", "my.resume"]), "op": op, "value": if r.random_bool(0.4) { r.random_range(-1..3) } else { r.random_range(0..60) }}),
+        _ => json!({"field": pick(r, &["my.rating", "duration", "my.plays", "my.last_played", "organized", "height", "moments", "size", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "created_at", "updated_at", "my.favorite", "my.o", "my.resume", "my.unfinished", "my.watched", "my.watched_part"]), "op": op, "value": if r.random_bool(0.4) { r.random_range(-1..3) } else { r.random_range(0..60) }}),
     }
 }
 
@@ -185,7 +188,7 @@ fn uneven(dir: &std::path::Path) -> Arc<App> {
         UPDATE scenes SET code=CASE id%5 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN ' AB 1 ' WHEN 3 THEN 'xab' ELSE 'c' END,director=iif(id%3,NULL,'Ab '||id%4),production_date=CASE id%6 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN '2011' WHEN 3 THEN '2012-03' ELSE '2013-05-0'||(id%9+1) END,
         details=CASE id%4 WHEN 0 THEN 'A paper kite' WHEN 1 THEN 'a%b' END,updated_at=id%40,cover=iif(id%7,cover,NULL);
         INSERT INTO folders VALUES(3,1,'films',NULL),(4,1,'films/new',NULL),(5,1,'filmsx',NULL); UPDATE files SET folder_id=1+id%5 WHERE folder_id=1 AND id%5>1; UPDATE files SET missing_since=9 WHERE id%11=0;
-        INSERT INTO favorites SELECT 1+id%2,'scene',id FROM scenes WHERE id%3=0; INSERT INTO history(person_id,scene_id,what,at) SELECT 1+id%2,id,'o',7 FROM scenes WHERE id%4=0; UPDATE progress SET resume_at=(scene_id*person_id)%50; DELETE FROM progress WHERE scene_id%6=0;
+        INSERT INTO favorites SELECT 1+id%2,'scene',id FROM scenes WHERE id%3=0; INSERT INTO history(person_id,scene_id,what,at) SELECT 1+id%2,id,'o',7 FROM scenes WHERE id%4=0; UPDATE progress SET resume_at=(scene_id*person_id)%4*(scene_id%13),watched=(scene_id*7)%90; DELETE FROM progress WHERE scene_id%6=0;
         INSERT INTO markers(id,scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT 10000+id,id,id%30,iif(id%3,id%30+id%20,NULL),CASE id%6 WHEN 1 THEN 'Kite '||id WHEN 3 THEN '' END,iif(id%5,1+id%11,NULL),id%35 FROM scenes WHERE id%2;
         INSERT INTO marker_tags SELECT id,1+id%7 FROM markers WHERE id%3=0")?)).unwrap();
     a.index.load(&a.db).unwrap();
@@ -583,6 +586,9 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "my.plays" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(1)),
                 "my.last_played" => ("(SELECT max(at) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(12)),
                 "my.o" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='o')", json!(1)),
+                "my.unfinished" => ("coalesce((SELECT resume_at>0 FROM progress WHERE person_id=2 AND scene_id=s.id),0)", json!(true)),
+                "my.watched" => ("(SELECT watched FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(30)),
+                "my.watched_part" => ("(SELECT watched*100.0/nullif(f.duration,0) FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(250)),
                 "my.resume" => ("(SELECT resume_at FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(20)),
                 "moment.seconds" => ("m.seconds", json!(12)),
                 "moment.length" => ("m.end_seconds-m.seconds", json!(12)),
@@ -597,7 +603,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 let scalar = match field {
                     "date" => json!(20200000),
                     "production_date" => json!(20190500),
-                    "organized" | "my.favorite" => json!(1),
+                    "organized" | "my.favorite" | "my.unfinished" => json!(1),
                     _ => value.clone(),
                 };
                 let cmp = match op {
@@ -1555,4 +1561,27 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+/// What someone watched is found by them at once, and by nobody else. Never opened isn't the same as watched for no time.
+#[tokio::test]
+async fn watching_is_filtered_on_as_it_happens() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM progress; DELETE FROM history; UPDATE files SET duration=100; UPDATE files SET duration=NULL WHERE id=4")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let found = async |who: &Client, f: Value| { let mut l: Vec<i64> = who.ask("POST", "/scenes/query", Some(json!({"filter": f, "sort": "my.watched"}))).await.json()["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect(); l.sort(); l };
+    let is = |f: &str, op: &str, v: Value| json!({"field": f, "op": op, "value": v});
+    assert_eq!(found(&two, json!({"not": is("my.watched", "is_null", Value::Null)})).await, [0i64; 0]);
+    let watch = async |scene: i64, position: f64, watched: f64| assert_eq!(two.ask("POST", "/me/plays", Some(json!({"scene": scene, "position": position, "watched": watched}))).await.status, StatusCode::OK);
+    watch(1, 5.0, 0.0).await; watch(2, 50.0, 6.0).await; watch(3, 99.0, 100.0).await; watch(3, 99.0, 100.0).await; watch(3, 30.0, 10.0).await; watch(4, 40.0, 5.0).await;
+    // Longer than it lasts, in every way it can be asked.
+    assert_eq!((found(&two, is("my.watched_part", "gt", json!(100))).await, found(&two, is("my.watched", "gt", json!(200))).await), (vec![3], vec![3]));
+    // Stopped part-way without it counting as a play.
+    assert_eq!(found(&two, json!({"all": [is("my.unfinished", "eq", json!(true)), is("my.plays", "eq", json!(0))]})).await, [2, 4]);
+    assert_eq!((found(&two, is("my.watched", "eq", json!(0))).await, found(&two, is("my.watched_part", "eq", json!(0))).await), (vec![1], vec![1]));
+    // Of a file whose length isn't known, only the time is.
+    assert_eq!((found(&two, is("my.watched", "between", json!([5, 6]))).await, found(&two, is("my.watched_part", "between", json!([5, 6]))).await), (vec![2, 4], vec![2]));
+    assert_eq!((found(&one, json!({"not": is("my.watched", "is_null", Value::Null)})).await, found(&one, is("my.unfinished", "eq", json!(true))).await), (vec![], vec![]));
 }

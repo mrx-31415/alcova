@@ -57,6 +57,10 @@ A query is a tree, and also what a saved filter stores:
 
 - `my.` marks personal fields (`my.rating`, `my.favorite`, `my.plays`, `my.last_played`). They always mean
   the person asking; no request can name someone else.
+- `my.watched` is all the seconds you watched a scene, `my.watched_part` the same in percent of its length (200 is twice),
+  and `my.unfinished` whether there is somewhere to go on. A scene you never opened has no `my.watched`, so `is_null`
+  finds it; one you only opened has 0. Stopped part-way without a play:
+  `{"all": [{"field": "my.unfinished", "op": "eq", "value": true}, {"field": "my.plays", "op": "eq", "value": 0}]}`.
 - Several values mean any of them. "All of these" is one condition per value, and leaving something out is `not`.
   Counts for a list where any is enough leave out what is already chosen in that list.
 - **One performer who fits everything** is one condition: `{"performer": {"age": ["", 29], "cm": [176, ""],

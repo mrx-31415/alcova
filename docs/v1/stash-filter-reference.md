@@ -81,7 +81,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `stash_id_endpoint`, `stash_ids_endpoint`, `stash_id_count` | UI for singular and count; plural API | Partial. `external_ids`; API `services any/is_null` checks endpoint or no links. Missing ID/count/updated-time predicates and UI. | Singular endpoint-only presence emits `services`; plural/count none. |
 | `url` | UI | `links` stored; missing query/UI. | none |
 | `interactive`, `interactive_speed`, `captions` | UI | Missing data and query/UI. | none |
-| `play_duration` | UI | Missing accumulated playback seconds. Resume position and play events carry different information. | none |
+| `play_duration` | UI | Accumulated playback seconds per caller: `my.watched`, and `my.watched_part` in percent of the length. | none |
 | `date` | UI | Exact for valid date equality and inclusive bounds; UI year bins. Partial on negative/null behavior and blank values. | Emits `date`. |
 | `production_date` | UI | API/UI by day, apart from the release date. A year or month counts as its start. | Emits `production_date`. |
 | `created_at`, `updated_at` | UI | Partial. Stored as Unix seconds; API numeric comparison/sort. Missing UI predicates. | Emits field as given; typical Stash timestamp strings fail numeric comparison. |

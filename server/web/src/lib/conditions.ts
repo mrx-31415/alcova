@@ -38,6 +38,9 @@ const LOOK: Record<string, Look> = {
   'my.last_played': { name: 'Last watched', group: 'Watching', also: 'played recently when' },
   'my.o': { name: 'O count', group: 'Watching' },
   'my.resume': { name: 'Where I stopped', group: 'Watching', also: 'resume position', unit: 'min', scale: 60 },
+  'my.unfinished': { name: 'Stopped part-way', group: 'Watching', also: 'unfinished continue resume' },
+  'my.watched': { name: 'Time watched', group: 'Watching', also: 'total duration minutes long played', unit: 'min', scale: 60, near: 0.5 },
+  'my.watched_part': { name: 'How much I watched', group: 'Watching', also: 'percent part twice whole times length total', unit: '%', near: 0.5 },
   age_at_scene: { name: 'Age of someone in it', group: 'People', also: 'performer old young years' },
   services: { name: 'Linked to a service', group: 'Links', also: 'stashdb stash id metadata known' },
 }
@@ -71,7 +74,9 @@ export function ways(f: Field): Way[] {
     default:
       add({ op: 'gte', label: when ? 'on or after' : 'at least', needs: 1 }); add({ op: 'lte', label: when ? 'on or before' : 'at most', needs: 1 })
       add({ op: 'between', label: 'between', needs: 2 }); add({ op: 'eq', label: when ? 'on' : 'exactly', needs: 1 })
-      add({ op: 'is_null', label: 'is not known', needs: 0 }); add({ op: 'is_null', label: 'is known', not: true, needs: 0 })
+      // Nothing is known of what was never opened, which isn't the same as watched for no time.
+      const seen = f.field === 'my.watched'
+      add({ op: 'is_null', label: seen ? 'never opened' : 'is not known', needs: 0 }); add({ op: 'is_null', label: seen ? 'opened before' : 'is known', not: true, needs: 0 })
   }
   return out
 }
@@ -113,7 +118,7 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
   let v: unknown, text: string
   if (f.kind === 'choice' && w.needs) { const some = typed.filter(Boolean); v = some; text = `${name} ${w.label} ${some.map(word).join(' or ')}` }
-  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.kind === 'text list' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.kind === 'text list' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
   else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
   else {
     // "On" a day of a time is the whole of that day.
