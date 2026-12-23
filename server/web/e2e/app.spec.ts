@@ -1095,6 +1095,61 @@ test('a scene can be edited, and nothing changes until it is saved', async ({ pa
   await expect(page.locator('.facts2 h1')).toHaveText(title!)
 })
 
+test('scenes are put in a collection, opened there in order, taken out and put back', async ({ page }) => {
+  // Every kind of client runs at once against the same server, so each makes its own.
+  const name = 'Kites ' + Math.random().toString(36).slice(2, 8)
+  await open(page); await page.getByRole('button', { name: 'Select several' }).click()
+  const cards = page.locator('main .card:visible'), titles = [await cards.nth(2).locator('h3').textContent(), await cards.nth(0).locator('h3').textContent()]
+  await cards.nth(2).click(); await cards.nth(0).click()
+  const bar = page.getByRole('region', { name: 'Selected' }); await noSideScroll(page); await bar.getByRole('button', { name: 'Collect' }).click()
+  const d = page.getByRole('dialog', { name: 'Add to a collection' })
+  await d.getByLabel('Find or name a collection').fill(name); await d.getByRole('button', { name: `Make “${name}”` }).click()
+  await expect(d).toHaveCount(0); await expect(bar).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: `Made ${name} with 2 scenes` })).toBeVisible()
+  // The page of all, and of this one: in the order they were tapped.
+  await page.goto('/#/collections'); await page.getByLabel('Find a collection').fill(name.toUpperCase())
+  const tile = page.locator('.kcard:visible'); await expect(tile).toHaveCount(1); await expect(tile).toContainText('2 scenes'); await noSideScroll(page)
+  await tile.click(); await expect(page.locator('main h1:visible')).toHaveText(name)
+  const inside = page.locator('.kin .card h3'); await expect(inside).toHaveText(titles as string[]); await expect(page.locator('.kin .part')).toHaveText(['1', '2']); await noSideScroll(page)
+  // One is taken out, and comes back in its place.
+  await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.locator('.kin .card').first().click(); await bar.getByRole('button', { name: 'Take out' }).click()
+  await expect(inside).toHaveText([titles[1]!]); const said = page.locator('main .strip:visible'); await expect(said).toContainText('Took out 1 scene')
+  await said.getByRole('button', { name: 'Undo' }).click(); await expect(inside).toHaveText(titles as string[])
+  // A new name, then deleted and brought back from the page of all.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); const e = page.getByRole('dialog', { name: 'Edit collection' })
+  await e.getByLabel('Name').fill(name + ' two'); await e.getByLabel('About').fill('In the order they were flown'); await e.getByRole('button', { name: 'Save' }).click()
+  await expect(page.locator('main h1:visible')).toHaveText(name + ' two'); await expect(page.locator('.khead')).toContainText('In the order they were flown')
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); await e.getByRole('button', { name: 'Delete collection…' }).click(); await e.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page).toHaveURL(/#\/collections$/); await expect(said).toContainText(`Deleted ${name} two`); await expect(tile).toHaveCount(0)
+  await said.getByRole('button', { name: 'Undo' }).click(); await expect(tile).toHaveCount(1)
+  // The change is listed, and can be looked at.
+  await page.goto('/#/changes'); await page.locator('.chr', { hasText: 'Made a collection' }).first().click(); await expect(page.locator('.chc', { hasText: 'Kites ' }).first()).toContainText('+ ')
+})
+
+test('a scene shows its collections, and a collection plays from the start or where someone was', async ({ page, baseURL }) => {
+  const name = 'Tides ' + Math.random().toString(36).slice(2, 8), two = name + ' two'
+  await open(page); const headers = { origin: baseURL! }
+  const ids = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 3 } })).json()).items as { id: number }[]).map(s => s.id)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name, scenes: ids } })).json()
+  // A question in the middle of a part is this person's own, and other clients watch too: the answer is made up here.
+  const go = (next: object | null) => page.route(new RegExp(`/collections/${id}$`), async r => { const x = await r.fetch(); await r.fulfill({ response: x, json: { ...await x.json(), next } }) })
+  await go(null); await page.goto('/#/collection/' + id)
+  await expect(page.getByRole('link', { name: /^Continue/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Play from the start' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/scene/${ids[0]}/0/play$`)); await expect(page.locator('.facts2 h1')).toBeVisible()
+  await page.unrouteAll(); await go({ scene: ids[1], part: 2, at: 65.4 }); await page.goto('/#/scenes'); await page.reload(); await page.goto('/#/collection/' + id)
+  await expect(page.getByRole('link', { name: 'Continue with 2 from 1:05' })).toHaveAttribute('href', `#/scene/${ids[1]}/65/play`)
+  // From a scene: a link to it, another made in the same step, and out of it again.
+  await page.goto('/#/scene/' + ids[2]); const mine = page.locator('.incol')
+  await expect(mine.getByRole('link', { name, exact: true })).toHaveAttribute('href', '#/collection/' + id)
+  const d = page.getByRole('dialog', { name: 'Add to a collection' }), box = d.getByLabel('Find or name a collection')
+  await mine.getByRole('button', { name: 'Add to a collection' }).click(); await box.fill(two); await box.press('Enter')
+  await expect(mine.getByRole('link', { name: two })).toBeVisible(); await noSideScroll(page)
+  await mine.getByRole('button', { name: 'Undo' }).click(); await expect(mine.getByRole('link', { name: two })).toHaveCount(0)
+  await mine.getByRole('button', { name: 'Add to a collection' }).click(); await box.fill(name); await d.getByRole('button', { name: new RegExp(name) }).click()
+  await expect(mine).toContainText('Taken out of ' + name); await expect(mine.getByRole('link', { name })).toHaveCount(0)
+})
+
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Select several' }).click()

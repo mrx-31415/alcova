@@ -9,6 +9,8 @@
   import Moments from './Moments.svelte'
   import Performers from './Performers.svelte'
   import Tag from './Tag.svelte'
+  import Collection from './Collection.svelte'
+  import Collections from './Collections.svelte'
   import Studio from './Studio.svelte'
   import Studios from './Studios.svelte'
   import Health from './Health.svelte'
@@ -55,11 +57,12 @@
     if (app.page === 'performers') return { asks: 'Find a performer', words: people.q, type: list(v => { people.q = v }) }
     if (here === 'tags') return { asks: 'Find a tag', words: look.q, type: list(v => { look.q = v }) }
     if (app.page === 'studios') return { asks: 'Find a studio', words: app.studio, type: list(v => { app.studio = v }) }
+    if (app.page === 'collections') return { asks: 'Find a collection', words: app.collection, type: list(v => { app.collection = v }) }
     return { asks: app.page === 'moments' ? 'Search moments' : 'Search scenes', words: q, type: v => { q = v; type() } }
   })
   const sfw = () => device.set('sfw', !device.sfw)
   // Once opened, a list stays behind the other pages, and comes back at once where it was.
-  const LISTS = ['scenes', 'performers', 'moments', 'tags', 'studios']
+  const LISTS = ['scenes', 'performers', 'moments', 'tags', 'studios', 'collections']
   const here = $derived(app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit ? 'tags/tidy' : app.page)
   const opened = $state<Record<string, boolean>>({ scenes: true })
   $effect(() => { if (LISTS.includes(here)) opened[here] = true })
@@ -101,7 +104,7 @@
 {:else}
   <header id="bar">
     {#if working}<a class="logo working" href="#/settings/work" aria-label="Alcova, work is running" title="Background work is running"><Logo /></a>{:else}<a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>{/if}
-    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>More</span></button></nav>
+    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a><a class="wide2" href="#/collections" aria-current={app.page === 'collections' || app.page === 'collection' ? 'page' : undefined}><Icon name="collection" /><span>Collections</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>More</span></button></nav>
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
     <label class="search"><Icon name="search" /><input id="q" type="search" placeholder={bar.asks} aria-label={bar.asks} autocomplete="off" bind:value={() => bar.words, v => bar.type(v)} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
@@ -116,7 +119,8 @@
       {#if opened.moments}<div hidden={here !== 'moments'}><Moments bind:total={momentsTotal} bind:why={momentsWhy} visible={here === 'moments'} /></div>{/if}
       {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
       {#if opened.studios}<div hidden={here !== 'studios'}><Studios bind:total={studiosTotal} visible={here === 'studios'} /></div>{/if}
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health'}<Health />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if opened.collections}<div hidden={here !== 'collections'}><Collections visible={here === 'collections'} /></div>{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health'}<Health />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -137,6 +141,7 @@
     <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
     <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
     <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
+    <a class="narrow2" href="#/collections" onclick={shut}><Icon name="collection" /><span>Collections</span></a>
     {#if app.me?.can_edit}<a href="#/health" onclick={shut}><Icon name="health" /><span>Library health</span></a>{/if}
     {#if app.me?.can_edit}<a href="#/changes" onclick={shut}><Icon name="history" /><span>Changes</span></a>{/if}
     <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>

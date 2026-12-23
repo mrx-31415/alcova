@@ -79,6 +79,7 @@ export function warm(hash: string) {
   if (page === 'scene') quiet(ask<Schemas['Scene']>('/scenes/' + id), s => fetchPicture(s.cover, null))
   else if (page === 'performer') { quiet(ask<Schemas['Performer']>('/performers/' + id), p => fetchPicture(p.picture, PHOTO)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('performers', id)), cards) }
   else if (page === 'tag') { quiet(ask('/tags/' + id)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('tags', id)), cards) }
+  else if (page === 'collection') { quiet(ask('/collections/' + id)); quiet(ask<Schemas['Page']>(`/collections/${id}/scenes`), cards) }
   else if (page === 'studio') {
     quiet(ask('/studios/' + id)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('studio', id)), cards)
     quiet(ask<Schemas['Facets']>('/scenes/facets', mostOften(id)), f => f.performers.forEach(p => quiet(ask<Schemas['Performer']>('/performers/' + p.id), x => fetchPicture(x.picture, '140px'))))

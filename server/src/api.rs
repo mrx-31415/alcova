@@ -31,6 +31,7 @@ pub fn found<T>(v: Option<T>) -> Result<T> { v.ok_or_else(|| Problem::not_found(
         (name = "Start", description = "Is the server ready, and signing in"),
         (name = "Me", description = "The person asking: account, devices, keys, ratings, favourites and what was watched. No request can name someone else"),
         (name = "Scenes", description = "Finding scenes, and everything about one"),
+        (name = "Collections", description = "Scenes that belong together, such as a series, in an order of their own"),
         (name = "Search", description = "Finding performers, tags and studios by name"),
         (name = "Playing", description = "Video and pictures"),
         (name = "New scenes", description = "What a scan found, looking it up at services such as StashDB, and filling in the details"),
@@ -47,7 +48,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::performers::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
     let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::plugins::media()).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();

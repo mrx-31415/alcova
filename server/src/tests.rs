@@ -368,6 +368,8 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
     ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
+    ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
+    ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("delete", "/collections/{id}", "/collections/X", ""),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
@@ -634,7 +636,8 @@ async fn nobody_sees_anything_from_a_library_that_is_not_theirs() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
     // Also someone who may change things.
-    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=1 WHERE id=2", [])?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch("UPDATE people SET can_edit=1 WHERE id=2;
+        INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0),(11,'hidden collection','hidden',NULL,0,0); INSERT INTO collection_scenes VALUES(1,1,0),(1,5,1),(11,5,0)")?)).unwrap();
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "two").await);
     for c in CALLS.iter().filter(|c| c.1 != "/setup" && c.1 != "/sessions") {
         let m = c.0.to_uppercase();
@@ -900,6 +903,106 @@ async fn the_settings_are_a_file_that_can_be_edited_anywhere() {
 fn numbers_and_lists_are_written_as_toml_has_them() {
     let v = |x: Value| crate::config::value(&x).to_string().trim().to_string();
     assert_eq!((v(json!(3)), v(json!(1.5)), v(json!(["A", true])), v(json!("a \"b\""))), ("3".into(), "1.5".into(), "[\"A\", true]".into(), "'a \"b\"'".into()));
+}
+
+#[tokio::test]
+async fn collections_keep_their_order_and_can_be_undone() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    let one = Client::signed_in(&a, "One").await;
+    let order = async |id: i64| one.ask("GET", &format!("/collections/{id}/scenes"), None).await.json()["items"].as_array().map(|l| l.iter().map(|s| s["id"].as_i64().unwrap()).collect::<Vec<_>>());
+    let undo = async |run: &Value| one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status;
+    let r = one.ask("POST", "/collections", Some(json!({"name": " Paper kites ", "scenes": [7, 3, 9, 3]}))).await;
+    assert_eq!((r.status, &r.json()["scenes"]), (StatusCode::CREATED, &json!(3)), "a scene is in it once");
+    let (made, id) = (r.json()["run"].clone(), r.json()["id"].as_i64().unwrap());
+    assert_eq!(order(id).await.unwrap(), [7, 3, 9]);
+    assert_eq!(one.ask("GET", "/scenes/3", None).await.json()["collections"], json!([{"id": id, "name": "Paper kites"}]));
+    // Names are told apart without looking at capitals, and have to be there.
+    for name in ["paper KITES", "  "] { assert_eq!(one.ask("POST", "/collections", Some(json!({"name": name}))).await.json()["error"]["field"], "name", "{name}"); }
+    // Adding goes to the end, and says how many were new.
+    let first = one.ask("POST", &format!("/collections/{id}/add"), Some(json!({"scenes": [3, 1]}))).await.json();
+    assert_eq!(first["scenes"], 1);
+    assert_eq!(one.ask("POST", &format!("/collections/{id}/add"), Some(json!({"scenes": [1]}))).await.json()["run"], Value::Null, "nothing changed");
+    one.ask("POST", &format!("/collections/{id}/add"), Some(json!({"scenes": [2]}))).await;
+    assert_eq!(order(id).await.unwrap(), [7, 3, 9, 1, 2]);
+    // Undoing the first leaves what came after it.
+    assert_eq!(undo(&first["run"]).await, 200);
+    assert_eq!(undo(&first["run"]).await, 404, "once");
+    assert_eq!(order(id).await.unwrap(), [7, 3, 9, 2]);
+    let out = one.ask("POST", &format!("/collections/{id}/remove"), Some(json!({"scenes": [3]}))).await.json();
+    assert_eq!(order(id).await.unwrap(), [7, 9, 2]);
+    let said = one.ask("GET", &format!("/runs/{}", out["run"]), None).await.json();
+    assert_eq!((&said["run"]["counts"]["changed"], &said["collections"][0]["removed"], &said["collections"][0]["name"]), (&json!(1), &json!(1), &json!("Paper kites")), "{said}");
+    undo(&out["run"]).await;
+    assert_eq!(order(id).await.unwrap(), [7, 3, 9, 2], "back in its place");
+    // A question's scenes come in its order.
+    let q = json!({"sort": "duration", "desc": true});
+    let shown: Vec<i64> = one.ask("POST", "/scenes/query", Some(q.clone())).await.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect();
+    let all = one.ask("POST", "/collections", Some(json!({"name": "All", "query": q}))).await.json();
+    assert_eq!(order(all["id"].as_i64().unwrap()).await.unwrap(), shown);
+    // Its name and description.
+    assert_eq!(one.ask("PATCH", &format!("/collections/{id}"), Some(json!({"name": "ALL"}))).await.json()["error"]["field"], "name");
+    let named = one.ask("PATCH", &format!("/collections/{id}"), Some(json!({"name": "paper kites", "details": "All of them"}))).await.json();
+    let k = one.ask("GET", &format!("/collections/{id}"), None).await.json();
+    assert_eq!((&k["name"], &k["details"], &k["scenes"], &k["first"]), (&json!("paper kites"), &json!("All of them"), &json!(4), &json!(7)));
+    assert_eq!(one.ask("PATCH", &format!("/collections/{id}"), Some(json!({"name": "paper kites"}))).await.json()["run"], Value::Null);
+    undo(&named["run"]).await;
+    let k = one.ask("GET", &format!("/collections/{id}"), None).await.json();
+    assert_eq!((&k["name"], &k["details"]), (&json!("Paper kites"), &Value::Null));
+    // Deleting leaves the scenes, and undoing brings it back, beside a new one of the same name.
+    let gone = one.ask("DELETE", &format!("/collections/{id}"), None).await.json();
+    assert_eq!((one.ask("GET", &format!("/collections/{id}"), None).await.status, one.ask("GET", "/scenes/7", None).await.status), (StatusCode::NOT_FOUND, StatusCode::OK));
+    assert_eq!(one.ask("GET", &format!("/runs/{}", gone["run"]), None).await.json()["collections"][0]["state"], "deleted");
+    one.ask("POST", "/collections", Some(json!({"name": "Paper kites"}))).await;
+    assert_eq!(undo(&gone["run"]).await, 200);
+    assert_eq!((order(id).await.unwrap(), &one.ask("GET", &format!("/collections/{id}"), None).await.json()["name"]), (vec![7, 3, 9, 2], &json!("Paper kites (back)")));
+    // Undoing that it was made takes out what it was made with. What was added since keeps it.
+    undo(&made).await;
+    assert_eq!(order(id).await.unwrap(), [2]);
+    undo(&all["run"]).await;
+    assert_eq!(one.ask("GET", &format!("/collections/{}", all["id"]), None).await.status, 404);
+}
+
+#[tokio::test]
+async fn a_collection_shows_only_scenes_you_see_and_where_you_go_on() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE people SET can_edit=1 WHERE id=2; DELETE FROM progress; DELETE FROM history; UPDATE files SET duration=100")?)).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let make = async |name: &str, scenes: Value| one.ask("POST", "/collections", Some(json!({"name": name, "scenes": scenes}))).await.json();
+    let (mixed, theirs, empty) = (make("Mixed", json!([5, 1, 2, 10])).await, make("hidden ones", json!([5, 10])).await, make("Empty", json!([])).await);
+    let at = |k: &Value| format!("/collections/{}", k["id"]);
+    // 5 and 10 are in a library person two doesn't have. An empty one is there for whoever may fill it.
+    let list = two.ask("GET", "/collections", None).await.json();
+    assert_eq!(list.as_array().unwrap().iter().map(|k| (k["name"].as_str().unwrap(), k["scenes"].as_u64().unwrap())).collect::<Vec<_>>(), [("Empty", 0), ("Mixed", 2)]);
+    let k = two.ask("GET", &at(&mixed), None).await.json();
+    assert_eq!((&k["scenes"], &k["first"], &k["duration"], &k["next"]), (&json!(2), &json!(1), &json!(200.0), &Value::Null));
+    assert_eq!(two.ask("GET", &at(&theirs), None).await.status, 404);
+    // Changing it leaves the scenes they don't see, and they can't delete it or undo what they don't see.
+    assert_eq!(two.ask("POST", &format!("{}/add", at(&mixed)), Some(json!({"scenes": [5]}))).await.status, 404);
+    assert_eq!(two.ask("POST", &format!("{}/remove", at(&mixed)), Some(json!({"scenes": [1]}))).await.json()["scenes"], 1);
+    assert_eq!(one.ask("GET", &at(&mixed), None).await.json()["scenes"], 3);
+    assert_eq!(two.ask("DELETE", &at(&mixed), None).await.code(), "forbidden");
+    for k in [&mixed, &theirs] {
+        assert_eq!(two.ask("POST", &format!("/runs/{}/undo", k["run"]), Some(json!({}))).await.status, 404);
+        assert_eq!(two.ask("GET", &format!("/runs/{}", k["run"]), None).await.status, 404);
+    }
+    assert!(!String::from_utf8_lossy(&two.ask("GET", "/runs", None).await.body).contains("hidden"));
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
+    assert_eq!((two.ask("GET", &at(&empty), None).await.status, two.ask("POST", "/collections", Some(json!({"name": "x"}))).await.status), (StatusCode::NOT_FOUND, StatusCode::FORBIDDEN));
+    // Where someone goes on: in the middle of a part, else at the next one. It is each person's own.
+    let kept = make("Watched", json!([1, 2, 3])).await;
+    let next = async |who: &Client<'_>| who.ask("GET", &at(&kept), None).await.json()["next"].clone();
+    let watch = async |scene: i64, position: i64, when: i64| {
+        one.ask("POST", "/me/plays", Some(json!({"scene": scene, "position": position, "watched": 20}))).await;
+        a.db.write(|c| Ok(c.execute("UPDATE progress SET updated_at=?2 WHERE scene_id=?1", params![scene, when])?)).unwrap();
+    };
+    watch(1, 40, 10).await;
+    assert_eq!((next(&one).await, next(&two).await), (json!({"scene": 1, "part": 1, "at": 40.0}), Value::Null));
+    watch(1, 99, 20).await;
+    assert_eq!(next(&one).await, json!({"scene": 2, "part": 2, "at": 0.0}));
+    watch(3, 99, 30).await;
+    assert_eq!(next(&one).await, Value::Null, "seen to the end");
 }
 
 #[tokio::test]

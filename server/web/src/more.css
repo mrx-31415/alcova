@@ -98,6 +98,8 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 @media(max-width:700px){.trow{padding-left:calc(var(--d) * 14px)}.tall1{display:none}.tagtop .photo{width:84px}}
 .only1{display:grid;gap:2px}.only1 .tick input{flex:none}
 @media(max-width:1079px){#bar .pages .wide1{display:none}}
+@media(max-width:1599px){#bar .pages .wide2{display:none}}
+@media(min-width:1600px){#menu .narrow2{display:none}}
 .thead .tname b{font-weight:750}.thead button.tname{text-align:left}.bycat{margin:0 0 6px}
 @media(max-width:700px){.tall1{display:inline;font-size:12px}}
 .svc1{color:var(--dim);margin:6px 0 4px}.svc1 .lnk{margin-left:6px}

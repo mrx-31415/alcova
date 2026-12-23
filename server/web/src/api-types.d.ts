@@ -4,6 +4,94 @@
  */
 
 export interface paths {
+    "/api/v1/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every collection with a scene you see, by name */
+        get: operations["list"];
+        put?: never;
+        /** Makes a collection, with scenes in it if any are given. It can be undone */
+        post: operations["make"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One collection, and where you go on in it */
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        /** Deletes a collection. Its scenes stay, and it can be undone. One with scenes you can't see isn't yours to delete */
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        /** Changes a collection's name or description. What is left out stays */
+        patch: operations["change"];
+        trace?: never;
+    };
+    "/api/v1/collections/{id}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds scenes at the end. Those in it already stay where they are */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes scenes out of a collection. The scenes themselves stay */
+        post: operations["take_out"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{id}/scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The scenes of a collection, in its order */
+        get: operations["scenes_in"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config": {
         parameters: {
             query?: never;
@@ -2239,6 +2327,65 @@ export interface components {
              */
             type: string;
         };
+        Collection: {
+            details?: string | null;
+            /**
+             * Format: double
+             * @description How long those take together, in seconds
+             */
+            duration: number;
+            /**
+             * Format: int64
+             * @description The first of them
+             */
+            first?: number | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            next?: components["schemas"]["Next"] | null;
+            picture?: string | null;
+            /** @description Scenes you can see */
+            scenes: number;
+        };
+        CollectionCard: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description For `/pictures/{hash}`: the one chosen, else its first scene's cover */
+            picture?: string | null;
+            /** @description Scenes you can see */
+            scenes: number;
+            /**
+             * Format: int64
+             * @description When it was last changed
+             */
+            updated_at: number;
+        };
+        CollectionChanged: {
+            /**
+             * Format: int64
+             * @description The collection, unless it was deleted
+             */
+            id?: number | null;
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`. Nothing if nothing changed
+             */
+            run?: number | null;
+            /** @description Scenes added or taken out. Those that were in it already don't count */
+            scenes: number;
+        };
+        /**
+         * @example {
+         *       "details": "In the order they were made",
+         *       "name": "Harbour nights"
+         *     }
+         */
+        CollectionEdit: {
+            /** @description Empty takes it away */
+            details?: string | null;
+            name?: string | null;
+        };
         ConfigFile: {
             /** @description Where it is */
             path: string;
@@ -3130,6 +3277,21 @@ export interface components {
             studios: components["schemas"]["Ref"][];
             tags: components["schemas"]["Ref"][];
         };
+        /**
+         * @example {
+         *       "name": "Harbour nights",
+         *       "scenes": [
+         *         3,
+         *         1,
+         *         2
+         *       ]
+         *     }
+         */
+        NewCollection: {
+            name: string;
+            query?: components["schemas"]["SceneQuery"] | null;
+            scenes?: number[];
+        };
         NewCount: {
             /**
              * Format: int64
@@ -3187,6 +3349,17 @@ export interface components {
         NewWorker: {
             /** @example Upstairs */
             name: string;
+        };
+        Next: {
+            /**
+             * Format: double
+             * @description Where to go on, in seconds
+             */
+            at: number;
+            /** @description Its number in the collection, from 1 */
+            part: number;
+            /** Format: int64 */
+            scene: number;
         };
         /** @description A change that didn't go, for the list under the sync. */
         NotSent: {
@@ -3690,6 +3863,8 @@ export interface components {
             name: string;
         };
         Report: {
+            /** @description Collections it made, changed or deleted */
+            collections: components["schemas"]["RunCollection"][];
             /** @description Performers, studios and tags it made, that are still there */
             made: components["schemas"]["Made"][];
             /** @description Performers it looked at, of the state asked for, by name: the same offset and limit page them */
@@ -3711,6 +3886,20 @@ export interface components {
          */
         RequireSignIn: {
             required: boolean;
+        };
+        /** @description What a run did with one collection. */
+        RunCollection: {
+            /** @description Scenes it put in */
+            added: number;
+            /** @description Its name, description and `scenes`, by title: at most twenty each way */
+            changes: components["schemas"]["FieldChange"][];
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Scenes it took out */
+            removed: number;
+            /** @description `made`, `changed`, `deleted` or `undone` */
+            state: string;
         };
         RunInfo: {
             /** Format: int64 */
@@ -3840,6 +4029,8 @@ export interface components {
         Scene: components["schemas"]["Card"] & {
             cast: components["schemas"]["Cast"][];
             code?: string | null;
+            /** @description The collections it is in, by name */
+            collections: components["schemas"]["Ref"][];
             /** Format: int64 */
             created_at: number;
             details?: string | null;
@@ -4473,6 +4664,16 @@ export interface components {
             id: string;
             name: string;
         };
+        /**
+         * @example {
+         *       "scenes": [
+         *         3
+         *       ]
+         *     }
+         */
+        These: {
+            scenes: number[];
+        };
         Tidy: {
             found: components["schemas"]["Untidy"][];
             /** @description The services with a key, whose tags are compared with yours */
@@ -4589,6 +4790,21 @@ export interface components {
             program: string;
         };
         /**
+         * @description Scenes to add: these, or all a question finds, in its order.
+         * @example {
+         *       "scenes": [
+         *         3,
+         *         1,
+         *         2
+         *       ]
+         *     }
+         */
+        Which: {
+            query?: components["schemas"]["SceneQuery"] | null;
+            /** @description These, in this order */
+            scenes?: number[];
+        };
+        /**
          * @example {
          *       "words": "golden morning"
          *     }
@@ -4684,6 +4900,262 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionCard"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    make: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCollection"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Which"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    take_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["These"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    scenes_in: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 500; 60 if left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     show: {
         parameters: {
             query?: never;

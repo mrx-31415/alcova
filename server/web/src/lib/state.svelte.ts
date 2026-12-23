@@ -101,6 +101,8 @@ class Shown {
   setting = $state('')
   /** The same for the studios. */
   studio = $state('')
+  /** And for the collections. */
+  collection = $state('')
   /** The address after #/, in parts. */
   path = $state<string[]>([])
   panel = $state(false); finding = $state(false)
@@ -155,7 +157,7 @@ class Shown {
     // Opening one of its scenes and coming back is still the same look.
     if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.scenes = this.#before; this.#before = null; this.changed() }
   }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'health', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   /** What the panel's choices go into. */
   get set() { return target(this.view) }
   /** The filter as it was before a group was changed, for Cancel. */
@@ -233,7 +235,7 @@ class Shown {
       this.#before = null; this.scenes = blank(); this.moments = blank(); this.changed()
       Object.assign(people, { q: '', sort: 'scenes', loved: false, who: null, f: {} }); keepPeople()
       Object.assign(look, { q: '', sort: 'scenes', view: 'groups', group: '', cats: [], only: [], under: [], above: [], uses: {}, open: [], bycat: true }); keepTags()
-      this.studio = ''; store.all = null; store.done = null
+      this.studio = ''; this.collection = ''; store.all = null; store.done = null
     }
     sessionStorage['alcova.filterOwner'] = owner
   }

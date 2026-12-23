@@ -3,6 +3,7 @@ mod api;
 mod auth;
 mod config;
 mod body;
+mod collections;
 mod db;
 mod edit;
 mod log;

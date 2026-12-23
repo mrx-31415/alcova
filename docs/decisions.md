@@ -97,6 +97,8 @@ What the tests and discussions settled, and why. Change them when there's a reas
 Three directions were tried with a real library; this is what was chosen from them.
 - **Dark by default, with a light version.** Deep petrol with one lilac accent. Covers bring the other colours.
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
+- **Collections** are scenes that belong together, such as a series, in an order of their own. They are everyone's, and
+  whoever may edit changes them, like studios and tags. One isn't put inside another. Groups in Stash stay there for now.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Themes** (Settings, Look) are chosen per device, apart from dark or light. Each has three accents: the main one, a
   second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the
