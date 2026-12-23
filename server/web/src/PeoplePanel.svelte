@@ -41,7 +41,7 @@
   const on = (k: Lists, v: string) => (people.f[k] ?? []).some(x => x.toLowerCase() === v.toLowerCase())
 </script>
 {#snippet range(k: Ranges, name: string, min: number, max: number, times = 1)}
-  <section><h4>{name}</h4><div class="two">{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<input type="number" {min} {max} step="1" inputmode="numeric" placeholder={l} aria-label="{name} {l.toLowerCase()}" value={value(k, end, times)} oninput={e => typing(k, end, e.currentTarget.value, times)} onchange={e => put(k, end, e.currentTarget.value, times)} />{/each}</div></section>
+  <section><h4>{name}</h4><div class="two" data-edit={k}>{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<input type="number" {min} {max} step="1" inputmode="numeric" placeholder={l} aria-label="{name} {l.toLowerCase()}" value={value(k, end, times)} oninput={e => typing(k, end, e.currentTarget.value, times)} onchange={e => put(k, end, e.currentTarget.value, times)} />{/each}</div></section>
 {/snippet}
 {#snippet picks(k: Lists, name: string, items: { value: string; count?: number }[], label = (v: string) => v)}
   {#if items.length}<section><h4>{name}</h4><div class="pchips" role="group" aria-label={name}>{#each all[k] ? items : items.slice(0, 12) as x (x.value)}<button aria-pressed={on(k, x.value)} onclick={() => flip(k, x.value)}>{label(x.value)}{#if x.count != null}<i>{num(x.count)}</i>{/if}</button>{/each}{#if items.length > 12 && !all[k]}<button class="every" onclick={() => (all[k] = true)}>All {items.length}</button>{/if}</div></section>{/if}
@@ -75,7 +75,7 @@
 </details>
 <details class="whobox" open={has('bust', 'cup', 'waist', 'hips', 'breast_type', 'breasts', 'butt', 'shape') || undefined}><summary>Body</summary>
   {@render range('bust', 'Bust, inches', 26, 50)}
-  <section><h4>Cup</h4><div class="two">{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<select aria-label="Cup {l.toLowerCase()}" value={value('cup', end)} onchange={e => put('cup', end, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
+  <section><h4>Cup</h4><div class="two" data-edit="cup">{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<select aria-label="Cup {l.toLowerCase()}" value={value('cup', end)} onchange={e => put('cup', end, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
   {@render range('waist', 'Waist, inches', 18, 50)}
   {@render range('hips', 'Hips, inches', 20, 60)}
   {@render picks('breast_type', 'Breasts', ['Natural', 'Fake'].map(value => ({ value })))}

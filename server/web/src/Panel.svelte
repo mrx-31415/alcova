@@ -38,7 +38,7 @@
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
 </script>
 {#snippet two(k: RangeKey, min: number, max: number, step = 1)}
-  <div class="two">{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
+  <div class="two" data-edit={k}>{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
 {/snippet}
 {#snippet ranged(k: RangeKey, min: number, max: number, step?: number)}<section><h4>{RANGES[k][0]}{RANGES[k][1] && `, ${RANGES[k][1].trim()}`}</h4>{@render two(k, min, max, step)}</section>{/snippet}
 <div class="top">
@@ -76,7 +76,7 @@
     <summary>With a performer who is…</summary>
     <p class="hint2">One and the same person fits all of this, with the age they had then.</p>
     {@render ranged('wage', 18, 99)}{@render ranged('wcm', 120, 220)}
-    <section><h4>Cup</h4><div class="two">{#each ['From', 'To'] as l, i (l)}<select aria-label="{RANGES.wcup[0]} {l.toLowerCase()}" value={set.r.wcup?.[i] ?? ''} onchange={e => put('wcup', i as 0 | 1, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
+    <section><h4>Cup</h4><div class="two" data-edit="wcup">{#each ['From', 'To'] as l, i (l)}<select aria-label="{RANGES.wcup[0]} {l.toLowerCase()}" value={set.r.wcup?.[i] ?? ''} onchange={e => put('wcup', i as 0 | 1, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
     {@render ranged('whips', 20, 70)}
     <Chooser kind="w.type" name="Breast type" items={['Natural', 'Fake'].map(x => ({ id: x, name: x }))} />
     <Chooser kind="w.butt" name="Butt" items={['Small', 'Medium', 'Large', 'Very large'].map(x => ({ id: x, name: x }))} />
@@ -84,7 +84,7 @@
   </details>
 </section>
 {@render ranged('min', 0, 999)}{@render ranged('year', 1950, 2100)}{@render ranged('stars', 0, 10, 1)}
-<section><h4>Quality</h4><div class="seg">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>
-<section><label class="tick"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
-  <label class="tick"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label></section>
+<section><h4>Quality</h4><div class="seg" data-edit="height">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>
+<section><label class="tick" data-edit="unplayed"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
+  <label class="tick" data-edit="fav"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label></section>
 <Chooser kind="missing" name="Details missing" items={LACKS} />

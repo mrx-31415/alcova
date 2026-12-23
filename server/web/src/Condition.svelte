@@ -6,8 +6,9 @@
   const load = () => (asked ??= api.get<Field[]>('/fields').catch(e => { asked = null; throw e }))
 </script>
 <script lang="ts">
-  import { find, input, look, make, ready, step, unit, ways, word } from './lib/conditions'
-  import { question, target, type View } from './lib/filter'
+  import { untrack } from 'svelte'
+  import { find, input, look, make, ready, step, taken, unit, ways, word } from './lib/conditions'
+  import { question, target, type Cond, type View } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
@@ -18,18 +19,37 @@
   const found = $derived(find(fields, typed))
 
   function start() { open = true; failed = false; load().then(f => (fields = f)).catch(() => (failed = true)) }
-  function close() { open = false; field = null; typed = ''; vals = ['', '']; w = 0 }
+  // The condition that is being changed, and whether what fits it is left out.
+  let was = $state.raw<Cond | null>(null), not = $state(false)
+  const made = () => ({ ...make(field!, way!, vals), ...(was && not ? { not: true } : {}), ...(was?.off ? { off: true } : {}) })
+  /** The conditions with this one among them: in the place of the one being changed, else after the others. */
+  const placed = (all: Cond[] = [], at: number, c?: Cond) => (at < 0 ? [...all, ...(c ? [c] : [])] : all.flatMap((x, i) => (i === at ? (c ? [c] : []) : [x])))
+  const place = () => (was ? (app.set.conds ?? []).indexOf(was) : -1)
+  function change(at: number) {
+    const c = app.set.conds?.[at]; if (!c) return
+    field = null; open = true; failed = false
+    load().then(l => {
+      fields = l; const f = l.find(x => x.field === c.field); if (!f || !app.set.conds?.includes(c)) return close()
+      was = c; not = !!c.not; pick(f); const t = taken(f, c); if (t) { w = t.way; if (t.values.length) vals = t.values }
+    }).catch(() => (failed = true))
+  }
+  $effect(() => { const k = app.editing; if (k.startsWith('cond:')) untrack(() => { app.editing = ''; change(+k.slice(5)) }) })
+  // Taken away meanwhile, or another filter was opened: there is nothing left to change.
+  $effect(() => { if (was && !app.set.conds?.includes(was)) untrack(close) })
+  function close() { was = null; not = false; open = false; field = null; typed = ''; vals = ['', '']; w = 0 }
   // The values of a field with a short list, with how many of what is shown have each.
   let choices = $state<{ value: string; count: number }[] | null>(null)
+  /** The filter without the condition being changed, so that its other values are offered too. */
+  function around(): View { const v = $state.snapshot(app.view) as View, at = place(); if (at >= 0) { const s = target(v); s.conds = placed(s.conds, at) } return v }
   function pick(f: Field) {
     field = f; w = 0; vals = f.kind === 'choice' ? [] : ['', '']; choices = null
-    if (f.kind === 'choice') api.post<Schemas['Facets']>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', { ...question(app.view), limit: 1 }).then(r => { if (field === f) choices = r.choices[f.field] ?? [] }).catch(() => { if (field === f) { failed = true; field = null } })
+    if (f.kind === 'choice') api.post<Schemas['Facets']>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', { ...question(around()), limit: 1 }).then(r => { if (field === f) choices = r.choices[f.field] ?? [] }).catch(() => { if (field === f) { failed = true; field = null } })
   }
   function add() {
     if (!field || !way || !ok) return
     const s = app.set
-    s.conds = [...(s.conds ?? []), make(field, way, vals)]
-    app.changed(); close()
+    const at = place(), c = made(); close(); s.conds = placed(s.conds, at, c)
+    app.changed()
   }
 
   // How many would be left, asked a moment after the typing stops.
@@ -38,7 +58,7 @@
     const me = ++turn
     if (!field || !way || !ok) { count = null; return }
     const v = $state.snapshot(app.view) as View
-    const s = target(v); s.conds = [...(s.conds ?? []), make(field, way, vals)]
+    const s = target(v); s.conds = placed(s.conds, untrack(place), made())
     const t = setTimeout(() => api.post<{ total: number }>(app.page === 'moments' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 0 })
       .then(r => { if (me === turn) count = r.total }).catch(() => { if (me === turn) count = null }), 250)
     return () => clearTimeout(t)
@@ -47,7 +67,7 @@
   const keys = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close() } }
 </script>
 
-<section class="cnd" aria-label="Add a condition">
+<section class="cnd" aria-label={was ? 'Change a condition' : 'Add a condition'}>
   {#if !open}
     <button class="cnd-add" onclick={start}><Icon name="plus" />Add a condition</button>
   {:else if !field}
@@ -65,7 +85,7 @@
     </div>
     <button class="addor" onclick={close}>Cancel</button>
   {:else}
-    <h4 class="cnd-head"><button aria-label="Another field" onclick={() => (field = null)}><Icon name="back" /></button>{look(field).name}{#if unit(field)}<small>in {unit(field)}</small>{/if}</h4>
+    <h4 class="cnd-head">{#if !was}<button aria-label="Another field" onclick={() => (field = null)}><Icon name="back" /></button>{/if}{look(field).name}{#if unit(field)}<small>in {unit(field)}</small>{/if}</h4>
     <div class="two cnd-how" class:alone={!way?.needs || field.kind === 'choice'}>
       <select aria-label="How" bind:value={w} use:focus onkeydown={keys}>{#each ways(field) as x, i (i)}<option value={i}>{x.label}</option>{/each}</select>
       {#if way && way.needs && field.kind !== 'choice'}
@@ -77,8 +97,9 @@
       {/if}
     </div>
     {#if field.kind === 'choice' && way?.needs}<div class="pchips" role="group" aria-label={look(field).name}>{#each choices ?? [] as c (c.value)}<button aria-pressed={vals.includes(c.value)} onclick={() => (vals = vals.includes(c.value) ? vals.filter(v => v !== c.value) : [...vals, c.value])}>{word(c.value)}<i>{num(c.count)}</i></button>{:else}{#if choices}<p class="none">Not known for anything shown here</p>{/if}{/each}</div>{/if}
+    {#if was}<label class="tick"><input type="checkbox" bind:checked={not} />Leave out what fits this</label>{/if}
     <p class="hint2" aria-live="polite">{!ok ? (field.kind === 'choice' ? 'Choose one or more' : way?.needs === 2 ? 'Type both ends' : 'Type a value') : count == null ? 'Counting…' : `${num(count)} would match`}</p>
-    <div class="cnd-do"><button class="addor" onclick={close}>Cancel</button><button class="cnd-ok" disabled={!ok} onclick={add}>Add</button></div>
+    <div class="cnd-do"><button class="addor" onclick={close}>Cancel</button><button class="cnd-ok" disabled={!ok} onclick={add}>{was ? 'Change' : 'Add'}</button></div>
   {/if}
 </section>
 
