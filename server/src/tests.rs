@@ -961,6 +961,14 @@ async fn collections_keep_their_order_and_can_be_undone() {
     assert_eq!(order(id).await.unwrap(), [2]);
     undo(&all["run"]).await;
     assert_eq!(one.ask("GET", &format!("/collections/{}", all["id"]), None).await.status, 404);
+    // One made after the last was deleted is another: its number isn't used again, so undoing brings the first back beside it.
+    let make = async |name: &str| one.ask("POST", "/collections", Some(json!({"name": name, "scenes": [4]}))).await.json();
+    let last = make("Last").await;
+    let gone = one.ask("DELETE", &format!("/collections/{}", last["id"]), None).await.json();
+    let newer = make("Newer").await;
+    assert_ne!(newer["id"], last["id"]);
+    assert_eq!(undo(&gone["run"]).await, 200);
+    for (k, name) in [(&last, "Last"), (&newer, "Newer")] { assert_eq!(one.ask("GET", &format!("/collections/{}", k["id"]), None).await.json()["name"], name); }
 }
 
 #[tokio::test]

@@ -1103,7 +1103,7 @@ test('scenes are put in a collection, opened there in order, taken out and put b
   await cards.nth(2).click(); await cards.nth(0).click()
   const bar = page.getByRole('region', { name: 'Selected' }); await noSideScroll(page); await bar.getByRole('button', { name: 'Collect' }).click()
   const d = page.getByRole('dialog', { name: 'Add to a collection' })
-  await d.getByLabel('Find or name a collection').fill(name); await d.getByRole('button', { name: `Make “${name}”` }).click()
+  await d.getByLabel('Find or name a collection').fill(name); const answer = page.waitForResponse(r => /\/collections$/.test(r.url()) && r.request().method() === 'POST'); await d.getByRole('button', { name: `Make “${name}”` }).click(); const made = (await (await answer).json()).run as number
   await expect(d).toHaveCount(0); await expect(bar).toHaveCount(0)
   await expect(page.getByRole('status').filter({ hasText: `Made ${name} with 2 scenes` })).toBeVisible()
   // The page of all, and of this one: in the order they were tapped.
@@ -1123,7 +1123,9 @@ test('scenes are put in a collection, opened there in order, taken out and put b
   await expect(page).toHaveURL(/#\/collections$/); await expect(said).toContainText(`Deleted ${name} two`); await expect(tile).toHaveCount(0)
   await said.getByRole('button', { name: 'Undo' }).click(); await expect(tile).toHaveCount(1)
   // The change is listed, and can be looked at.
-  await page.goto('/#/changes'); await page.locator('.chr', { hasText: 'Made a collection' }).first().click(); await expect(page.locator('.chc', { hasText: 'Kites ' }).first()).toContainText('+ ')
+  // Others make collections at the same time, so the list may start with theirs: this one's is opened by its number.
+  await page.goto('/#/changes'); await expect(page.locator('.chr', { hasText: 'Made a collection' }).first()).toBeVisible()
+  await page.goto('/#/changes/' + made); await expect(page.locator('.chc', { hasText: name }).first()).toContainText('+ ')
   // The longest name wraps on a phone.
   await page.goto('/#/changes'); await page.locator('.chr', { hasText: 'Took scenes out of a collection' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Took scenes out of a collection'); await noSideScroll(page)
 })

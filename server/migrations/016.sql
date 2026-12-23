@@ -1,6 +1,6 @@
 -- Collections: scenes that belong together, such as a series, in an order of their own. Everyone's, like studios and tags.
 CREATE TABLE collections (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,            -- never used again: changes and saved filters still name one that is gone
   name TEXT NOT NULL COLLATE NOCASE UNIQUE,
   details TEXT,
   picture TEXT REFERENCES pictures,                -- empty: the cover of its first scene
