@@ -31,7 +31,7 @@ for p,k in((1,2),(1,3),(1,4),(5,6),(5,7),(5,8),(5,4)): add('tags_relations',pare
 add('tag_aliases',tag_id=2,alias='Seaside')
 add('studio_aliases',studio_id=2,alias='Night Quay'); add('studio_stash_ids',studio_id=1,endpoint='https://box.example/graphql',stash_id='00000000-0000-4000-8000-000000000001',updated_at=T)
 for i,(n,up) in enumerate([('Blue Harbour',None),('Harbour Nights',1),('Paper Kite',None),('North Window',None)],1): add('studios',id=i,name=n,parent_id=up,created_at=T,updated_at=T,favorite=0)
-PEOPLE=[('Ada Birch','1990-05-10',172,'34C-25-36','Natural'),('Bea Linden','1985-01-02',160,'32A-24-33','Natural'),('Cleo Marsh','1998-11-20',181,'36DD-27-39','Fake'),('Dora Vale',None,None,None,None),('Edda Frost','1979-07-07',168,'34D-26-38','Natural'),('Felix Moor','1988-03-03',185,None,None)]
+PEOPLE=[('Ada Birch','1990-05-10',172,'34C-25-36','Natural'),('Bea Linden','1985-01-02',160,'32A-24-33','Natural'),('Cleo Marsh','1986-11-20',181,'36DD-27-39','Fake'),('Dora Vale',None,None,None,None),('Edda Frost','1979-07-07',168,'34D-26-38','Natural'),('Felix Moor','1988-03-03',185,None,None)]
 for i,(n,b,h,m,t) in enumerate(PEOPLE,1): add('performers',id=i,name=n,birthdate=b,birthdate_precision=0 if b else None,height=h,measurements=m,fake_tits=t,gender='MALE' if n=='Felix Moor' else 'FEMALE',image_blob=photos[i-1] if i!=4 else None,favorite=0,created_at=T,updated_at=T,rating=90 if i==1 else None)
 add('performer_aliases',performer_id=1,alias='Adele Birch')
 A=['Quiet','Golden','Windy','Late','Hidden','First','Long','Bright','Slow','Silver']; B=['Morning','Harbour','Garden','Letter','Window','Summer','Road','Kitchen','Island','Train']
