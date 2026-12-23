@@ -224,7 +224,7 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   await why.getByRole('checkbox', { name: '4K', exact: true }).uncheck(); await expect(row('4K').locator('.bar small')).toHaveText(says(a)); await expect(row('Length 20 min or more').locator('.bar')).toContainText(says(b, await count() - b)); await expect(why.locator('.tight')).toHaveCount(0)
   await expect(areas).toHaveText([n(b)])
   await why.getByRole('checkbox', { name: '4K', exact: true }).check(); await expect(areas).toHaveCount(3)
-  // A third makes seven areas, which add up to everything that fits any of them; a fourth is too many.
+  // A third makes seven areas, which add up to everything that fits any of them; four stand around what they share.
   await side.getByLabel('Year from', { exact: true }).fill('2021'); await side.getByLabel('Year from', { exact: true }).press('Tab'); await expect(areas).toHaveCount(7); const any = ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter: { any: [four, long, { field: 'date', op: 'gte', value: '2021' }] }, limit: 0 } })).json()) as { total: number }).total
   await expect.poll(async () => (await areas.allTextContents()).reduce((n, t) => n + +t.replace(/,/g, ''), 0)).toBe(any); await noSideScroll(page)
   // With one of the three off, the other two are as before it came. It is never drawn from old and new numbers together, not even for a moment.
@@ -232,8 +232,32 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   await venn.evaluate(e => { const seen: string[] = ((window as any).seen = []); new MutationObserver(() => seen.push([...e.querySelectorAll('text.n1')].map(t => t.textContent).join())).observe(e, { subtree: true, childList: true, characterData: true }) })
   await why.getByRole('checkbox', { name: 'Year 2021 or more' }).uncheck(); await expect.poll(async () => (await areas.allTextContents()).sort()).toEqual([n(a - both), n(b - both), n(both)].sort())
   const last = (await areas.allTextContents()).join(); expect((await page.evaluate(() => (window as any).seen as string[])).filter(t => t !== seven && t !== last)).toEqual([])
-  await side.getByLabel('Not watched yet').click(); await expect(venn).toHaveCount(0); await expect(why.locator('.bar')).toHaveCount(4)
+  await why.getByRole('checkbox', { name: 'Year 2021 or more' }).check(); await side.getByLabel('Not watched yet').click(); await expect(why.locator('.bar')).toHaveCount(4); await expect(venn).toHaveCount(1); await expect(venn).toHaveAccessibleName(new RegExp(`4K: ${n(a)}; .*all of them: [\\d,]+$`)); await expect(venn.locator('.ring')).toHaveCount(4)
   await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0)
+})
+
+for (const at of ['scenes', 'moments']) test(`circles that share nothing stand apart, on ${at}`, async ({ page }) => {
+  await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), venn = why.getByRole('img', { name: /^How the parts overlap/ }), rings = venn.locator('.ring')
+  const put = async (label: string, v: string) => { await side.getByLabel(label, { exact: true }).fill(v); await side.getByLabel(label, { exact: true }).press('Tab') }
+  const count = async (...all: unknown[]) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter: { all }, limit: 0 } })).json()) as { total: number }).total, n = (x: number) => x.toLocaleString('en')
+  const gap = async () => { const [a, b] = [(await rings.nth(0).boundingBox())!, (await rings.nth(1).boundingBox())!]; return b.x - (a.x + a.width) }
+  // Nothing is as long as this, so whatever the others are, they have nothing in common with it.
+  const long = { field: 'duration', op: 'gte', value: 900 * 60 }, four = { field: 'height', op: 'gte', value: 2000 }
+  expect(await count(long)).toBe(0)
+  await put('Length from', '900'); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByRole('button', { name: 'See what each part does…' }).click()
+  await expect(venn.locator('text.n1')).toHaveText(['0', n(await count(four)), '0']); expect(await gap()).toBeGreaterThan(0)
+  // Among four, the one without anything in common stands apart, and the others are around what they share.
+  await put('Year from', '2015'); await side.getByLabel('Not watched yet').check(); await expect(rings).toHaveCount(4); await expect(venn.locator('.ring.one')).toHaveCount(1)
+  const others = await count(four, { field: 'date', op: 'gte', value: '2015' }, { field: 'my.plays', op: 'eq', value: 0 }); expect(others).toBeGreaterThan(0); await expect(venn).toHaveAccessibleName(new RegExp(`all but Length 900 min or more: ${n(others)}; all of them: 0$`)); await expect(venn.locator('text.main')).toHaveText(n(others))
+  const alone = (await venn.locator('.ring.one').boundingBox())!; for (const i of [1, 2, 3]) expect((await rings.nth(i).boundingBox())!.x).toBeGreaterThan(alone.x + alone.width)
+  // Every name is outside of its circle, wherever that stands.
+  const names = () => venn.evaluate(e => { const c = [...e.querySelectorAll<SVGCircleElement>('.ring')]; return [...e.querySelectorAll<SVGPathElement>('defs path')].map((p, i) => { const m = p.getPointAtLength(p.getTotalLength() / 2); return Math.hypot(m.x - +c[i].getAttribute('cx')!, m.y - +c[i].getAttribute('cy')!) - +c[i].getAttribute('r')! }) })
+  for (const far of await names()) { expect(far).toBeGreaterThan(4); expect(far).toBeLessThan(16) }
+  await put('Length from', '1'); await expect(venn.locator('.ring.one')).toHaveCount(0); await expect(venn.locator('text.main.lit')).toHaveCount(1); await noSideScroll(page)
+  await put('Year from', ''); await side.getByLabel('Not watched yet', { exact: true }).last().uncheck()
+  await put('Length from', '20'); await expect(venn.locator('text.main')).toHaveText(n(await count(four, { field: 'duration', op: 'gte', value: 1200 }))); expect(await gap()).toBeLessThan(0)
+  await noSideScroll(page)
 })
 
 for (const at of ['scenes', 'moments']) test(`a group is drawn by itself, whether any, all or none of it has to fit, on ${at}`, async ({ page }) => {

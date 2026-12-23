@@ -9,14 +9,17 @@
    *  The circles are always as large: it is a drawing, and the numbers say how much. `fits` is only for a group that is turned around, and says how many it lets through. */
   let { of, now, any = false, not = false, fits, group = false }: { of: Circle[]; now: number; any?: boolean; not?: boolean; fits?: number; group?: boolean } = $props()
   const id = $props.id(), three = $derived(of.length === 3), ready = $derived(of.every(p => p.off || p.alone != null))
-  const at = $derived(three ? [[90, 56], [150, 56], [120, 106]] : [[86, 60], [154, 60]]), r = $derived(three ? 52 : 57)
-  // Where a number stands, by the circles its area is in.
-  const spots = $derived<Record<string, [number, number]>>(three ? { 0: [66, 46], 1: [174, 46], 2: [120, 138], '01': [120, 36], '02': [87, 89], 12: [153, 89], '012': [120, 72] } : { 0: [56, 60], 1: [184, 60], '01': [120, 60] })
   const found = $derived(ready ? areas(of.map(p => ({ alone: p.alone ?? 0, more: p.more })), now) : {})
+  // Two that share nothing stand apart. Three always overlap, as each pair of them can still share some.
+  const apart = $derived(found['01'] === 0 && !three)
+  const at = $derived(three ? [[90, 56], [150, 56], [120, 106]] : apart ? [[62, 60], [178, 60]] : [[86, 60], [154, 60]]), r = $derived(three ? 52 : apart ? 47 : 57)
+  // Where a number stands, by the circles its area is in.
+  const spots = $derived<Record<string, [number, number]>>(three ? { 0: [66, 46], 1: [174, 46], 2: [120, 138], '01': [120, 36], '02': [87, 89], 12: [153, 89], '012': [120, 72] } : { 0: [apart ? 62 : 56, 60], 1: [apart ? 178 : 184, 60], '01': [120, 60] })
   const on = $derived(of.map((p, i) => (p.off ? -1 : i)).filter(i => i >= 0)), all = $derived(on.join(''))
   // What all of them share is in the middle of those that count, also when a third one doesn't.
   const spot = (k: string) => (k === all && on.length < 3 ? [0, 1].map(d => on.reduce((n, i) => n + at[i][d], 0) / on.length) : spots[k])
-  const lit = (k: string) => (any || k === all) !== not
+  // Between two that stand apart there is no area to colour, only the outside.
+  const lit = (k: string) => (apart && k === all ? not : (any || k === all) !== not)
   /** Neither in one of the circles nor left out by them. */
   const outside = $derived(not && fits != null && ready && on.length ? Math.max(0, fits - Object.entries(found).reduce((n, [k, m]) => n + (lit(k) ? m : 0), 0)) : null)
   const short = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }), say = (n: number) => (n < 10_000 ? num(n) : short.format(n))

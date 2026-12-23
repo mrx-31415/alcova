@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { addGroup, blank, choose, closeGroup, parts, question, target } from './filter'
-import { areas, inside, long, tightest, weigh } from './weigh'
+import { against, petals, areas, inside, long, tightest, weigh } from './weigh'
 const T = (id: number) => ({ kind: 'tags' as const, id, name: 'T' + id }), has = (id: number) => ({ field: 'tags', op: 'any', value: [id], children: true })
 const fav = { field: 'my.favorite', op: 'eq', value: true }
 test('each part is counted alone and left out, also in groups and those turned around', () => {
@@ -51,4 +51,24 @@ test('a group is drawn by itself, whatever is around it and however its parts go
   expect(question(g.whole)).toMatchObject({ filter: { all: [has(1), has(2), four] }, q: '' }); expect(question(g.parts[0].alone).filter).toEqual({ all: [has(1)] }); expect(question(g.parts[2].without!).filter).toEqual({ all: [has(1), has(2)] })
   // One of its parts is off: it is still drawn, but counts for nothing.
   parts(parts(v.sets[0]).find(p => p.group)!.group!)[0].turn!(); const [h] = inside(v); expect(h.parts[0].without).toBeUndefined(); expect(question(h.whole).filter).toEqual({ all: [has(2), four] })
+})
+const p = (name: string, alone: number, more?: number) => ({ name, alone, more })
+test('one part against the others: takes the one that keeps the most away, and the first of those that keep as many', () => {
+  expect(against([p('a', 50, 0), p('b', 90, 4), p('c', 70, 2), p('d', 60, 4)], 0)).toEqual({ one: p('b', 90, 4), rest: { alone: 4, more: 90 } })
+  expect(areas([{ alone: 90, more: 4 }, { alone: 4, more: 90 }], 0)).toEqual({ 0: 90, 1: 4, '01': 0 })
+  expect(against([p('a', 50, 0), p('b', 90, 0)], 0)!.one.name).toBe('a')
+})
+test('one part against the others: leaves out what is switched off, and needs two that count', () => {
+  expect(against([p('a', 50), p('b', 90, 4), p('c', 70, 2)], 1)).toEqual({ one: p('b', 90, 4), rest: { alone: 5, more: 89 } }); expect(against([p('a', 50), p('b', 90, 4)], 1)).toBeNull()
+})
+test('petals stand evenly around a middle that all of them cover, and leave each other an edge for the name', () => {
+  for (const n of [3, 4, 5, 6, 7]) {
+    const all = petals(n, 100, 50, 46, 30); expect(all).toHaveLength(n)
+    for (const [i, p] of all.entries()) {
+      expect(Math.hypot(p.x - 100, p.y - 50)).toBeCloseTo(30)
+      // The end of the free edge is where the next circle begins.
+      const next = all[(i + 1) % n], end = [p.x + 46 * Math.cos(p.turn + p.free), p.y + 46 * Math.sin(p.turn + p.free)]; expect(Math.hypot(end[0] - next.x, end[1] - next.y)).toBeCloseTo(46)
+    }
+  }
+  expect(petals(3, 0, 0, 46, 30)[0].y).toBeCloseTo(-30); const [a] = petals(4, 0, 0, 46, 30); expect(a.x).toBeCloseTo(-a.y)
 })

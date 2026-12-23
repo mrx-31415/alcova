@@ -45,6 +45,20 @@ export function inside(v: View): { at: string; whole: View; parts: (Weighed & { 
   v.sets.forEach((s, i) => walk(s, String(i)))
   return out
 }
+/** Four parts or more can't be told apart as circles, but the one that keeps the most away can be drawn against all the others together.
+ *  Without the one is what the others share, and the others keep away what is only in the one. */
+export function against<T extends { alone: number; more?: number }>(all: T[], now: number): { one: T; rest: { alone: number; more: number } } | null {
+  const some = all.filter(p => p.more != null)
+  if (some.length < 2) return null
+  const one = some.reduce((a, b) => (b.more! > a.more! ? b : a))
+  return { one, rest: { alone: now + one.more!, more: one.alone - now } }
+}
+/** Circles around a middle that all of them cover, like the petals of a flower: where each is, and how far to both sides of its outermost point its edge is free of the others, in radians. */
+export function petals(n: number, x: number, y: number, r: number, out: number): { x: number; y: number; turn: number; free: number }[] {
+  const half = Math.PI / n, far = out * Math.cos(half) + Math.sqrt(r * r - (out * Math.sin(half)) ** 2), free = Math.atan2(far * Math.sin(half), far * Math.cos(half) - out)
+  // One at the top, or two beside each other there.
+  return Array.from({ length: n }, (_, i) => { const turn = -Math.PI / 2 + (n % 2 ? 0 : half) + 2 * half * i; return { x: x + out * Math.cos(turn), y: y + out * Math.sin(turn), turn, free } })
+}
 /** For a drawing of two or three circles: how many are in each area, by the places of the circles it is in, such as `02` for only the first and the last.
  *  The counts of the bars are enough: without one of three is what the other two share. One that is switched off counts for nothing. */
 export function areas(all: { alone: number; more?: number }[], now: number): Record<string, number> {
