@@ -177,7 +177,7 @@ for (const at of ['scenes', 'moments']) test(`groups of filters are built, cance
 
 for (const at of ['scenes', 'moments']) test(`why a saved filter finds nothing is found by switching parts off, on ${at}`, async ({ page }, info) => {
   await open(page); await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!
-  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, title = `Finds nothing ${at} ${info.project.name} ${info.retry}`, why = side.getByRole('region', { name: 'What each part does' }), says = why.getByRole('status')
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, title = `Finds nothing ${at} ${info.project.name} ${info.retry} ${info.repeatEachIndex}`, why = side.getByRole('region', { name: 'What each part does' }), says = why.getByRole('status')
   // A length the wrong way round, beside 4K, in a group; saved by the page's own Save.
   await filters(page); await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByLabel("How the group's parts go together").selectOption('all')
   await side.getByLabel('Length from', { exact: true }).fill('30'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill('5'); await side.getByLabel('Length to', { exact: true }).press('Tab'); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByRole('button', { name: 'Done', exact: true }).click(); await expect(n).toHaveText('0')
@@ -198,6 +198,27 @@ for (const at of ['scenes', 'moments']) test(`why a saved filter finds nothing i
   await page.route(`**/api/v1/${at}/query`, r => r.fulfill({ status: 400, json: { error: { code: 'bad', message: 'made up' } } })); await group.check(); await expect(says).toHaveText('The server can’t use this filter: made up'); await page.unroute(`**/api/v1/${at}/query`)
   await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0); await expect(n).toHaveText('0'); await expect(side.locator('.chip.away')).toHaveCount(0)
   await page.request.delete('/api/v1/me/filters/' + before.id, { headers })
+})
+
+for (const at of ['scenes', 'moments']) test(`see why shows how much each part limits, on ${at}`, async ({ page }) => {
+  await open(page); await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), row = (name: string | RegExp) => why.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name, exact: true }) }).last()
+  const count = async (...all: unknown[]) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter: all.length ? { all } : null, limit: 0 } })).json()) as { total: number }).total
+  const says = (alone: number, more?: number) => alone.toLocaleString('en') + ' alone' + (more == null ? '' : `, ${more < 0 ? '−' : '+'}${Math.abs(more).toLocaleString('en')} without it`)
+  const four = { field: 'height', op: 'gte', value: 2000 }, long = { field: 'duration', op: 'gte', value: 20 * 60 }
+  await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByLabel('Length from', { exact: true }).fill('20'); await side.getByLabel('Length from', { exact: true }).press('Tab')
+  // The numbers come late here, and nothing moves when they do.
+  let go = () => {}; const held = new Promise<void>(r => (go = r)); await page.route(`**/api/v1/${at}/query`, async r => { await held; await r.continue() })
+  await side.getByRole('button', { name: 'See what each part does…' }).click(); await expect(why.locator('.bar')).toHaveCount(2); await expect(why.locator('.bar i')).toHaveCount(0); const tall = (await why.boundingBox())!.height
+  go(); await expect(why.locator('.bar i')).toHaveCount(2); expect(Math.abs((await why.boundingBox())!.height - tall)).toBeLessThan(1); await page.unroute(`**/api/v1/${at}/query`)
+  const [a, b, both] = [await count(four), await count(long), await count(four, long)]
+  await expect(row('4K').locator('.bar')).toContainText(says(a, b - both)); await expect(row('Length 20 min or more').locator('.bar')).toContainText(says(b, a - both))
+  // The one that keeps the most away is pointed out, unless both keep as many.
+  await expect(why.locator('.tight')).toHaveCount(a === b ? 0 : 1); if (a !== b) { await expect(row(b > a ? '4K' : 'Length 20 min or more').locator('.tight')).toBeVisible() }
+  await noSideScroll(page)
+  // Switched off, it still says what it is by itself, and the other one is all there is.
+  await why.getByRole('checkbox', { name: '4K', exact: true }).uncheck(); await expect(row('4K').locator('.bar small')).toHaveText(says(a)); await expect(row('Length 20 min or more').locator('.bar')).toContainText(says(b, await count() - b)); await expect(why.locator('.tight')).toHaveCount(0)
+  await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0)
 })
 
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
