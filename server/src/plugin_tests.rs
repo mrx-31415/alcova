@@ -61,12 +61,12 @@ fn fake_portrait_plugin() {
             "good" => result(make("clip.mp4", "testsrc2=size=512x342:rate=15:duration=3", &h264)),
             "webm" => result(make("clip.webm", "testsrc2=size=512x342:rate=15:duration=2", &["-c:v", "libvpx-vp9", "-b:v", "150k", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-pix_fmt", "yuv420p"])),
             "sound" => result(make("clip.mp4", "testsrc2=size=512x342:rate=15:duration=3", &["-f", "lavfi", "-i", "anullsrc", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])),
-            "long" => result(make("clip.mp4", "testsrc2=size=512x342:rate=15:duration=8", &h264)),
+            "long" => result(make("clip.mp4", "testsrc2=size=512x342:rate=15:duration=21", &h264)),
             "wide" => result(make("clip.mp4", "testsrc2=size=512x256:rate=15:duration=3", &h264)),
             "small" => result(make("clip.mp4", "testsrc2=size=192x128:rate=15:duration=3", &h264)),
             "fast" => result(make("clip.mp4", "testsrc2=size=512x342:rate=60:duration=3", &h264)),
             "rgb" => result(make("clip.mp4", "testsrc2=size=512x342:rate=15:duration=3", &["-c:v", "libx264rgb", "-pix_fmt", "rgb24"])),
-            "big" => { std::fs::write(out.join("clip.mp4"), vec![0u8; 500 << 10]).unwrap(); result(json!({"file": "clip.mp4"})) }
+            "big" => { std::fs::write(out.join("clip.mp4"), vec![0u8; 1600 << 10]).unwrap(); result(json!({"file": "clip.mp4"})) }
             "junk" => { std::fs::write(out.join("clip.mp4"), b"not a video").unwrap(); result(json!({"file": "clip.mp4"})) }
             "absent" => result(json!({"file": "clip.mp4"})),
             "escape" => result(json!({"file": "../escape.mp4"})),
@@ -218,6 +218,10 @@ fn clip_rules() {
     no(ClipFacts { width: 1024, height: 684, ..good.clone() }, "longest side");
     no(ClipFacts { width: 342, height: 512, ..good.clone() }, "shape");
     no(ClipFacts { duration: 1.0, ..good.clone() }, "seconds long");
+    no(ClipFacts { duration: 20.1, frames: 302, ..good.clone() }, "seconds long");
+    // The longest and largest that may be: sixteen seconds of a 600×800 portrait is an ordinary one.
+    assert_eq!(plugins::judge(&ClipFacts { width: 600, height: 800, frames: 400, duration: 16.0, fps: 25.0, ..good.clone() }, (900, 1200)), Ok(()));
+    assert_eq!(plugins::judge(&ClipFacts { width: 800, height: 534, frames: 600, duration: 20.0, fps: 30.0, ..good.clone() }, photo), Ok(()));
     no(ClipFacts { fps: 60.0, ..good.clone() }, "frames a second");
     no(ClipFacts { frames: 10, ..good.clone() }, "frames couldn't be read");
     // A photo whose size isn't known doesn't decide the shape.
@@ -391,7 +395,7 @@ async fn clips_that_break_the_rules_are_refused() {
     admin.ask("PUT", "/plugins/fake", Some(json!({"selection": {"query": {"sort": "name", "desc": true}, "limit": 1}}))).await;
     turn_on(&admin, json!({"ffmpeg": which("ffmpeg"), "mode": "junk"})).await;
     for (mode, says) in [("sound", "such as sound"), ("long", "seconds long"), ("wide", "shape"), ("small", "longest side"), ("fast", "frames a second"), ("rgb", "4:2:0"),
-                         ("big", "more than 400 KB"), ("junk", "couldn't be read"), ("absent", "isn't there"), ("escape", "named no file"), ("fails", "found nothing")] {
+                         ("big", "more than 1536 KB"), ("junk", "couldn't be read"), ("absent", "isn't there"), ("escape", "named no file"), ("fails", "found nothing")] {
         admin.ask("PUT", "/plugins/fake", Some(json!({"settings": {"mode": mode}}))).await;
         run(&a);
         let f = failures(&a);
@@ -667,7 +671,7 @@ async fn what_a_worker_returns_is_checked_like_what_a_plugin_here_makes() {
     let h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "35"];
     let again = |a: &Arc<App>| { a.db.write(|c| Ok(c.execute("UPDATE jobs SET state='waiting',attempts=0 WHERE kind='plugin'", [])?)).unwrap(); };
     for (what, body, status, why) in [
-        ("too large", vec![0u8; 500 << 10], 413, "more than 400 KB"),
+        ("too large", vec![0u8; 1600 << 10], 413, "more than 1536 KB"),
         ("not a file it made", vec![], 422, "no file"),
         ("not a clip", b"not a video".to_vec(), 422, "couldn't be read"),
         ("with sound", a_clip(t.path(), &["-f", "lavfi", "-i", "anullsrc", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]), 422, "sound"),

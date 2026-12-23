@@ -27,14 +27,18 @@ The other codecs are accepted for plugins that want smaller files, but a device 
 | Container | MP4 (WebM for VP9 and AV1) |
 | Video | H.264 (recommended), HEVC, VP9 or AV1. 8 or 10 bits, 4:2:0 |
 | Other streams | None: no sound, subtitles or data |
-| Size in pixels | Longest side 256–512, both sides even, the photo's shape within 2% |
-| Length | 2–6 seconds |
+| Size in pixels | Longest side 256–800, both sides even, the photo's shape within 2% |
+| Length | 2–20 seconds |
 | Frames per second | 10–30 |
-| File | At most 400 KB |
+| File | At most 1.5 MB. Aim for under 700 KB: a page of performers loads many at once |
 | Loop | The plugin makes the end meet the start. Alcova doesn't check the seam |
 
-Its shape matches the photo's, so the switch from photo to clip doesn't jump. **These limits are a starting point:**
-X11 measures real portraits, and the numbers are set from that before this is built.
+Its shape matches the photo's, so the switch from photo to clip doesn't jump.
+
+**Small enough to load fast.** A slow loop of 16 seconds at 600×800 and 25 frames a second was 2 MB with x264's CRF 20,
+1.1 MB with 24 and 0.65 MB with 27, which looked the same on a card and on the performer page. So use CRF 27, a slow
+preset and a single keyframe (`-preset slower -crf 27 -bf 5 -g 9999`). At most four clips load at a time, and one
+starts before all of it has arrived.
 
 **Checking.** Checks run in the media helper process, like everything that opens a file with ffmpeg, so a bad file
 ends only the helper. The file size comes first, before the file is opened. Then the streams, codec, size, length and
@@ -125,7 +129,7 @@ the machine, takes back the job it holds.
 | `POST /work/claim` | `{"plugins": ["moving-portraits"]}`, the plugins this machine has. The next job of those that picked it, or 204: a lease token, the plugin, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. One at a time: asking again gives up the one it holds |
 | `GET /work/{lease}/files/{name}` | A file the job names, and nothing else of the library. Ranges are answered, so a large one comes in parts |
 | `POST /work/{lease}/progress` | `{"done": 0.4, "note": "…"}`. Renews the lease and shows under Background work. The answer says `cancel` when the plugin was turned off or set to run here |
-| `PUT /work/{lease}/files/{name}` | A file the plugin made. More than the kind allows in all (400 KB for a clip) ends the job |
+| `PUT /work/{lease}/files/{name}` | A file the plugin made. More than the kind allows in all (1.5 MB for a clip) ends the job |
 | `POST /work/{lease}/result` | The plugin's result line without `type` and `job`, such as `{"media": {"file": "clip.mp4"}}` or `{"media": null}`. The kind checks it as it checks a result made here; the job ends either way |
 | `POST /work/{lease}/error` | `{"message": "…"}`: the plugin failed |
 
