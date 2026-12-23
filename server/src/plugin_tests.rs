@@ -923,7 +923,7 @@ async fn a_worker_machine_says_what_went_wrong_and_gives_back_what_it_cannot_fin
         assert!(failed.iter().any(|f| why.is_some_and(|w| f.contains(w))) == why.is_some(), "{failed:?}");
     }
     // Alcova refuses a clip it can't use, and one that goes silent is stopped: both fail, with their reasons.
-    for (mode, why) in [("crash", "It stopped"), ("long", "8.0 seconds long"), ("hang", "stopped answering"), ("unasked-cancel", "cancelled")] {
+    for (mode, why) in [("crash", "It stopped"), ("long", "21.0 seconds long"), ("hang", "stopped answering"), ("unasked-cancel", "cancelled")] {
         a.db.write(|c| Ok(c.execute("UPDATE plugins SET settings=json_set(settings,'$.mode',?1) WHERE id='fake'", [mode])?)).unwrap();
         plugins::passes(&a).unwrap();
         assert_eq!(round(1).await.unwrap(), 1);
