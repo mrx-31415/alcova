@@ -29,9 +29,9 @@ const READS: [&str; 1] = ["performer.photo"];
 pub const PORTRAIT: &str = "portrait-clip";
 const ADDS: [&str; 1] = [PORTRAIT];
 
-/// The limits of a portrait clip: a starting point, to be set from X11's measurements.
+/// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
-pub const RULES: ClipRules = ClipRules { most_bytes: 400 << 10, sides: (256, 512), seconds: (2.0, 6.0), fps: (10.0, 30.0), shape: 0.02 };
+pub const RULES: ClipRules = ClipRules { most_bytes: 1536 << 10, sides: (256, 800), seconds: (2.0, 20.0), fps: (10.0, 30.0), shape: 0.02 };
 
 pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(list)).routes(routes!(change, remove)).routes(routes!(free)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(clip)) }
