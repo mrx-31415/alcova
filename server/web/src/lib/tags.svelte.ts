@@ -16,6 +16,11 @@ type Tag = Schemas['TagCard']
 export const said = (t: Tag, q: string) => !q || t.name.toLowerCase().includes(q) || t.aliases.some(a => a.toLowerCase().includes(q))
 /** The tags the choices let through. */
 export const chosen = () => { const q = look.q.trim().toLowerCase(); return fitting(store.all?.tags ?? [], look).filter(t => said(t, q)) }
+/** The few tags that go with what is typed: the same name first, then those that start with it, then the most used. */
+export function guess(typed: string, not: number[] = [], most = 8): Tag[] {
+  const q = typed.trim().toLowerCase(), rank = (n: string) => (n.toLowerCase() === q ? 0 : n.toLowerCase().startsWith(q) ? 1 : 2)
+  return q ? (store.all?.tags ?? []).filter(t => !not.includes(t.id) && said(t, q)).sort((a, b) => rank(a.name) - rank(b.name) || b.total - a.total).slice(0, most) : []
+}
 export const order = (a: Tag, b: Tag) => look.sort === 'name' ? a.name.localeCompare(b.name) : (b[look.sort as 'scenes'] - a[look.sort as 'scenes']) || a.name.localeCompare(b.name)
 export const clear = () => { Object.assign(look, none()); keep() }
 // A change to this file while the page is open would leave screens holding the old state: the page starts again instead.

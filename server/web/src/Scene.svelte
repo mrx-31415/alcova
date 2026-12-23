@@ -11,6 +11,7 @@
   import Databases from './Databases.svelte'
   import Editor from './Editor.svelte'
   import MomentEditor from './MomentEditor.svelte'
+  import QuickMoment from './QuickMoment.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import SceneCard from './SceneCard.svelte'
@@ -40,8 +41,12 @@
   async function unsave(run: number) { await api.post(`/runs/${run}/undo`, {}); saved = null; await again() }
   /** Reads it again after a change, without taking the page down meanwhile. */
   // Adding a moment starts where the video is; the video waits meanwhile.
-  let marking = $state<{ id?: number; at: number } | null>(null), gone1 = $state<Schemas['MomentEdit'] | null>(null)
+  let marking = $state<{ id?: number; at: number; first?: number[] } | null>(null), gone1 = $state<Schemas['MomentEdit'] | null>(null)
   function mark(id?: number) { const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
+  // A quick one asks only for its tag, and the video goes on afterwards if it was playing.
+  let quick = $state<{ at: number; playing: boolean } | null>(null)
+  function quickly() { const v = view?.video; if (!v || quick || marking || editing) return; quick = { at: v.currentTime, playing: !v.paused }; v.pause() }
+  function goOn() { const was = quick; quick = null; if (was?.playing) view?.video.play().catch(() => {}) }
   async function marked(saved: Schemas['MomentSaved'] | null, removed?: Schemas['MomentEdit']) {
     marking = null; gone1 = removed ?? null
     await again()
@@ -70,6 +75,7 @@
     const leaving = () => { if (document.visibilityState === 'hidden') tell(true) }
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
+    if (app.me?.can_edit) p.also('Add a moment', 'a', 'marker', quickly)
     if (x.missing) p.fail('The file is missing from disk.')
     else {
       if (device.sfw) hush(v)
@@ -102,7 +108,7 @@
   })
   const links = $derived([...new Map((s?.links ?? []).filter(u => /^https?:/.test(u)).flatMap(u => { try { const x = new URL(u); return [[x.hostname.replace(/^www\./, ''), [u, x.host]] as const] } catch { return [] } }))])
 </script>
-<svelte:window onkeydown={e => { if (e.key === 'Escape' && !document.fullscreenElement && !app.finding) back() }} />
+<svelte:window onkeydown={e => { if (e.key === 'Escape' && !document.fullscreenElement && !app.finding && !document.querySelector('dialog[open]')) back() }} />
 {#if problem}<p class="end">Couldn't load this page: {problem}</p>
 {:else if s}
   {#key s.id}
@@ -122,7 +128,8 @@
         {#if s.moments_list.length}<div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
         {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
-      {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
+      {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
+      {#if quick}<QuickMoment scene={s.id} at={quick.at} close={goOn} done={m => { goOn(); marked(m) }} more={first => { marking = { at: quick!.at, first }; quick = null }} />{/if}
       {#if s.details}<section><h2>About</h2><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}
       <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
       {#if groups.length}<section class="tagged"><h2>Tags <span class="n">{groups.reduce((n, g) => n + g[1].reduce((m, c) => m + c[1].length, 0), 0)}</span></h2>{#each groups as [name, cats] (name)}<div class="tg"><h3>{name}</h3><div class="cats">{#each cats as [c, tags] (c)}<div class="cat">{#if c}<span class="cn">{c}</span>{/if}{#each tags as t (t.id)}<button class="ft" onclick={() => app.only({ kind: 'tags', id: t.id, name: t.name })}>{t.name}</button>{/each}</div>{/each}</div></div>{/each}</section>{/if}
