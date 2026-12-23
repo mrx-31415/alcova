@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import PeoplePanel from './PeoplePanel.svelte'
   import { people } from './lib/people.svelte'
-  import { peopleParts, tagParts } from './lib/picked.svelte'
+  import { peopleParts, studioParts, tagParts } from './lib/picked.svelte'
   import { look } from './lib/tags.svelte'
   import Performer from './Performer.svelte'
   import Moments from './Moments.svelte'
@@ -14,6 +14,7 @@
   import Health from './Health.svelte'
   import Tags from './Tags.svelte'
   import TagsPanel from './TagsPanel.svelte'
+  import StudiosPanel from './StudiosPanel.svelte'
   import Tidy from './Tidy.svelte'
   import Changes from './Changes.svelte'
   import { chosen, parts } from './lib/filter'
@@ -37,9 +38,9 @@
   const root = document.documentElement
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.
-  const listed = $derived(app.page === 'performers' ? 'performers' : app.page === 'tags' && !app.path[1] ? 'tags' : 'scenes')
-  const n = $derived(listed === 'tags' ? tagParts().length : listed === 'performers' ? peopleParts().length : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
-  let why = $state<Trouble | null>(null), momentsWhy = $state<Trouble | null>(null), peopleTotal = $state<number | null>(null), momentsTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null)
+  const listed = $derived(app.page === 'performers' ? 'performers' : app.page === 'tags' && !app.path[1] ? 'tags' : app.page === 'studios' ? 'studios' : 'scenes')
+  const n = $derived(listed === 'tags' ? tagParts().length : listed === 'studios' ? studioParts().length : listed === 'performers' ? peopleParts().length : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
+  let why = $state<Trouble | null>(null), momentsWhy = $state<Trouble | null>(null), peopleTotal = $state<number | null>(null), momentsTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null), studiosTotal = $state<number | null>(null)
   function filter() { if (app.page === 'tag' || (app.page === 'tags' && app.path[1])) { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/tags'; return } if (listed !== 'scenes' || app.page === 'scenes' || app.page === 'moments') app.panel = !app.panel; else { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/scenes' } }
   app.enter()
   history.scrollRestoration = 'manual'
@@ -107,14 +108,14 @@
     <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
-    <aside id="side" aria-label="Filters" onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} trouble={momentsWhy} />{:else}<Panel {total} trouble={why} />{/if}</aside>
+    <aside id="side" aria-label="Filters" onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if listed === 'studios'}<StudiosPanel total={studiosTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} trouble={momentsWhy} />{:else}<Panel {total} trouble={why} />{/if}</aside>
     <main id="main">
       <ReviewTour />
       <div hidden={here !== 'scenes'}><Scenes bind:total bind:why /></div>
       {#if opened.performers}<div hidden={here !== 'performers'}><Performers bind:total={peopleTotal} visible={here === 'performers'} /></div>{/if}
       {#if opened.moments}<div hidden={here !== 'moments'}><Moments bind:total={momentsTotal} bind:why={momentsWhy} visible={here === 'moments'} /></div>{/if}
       {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
-      {#if opened.studios}<div hidden={here !== 'studios'}><Studios visible={here === 'studios'} /></div>{/if}
+      {#if opened.studios}<div hidden={here !== 'studios'}><Studios bind:total={studiosTotal} visible={here === 'studios'} /></div>{/if}
       {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health'}<Health />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>

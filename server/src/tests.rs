@@ -919,6 +919,13 @@ async fn a_studio_counts_what_is_below_it_and_hides_what_is_not_yours() {
     assert_eq!((&card(2)["scenes"], &card(2)["below"], &card(7)["parent"]), (&top["scenes"], &json!(1), &json!(2)), "{all}");
     assert!(card(2)["covers"].as_array().is_some_and(|c| !c.is_empty() && c.len() <= 3), "{all}");
     assert_eq!(card(11), Value::Null);
+    // What a studio lacks can be told from the list: a link, a description and other names.
+    assert_eq!((&card(2)["linked"], &card(2)["described"], &card(2)["aliases"]), (&json!(false), &json!(false), &json!([])));
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO external_ids VALUES('studio',2,'https://box.example/graphql','x',NULL),('performer',7,'https://box.example/graphql','y',NULL); INSERT INTO aliases VALUES('studio',2,'Second'),('tag',7,'Not a studio'); UPDATE studios SET details='About it' WHERE id=2; UPDATE studios SET details='  ' WHERE id=7;")?)).unwrap();
+    let all = two.ask("GET", "/studios", None).await.json();
+    let card = |id: i64| all.as_array().unwrap().iter().find(|c| c["id"] == id).cloned().unwrap();
+    assert_eq!((&card(2)["linked"], &card(2)["described"], &card(2)["aliases"]), (&json!(true), &json!(true), &json!(["Second"])));
+    assert_eq!((&card(7)["linked"], &card(7)["described"], &card(7)["aliases"]), (&json!(false), &json!(false), &json!([])));
     assert!(one.ask("GET", "/studios", None).await.json().as_array().unwrap().iter().any(|c| c["id"] == 11));
 }
 

@@ -12110,9 +12110,19 @@
           "scenes",
           "own",
           "below",
-          "covers"
+          "covers",
+          "aliases",
+          "linked",
+          "described"
         ],
         "properties": {
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its other names"
+          },
           "below": {
             "type": "integer",
             "description": "Studios right below it",
@@ -12125,9 +12135,17 @@
             },
             "description": "Covers of up to three of its newest scenes"
           },
+          "described": {
+            "type": "boolean",
+            "description": "Whether it has a description"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Tied to an entry at a database"
           },
           "name": {
             "type": "string"
