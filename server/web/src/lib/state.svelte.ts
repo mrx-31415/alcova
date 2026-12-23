@@ -1,5 +1,5 @@
 import type { Need } from './settings'
-import { addGroup, blank, closeGroup, dropGroup, target, tidy, type Chip, type View } from './filter'
+import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whole, type Chip, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
@@ -144,8 +144,8 @@ class Shown {
   }
   #events: EventSource | null = null
   constructor() {
-    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, at: _, ...view } = v; this.scenes = { ...blank(), ...view }; this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
-    try { const v = JSON.parse(sessionStorage[KEPT_MOMENTS] ?? 'null'); if (v?.sets?.length) this.moments = { ...blank(), ...v, at: undefined } } catch { /* the same */ }
+    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.scenes = whole({ ...blank(), ...view }); this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
+    try { const v = JSON.parse(sessionStorage[KEPT_MOMENTS] ?? 'null'); if (v?.sets?.length) this.moments = whole({ ...blank(), ...v }) } catch { /* the same */ }
     this.read(); addEventListener('hashchange', () => this.read())
     document.addEventListener('visibilitychange', () => this.listen())
     on.stranger = () => { this.me = null; this.filterOwner(); this.listen(); if (this.status) this.status.signed_in = false }
@@ -161,6 +161,11 @@ class Shown {
   /** The filter as it was before a group was changed, for Cancel. */
   #whole = $state.raw<View | null>(null)
   get grouping() { return !!this.#whole }
+  /** Whether parts can be switched off, to see what the filter does without them. */
+  why = $state(false)
+  // On a wide screen the panel is always there; elsewhere it opens over the page.
+  explain(on: boolean) { if (this.grouping) this.grouped(true); this.why = on; if (on && !matchMedia('(min-width:1080px)').matches) this.panel = true; if (!on) this.allOn() }
+  allOn() { if (this.view.sets.some(s => switchedOff(s).length)) { this.view = whole($state.snapshot(this.view) as View); this.changed() } }
   /** Starts changing a group, a new one if none is named. */
   group(id?: number) {
     this.#whole ??= $state.snapshot(this.view) as View
@@ -175,7 +180,7 @@ class Shown {
     if (keep || !was) closeGroup(this.view); else this.view = was
     this.changed()
   }
-  applyFilter(v: View) { this.#whole = null; if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
+  applyFilter(v: View) { this.#whole = null; this.why = false; if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
   changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
   /** A quick look at the scenes with just this. */
   look(c: Omit<Chip, 'not'>) {

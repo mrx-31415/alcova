@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, target, none, node, parts, question, tidy, type Choice } from './filter'
+import { addGroup, around, blank, choose, chosen, cleared, closeGroup, dropGroup, groups, say, switchedOff, target, none, node, parts, question, tidy, type Choice, whole } from './filter'
 const make = (f: (s: Choice) => void) => { const s = none(); f(s); return s }
 const tag = (id: number, not = false) => ({ kind: 'tags' as const, id, name: 't' + id, not })
 describe('a set as a question', () => {
@@ -157,5 +157,34 @@ describe('groups', () => {
     v.at = 1; expect(around(v)).toEqual({ all: [has(5), { not: { all: [has(3), has(4), ...length] } }] })
     v.at = 2; expect(around(v)).toEqual({ all: [has(5), { any: [has(1), has(2)] }, has(3), has(4), ...length] })
     addGroup(v); expect(around(v, 'tags')).toEqual({ all: [has(5), { any: [has(1), has(2)] }] })
+  })
+})
+
+describe('switching parts off', () => {
+  const T = (id: number) => ({ kind: 'tags' as const, id, name: 'T' + id }), has = (id: number) => ({ field: 'tags', op: 'any', value: [id], children: true })
+  const turn = (s: Choice, text: string) => parts(s).find(p => p.text === text)!.turn!()
+  it('is as if they had never been chosen, also in a group with any and in one turned around, and all of it comes back', () => {
+    const v = blank(), s = v.sets[0]
+    choose(s, T(1), false); s.r.min = ['30', '5']; s.height = 720; s.unplayed = s.fav = true; s.saved = { name: 'Mine', filter: { field: 'id', op: 'any', value: [3] } }; s.conds = [{ field: 'size', op: 'between', value: [9, 1], text: 'Size' }]
+    addGroup(v); choose(target(v), T(2), false); choose(target(v), T(3), false); target(v).not = true; closeGroup(v)
+    const before = JSON.parse(JSON.stringify(v)), all = question(v)
+    expect(parts(s).filter(p => p.wrong).map(p => p.text)).toEqual(['Length 30 to 5 min', 'Size'])
+    for (const t of ['T1', 'Length 30 to 5 min', '720p or better', 'Not watched yet', 'Favourites', 'Mine', 'Size']) turn(s, t)
+    expect(question(v).filter).toEqual({ all: [{ not: { any: [has(2), has(3)] } }] }); expect(switchedOff(s)).toHaveLength(7)
+    const g = s.groups![0]; turn(g, 'T2'); expect(question(v).filter).toEqual({ all: [{ not: { any: [has(3)] } }] }); expect(say(g)).toBe('T3')
+    turn(g, 'T3'); expect(question(v).filter).toBeNull(); expect(say(g)).toBe('(nothing, all of it is off)'); expect(chosen(v)).toHaveLength(1)
+    expect(question(whole(v))).toEqual(all); expect(JSON.parse(JSON.stringify(whole(v)))).toEqual(before)
+    turn(s, 'Mine'); turn(g, 'T2'); parts(s).find(p => p.group)!.turn!(); expect(question(v).filter).toEqual({ all: [{ field: 'id', op: 'any', value: [3] }] }); closeGroup(v); expect(s.groups).toHaveLength(1)
+  })
+  it('is forgotten for a part that is taken away, and one of two sets can be off', () => {
+    const v = blank(), s = v.sets[0]; s.fav = true; s.unplayed = true; s.height = 720; s.r.year = ['2020', '']; s.saved = { name: 'Mine', filter: {} }
+    for (const p of parts(s)) p.turn!()
+    for (const p of parts(s)) p.drop()
+    expect([parts(s), s.away]).toEqual([[], []]); s.fav = true; expect(parts(s)[0].off).toBe(false)
+    v.sets.push({ ...none(), unplayed: true }); expect(question(v).filter).toHaveProperty('any'); parts(v.sets[1])[0].turn!(); expect(question(v).filter).toEqual({ all: [{ field: 'my.favorite', op: 'eq', value: true }] })
+  })
+  it('knows dates that are the wrong way round too', () => {
+    const s = none(); s.conds = [{ field: 'date', op: 'between', value: ['2021-01-01', '2020-01-01'], text: 'Date' }, { field: 'date', op: 'between', value: ['2020-01-01', '2020-01-01'], text: 'Day' }]
+    expect(parts(s).map(p => !!p.wrong)).toEqual([true, false])
   })
 })

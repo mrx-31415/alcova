@@ -175,6 +175,31 @@ for (const at of ['scenes', 'moments']) test(`groups of filters are built, cance
   await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(group).toHaveCount(0); await expect(n).toHaveText(everything)
 })
 
+for (const at of ['scenes', 'moments']) test(`why a saved filter finds nothing is found by switching parts off, on ${at}`, async ({ page }, info) => {
+  await open(page); await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, title = `Finds nothing ${at} ${info.project.name} ${info.retry}`, why = side.getByRole('region', { name: 'What each part does' }), says = why.getByRole('status')
+  // A length the wrong way round, beside 4K, in a group; saved by the page's own Save.
+  await filters(page); await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByLabel("How the group's parts go together").selectOption('all')
+  await side.getByLabel('Length from', { exact: true }).fill('30'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill('5'); await side.getByLabel('Length to', { exact: true }).press('Tab'); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByRole('button', { name: 'Done', exact: true }).click(); await expect(n).toHaveText('0')
+  const saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true'); await button('Saved filters').click(); await closeFilters(page)
+  const stored = async () => ((await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string }[]).find(f => f.name === title)!, before = await stored()
+  // From the empty list to what it is made of.
+  await page.locator('#main').getByRole('button', { name: 'See why' }).click(); await expect(says).toHaveText('Nothing fits'); await expect(why.getByText('The first is more than the last, so nothing fits')).toBeVisible()
+  await expect(why.getByRole('checkbox')).toHaveCount(3); await noSideScroll(page)
+  const four = ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter: { field: 'height', op: 'gte', value: 2000 }, limit: 1 } })).json()) as { total: number }).total.toLocaleString('en')
+  await why.getByRole('checkbox', { name: 'Length 30 to 5 min', exact: true }).uncheck(); await expect(n).toHaveText(four); await expect(says).toHaveText(new RegExp(`^${four} \\w+ fits?, with one part off$`)); await expect(saved.getByText('Edited')).toHaveCount(0)
+  // The whole group off is everything, as nothing else is asked. On again is as it was.
+  const group = why.getByRole('checkbox', { name: /^\(?4K/ }).first(); await group.uncheck(); await expect(n).toHaveText(everything); await group.check(); await expect(n).toHaveText(four)
+  // Updating the saved one now doesn't lose what is only switched off.
+  await button('Saved filters').click(); await button('Manage ' + title).click(); await button('Update').click(); await button('Update').click(); await expect(button(title)).toBeVisible(); expect(await stored()).toEqual(before); await button('Saved filters').click()
+  // No answer and a refusal aren't nothing.
+  await page.route(`**/api/v1/${at}/query`, r => r.abort()); await group.uncheck(); await expect(says).toContainText('The server couldn’t be asked'); await expect(page.locator('#main .empty:visible')).toHaveCount(0); await page.unroute(`**/api/v1/${at}/query`)
+  await page.route(`**/api/v1/${at}/query`, r => r.fulfill({ status: 400, json: { error: { code: 'bad', message: 'made up' } } })); await group.check(); await expect(says).toHaveText('The server can’t use this filter: made up'); await page.unroute(`**/api/v1/${at}/query`)
+  await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0); await expect(n).toHaveText('0'); await expect(side.locator('.chip.away')).toHaveCount(0)
+  await page.request.delete('/api/v1/me/filters/' + before.id, { headers })
+})
+
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })
