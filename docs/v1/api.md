@@ -108,7 +108,8 @@ Scenes that belong together, in an order of their own. They are everyone's, like
 | `GET /collections/{id}/scenes?offset=&limit=` | Its scenes, in order, as cards |
 | `POST /collections` | Make one: `name`, and `scenes` or a `query` as for `/scenes/query`, whose order is kept |
 | `POST /collections/{id}/add`, `/remove` | Add scenes at the end, or take them out |
-| `PATCH`, `DELETE /collections/{id}` | Name and description, or delete it. The scenes stay |
+| `POST /collections/{id}/move` | Give a `scene` the number `to`, counted from 1 among the scenes you see |
+| `PATCH`, `DELETE /collections/{id}` | Name, description and `picture` (the cover of a scene in it), or delete it. The scenes stay |
 
 A scene is in a collection once. Each change answers with a `run`, which `POST /runs/{id}/undo` puts back. Scenes you can't
 see aren't counted or listed, and stay where they are when you change the rest. `GET /scenes/{id}` lists its `collections`.

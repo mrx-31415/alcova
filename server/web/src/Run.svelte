@@ -94,7 +94,7 @@
       <div class="chb">
         <div class="cht">{#if x.state === 'changed' || x.state === 'made'}<a href="#/collection/{x.id}"><b>{x.name}</b></a>{:else}<b>{x.name}</b>{/if}<span class="chst {x.state === 'undone' ? x.state : 'changed'}">{label(x.state)}</span></div>
         {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field}</dt><dd>
-          {#if c.field === 'scenes'}{#each c.added as a, i (i)}<span class="chip1 add">+ {a}</span>{/each}{#if x.added > c.added.length}<small>and {num(x.added - c.added.length)} more</small>{/if}{#each c.removed as a, i (i)}<span class="chip1 rem">− {a}</span>{/each}{#if x.removed > c.removed.length}<small>and {num(x.removed - c.removed.length)} more</small>{/if}
+          {#if c.field === 'scenes'}{#if x.moved}<span class="chnew">In another order</span>{/if}{#each c.added as a, i (i)}<span class="chip1 add">+ {a}</span>{/each}{#if x.added > c.added.length}<small>and {num(x.added - c.added.length)} more</small>{/if}{#each c.removed as a, i (i)}<span class="chip1 rem">− {a}</span>{/each}{#if x.removed > c.removed.length}<small>and {num(x.removed - c.removed.length)} more</small>{/if}
           {:else}{#if c.before}<s>{c.before}</s> → {/if}<span class="chnew">{c.after ?? 'emptied'}</span>{/if}</dd></div>{/each}</dl>{/if}
         {#if x.state === 'undone'}<p class="chnote">Put back as it was.</p>{/if}
       </div>

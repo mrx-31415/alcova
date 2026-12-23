@@ -1189,6 +1189,35 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await expect(mine).toContainText('Taken out of ' + name); await expect(mine.getByRole('link', { name })).toHaveCount(0)
 })
 
+test('a collection is put in another order, gets another picture, and plays on', async ({ page, baseURL }, { project }) => {
+  const name = 'Waves ' + Math.random().toString(36).slice(2, 8), headers = { origin: baseURL! }; await open(page)
+  const ids = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name, scenes: ids } })).json(), [a, b, c, d] = ids
+  const saved = async () => ((await (await page.request.get(`/api/v1/collections/${id}/scenes`)).json()).items as { id: number }[]).map(s => s.id)
+  await page.goto('/#/collection/' + id); await page.getByRole('button', { name: 'Order', exact: true }).click()
+  const rows = page.locator('li[data-row]'), row = (i: number) => page.locator(`li[data-row="${i}"]`), shown = () => rows.evaluateAll(l => l.map(x => +(x as HTMLElement).dataset.row!)); await expect(rows).toHaveCount(4); await noSideScroll(page)
+  // With a number, with the keys, and by dragging. Each is saved, and the last can be undone.
+  const number = row(d).getByRole('spinbutton'); await number.fill('1'); await number.press('Enter'); await number.blur(); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c])
+  await row(d).locator('.grip').focus(); await page.keyboard.press('ArrowDown'); await expect.poll(saved).toEqual([a, d, b, c]); await expect(row(d).locator('.grip')).toBeFocused()
+  await row(c).scrollIntoViewIfNeeded(); await row(a).evaluate(e => e.scrollIntoView({ block: 'center' })); const from = (await row(a).locator('.grip').boundingBox())!, to = (await row(d).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(from.x + 20, to.y + to.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c]); await page.mouse.up()
+  await expect.poll(saved).toEqual([d, a, b, c]); const said = page.locator('main .strip:visible'); await expect(said).toContainText('Moved to 2'); await said.getByRole('button', { name: 'Undo' }).click(); await expect.poll(shown).toEqual([a, d, b, c])
+  await page.getByRole('button', { name: 'Done', exact: true }).click(); await expect(page.locator('.kin .card')).toHaveCount(4)
+  // The picture of another scene, and that of the first again.
+  const looks = async () => (await (await page.request.get('/api/v1/collections/' + id)).json()) as { picture: string; picture_chosen: boolean }
+  await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.locator(`.kin .card[data-id="${b}"]`).click(); await noSideScroll(page); await page.getByRole('button', { name: 'Use as picture' }).click(); await expect.poll(async () => (await looks()).picture_chosen).toBe(true)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.getByRole('button', { name: 'Use its first scene’s picture' }).click(); await expect.poll(async () => (await looks()).picture_chosen).toBe(false)
+  // At the end of a part the next is offered: stopped, chosen, or by itself.
+  const end = () => page.locator('.player video').dispatchEvent('ended'), on = page.getByRole('region', { name: 'Next part' })
+  await page.locator(`.kin .card[data-id="${a}"] .cover`).click(); await expect(page).toHaveURL(new RegExp(`#/scene/${a}$`)); await expect(page.locator('.player')).toBeVisible(); await end()
+  await expect(on).toContainText('2 of 4'); await expect(on.getByRole('button', { name: 'Play now' })).toBeFocused(); await noSideScroll(page); await on.getByRole('button', { name: 'Stop' }).click(); await expect(on).toHaveCount(0)
+  await end(); await on.getByRole('button', { name: 'Play now' }).click(); await expect(page).toHaveURL(new RegExp(`#/scene/${d}/0/play$`)); await expect(on).toHaveCount(0)
+  if (project.name === 'desktop-chromium') { await expect(page.locator('.turn').first()).toContainText('2 of 4'); await end(); await expect(page).toHaveURL(new RegExp(`#/scene/${b}/0/play$`), { timeout: 15_000 }) }
+  // Opened from elsewhere, a scene that ends has simply ended.
+  await page.goto('/#/scenes'); await page.goto('/#/scene/' + a); await expect(page.locator('.player')).toBeVisible(); await expect(page.locator('.turn').first()).toBeVisible(); await end(); await page.waitForTimeout(300); await expect(on).toHaveCount(0)
+  await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Select several' }).click()

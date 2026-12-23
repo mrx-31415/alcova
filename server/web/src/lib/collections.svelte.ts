@@ -12,5 +12,5 @@ export async function undo() {
   await api.post(`/runs/${run}/undo`, {})
   store.done = { run: null, said: 'Put back as it was' }
 }
-addEventListener('hashchange', () => { store.done = null })
+addEventListener('hashchange', () => { store.done = null; if (!/^#\/(scene|collection)\//.test(location.hash)) going.id = 0 })
 if (import.meta.hot) import.meta.hot.accept(() => location.reload())

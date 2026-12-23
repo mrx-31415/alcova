@@ -17,10 +17,12 @@
   import QuickMoment from './QuickMoment.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
+  import PlayOn from './PlayOn.svelte'
   import SceneCard from './SceneCard.svelte'
   let { id }: { id: number } = $props()
   type S = Schemas['Scene']
   let s = $state<S | null>(null), problem = $state(''), rest = $state<Schemas['Card'][]>([]), now = $state(-1), long = $state(false), view = $state.raw<Player | null>(null)
+  let ended = $state<Schemas['In'] | null>(null)
   let sheet = $state<{ w: number; h: number } | null>(null), row = $state<HTMLElement>()
   const back = () => (history.length > 1 ? history.back() : (location.hash = '#/scenes'))
   
@@ -75,6 +77,10 @@
     const clock = setInterval(() => { const n = performance.now(); if (!v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
     at = performance.now()
     v.addEventListener('pause', () => tell())
+    // Only while going through a collection: elsewhere a scene that ends has simply ended.
+    ended = null
+    v.addEventListener('ended', () => { ended = s?.collections.find(k => k.id === going.id && k.next) ?? null })
+    v.addEventListener('play', () => (ended = null))
     const leaving = () => { if (document.visibilityState === 'hidden') tell(true) }
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
@@ -152,6 +158,7 @@
     </div>
   </div>
   {/key}
+  {#if ended && view}{#key ended.id}<PlayOn k={ended} into={view.box} stop={() => (ended = null)} />{/key}{/if}
   {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
   {#if editing}<Editor {s} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => (editing = false)} />{/if}
 {/if}

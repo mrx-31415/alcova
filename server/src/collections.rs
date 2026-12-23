@@ -18,7 +18,7 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list, make)).routes(routes!(one, change, delete)).routes(routes!(scenes_in)).routes(routes!(add)).routes(routes!(take_out))
+    OpenApiRouter::new().routes(routes!(list, make)).routes(routes!(one, change, delete)).routes(routes!(scenes_in)).routes(routes!(add)).routes(routes!(take_out)).routes(routes!(move_to))
 }
 /// How many scenes one request may add.
 const MOST: usize = 5000;
@@ -51,9 +51,13 @@ pub(crate) fn of_scene(a: &App, c: &Connection, who: &Who, scene: i64) -> Result
     }
     Ok(out)
 }
+/// Whether it is the cover of a scene in the collection that this person sees: what others see in it isn't shown to them.
+fn cover_in(c: &Connection, hash: &str, seen: &[i64]) -> Result<bool> {
+    Ok(c.prepare_cached("SELECT 1 FROM scenes WHERE cover=?1 AND id IN (SELECT value FROM json_each(?2))")?.exists(params![hash, serde_json::to_string(seen)?])?)
+}
 /// The picture chosen for it, else the cover of the first scene that has one.
 fn picture(c: &Connection, id: i64, seen: &[i64]) -> Result<Option<String>> {
-    if let Some(p) = c.prepare_cached("SELECT picture FROM collections WHERE id=?1")?.query_row([id], |r| r.get::<_, Option<String>>(0))? { return Ok(Some(p)); }
+    if let Some(p) = c.prepare_cached("SELECT picture FROM collections WHERE id=?1")?.query_row([id], |r| r.get::<_, Option<String>>(0))? && cover_in(c, &p, seen)? { return Ok(Some(p)); }
     let mut q = c.prepare_cached("SELECT cover FROM scenes WHERE id=?1 AND cover IS NOT NULL")?;
     for s in seen { if let Some(h) = q.query_row([s], |r| r.get(0)).optional()? { return Ok(Some(h)); } }
     Ok(None)
@@ -77,7 +81,7 @@ async fn list(State(a): S, who: Who) -> R<Json<Vec<CollectionCard>>> {
 
 #[derive(Serialize, ToSchema)]
 pub struct Collection {
-    pub id: i64, pub name: String, pub details: Option<String>, pub picture: Option<String>, /** Scenes you can see */ pub scenes: usize, /** How long those take together, in seconds */ pub duration: f64,
+    pub id: i64, pub name: String, pub details: Option<String>, pub picture: Option<String>, /** The picture was chosen, so it isn't simply its first scene's */ pub picture_chosen: bool, /** Scenes you can see */ pub scenes: usize, /** How long those take together, in seconds */ pub duration: f64,
     /** The first of them */ pub first: Option<i64>, /** Where you go on: the one you were in the middle of, or the one after the last you finished */ pub next: Option<Next>,
 }
 #[derive(Serialize, ToSchema)]
@@ -98,7 +102,9 @@ fn read(a: &App, c: &Connection, who: &Who, id: i64) -> Result<Option<Collection
     let Some(seen) = seen_in(a, c, who, id)? else { return Ok(None) };
     let (name, details) = c.query_row("SELECT name,details FROM collections WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let duration = c.prepare_cached("SELECT coalesce(sum(f.duration),0.0) FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id IN (SELECT value FROM json_each(?1))")?.query_row([serde_json::to_string(&seen)?], |r| r.get(0))?;
-    Ok(Some(Collection { id, name, details, picture: picture(c, id, &seen)?, scenes: seen.len(), duration, first: seen.first().copied(), next: next(c, who.id, &seen)? }))
+    let chosen: Option<String> = c.query_row("SELECT picture FROM collections WHERE id=?1", [id], |r| r.get(0))?;
+    let picture_chosen = match &chosen { Some(p) => cover_in(c, p, &seen)?, None => false };
+    Ok(Some(Collection { id, name, details, picture: picture(c, id, &seen)?, picture_chosen, scenes: seen.len(), duration, first: seen.first().copied(), next: next(c, who.id, &seen)? }))
 }
 /// One collection, and where you go on in it
 #[utoipa::path(get, path = "/collections/{id}", tag = "Collections", params(("id" = i64, Path)), responses((status = 200, body = Collection)))]
@@ -209,6 +215,34 @@ async fn take_out(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Thes
         edit(&a, &who, id, "Take out of collection", |before| before.iter().copied().filter(|s| !out.contains(s)).collect())
     }).await
 }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"scene": 3, "to": 1}))]
+struct Move { scene: i64, /** The number it gets, from 1. Past the last one is the end */ to: usize }
+/// Gives a scene another place in a collection. Numbers count the scenes you can see
+#[utoipa::path(post, path = "/collections/{id}/move", tag = "Collections", params(("id" = i64, Path)), request_body = Move, responses((status = 200, body = CollectionChanged)))]
+async fn move_to(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Move>) -> R<Json<CollectionChanged>> {
+    who.must_edit()?;
+    if b.to == 0 { return Err(Problem::field("to", "The first is 1")); }
+    blocking(move || {
+        let seen = found(a.db.read(|c| seen_in(&a, c, &who, id))?)?;
+        found(seen.contains(&b.scene).then_some(()))?;
+        let seen: HashSet<i64> = seen.into_iter().collect();
+        edit(&a, &who, id, "Move in collection", |before| moved(before, &seen, b.scene, b.to))
+    }).await
+}
+/// The scenes with one of them as number `to` of those that are seen. The others keep their order, also those not seen.
+fn moved(all: &[i64], seen: &HashSet<i64>, scene: i64, to: usize) -> Vec<i64> {
+    let shown: Vec<i64> = all.iter().copied().filter(|s| seen.contains(s)).collect();
+    // Gone since, or there already: nothing moves, also not past what isn't seen.
+    if shown.iter().position(|s| *s == scene).is_none_or(|i| i + 1 == to.min(shown.len())) { return all.to_vec(); }
+    let others: Vec<i64> = shown.into_iter().filter(|s| *s != scene).collect();
+    let mut l: Vec<i64> = all.iter().copied().filter(|s| *s != scene).collect();
+    let place = |s: &i64| l.iter().position(|x| x == s);
+    let at = match others.get(to - 1) { Some(next) => place(next), None => others.last().and_then(place).map(|i| i + 1) }.unwrap_or(l.len());
+    l.insert(at, scene);
+    l
+}
 fn edit(a: &App, who: &Who, id: i64, what: &str, to: impl FnOnce(&[i64]) -> Vec<i64>) -> Result<Json<CollectionChanged>> {
     let (run, n) = a.db.write(|c| {
         // Another may have deleted it a moment ago.
@@ -227,13 +261,15 @@ fn edit(a: &App, who: &Who, id: i64, what: &str, to: impl FnOnce(&[i64]) -> Vec<
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"name": "Harbour nights", "details": "In the order they were made"}))]
-struct CollectionEdit { #[serde(default)] name: Option<String>, /** Empty takes it away */ #[serde(default)] details: Option<String> }
-/// Changes a collection's name or description. What is left out stays
+struct CollectionEdit { #[serde(default)] name: Option<String>, /** Empty takes it away */ #[serde(default)] details: Option<String>, /** The cover of a scene in it, by its hash. Empty is that of its first scene again */ #[serde(default)] picture: Option<String> }
+/// Changes a collection's name, description or picture. What is left out stays
 #[utoipa::path(patch, path = "/collections/{id}", tag = "Collections", params(("id" = i64, Path)), request_body = CollectionEdit, responses((status = 200, body = CollectionChanged)))]
 async fn change(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<CollectionEdit>) -> R<Json<CollectionChanged>> {
     who.must_edit()?;
     blocking(move || {
-        found(a.db.read(|c| seen_in(&a, c, &who, id))?)?;
+        let seen = found(a.db.read(|c| seen_in(&a, c, &who, id))?)?;
+        let picture = b.picture.map(|p| p.trim().to_string());
+        if let Some(p) = picture.as_deref().filter(|p| !p.is_empty()) && !a.db.read(|c| cover_in(c, p, &seen))? { return Err(Problem::field("picture", "Choose the cover of a scene in it").into()); }
         let details = b.details.map(|d| crate::edit::text("details", Some(d), 20_000)).transpose()?;
         let run = a.db.write(|c| {
             found(c.prepare_cached("SELECT 1 FROM collections WHERE id=?1")?.exists([id])?.then_some(()))?;
@@ -242,6 +278,7 @@ async fn change(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Collec
             let r = Run { c, id: run, from: "person" };
             if let Some(n) = name { r.set("collection", id, "name", json!(n))?; }
             if let Some(d) = details { r.set("collection", id, "details", d)?; }
+            if let Some(p) = &picture { r.set("collection", id, "picture", if p.is_empty() { Value::Null } else { json!(p) })?; }
             if c.prepare("SELECT 1 FROM changes WHERE run_id=?1")?.exists([run])? { return Ok(Some(run)); }
             c.execute("DELETE FROM runs WHERE id=?1", [run])?;
             Ok(None)
@@ -347,7 +384,16 @@ pub(crate) fn undo(c: &Connection, id: i64, field: &str, before: &Value, after: 
 
 #[cfg(test)]
 mod tests {
-    use super::back;
+    use super::{back, moved};
+    #[test]
+    fn moving_counts_what_is_seen() {
+        let all: std::collections::HashSet<i64> = [1, 2, 3, 4].into();
+        assert_eq!((moved(&[1, 2, 3, 4], &all, 4, 1), moved(&[1, 2, 3, 4], &all, 1, 3), moved(&[1, 2, 3, 4], &all, 2, 99)), (vec![4, 1, 2, 3], vec![2, 3, 1, 4], vec![1, 3, 4, 2]));
+        assert_eq!((moved(&[1, 2, 3, 4], &all, 3, 3), moved(&[1, 2, 3, 4], &all, 4, 9), moved(&[1, 2], &all, 3, 1)), (vec![1, 2, 3, 4], vec![1, 2, 3, 4], vec![1, 2]));
+        // 8 and 9 aren't seen: they stay with what is before them, and nothing moves past them for nothing.
+        let some: std::collections::HashSet<i64> = [1, 2, 3].into();
+        assert_eq!((moved(&[8, 1, 9, 2, 3], &some, 3, 1), moved(&[8, 1, 9, 2, 3], &some, 1, 3), moved(&[8, 1, 9, 2, 9], &some, 2, 2)), (vec![8, 3, 1, 9, 2], vec![8, 9, 2, 3, 1], vec![8, 1, 9, 2, 9]));
+    }
     #[test]
     fn undoing_keeps_what_was_changed_since() {
         // Nothing since: exactly as it was, also the order.

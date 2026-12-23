@@ -164,7 +164,7 @@
         "tags": [
           "Collections"
         ],
-        "summary": "Changes a collection's name or description. What is left out stays",
+        "summary": "Changes a collection's name, description or picture. What is left out stays",
         "operationId": "change",
         "parameters": [
           {
@@ -233,6 +233,57 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Which"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collections/{id}/move": {
+      "post": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Gives a scene another place in a collection. Numbers count the scenes you can see",
+        "operationId": "move_to",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Move"
               }
             }
           },
@@ -6917,6 +6968,7 @@
         "required": [
           "id",
           "name",
+          "picture_chosen",
           "scenes",
           "duration"
         ],
@@ -6963,6 +7015,10 @@
               "string",
               "null"
             ]
+          },
+          "picture_chosen": {
+            "type": "boolean",
+            "description": "The picture was chosen, so it isn't simply its first scene's"
           },
           "scenes": {
             "type": "integer",
@@ -7050,6 +7106,13 @@
               "string",
               "null"
             ]
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cover of a scene in it, by its hash. Empty is that of its first scene again"
           }
         },
         "additionalProperties": false,
@@ -9377,6 +9440,29 @@
           }
         }
       },
+      "Move": {
+        "type": "object",
+        "required": [
+          "scene",
+          "to"
+        ],
+        "properties": {
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to": {
+            "type": "integer",
+            "description": "The number it gets, from 1. Past the last one is the end",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "scene": 3,
+          "to": 1
+        }
+      },
       "MyPerson": {
         "type": "object",
         "required": [
@@ -11427,6 +11513,7 @@
           "state",
           "added",
           "removed",
+          "moved",
           "changes"
         ],
         "properties": {
@@ -11445,6 +11532,10 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "moved": {
+            "type": "boolean",
+            "description": "The same scenes, in another order"
           },
           "name": {
             "type": "string"
