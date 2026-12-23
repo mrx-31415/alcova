@@ -211,7 +211,7 @@ pub(crate) fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value)
         _ => anyhow::bail!("no field {kind}.{field}"),
     }
 }
-fn empty(v: &Value) -> bool { v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty) }
+pub(crate) fn empty(v: &Value) -> bool { v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty) }
 pub(crate) fn source(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Option<String>> { Ok(c.prepare_cached("SELECT source FROM sources WHERE kind=?1 AND item=?2 AND field=?3")?.query_row(params![kind, item, field], |r| r.get(0)).optional()?) }
 pub(crate) fn set_source(c: &Connection, kind: &str, item: i64, field: &str, from: Option<&str>) -> Result<()> {
     match from { Some(s) => c.execute("INSERT OR REPLACE INTO sources VALUES(?1,?2,?3,?4,?5)", params![kind, item, field, s, now()])?, None => c.execute("DELETE FROM sources WHERE kind=?1 AND item=?2 AND field=?3", params![kind, item, field])? };
@@ -370,7 +370,9 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
     let touched = a.db.write(|c| {
         type Row = (String, i64, String, String, Option<String>, String);
         let all: Vec<Row> = c.prepare("SELECT kind,item,field,before,before_source,after FROM changes WHERE run_id=?1 ORDER BY kind<>'scene',item DESC")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
-        let mut touched = BTreeSet::new();
+        let (mut touched, mut merged) = (BTreeSet::new(), false);
+        // A scene that itself went into another since can't give anything back.
+        for (_, item, field, ..) in &all { if field.starts_with(crate::merge::FIELD) && !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([*item])? { anyhow::bail!("these scenes went into another one since: undo that first"); } }
         // A run of performers lists each, and keeps where each value came from, so it is undone person by person.
         let by_person = c.prepare_cached("SELECT 1 FROM run_people WHERE run_id=?1")?.exists([run])?;
         if let Some(p) = people {
@@ -386,14 +388,17 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             return Ok((touched, n > 0));
         }
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| r.0 == "scene" && only.is_none_or(|o| o.contains(&r.1))) {
-            if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; set_source(c, kind, *item, field, before_source.as_deref())?; }
+            // Gone since, or part of another scene: there is nothing to put it back on.
+            if !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([*item])? { c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?; continue; }
+            if field.starts_with(crate::merge::FIELD) { touched.insert(crate::merge::undo(c, *item, field, before)?); merged = true; }
+            else if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; set_source(c, kind, *item, field, before_source.as_deref())?; }
             c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
             // So its page of results still lists it, as undone.
             c.execute("INSERT OR IGNORE INTO run_scenes(run_id,scene_id,outcome) VALUES(?1,?2,'filled')", [run, *item])?;
             touched.insert(*item);
         }
         let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='scene'")?.exists([run])?;
-        let names = whole && all.iter().any(|r| r.0 != "scene" && r.0 != "collection");
+        let names = merged || whole && all.iter().any(|r| r.0 != "scene" && r.0 != "collection");
         // Someone who was here already was only tied to the service.
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
             // Its scenes come back or go before the collection itself can go, below.

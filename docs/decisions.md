@@ -187,6 +187,11 @@ release.
   those that look alike at another length, which are often a cut version. They are never mixed, and a file someone can't
   see never makes another look like a copy. Which to keep is a suggestion: the best picture first, then the smaller file
   if they are about as good, then the scene with the most filled in. Alcova doesn't remove video files.
+- **Making one scene of duplicates** keeps what the scene that stays says itself, and fills in or adds the rest. Someone's own
+  rating of it counts over that of the other, plays are added up, and a moment both have at the same second is there once.
+  The whole scene that goes is kept with the change, so undoing it brings back every row. Only scenes in one library and of
+  the same length can be merged. In a connected Stash both stay: the one that went is no longer in step with it.
+  Files that a merged scene has too many are listed under "Can go", for a person to delete.
 - **The same file twice is one scene within a library, and two across libraries.** Otherwise one library would tell about another.
 - **Previews are made ahead**, when a file is new. About 9 seconds of film and 1 MB each.
 - **Playing comes first.** While someone watches, one file at a time is read, with a quarter of the processor.

@@ -465,6 +465,22 @@ test('files that are no duplicates are left alone, and brought back', async ({ p
   await alone.click(); await page.getByRole('button', { name: 'Bring it back' }).click(); await expect(group).toBeVisible(); expect(calls.at(-1)).toEqual({ leave: false })
 })
 
+test('duplicates become one scene, what is too many can go, and it is undone', async ({ page }) => {
+  // The others look at the same scenes meanwhile, so here nothing is really merged. The server's own tests do that.
+  let one = false; const calls: unknown[] = []
+  await page.route('**/api/v1/scenes/merge', async r => { calls.push(r.request().postDataJSON()); one = true; await r.fulfill({ json: { run: 7 } }) })
+  await page.route('**/api/v1/runs/7/undo', async r => { calls.push('undo'); one = false; await r.fulfill({ json: { scenes: 2 } }) })
+  await page.route('**/api/v1/duplicates?*', async r => { const a = await r.fetch(), v = await a.json(); if (one) for (const g of v.groups) { g.into = null; g.scenes[0].files.push(...g.scenes.splice(1).flatMap((s: { files: unknown[] }) => s.files)) } await r.fulfill({ response: a, json: v }) })
+  await page.route('**/api/v1/duplicates/extra', async r => { const g = (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0]; await r.fulfill({ json: one ? { size: 5e8, files: [{ file: g.scenes[1].files[0], scene: 143, title: g.scenes[0].scene.title, path: '/videos/a/can go.mp4', keep: 'kept.mp4' }] } : { size: 0, files: [] } }) })
+  await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), kinds = page.getByRole('group', { name: 'Which duplicates' })
+  await expect(group).toContainText('stays. It gets the tags, performers, moments, plays and files of the other'); await group.getByRole('button', { name: 'Make one scene' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '2 scenes are one now' })).toBeVisible(); await expect(group.getByRole('article')).toHaveCount(1); await expect(kinds.getByRole('button', { name: /^Can go/ })).toHaveText('Can go1'); await noSideScroll(page)
+  await group.getByRole('link', { name: 'Can go' }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await expect(page.getByText('Keep kept.mp4')).toBeVisible(); await noSideScroll(page)
+  expect(decodeURIComponent((await page.getByRole('link', { name: 'Save the list' }).getAttribute('href'))!.split(',')[1])).toBe('/videos/a/can go.mp4\n')
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect(page.getByText('Nothing can go yet.')).toBeVisible(); expect(calls).toEqual([{ into: 144, scenes: [143], play: 143 }, 'undo'])
+  await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(group.getByRole('article')).toHaveCount(2)
+})
+
 test('the search in the bar looks through the list on the page, and each keeps its own words', async ({ page }) => {
   await open(page); const box = page.locator('#q'), n = page.locator('#main .head h1 .n:visible')
   await page.goto('/#/performers'); await expect(page.locator('.person').first()).toBeVisible(); await expect(page.locator('#main input[type=search]:visible')).toHaveCount(0)

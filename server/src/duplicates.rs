@@ -15,7 +15,7 @@ use std::sync::Arc;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(duplicates)).routes(routes!(leave)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(duplicates)).routes(routes!(leave)).routes(routes!(extra)) }
 
 #[derive(Deserialize, Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -42,6 +42,7 @@ struct Group {
     /** Bytes of all but the one to keep, or the largest if there is none */ extra: i64,
     /** The file to keep. None for `other_length`, as those may be different videos */ keep: Option<i64>,
     /** What speaks for it, most telling first */ why: Vec<Why>,
+    /** The scene to keep if these become one, for `/scenes/merge`: the one with the most filled in. None if they are one already or can't be */ into: Option<i64>,
     scenes: Vec<InGroup>,
 }
 #[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Debug)]
@@ -58,7 +59,7 @@ struct Copy1 {
 }
 
 /// What is compared of one file.
-struct Print { file: i64, scene: i64, size: i64, long: Option<f64>, height: i64, /** Bits a second, as H.264 would need them */ rate: f64, plays: bool, exact: Vec<(&'static str, String)>, looks: Option<u64> }
+struct Print { file: i64, scene: i64, library: i64, size: i64, long: Option<f64>, height: i64, /** Bits a second, as H.264 would need them */ rate: f64, plays: bool, exact: Vec<(&'static str, String)>, looks: Option<u64> }
 
 /// The files someone can see that are there, each once. A file nobody told them about never shows, nor that it is a copy.
 fn prints(a: &App, c: &Connection, who: &Who) -> Result<Vec<Print>> {
@@ -77,7 +78,7 @@ fn prints(a: &App, c: &Connection, who: &Who) -> Result<Vec<Print>> {
         let bits = r.get::<_, Option<i64>>(6)?.filter(|b| *b > 0).map(|b| b as f64).or(long.map(|l| size as f64 * 8.0 / l)).unwrap_or(0.0);
         // Roughly how much more a newer codec makes of the same bits.
         let worth = match r.get::<_, Option<String>>(7)?.unwrap_or_default().to_lowercase().as_str() { "av1" => 2.0, "hevc" | "h265" | "vp9" => 1.6, "h264" | "" => 1.0, _ => 0.6 };
-        all.push(Print { file: r.get(0)?, scene: r.get(1)?, size, long, height: r.get::<_, Option<i64>>(5)?.unwrap_or(0), rate: bits * worth, plays: r.get(8)?, exact, looks });
+        all.push(Print { file: r.get(0)?, scene: r.get(1)?, library: r.get(4)?, size, long, height: r.get::<_, Option<i64>>(5)?.unwrap_or(0), rate: bits * worth, plays: r.get(8)?, exact, looks });
     }
     let seen: HashSet<i64> = a.index.seen(&who.viewer, all.iter().map(|p| p.scene).collect()).into_iter().collect();
     all.retain(|p| seen.contains(&p.scene));
@@ -92,7 +93,7 @@ impl Sets {
     fn join(&mut self, a: usize, b: usize) { let (a, b) = (self.of(a), self.of(b)); self.0[a.max(b)] = a.min(b); }
 }
 /// The same length, give or take what another way of packing it makes of it.
-fn as_long(a: Option<f64>, b: Option<f64>) -> bool { a.zip(b).is_some_and(|(a, b)| (a - b).abs() <= (a.max(b) * 0.005).max(1.5)) }
+pub(crate) fn as_long(a: Option<f64>, b: Option<f64>) -> bool { a.zip(b).is_some_and(|(a, b)| (a - b).abs() <= (a.max(b) * 0.005).max(1.5)) }
 
 /// The groups of each kind, as places in `all`; and for each file which are the very same.
 fn groups(all: &[Print], differ: u32, left: &Left) -> ([Vec<Vec<usize>>; 3], Vec<usize>) {
@@ -146,6 +147,15 @@ fn best(all: &[Print], g: &[usize], filled: &[i64]) -> (usize, Vec<Why>) {
         if left.len() < n { why.push(reason); }
     }
     (g[left[0]], why)
+}
+
+/// The scene that stays when these become one: the one with the most filled in, then the one that was here first.
+fn stays(all: &[Print], g: &[usize], filled: &[i64]) -> Option<i64> {
+    let scenes: BTreeSet<i64> = g.iter().map(|i| all[*i].scene).collect();
+    // Who sees one library may not see the other. And in a long chain the ends may differ more than two neighbours do.
+    let fits = g.iter().all(|i| all[*i].library == all[g[0]].library && (as_long(all[*i].long, all[g[0]].long) || all[*i].long == all[g[0]].long));
+    if scenes.len() < 2 || scenes.len() > 21 || !fits { return None; }
+    g.iter().zip(filled).max_by_key(|(i, n)| (**n, std::cmp::Reverse(all[**i].scene))).map(|(i, _)| all[*i].scene)
 }
 
 /// Pairs of files that aren't to be called duplicates, by their fingerprints: that stays true when a file moves or is read again.
@@ -219,10 +229,51 @@ async fn duplicates(State(a): S, who: Who, Query(w): Query<Which>) -> R<Json<Dup
                     Ok((g.iter().map(|i| all[*i].size).sum::<i64>() - stays, keep, g))
                 }).collect::<Result<_>>()?;
             some.sort_by_key(|(extra, _, g)| (-extra, all[g[0]].file));
-            let groups = some.into_iter().skip(w.offset).take(w.limit).map(|(extra, keep, g)| { let (keep, why) = keep.map_or((None, vec![]), |(i, why)| (Some(all[i].file), why)); Ok(Group { extra, keep, why, scenes: told(&a, c, &who, &all, &same, &g)? }) }).collect::<Result<_>>()?;
+            let groups = some.into_iter().skip(w.offset).take(w.limit).map(|(extra, keep, g)| { let into = if w.kind == Alike::OtherLength { None } else { stays(&all, &g, &filled(c, &all, &g)?) }; let (keep, why) = keep.map_or((None, vec![]), |(i, why)| (Some(all[i].file), why)); Ok(Group { extra, keep, why, into, scenes: told(&a, c, &who, &all, &same, &g)? }) }).collect::<Result<_>>()?;
             Ok(Json(Duplicates { same: n_same, alike: n_alike, other_length: n_other, unknown: all.iter().filter(|p| p.looks.is_none()).count(), left: left.here(&all), groups }))
         })
     }).await
+}
+
+#[derive(Serialize, ToSchema)]
+struct Extra {
+    /** Files that can go, the largest first */ files: Vec<ExtraFile>, /** How many bytes that would free */ size: i64,
+}
+#[derive(Serialize, ToSchema)]
+struct ExtraFile { file: Copy1, scene: i64, title: String, /** Where it is on the server, for administrators */ path: Option<String>, /** The file of the same scene to keep instead */ keep: String }
+/// Files of scenes that have a better one, or the same one, and can be deleted
+///
+/// Only scenes that are one already: duplicates that are still scenes of their own would leave one without a file. Alcova
+/// deletes nothing itself. One that is gone from the disk leaves this list with the next scan.
+#[utoipa::path(get, path = "/duplicates/extra", tag = "Scenes", responses((status = 200, body = Extra)))]
+async fn extra(State(a): S, who: Who) -> R<Json<Extra>> {
+    who.must_edit()?;
+    blocking(move || a.db.read(|c| {
+        let all = prints(&a, c, &who)?;
+        let (groups, same) = groups(&all, 4, &Left::read(c)?);
+        let [exact, close, _] = groups;
+        // Within a scene, among those that belong together. The closest kind comes last, as it holds the other.
+        let mut keep: HashMap<usize, usize> = HashMap::new();
+        for g in exact.iter().chain(&close) {
+            let mut by: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+            for i in g { by.entry(all[*i].scene).or_default().push(*i); }
+            for mine in by.into_values().filter(|m| m.len() > 1) {
+                let (one, _) = best(&all, &mine, &filled(c, &all, &mine)?);
+                for i in mine { if i == one { keep.remove(&i); } else { keep.insert(i, one); } }
+            }
+        }
+        let mut files = vec![];
+        for (i, one) in keep {
+            for mut g in told(&a, c, &who, &all, &same, &[i, one])? {
+                let place = g.files.iter().position(|f| f.id == all[i].file).context("a file of this scene")?;
+                let file = g.files.swap_remove(place);
+                let path = if who.admin { c.prepare_cached("SELECT r.path||'/'||iif(d.path='','',d.path||'/')||f.name FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.id=?1")?.query_row([file.id], |r| r.get(0)).ok() } else { None };
+                files.push(ExtraFile { file, scene: g.scene.id, title: g.scene.title, path, keep: g.files.pop().map(|f| f.name).unwrap_or_default() });
+            }
+        }
+        files.sort_by_key(|f: &ExtraFile| (-f.file.size, f.file.id));
+        Ok(Json(Extra { size: files.iter().map(|f| f.file.size).sum(), files }))
+    })).await
 }
 fn told(a: &App, c: &Connection, who: &Who, all: &[Print], same: &[usize], g: &[usize]) -> Result<Vec<InGroup>> {
     let mut ids: Vec<i64> = vec![];
@@ -239,7 +290,7 @@ fn told(a: &App, c: &Connection, who: &Who, all: &[Print], same: &[usize], g: &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn print(file: i64, oshash: &str, looks: Option<u64>, long: f64) -> Print { Print { file, scene: file, size: 10, long: Some(long), height: 720, rate: 1e6, plays: true, exact: if oshash.is_empty() { vec![] } else { vec![("oshash", oshash.into())] }, looks } }
+    fn print(file: i64, oshash: &str, looks: Option<u64>, long: f64) -> Print { Print { file, scene: file, library: 1, size: 10, long: Some(long), height: 720, rate: 1e6, plays: true, exact: if oshash.is_empty() { vec![] } else { vec![("oshash", oshash.into())] }, looks } }
     const ONE: u64 = 0x0f0f_0f0f_0f0f_0f0f;
 
     #[test]
@@ -271,6 +322,11 @@ mod tests {
         assert_eq!(pick(&[0, 1, 2, 3], &[0; 4]), (4, vec![Why::Resolution, Why::Quality, Why::Smaller]), "nearly as good, and much smaller");
         assert_eq!(pick(&[3, 4], &[1, 5]), (5, vec![Why::Filled]));
         assert_eq!(pick(&[4, 3], &[1, 1]), (4, vec![Why::First]));
+        // Which scene stays is another question than which file.
+        assert_eq!((stays(&all, &[0, 1], &[9, 0]), stays(&all, &[2, 1], &[3, 3]), stays(&all, &[1], &[0])), (Some(1), Some(2), None));
+        let mut apart = [one(1, 720, 1e6, 9), one(2, 720, 1e6, 9)];
+        apart[1].library = 2; assert_eq!(stays(&apart, &[0, 1], &[0, 0]), None);
+        apart[1].library = 1; apart[1].long = Some(90.0); assert_eq!(stays(&apart, &[0, 1], &[0, 0]), None);
     }
     #[test]
     fn what_was_left_alone_is_no_group_but_another_copy_is() {
