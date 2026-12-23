@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
   import { api, picture, type Schemas } from './lib/api'
@@ -118,7 +119,7 @@
     </div>
     <div class="under">
       {#if s.moments_list.length || app.me?.can_edit}<section class="marks"><div class="mhead"><h2>Moments <span class="n">{s.moments_list.length || ''}</span></h2>{#if app.me?.can_edit}<button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button>{/if}</div>
-        {#if s.moments_list.length}<div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic">{#if s.sprites}<span class="cut9" style={frame(m.seconds)}></span>{/if}<span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
+        {#if s.moments_list.length}<div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
         {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
       {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}

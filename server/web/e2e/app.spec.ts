@@ -1148,6 +1148,26 @@ test('tags are filtered by where they are in the tree, their other names and how
   await page.getByLabel('Find a tag', { exact: true }).first().fill('seaside'); await expect(n).toHaveText('1'); await expect(page.locator('.tile')).toContainText('also Seaside')
 })
 
+test("a scene's moments show their own picture, also one that is made a little later", async ({ page }) => {
+  await page.clock.install()
+  const list: { id: number; seconds: number }[] = (await (await page.request.get('/api/v1/scenes/4')).json()).moments_list, m = list[0]
+  let ready = false; const asked: string[] = []
+  await page.route(`**/api/v1/moments/${m.id}/picture?*`, r => {
+    asked.push(r.request().url())
+    return ready ? r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>' }) : r.fulfill({ status: 404 })
+  })
+  const pic = page.locator('.mk').first().locator('.pic')
+  await page.goto('/#/scene/4'); await pic.scrollIntoViewIfNeeded()
+  // It isn't there yet, and no other picture is shown in its place.
+  await expect.poll(() => asked.length).toBe(1); expect(new URL(asked[0]).searchParams.get('at')).toBe(String(m.seconds)); await expect(pic.locator('.cut9')).toHaveCount(0)
+  // One that never comes is given up after a few times.
+  await expect.poll(async () => { await page.clock.runFor(8100); return pic.locator('img').count() }, { timeout: 15_000, intervals: [200] }).toBe(0); expect(asked).toHaveLength(5)
+  // Asked again on the next visit, where it comes a little later.
+  await page.reload(); await pic.scrollIntoViewIfNeeded(); await expect.poll(() => asked.length).toBe(6)
+  ready = true; await page.clock.runFor(1100)
+  await expect.poll(() => pic.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0); expect(asked).toHaveLength(7)
+})
+
 test('moments are listed and filtered by their own tags, and open their scene at that time', async ({ page }) => {
   const n = page.locator('#main .head h1 .n:visible')
   await page.goto('/#/moments'); await expect(page.locator('#main .card:visible').first()).toBeVisible()
