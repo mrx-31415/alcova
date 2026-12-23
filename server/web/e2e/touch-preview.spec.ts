@@ -90,7 +90,7 @@ test('holding a moment plays its clip until release, when moments don’t play b
   await expect(page).toHaveURL(/#\/scene\/\d+\/\d+$/)
 })
 
-test('a tap on the video plays or pauses once, two at a side skip, and nothing comes late', async ({ page }) => {
+test('a tap brings the controls, then plays or pauses once, two at a side skip, and nothing comes late', async ({ page }) => {
   await open(page); await page.goto('/#/scene/4'); await expect(page.locator('.player')).toBeVisible()
   // Not every test browser plays the video, so it is played here, and what is asked of it is written down.
   await page.clock.install()
@@ -106,6 +106,12 @@ test('a tap on the video plays or pauses once, two at a side skip, and nothing c
   // In the middle at once, and once. Two quick ones there are two.
   await tap(0.5, 0.2); await did('play'); await page.clock.runFor(1000); await did()
   await tap(0.5, 0.2); await did('pause'); await page.clock.runFor(1000); await did()
+  // Once the controls have gone, a tap brings them back and nothing else, in the middle and at a side. Two at a side skip at once, and it plays on.
+  const box1 = page.locator('.player'), gone = async () => { await page.clock.runFor(4000); await expect(box1).not.toHaveClass(/\bshow\b/) }, back = () => expect(box1).toHaveClass(/\bshow\b/)
+  await tap(0.5, 0.2); await did('play'); await gone(); await tap(0.5, 0.2); await back(); await page.clock.runFor(500); await did()
+  await gone(); await tap(0.1); await back(); await page.clock.runFor(1000); await did()
+  await gone(); await tap(0.9); await tap(0.9); await did('to 40'); await page.clock.runFor(1000); await did()
+  await gone(); await tap(0.1); await tap(0.1); await did('to 30'); await page.clock.runFor(1000); await tap(0.5, 0.2); await did('pause'); await page.clock.runFor(1000); await did()
   // One at a side waits for a second, just under the time for two and just over it.
   await tap(0.1); await did(); await page.clock.runFor(319); await did(); await page.clock.runFor(1); await did('play'); await page.clock.runFor(1000); await did()
   await tap(0.1); await page.clock.runFor(310); await tap(0.1); await did('to 20'); await page.clock.runFor(300); await tap(0.1); await did('to 10'); await expect(page.locator('.jump')).toHaveText('−20 s'); await page.clock.runFor(2000); await did()
