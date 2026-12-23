@@ -109,7 +109,7 @@ test('a studio can be included, then left out, and stays after a reload', async 
 })
 
 for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there are, on ${at}, and is still there after a reload`, async ({ page }) => {
-  await open(page); await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); await filters(page)
+  await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
   const { choices, total: all } = (await (await page.request.post(`/api/v1/${at}/facets`, { headers, data: {} })).json()) as { total: number; choices: { video_codec: { value: string; count: number }[] } }, codecs = choices.video_codec
   expect(codecs[0].value).toBe('h264')
@@ -147,7 +147,7 @@ test('gaps in scenes are found from the panel, and by how many tags or performer
 })
 
 for (const at of ['scenes', 'moments']) test(`groups of filters are built, cancelled, folded, saved and removed on ${at}`, async ({ page }, info) => {
-  await open(page); await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!; await filters(page)
+  await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!; await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, group = side.locator('.grp'), done = side.getByRole('button', { name: 'Done', exact: true }), start = side.getByRole('button', { name: 'Add a group…' })
   const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total.toLocaleString('en')
   const over = async (min: string, max: string) => { await side.getByLabel('Length from', { exact: true }).fill(min); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill(max); await side.getByLabel('Length to', { exact: true }).press('Tab') }
@@ -176,7 +176,7 @@ for (const at of ['scenes', 'moments']) test(`groups of filters are built, cance
 })
 
 for (const at of ['scenes', 'moments']) test(`why a saved filter finds nothing is found by switching parts off, on ${at}`, async ({ page }, info) => {
-  await open(page); await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!
+  await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, title = `Finds nothing ${at} ${info.project.name} ${info.retry} ${info.repeatEachIndex}`, why = side.getByRole('region', { name: 'What each part does' }), says = why.getByRole('status')
   // A length the wrong way round, beside 4K, in a group; saved by the page's own Save.
   await filters(page); await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByLabel("How the group's parts go together").selectOption('all')
@@ -201,7 +201,7 @@ for (const at of ['scenes', 'moments']) test(`why a saved filter finds nothing i
 })
 
 for (const at of ['scenes', 'moments']) test(`see why shows how much each part limits, on ${at}`, async ({ page }) => {
-  await open(page); await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), row = (name: string | RegExp) => why.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name, exact: true }) }).last()
   const count = async (...all: unknown[]) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter: all.length ? { all } : null, limit: 0 } })).json()) as { total: number }).total
   const says = (alone: number, more?: number) => alone.toLocaleString('en') + ' alone' + (more == null ? '' : `, ${more < 0 ? '−' : '+'}${Math.abs(more).toLocaleString('en')} without it`)
@@ -215,7 +215,7 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   await expect(row('4K').locator('.bar')).toContainText(says(a, b - both)); await expect(row('Length 20 min or more').locator('.bar')).toContainText(says(b, a - both))
   // The one that keeps the most away is pointed out, unless both keep as many.
   // The same numbers as circles: only the one, only the other, and both.
-  const venn = why.getByRole('img', { name: /^How the parts overlap/ }), areas = venn.locator('text'), n = (x: number) => x.toLocaleString('en')
+  const venn = why.getByRole('img', { name: /^How the parts overlap/ }), areas = venn.locator('text.n1'), n = (x: number) => x.toLocaleString('en')
   await expect.poll(async () => (await areas.allTextContents()).sort()).toEqual([n(a - both), n(b - both), n(both)].sort()); await expect(venn).toHaveAccessibleName(new RegExp(`both: ${n(both)}$`)); await expect(venn.locator('text.main')).toHaveText(n(both)); expect((await venn.boundingBox())!.width).toBeGreaterThan(180)
   await expect(why.locator('.tight')).toHaveCount(a === b ? 0 : 1); if (a !== b) { await expect(row(b > a ? '4K' : 'Length 20 min or more').locator('.tight')).toBeVisible() }
   await noSideScroll(page)
@@ -228,11 +228,30 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   await expect.poll(async () => (await areas.allTextContents()).reduce((n, t) => n + +t.replace(/,/g, ''), 0)).toBe(any); await noSideScroll(page)
   // With one of the three off, the other two are as before it came. It is never drawn from old and new numbers together, not even for a moment.
   const seven = (await areas.allTextContents()).join()
-  await venn.evaluate(e => { const seen: string[] = ((window as any).seen = []); new MutationObserver(() => seen.push([...e.querySelectorAll('text')].map(t => t.textContent).join())).observe(e, { subtree: true, childList: true, characterData: true }) })
+  await venn.evaluate(e => { const seen: string[] = ((window as any).seen = []); new MutationObserver(() => seen.push([...e.querySelectorAll('text.n1')].map(t => t.textContent).join())).observe(e, { subtree: true, childList: true, characterData: true }) })
   await why.getByRole('checkbox', { name: 'Year 2021 or more' }).uncheck(); await expect.poll(async () => (await areas.allTextContents()).sort()).toEqual([n(a - both), n(b - both), n(both)].sort())
   const last = (await areas.allTextContents()).join(); expect((await page.evaluate(() => (window as any).seen as string[])).filter(t => t !== seven && t !== last)).toEqual([])
   await side.getByLabel('Not watched yet').click(); await expect(venn).toHaveCount(0); await expect(why.locator('.bar')).toHaveCount(4)
   await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0)
+})
+
+for (const at of ['scenes', 'moments']) test(`a group is drawn by itself, whether any, all or none of it has to fit, on ${at}`, async ({ page }) => {
+  await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, why = side.getByRole('region', { name: 'What each part does' }), drawing = why.getByRole('img', { name: /^The parts of the group/ }), group = side.locator('.grp')
+  const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 0 } })).json()) as { total: number }).total
+  const four = { field: 'height', op: 'gte', value: 2000 }, long = { field: 'duration', op: 'gte', value: 20 * 60 }, n = (x: number) => x.toLocaleString('en')
+  await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByRole('button', { name: '4K', exact: true }).click(); await side.getByLabel('Length from', { exact: true }).fill('20'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: 'Done', exact: true }).click()
+  const [a, b, both, everything] = [await count(four), await count(long), await count({ all: [four, long] }), await count(null)], areas = [n(a - both), n(b - both), n(both)].sort()
+  const numbers = (which: string) => expect.poll(async () => (await drawing.locator('text.n1' + which).allTextContents()).sort())
+  // Any of them: every circle is coloured. Each has its name on it.
+  await side.getByRole('button', { name: 'See what each part does…' }).click(); await numbers('').toEqual(areas); await numbers('.lit').toEqual(areas); expect((await drawing.boundingBox())!.width).toBeGreaterThan(140)
+  await expect(drawing.locator('text.name textPath')).toHaveText(['Length 20 min or more', '4K'])
+  // All of them: only what they share.
+  await group.getByLabel("How the group's parts go together").selectOption('all'); await numbers('.lit').toEqual([n(both)]); await numbers('').toEqual(areas)
+  // Not all of them: everything but that, also what is in neither.
+  const neither = n(everything - a - b + both); await group.getByRole('button', { name: 'Not', exact: true }).click(); await numbers('.lit').toEqual([n(a - both), n(b - both), neither].sort())
+  // Not any of them: only what is outside.
+  await group.getByLabel("How the group's parts go together").selectOption('any'); await numbers('.lit').toEqual([neither]); await expect(drawing).toHaveAccessibleName(new RegExp(`none of them: ${neither}$`)); await noSideScroll(page)
 })
 
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
