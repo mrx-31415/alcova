@@ -460,7 +460,7 @@ test('searching everything finds other names too, and Back closes it', async ({ 
   await expect(page.locator('#find')).toHaveCount(0)
   await find(); await page.locator('#fq').fill('birch')
   await page.locator('#found .fp').getByText('Ada Birch').click()
-  await expect(page.locator('.id h1')).toHaveText('Ada Birch'); await expect(page.locator('.hero + .head .n')).toHaveText('30')
+  await expect(page.locator('.id h1')).toHaveText('Ada Birch'); await expect(page.locator('.hero ~ .head .n')).toHaveText('30')
   await expect(page.locator('#find')).toHaveCount(0)
 })
 
