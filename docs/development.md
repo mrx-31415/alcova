@@ -18,6 +18,7 @@ See [AGENTS.md](../AGENTS.md) for the shared workflow and review rules. Paths be
 ```sh
 scripts/check.sh quick        # types, unit tests, server tests: a few seconds once built
 scripts/speed.py target/release/alcova DATA 20   # how fast, with a copy of a library of your own; about 20 minutes
+node scripts/feel.mjs target/release/alcova       # how fast it feels in a browser, on the made-up library; about 3 minutes
 scripts/check.sh              # full CI suite, for reproducing failures locally
 (cd server/web && npm ci && npm run build) && cargo build --release -p alcova     # the web app is built into the program
 python3 server/fixtures/library.py target/release/alcova /tmp/lib                 # a library to play with
