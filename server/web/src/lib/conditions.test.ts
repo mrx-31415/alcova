@@ -106,6 +106,9 @@ describe('custom fields', () => {
     expect(ways(own('lent to', false)).map(w => w.label)).toEqual(['contains', 'is exactly', 'is empty', 'is not empty'])
     expect(find([own('Lent to', false)], 'lent')).toEqual([['Custom fields', [own('Lent to', false)]]])
   })
+  it('take any number, where other numbers go up one by one', () => {
+    expect(step(own('shelf', true))).toBe('any'); expect(step({ ...own('shelf', true), field: 'performer_count' })).toBe(1)
+  })
   it('go to the list of performers and come back the same', () => {
     const made = [own('fans', true), own('agent', false)].flatMap(x => ways(x).map(w => make(x, w, x.kind === 'number' ? ['5', '9.5'] : ['Birch'])))
     expect(tests(made).map(untested)).toEqual(made)
