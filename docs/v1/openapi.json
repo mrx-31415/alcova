@@ -1351,6 +1351,58 @@
         }
       }
     },
+    "/api/v1/me/for-you": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Scenes you haven't watched, best first, with reasons",
+        "description": "The order comes from your own favourites and ratings of performers, studios and tags. Scenes nothing is known about\nfollow, the newest first. Nobody else sees your list.",
+        "operationId": "for_you",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestions"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/history": {
       "get": {
         "tags": [
@@ -12955,6 +13007,92 @@
             "type": "integer",
             "format": "int64",
             "description": "With those below it",
+            "minimum": 0
+          }
+        }
+      },
+      "SuggestedFor": {
+        "type": "string",
+        "description": "Why a scene is in the list. Clients write the sentence, so it is in their language and links to the item.",
+        "enum": [
+          "favorite_performer",
+          "rated_performer",
+          "favorite_studio",
+          "rated_studio",
+          "favorite_tag",
+          "rated_tag"
+        ]
+      },
+      "Suggestion": {
+        "type": "object",
+        "required": [
+          "scene",
+          "reasons"
+        ],
+        "properties": {
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestionReason"
+            },
+            "description": "The strongest first. None for a scene that is only here because it is new to you"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "SuggestionReason": {
+        "type": "object",
+        "required": [
+          "why",
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Ref",
+            "description": "The performer, studio or tag it is about"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Your rating of it"
+          },
+          "why": {
+            "$ref": "#/components/schemas/SuggestedFor"
+          }
+        }
+      },
+      "Suggestions": {
+        "type": "object",
+        "required": [
+          "total",
+          "offset",
+          "revision",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Suggestion"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Another one means another order: parts read before don't fit this one",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
             "minimum": 0
           }
         }

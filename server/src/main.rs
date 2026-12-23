@@ -11,6 +11,7 @@ mod performers;
 mod people_find;
 mod runs;
 mod filters;
+mod for_you;
 mod icons;
 mod index;
 mod lookup;

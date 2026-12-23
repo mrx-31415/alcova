@@ -446,6 +446,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/for-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scenes you haven't watched, best first, with reasons
+         * @description The order comes from your own favourites and ratings of performers, studios and tags. Scenes nothing is known about
+         *     follow, the newest first. Nobody else sees your list.
+         */
+        get: operations["for_you"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/history": {
         parameters: {
             query?: never;
@@ -4489,6 +4510,36 @@ export interface components {
              */
             scenes: number;
         };
+        /**
+         * @description Why a scene is in the list. Clients write the sentence, so it is in their language and links to the item.
+         * @enum {string}
+         */
+        SuggestedFor: "favorite_performer" | "rated_performer" | "favorite_studio" | "rated_studio" | "favorite_tag" | "rated_tag";
+        Suggestion: {
+            /** @description The strongest first. None for a scene that is only here because it is new to you */
+            reasons: components["schemas"]["SuggestionReason"][];
+            scene: components["schemas"]["Card"];
+        };
+        SuggestionReason: {
+            /** @description The performer, studio or tag it is about */
+            item: components["schemas"]["Ref"];
+            /**
+             * Format: int64
+             * @description Your rating of it
+             */
+            rating?: number | null;
+            why: components["schemas"]["SuggestedFor"];
+        };
+        Suggestions: {
+            items: components["schemas"]["Suggestion"][];
+            offset: number;
+            /**
+             * Format: int32
+             * @description Another one means another order: parts read before don't fit this one
+             */
+            revision: number;
+            total: number;
+        };
         /** @description Keeping in step: whether, how often, how it goes and what waits. */
         SyncState: components["schemas"]["Every"] & {
             /**
@@ -5951,6 +6002,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    for_you: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggestions"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

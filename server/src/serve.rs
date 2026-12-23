@@ -40,6 +40,8 @@ pub struct App {
     /// Goes up when the library changes.
     pub revision: AtomicU64,
     mine: Mutex<HashMap<i64, u64>>,
+    /// Each person's list of suggestions, until something it is made from changes
+    pub for_you: Mutex<HashMap<i64, Arc<crate::for_you::Ranked>>>,
     pub sign_in: AtomicBool,
     pub setup: Mutex<Option<String>>,
     pub guesses: auth::Guesses,
@@ -74,7 +76,7 @@ impl App {
         index.load(&db)?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
-        Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+        Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
             passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, plugins: Default::default(), waking: Default::default() }))
     }
     /// Call it after a change to these scenes was saved.

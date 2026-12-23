@@ -1652,3 +1652,23 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   else await expect(first.locator('video')).toHaveCount(0)
   await noSideScroll(page)
 })
+
+test('For you lists what one hasn’t watched, says why, and follows a new favourite', async ({ page }) => {
+  await open(page)
+  // Whoever is in the most scenes that weren't watched, asked of the server itself.
+  const api = (method: string, path: string) => page.evaluate(async ([m, p]) => { const r = await fetch('/api/v1' + p, { method: m }); return r.status === 200 ? r.json() : null }, [method, path])
+  const before = await api('GET', '/me/for-you?limit=100'), had = new Set(before.items.flatMap((x: { reasons: { item: { id: number } }[] }) => x.reasons.map(r => r.item.id)))
+  const who = before.items.flatMap((x: { scene: { performers: { id: number; name: string }[] } }) => x.scene.performers).find((p: { id: number }) => !had.has(p.id))
+  test.skip(!who, 'everyone here is a favourite already')
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: 'For you' }).click()
+  const main = page.locator('#main'), first = main.locator('.pick').first()
+  await expect(main.getByRole('heading', { name: 'For you' })).toBeVisible(); await expect(first.locator('.card')).toBeVisible(); await noSideScroll(page)
+  await api('PUT', `/me/favorites/performer/${who.id}`)
+  try {
+    await page.reload(); await expect(main.getByRole('link', { name: `Favourite: ${who.name}` }).first()).toBeVisible(); await noSideScroll(page)
+    // More come while scrolling, each once.
+    const total = (await api('GET', '/me/for-you?limit=1')).total
+    await expect(async () => { await main.locator('.pick').last().scrollIntoViewIfNeeded(); expect(await main.locator('.pick').count()).toBe(total) }).toPass({ timeout: 20_000 })
+    expect(new Set(await main.locator('.pick .card').evaluateAll(l => l.map(c => (c.closest('a') ?? c.querySelector('a'))?.getAttribute('href')))).size).toBe(total)
+  } finally { await api('DELETE', `/me/favorites/performer/${who.id}`) }
+})
