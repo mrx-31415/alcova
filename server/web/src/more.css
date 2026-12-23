@@ -285,3 +285,4 @@ html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min
 .sbody [id^=s-]{scroll-margin:96px}.foundset{position:relative}.foundset::after{content:"";position:absolute;inset:3px -11px;border-radius:calc(12px * var(--rs));pointer-events:none;background:color-mix(in srgb,var(--accent) 22%,transparent);animation:foundset 2.2s ease-out both}@keyframes foundset{45%{opacity:1}to{opacity:0}}
 @media(min-width:761px){.snav{position:sticky;top:82px;align-self:start;max-height:calc(100vh - 92px);overflow-y:auto;scrollbar-width:thin;padding:3px;margin:-3px}}
 @media(max-width:760px){.settings.in.finding .snav{display:block}.settings.in.finding .sbody{display:none}}
+.ging{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13.5px;color:var(--dim)}.ging span{flex:1}.ging .do{flex:none}

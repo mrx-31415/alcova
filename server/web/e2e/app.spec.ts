@@ -146,6 +146,35 @@ test('gaps in scenes are found from the panel, and by how many tags or performer
   await page.reload(); await expect(total(page)).toHaveText(await count({ field: 'tag_count', op: 'lte', value: 2 }))
 })
 
+for (const at of ['scenes', 'moments']) test(`groups of filters are built, cancelled, folded, saved and removed on ${at}`, async ({ page }, info) => {
+  await open(page); await page.goto('/#/' + at); const n = page.locator('#main .head:visible h1 .n').first(); await expect(n).toHaveText(/\d/); const everything = (await n.textContent())!; await filters(page)
+  const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }, group = side.locator('.grp'), done = side.getByRole('button', { name: 'Done', exact: true }), start = side.getByRole('button', { name: 'Add a group…' })
+  const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total.toLocaleString('en')
+  const over = async (min: string, max: string) => { await side.getByLabel('Length from', { exact: true }).fill(min); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByLabel('Length to', { exact: true }).fill(max); await side.getByLabel('Length to', { exact: true }).press('Tab') }
+  const long = (a: number, b: number) => [{ field: 'duration', op: 'gte', value: a * 60 }, { field: 'duration', op: 'lt', value: b * 60 + 60 }]
+  // (4K or a length of 5 to 10 minutes) and not (a length of 8 to 20 minutes and not organized)
+  await start.click(); await expect(group.getByText('Empty: choose filters below')).toBeVisible(); await expect(n).toHaveText(everything)
+  await side.getByRole('button', { name: '4K', exact: true }).click(); await over('5', '10')
+  const first = { any: [{ field: 'height', op: 'gte', value: 2000 }, { all: long(5, 10) }] }, any = await count({ any: [{ all: long(5, 10) }, first.any[0]] }); await expect(n).toHaveText(any); await done.click(); await expect(done).toHaveCount(0)
+  await start.click(); const second = group.nth(1); await second.getByLabel("How the group's parts go together").selectOption('all'); await second.getByRole('button', { name: 'Not', exact: true }).click(); await over('8', '20')
+  await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('organized'); await side.getByRole('button', { name: 'Organized' }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: 'no' }); await side.getByRole('button', { name: 'Add', exact: true }).click(); await done.click()
+  const whole = { all: [first, { not: { all: [...long(8, 20), { field: 'organized', op: 'eq', value: false }] } }] }, both = await count(whole)
+  await expect(n).toHaveText(both); expect(both).not.toBe(any); await noSideScroll(page)
+  await expect(page.locator('#main .head:visible .chip')).toHaveText([/^\(.*4K.*\) *$/, /^Not \(Length 8 to 20 min and Organized: no\) *$/])
+  const saved = side.getByRole('group', { name: 'Saved filters' }), title = `Groups on ${at} ${info.project.name} ${info.retry}`, button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true'); await button('Saved filters').click()
+  // Changed and cancelled: as it was, also what was inside the other group.
+  await second.getByRole('button', { name: 'Edit', exact: true }).click(); await second.getByRole('button', { name: 'Remove Length 8 to 20 min' }).click(); await expect(second.locator('.chip')).toHaveCount(1); await side.getByRole('button', { name: 'Remove the group' }).first().click(); await expect(group).toHaveCount(1)
+  await side.getByRole('button', { name: 'Cancel', exact: true }).click(); await expect(group).toHaveCount(2); await expect(second.locator('.chip')).toHaveCount(2); await expect(n).toHaveText(both); await expect(saved.getByText('Edited')).toHaveCount(0)
+  await second.getByRole('button', { name: 'Fold the group' }).click(); await expect(second.locator('.gsum')).toHaveText('Not (Length 8 to 20 min and Organized: no)'); await expect(second.locator('.chip')).toHaveCount(0)
+  await page.reload(); await expect(n).toHaveText(both); await filters(page); await expect(second.locator('.gsum')).toBeVisible()
+  await second.getByRole('button', { name: 'Remove the group' }).click(); await expect(n).toHaveText(any); await expect(saved.getByText('Edited')).toHaveCount(0)
+  await button('Saved filters').click(); await button(title).click(); await expect(n).toHaveText(both); await filters(page); await expect(group).toHaveCount(2)
+  const mine = (await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string; query: { filter: unknown } }[], kept = mine.find(f => f.name === title)!
+  expect(await count(kept.query.filter)).toBe(both); await page.request.delete('/api/v1/me/filters/' + kept.id, { headers })
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(group).toHaveCount(0); await expect(n).toHaveText(everything)
+})
+
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })
