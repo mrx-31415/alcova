@@ -34,6 +34,17 @@ export function tightest(all: { at: string; top: boolean; more?: number }[]): st
   const some = all.filter(w => w.top && w.more != null), most = Math.max(0, ...some.map(w => w.more!)), first = some.filter(w => w.more === most)
   return some.length > 1 && most > 0 && first.length === 1 ? first[0].at : null
 }
+/** Every group with two or three parts, to be drawn by itself: what all its parts share, and each of them as if they all had to fit and nothing else was asked. */
+export function inside(v: View): { at: string; whole: View; parts: (Weighed & { key: string })[] }[] {
+  const out: ReturnType<typeof inside> = []
+  const walk = (s: Choice, at: string) => { for (const p of parts(s)) if (p.group) {
+    const here = place(at, p), n = parts(p.group).length, whole: View = { ...v, q: '', sets: [{ ...copy(p.group), mode: undefined, not: false, off: false }], cur: 0, at: undefined }
+    if (n === 2 || n === 3) out.push({ at: here, whole, parts: weigh(whole).filter(w => w.top).map(w => ({ ...w, key: w.at.slice(2) })) })
+    walk(p.group, here)
+  } }
+  v.sets.forEach((s, i) => walk(s, String(i)))
+  return out
+}
 /** For a drawing of two or three circles: how many are in each area, by the places of the circles it is in, such as `02` for only the first and the last.
  *  The counts of the bars are enough: without one of three is what the other two share. One that is switched off counts for nothing. */
 export function areas(all: { alone: number; more?: number }[], now: number): Record<string, number> {

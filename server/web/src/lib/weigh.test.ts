@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { addGroup, blank, choose, closeGroup, parts, question, target } from './filter'
-import { areas, long, tightest, weigh } from './weigh'
+import { areas, inside, long, tightest, weigh } from './weigh'
 const T = (id: number) => ({ kind: 'tags' as const, id, name: 'T' + id }), has = (id: number) => ({ field: 'tags', op: 'any', value: [id], children: true })
 const fav = { field: 'my.favorite', op: 'eq', value: true }
 test('each part is counted alone and left out, also in groups and those turned around', () => {
@@ -41,4 +41,14 @@ test('the areas of two and three circles add up to what each part has alone', ()
   expect(areas([{ alone: 5, more: 90 }, { alone: 7 }], 5)).toEqual({ '0': 5 }); expect(areas([{ alone: 5 }, { alone: 7 }], 100)).toEqual({})
   // Counted a moment apart, a library that changes can't give less than nothing.
   expect(areas([{ alone: 1, more: 0 }, { alone: 3, more: 0 }], 2)).toEqual({ '0': 0, '1': 1, '01': 2 })
+})
+test('a group is drawn by itself, whatever is around it and however its parts go together', () => {
+  const v = blank(); v.q = 'kite'; v.sets[0].fav = true
+  addGroup(v); choose(target(v), T(1), false); choose(target(v), T(2), false); target(v).not = true
+  addGroup(v); for (const i of [3, 4, 5, 6]) choose(target(v), T(i), false); closeGroup(v)
+  const [g, ...more] = inside(v); expect(more).toEqual([]); expect(g.at).toBe('0/group:1'); expect(g.parts.map(p => p.key)).toEqual(['tags:1', 'tags:2', 'group:2'])
+  const four = { any: [has(3), has(4), has(5), has(6)] }
+  expect(question(g.whole)).toMatchObject({ filter: { all: [has(1), has(2), four] }, q: '' }); expect(question(g.parts[0].alone).filter).toEqual({ all: [has(1)] }); expect(question(g.parts[2].without!).filter).toEqual({ all: [has(1), has(2)] })
+  // One of its parts is off: it is still drawn, but counts for nothing.
+  parts(parts(v.sets[0]).find(p => p.group)!.group!)[0].turn!(); const [h] = inside(v); expect(h.parts[0].without).toBeUndefined(); expect(question(h.whole).filter).toEqual({ all: [has(2), four] })
 })
