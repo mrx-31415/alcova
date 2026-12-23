@@ -41,15 +41,15 @@ pub struct Card {
 #[derive(Serialize, ToSchema, Clone, Default)]
 pub struct Mine { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, pub plays: i64, pub last_played: Option<i64>, pub o: i64, /** Where to go on, in seconds */ pub resume_at: f64 }
 #[derive(Serialize, ToSchema)]
-pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet>,
+pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet>, /** Only those with a scene the person may see */ pub collections: Vec<Facet>,
     /** For each field of the kind `choice` in `/fields`: the values found, lower case. Files it isn't known of are in none */ pub choices: BTreeMap<String, Vec<ChoiceCount>> }
 #[derive(Serialize, ToSchema)]
 pub struct ChoiceCount { #[schema(example = "hevc")] pub value: String, pub count: u64 }
 impl Facets {
-    pub fn new((total, [tags, performers, studios], choices): (usize, [Vec<index::Count>; 3], index::Choices)) -> Self {
+    pub fn new((total, [tags, performers, studios, collections], choices): (usize, [Vec<index::Count>; 4], index::Choices)) -> Self {
         let f = |l: Vec<index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
         let choices = choices.into_iter().map(|(field, l)| (field.into(), l.into_iter().map(|(value, count)| ChoiceCount { value, count }).collect())).collect();
-        Self { total, tags: f(tags), performers: f(performers), studios: f(studios), choices }
+        Self { total, tags: f(tags), performers: f(performers), studios: f(studios), collections: f(collections), choices }
     }
 }
 #[derive(Serialize, ToSchema)]
@@ -87,12 +87,12 @@ pub fn fields() -> Vec<Field> {
      ("tag_count", "Number of tags on the scene itself", "number", true), ("performer_count", "Number of performers", "number", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
      ("size", "File size in bytes", "number", true), ("video_codec", "Video codec", "choice", false), ("audio_codec", "Audio codec, `none` for a file without sound", "choice", false), ("container", "Container", "choice", false),
      ("width", "Width of the picture", "number", true), ("frame_rate", "Frames a second", "number", true), ("bit_rate", "Bits a second", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
-     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
+     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
             _ if field == "details" => vec!["contains", "is_null"],
             _ if field == "path" => vec!["contains", "eq"],
-            "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "folders" | "text list" | "choice" => vec!["any", "is_null"],
+            "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "folders" | "collections" | "text list" | "choice" => vec!["any", "is_null"],
             _ if field == "age_at_scene" => vec!["eq", "gt", "gte", "lt", "lte", "between"], _ => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null"],
         } }).collect()
 }

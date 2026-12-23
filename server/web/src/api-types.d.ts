@@ -576,7 +576,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count tags (the moments' own), performers and studios within a filter of moments */
+        /** Count tags (the moments' own), performers, studios and collections within a filter of moments */
         post: operations["facets"];
         delete?: never;
         options?: never;
@@ -1087,7 +1087,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count tags, performers and studios within a filter */
+        /** Count tags, performers, studios and collections within a filter */
         post: operations["count_scenes"];
         delete?: never;
         options?: never;
@@ -2510,6 +2510,8 @@ export interface components {
             choices: {
                 [key: string]: components["schemas"]["ChoiceCount"][];
             };
+            /** @description Only those with a scene the person may see */
+            collections: components["schemas"]["Facet"][];
             performers: components["schemas"]["Facet"][];
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];

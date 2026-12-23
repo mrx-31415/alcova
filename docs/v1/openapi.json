@@ -1736,7 +1736,7 @@
         "tags": [
           "Moments"
         ],
-        "summary": "Count tags (the moments' own), performers and studios within a filter of moments",
+        "summary": "Count tags (the moments' own), performers, studios and collections within a filter of moments",
         "operationId": "facets",
         "requestBody": {
           "content": {
@@ -3290,7 +3290,7 @@
         "tags": [
           "Scenes"
         ],
-        "summary": "Count tags, performers and studios within a filter",
+        "summary": "Count tags, performers, studios and collections within a filter",
         "operationId": "count_scenes",
         "requestBody": {
           "content": {
@@ -7379,6 +7379,7 @@
           "tags",
           "performers",
           "studios",
+          "collections",
           "choices"
         ],
         "properties": {
@@ -7394,6 +7395,13 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "Only those with a scene the person may see"
           },
           "performers": {
             "type": "array",

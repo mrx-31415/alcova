@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte'
   type Item = { id: number | string; name: string; count?: number }
   /** A list of things to include or exclude. What is chosen stays at the top. */
-  let { kind, name, items }: { kind: Kind; name: string; items: Item[] } = $props()
+  let { kind, name, items, all = false }: { kind: Kind; name: string; items: Item[]; /** A short list that is always the same: all of it is shown */ all?: boolean } = $props()
   const set = $derived(app.set), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((typed[kind] ?? '').trim().toLowerCase())
   const rest = $derived(items.filter(x => !picked.some(c => c.id === x.id) && x.name.toLowerCase().includes(text))), counts = $derived(new Map(items.map(x => [x.id, x.count])))
   const pick = (x: Item, not: boolean) => { choose(set, { kind, id: x.id, name: x.name }, not); app.changed() }
@@ -25,10 +25,10 @@
   {#if !alwaysAny(kind) && within(set, kind).length > 1}
     <div class="seg small">{#each [[false, 'All of these'], [true, 'Any of these']] as const as [any, t] (t)}<button aria-pressed={!!set.any[kind] === any} onclick={() => { set.any[kind] = any; app.changed() }}>{t}</button>{/each}</div>
   {/if}
-  {#if items.length > 7 || text}<input type="search" placeholder="Find {name.toLowerCase()}" aria-label="Find {name.toLowerCase()}" bind:value={typed[kind]} />{/if}
+  {#if !all && items.length > 7 || text}<input type="search" placeholder="Find {name.toLowerCase()}" aria-label="Find {name.toLowerCase()}" bind:value={typed[kind]} />{/if}
   <ul>
     {#each picked as c (c.id)}{@render row(c, c)}{/each}
-    {#each rest.slice(0, text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
+    {#each rest.slice(0, all ? undefined : text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
     {#if text && !rest.length}<li class="none">Nothing found</li>{/if}
   </ul>
 </section>
