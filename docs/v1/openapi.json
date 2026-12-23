@@ -1409,6 +1409,49 @@
         }
       }
     },
+    "/api/v1/moments/folders": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Count the folders of the scenes the moments are in, within a filter of moments",
+        "operationId": "folders",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FolderCount"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/query": {
       "post": {
         "tags": [
@@ -3004,6 +3047,56 @@
         "responses": {
           "204": {
             "description": "It stops in a moment"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/folders": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Count the folders scenes are in, each with what is below it, within a filter",
+        "operationId": "count_folders",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneQuery"
+              },
+              "example": {
+                "filter": {
+                  "field": "studio",
+                  "op": "is_null"
+                },
+                "limit": 20
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FolderCount"
+                  }
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -7173,6 +7266,37 @@
             }
           }
         ]
+      },
+      "FolderCount": {
+        "type": "object",
+        "description": "A folder with something in it, itself or below it.",
+        "required": [
+          "id",
+          "name",
+          "within",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "For the condition `folder`: the number of the library's folder, then the path in it",
+            "example": "2/films/new"
+          },
+          "name": {
+            "type": "string",
+            "example": "new"
+          },
+          "within": {
+            "type": "string",
+            "description": "The folders it is in, from the library's own",
+            "example": "videos/films"
+          }
+        }
       },
       "Found": {
         "type": "object",

@@ -329,6 +329,18 @@ test('ages of performers and scenes of studios are changed by tapping them too',
   await chips.getByRole('button', { name: 'Its own scenes 1 or more', exact: true }).click(); await expect(side.getByLabel('Its own scenes from')).toBeFocused()
 })
 
+for (const at of ['scenes', 'moments']) test(`a folder is a filter, with what is below it, on ${at}`, async ({ page }) => {
+  await page.goto('/#/' + at); const head = page.locator('#main .head:visible'), n = head.locator('h1 .n').first(), chips = head.locator('.chip'); await expect(n).toHaveText(/\d/); await filters(page)
+  const headers = { origin: new URL(page.url()).origin }, side = page.locator('#side'), list = side.locator('section', { has: page.getByRole('heading', { name: 'Folders', exact: true }) }), row = (name: string) => list.locator('li').filter({ has: page.locator('.what', { hasText: new RegExp(`^${name}$`) }) })
+  const ask = async (path: string, data: unknown) => (await page.request.post(`/api/v1/${at}/${path}`, { headers, data })).json()
+  const all = (await ask('folders', { limit: 100 })) as { id: string; name: string; within: string; count: number }[], below = all.find(f => f.name === 'new')!, top = all.find(f => f.within === '')!
+  expect(top.count).toBeGreaterThanOrEqual(below.count); await expect(row('new').locator('i')).toHaveText(below.count.toLocaleString('en'))
+  await row('new').locator('.yes').click(); await expect(chips).toHaveText(['Folder: new']); await expect(n).toHaveText(below.count.toLocaleString('en'))
+  // Left out, with the button beside it, and shown where it is when it is tapped.
+  await row('new').locator('.no').click(); await expect(chips).toHaveText(['Not Folder: new']); const rest = await ask('query', { filter: { not: { field: 'folder', op: 'any', value: [below.id], children: true } }, limit: 0 }); await expect(n).toHaveText(rest.total.toLocaleString('en')); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Not Folder: new', exact: true }).click(); await expect(row('new').locator('.no')).toBeFocused(); await noSideScroll(page)
+})
+
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })

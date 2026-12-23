@@ -13,6 +13,8 @@ describe('a set as a question', () => {
   it('counts several studios as any of them, and never asks for what is below a performer', () => {
     const s = make(s => (s.chips = [{ kind: 'studio', id: 1, name: 'a', not: false }, { kind: 'studio', id: 2, name: 'b', not: false }, { kind: 'performers', id: 3, name: 'c', not: false }]))
     expect(node(s).all).toEqual([{ field: 'performers', op: 'any', value: [3], children: false }, { field: 'studio', op: 'any', value: [1, 2], children: true }])
+    const f = make(s => (s.chips = [{ kind: 'folder', id: '1/films', name: 'films', not: false }, { kind: 'folder', id: '1/new', name: 'new', not: false }, { kind: 'folder', id: '2', name: 'more', not: true }]))
+    expect(node(f).all).toEqual([{ field: 'folder', op: 'any', value: ['1/films', '1/new'], children: true }, { not: { field: 'folder', op: 'any', value: ['2'], children: true } }]); expect(parts(f)[0].text).toBe('Folder: films')
   })
   it('includes the last minute, year and half star of a range', () => {
     const s = make(s => (s.r = { min: ['10', '20'], year: ['2019', '2020'], stars: ['7', '9'] }))

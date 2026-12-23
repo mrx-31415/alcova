@@ -48,12 +48,15 @@ pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_pl
 const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,f.width,f.frame_rate,f.bit_rate,
     (SELECT count(*) FROM scene_tags WHERE scene_id=s.id),(SELECT count(*) FROM scene_performers WHERE scene_id=s.id),s.production_date,
     s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,trim(coalesce(s.code,''))<>'',trim(coalesce(s.director,''))<>'',
-    f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container
+    f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,r.id,d.path
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
 /// Slots in ascending order, then those without a value.
 struct Order { sorted: Vec<u32>, empty: Vec<u32> }
 pub struct Name { pub id: i64, pub name: String, pub picture: Option<String>, parent: Option<i64>, /** The name and other names, lower case. */ said: Vec<String>, also: Vec<String> }
+/// A folder with something in it, itself or below it.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub struct FolderCount { /** For the condition `folder`: the number of the library's folder, then the path in it */ #[schema(example = "2/films/new")] pub id: String, #[schema(example = "new")] pub name: String, /** The folders it is in, from the library's own */ #[schema(example = "videos/films")] pub within: String, pub count: u64 }
 /// A studio in the list of all of them; `newest` are scene ids.
 pub struct StudioRow { pub id: i64, pub name: String, pub picture: Option<String>, pub parent: Option<i64>, pub scenes: u64, pub own: u64, pub below: usize, pub newest: Vec<i64> }
 /// A studio with those above it, top first, and those right below it: id, name, picture and scenes seen.
@@ -74,6 +77,9 @@ struct Data {
     title: Vec<Box<str>>,   // lower case, or the path if there is no title
     has: Vec<[bool; 6]>,    // title, details, cover, file, code, director
     path: Vec<Box<str>>,    // lower case
+    folder: Vec<u32>,       // a place in `folders`, 0 = no file
+    folders: Vec<(i64, Box<str>)>, // the folder of a library, and the path in it; the first is none
+    folder_at: HashMap<(i64, Box<str>), u32>,
     choices: [Vec<u32>; CHOICES.len()], // a place in `said`, 0 = not known
     said: Vec<Box<str>>,
     dates: Vec<Option<Box<str>>>,
@@ -173,6 +179,15 @@ impl Data {
         self.has.push([title.is_some(), r.get(19)?, r.get(20)?, r.get(21)?, r.get(22)?, r.get(23)?]);
         self.title.push(title.map_or_else(|| path.clone(), |t| t.to_lowercase().into()));
         self.path.push(path);
+        let at = match r.get::<_, Option<i64>>(24 + CHOICES.len())? {
+            None => 0,
+            Some(root) => {
+                if self.folders.is_empty() { self.folders.push((0, "".into())); }
+                let key = (root, r.get::<_, String>(25 + CHOICES.len())?.into_boxed_str());
+                match self.folder_at.get(&key) { Some(i) => *i, None => { let i = self.folders.len() as u32; self.folders.push(key.clone()); self.folder_at.insert(key, i); i } }
+            }
+        };
+        self.folder.push(at);
         for i in 0..CHOICES.len() {
             let word = r.get::<_, Option<String>>(24 + i)?.map(|w| w.trim().to_lowercase()).unwrap_or_default();
             let at = self.said.iter().position(|s| **s == *word).unwrap_or_else(|| { if self.said.is_empty() { self.said.push("".into()); } if !word.is_empty() { self.said.push(word.into()); } self.said.len() - 1 });
@@ -196,7 +211,7 @@ impl Data {
                     let i = s as usize;
                     self.ids.pop();
                     for n in &mut self.numbers { n.swap_remove(i); }
-                    self.studio.swap_remove(i); self.library.swap_remove(i); self.title.swap_remove(i); self.has.swap_remove(i); self.path.swap_remove(i); self.dates.swap_remove(i);
+                    self.studio.swap_remove(i); self.library.swap_remove(i); self.title.swap_remove(i); self.has.swap_remove(i); self.path.swap_remove(i); self.folder.swap_remove(i); self.dates.swap_remove(i);
                     for l in &mut self.choices { l.swap_remove(i); }
                     for set in self.tags.values_mut().chain(self.people.values_mut()).chain(self.services.values_mut()) { set.remove(s); }
                     s
@@ -375,6 +390,7 @@ impl Ask<'_> {
             let flag = |k: usize| Bits::filter(n, |i| !d.has[i][k]);
             return Ok(match field {
                 "studio" => Bits::filter(n, |i| d.studio[i] == 0),
+                "folder" => Bits::filter(n, |i| d.folder[i] == 0),
                 f if CHOICES.contains(&f) => { let v = d.choice(f).unwrap(); Bits::filter(n, |i| v[i] == 0) }
                 "performers" => Bits::filter(n, |i| d.people_of[i].is_empty()),
                 "tags" => self.from_sets(d.tags.values()).not(),
@@ -393,6 +409,14 @@ impl Ask<'_> {
                 let a = value.as_array().ok_or_else(|| anyhow!("services needs a list"))?;
                 ensure!(a.iter().all(Value::is_string), "services needs a list of addresses");
                 return Ok(self.from_sets(a.iter().filter_map(|s| d.services.get(s.as_str()?))));
+            }
+            "folder" => {
+                ensure!(op == "any", "folder supports \"any\" and \"is_null\", not {op:?}");
+                let a = value.as_array().filter(|a| !a.is_empty()).ok_or_else(|| anyhow!("folder needs a list of folders"))?;
+                // The number of the library's folder, then the path in it: "2" or "2/films/new".
+                let want = a.iter().map(|v| { let (root, path) = v.as_str().map(|s| s.split_once('/').unwrap_or((s, "")))?; Some((root.parse::<i64>().ok()?, path)) }).collect::<Option<Vec<_>>>().ok_or_else(|| anyhow!("a folder is written like \"2/films/new\""))?;
+                let fits: Vec<bool> = d.folders.iter().map(|(root, path)| want.iter().any(|(r, p)| r == root && (**path == **p || children && (p.is_empty() || path.strip_prefix(p).is_some_and(|rest| rest.starts_with('/')))))).collect();
+                return Ok(Bits::filter(n, |i| d.folder[i] != 0 && fits[d.folder[i] as usize]));
             }
             f if CHOICES.contains(&f) => {
                 ensure!(op == "any", "{field} supports \"any\" and \"is_null\", not {op:?}");
@@ -597,6 +621,35 @@ impl Index {
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
         Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios)], d.choices(b.slots())))
+    }
+
+    /// How many matching scenes, or moments, each folder has with what is below it, most first. Only folders with something
+    /// this person can see are in it, as all others count for nothing.
+    pub fn folders(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, moments: bool, limit: usize) -> Result<Vec<FolderCount>> {
+        let d = self.data();
+        let ask = Ask { d: &d, c, who };
+        let mut direct = vec![0u64; d.folders.len().max(1)];
+        if moments { for m in ask.matching_moments(filter, words)?.slots() { direct[d.folder[d.moments[m as usize].slot as usize] as usize] += 1; } }
+        else { for s in ask.matching(filter, words)?.slots() { direct[d.folder[s as usize] as usize] += 1; } }
+        let mut all: HashMap<(i64, &str), u64> = HashMap::new();
+        for ((root, path), n) in d.folders.iter().zip(&direct).skip(1).filter(|x| *x.1 > 0) {
+            let mut p: &str = path;
+            loop {
+                *all.entry((*root, p)).or_default() += n;
+                if p.is_empty() { break; }
+                p = p.rsplit_once('/').map_or("", |x| x.0);
+            }
+        }
+        // Of a library's folder only its own name is told, never where it is on the server.
+        let roots: HashMap<i64, String> = c.prepare_cached("SELECT id,path FROM roots")?.query_map([], |r| { let (id, p): (i64, String) = (r.get(0)?, r.get(1)?); Ok((id, p.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_string())) })?.collect::<rusqlite::Result<_>>()?;
+        let mut out: Vec<FolderCount> = all.into_iter().map(|((root, path), count)| {
+            let top = roots.get(&root).map_or("", |s| s.as_str());
+            let (within, name) = match path.rsplit_once('/') { _ if path.is_empty() => (String::new(), top), Some((up, name)) => (format!("{top}/{up}"), name), None => (top.to_string(), path) };
+            FolderCount { id: if path.is_empty() { root.to_string() } else { format!("{root}/{path}") }, name: name.to_string(), within, count }
+        }).collect();
+        out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| (&a.within, &a.name, &a.id).cmp(&(&b.within, &b.name, &b.id))));
+        out.truncate(limit);
+        Ok(out)
     }
 
     /// Ids of the matching moments, in order: `created_at` (when added), `date` and `title` of the scene, `seconds` into it,
