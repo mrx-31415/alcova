@@ -148,6 +148,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/duplicates/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave files alone that look like duplicates but aren't, or that are wanted twice
+         * @description Everyone's list of duplicates goes without them. No file is changed.
+         */
+        post: operations["leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -2535,6 +2555,8 @@ export interface components {
             alike: number;
             /** @description The groups asked for, those with most to save first */
             groups: components["schemas"]["Group"][];
+            /** @description Pairs of files someone said to leave alone. They aren't in any group for that */
+            left: number;
             other_length: number;
             /** @description Groups of each kind */
             same: number;
@@ -2755,10 +2777,17 @@ export interface components {
         Group: {
             /**
              * Format: int64
-             * @description Bytes of all but the largest file
+             * @description Bytes of all but the one to keep, or the largest if there is none
              */
             extra: number;
+            /**
+             * Format: int64
+             * @description The file to keep. None for `other_length`, as those may be different videos
+             */
+            keep?: number | null;
             scenes: components["schemas"]["InGroup"][];
+            /** @description What speaks for it, most telling first */
+            why: components["schemas"]["Why"][];
         };
         Heard: {
             /** @description Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */
@@ -3008,6 +3037,12 @@ export interface components {
             /** Format: double */
             seconds: number;
             synced?: components["schemas"]["Synced"] | null;
+        };
+        Leave: {
+            /** @description Two to a hundred files, each pair of which is meant. Without it all that were left alone, to bring them back */
+            files?: number[] | null;
+            /** @description False brings them back */
+            leave: boolean;
         };
         Library: {
             /** Format: int64 */
@@ -4874,6 +4909,8 @@ export interface components {
             /** @description These, in this order */
             scenes?: number[];
         };
+        /** @enum {string} */
+        Why: "resolution" | "quality" | "smaller" | "filled" | "plays" | "first";
         /**
          * @example {
          *       "words": "golden morning"
@@ -5347,6 +5384,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Duplicates"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Leave"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

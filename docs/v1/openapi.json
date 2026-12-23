@@ -550,6 +550,39 @@
         }
       }
     },
+    "/api/v1/duplicates/leave": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Leave files alone that look like duplicates but aren't, or that are wanted twice",
+        "description": "Everyone's list of duplicates goes without them. No file is changed.",
+        "operationId": "leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Leave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -7489,6 +7522,7 @@
           "alike",
           "other_length",
           "unknown",
+          "left",
           "groups"
         ],
         "properties": {
@@ -7502,6 +7536,11 @@
               "$ref": "#/components/schemas/Group"
             },
             "description": "The groups asked for, those with most to save first"
+          },
+          "left": {
+            "type": "integer",
+            "description": "Pairs of files someone said to leave alone. They aren't in any group for that",
+            "minimum": 0
           },
           "other_length": {
             "type": "integer",
@@ -8087,19 +8126,35 @@
         "type": "object",
         "required": [
           "extra",
+          "why",
           "scenes"
         ],
         "properties": {
           "extra": {
             "type": "integer",
             "format": "int64",
-            "description": "Bytes of all but the largest file"
+            "description": "Bytes of all but the one to keep, or the largest if there is none"
+          },
+          "keep": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The file to keep. None for `other_length`, as those may be different videos"
           },
           "scenes": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InGroup"
             }
+          },
+          "why": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Why"
+            },
+            "description": "What speaks for it, most telling first"
           }
         }
       },
@@ -8767,6 +8822,30 @@
             ]
           }
         }
+      },
+      "Leave": {
+        "type": "object",
+        "required": [
+          "leave"
+        ],
+        "properties": {
+          "files": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Two to a hundred files, each pair of which is meant. Without it all that were left alone, to bring them back"
+          },
+          "leave": {
+            "type": "boolean",
+            "description": "False brings them back"
+          }
+        },
+        "additionalProperties": false
       },
       "Library": {
         "type": "object",
@@ -14034,6 +14113,17 @@
             2
           ]
         }
+      },
+      "Why": {
+        "type": "string",
+        "enum": [
+          "resolution",
+          "quality",
+          "smaller",
+          "filled",
+          "plays",
+          "first"
+        ]
       },
       "Words": {
         "type": "object",
