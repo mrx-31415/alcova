@@ -3732,6 +3732,97 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/captions": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "The captions beside a scene's file. Its folder is read, so ask when it is played",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Captions"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/captions/{file}": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "One of them, always as WebVTT",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "`file` from the list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The captions",
+            "content": {
+              "text/vtt": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/look-up": {
       "post": {
         "tags": [
@@ -6497,6 +6588,33 @@
           "why": {
             "type": "string",
             "description": "Why it was found"
+          }
+        }
+      },
+      "Captions": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "example": "film.en.srt"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As in the file's name, if it says so",
+            "example": "en"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What else the name says, such as `forced`"
           }
         }
       },

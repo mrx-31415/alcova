@@ -3,6 +3,7 @@
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
   import { api, picture, type Schemas } from './lib/api'
+  import { captions } from './lib/captions'
   import { player, type Player } from './lib/player'
   import { ask } from './lib/pages'
   import { play } from './lib/stream'
@@ -62,7 +63,7 @@
     const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back })
     const v = p.video
     box.append(p.box); view = p
-    let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()
+    let watched = 0, at = 0, started = true, stop = () => {}, silent = () => {}, saved = Promise.resolve()
     const tell = (last = false) => {
       if (!watched && !last || started && !watched) return
       // A short look from the start doesn't lose where one was.
@@ -82,9 +83,10 @@
     else {
       if (device.sfw) hush(v)
       p.start(Number(app.path[2]), device.autoplay || app.path[3] === 'play')
+      silent = captions(v, x.id, p.captions)
       stop = play(v, x.id, p.fail, h => (v.dataset.how = h))
     }
-    return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); stop(); p.box.remove(); view = null; void saved } }
+    return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); silent(); stop(); p.box.remove(); view = null; void saved } }
   }
   function hush(v: HTMLVideoElement) { if (!v.muted) { v.muted = true; v.dataset.hushed = '1' } }
   $effect(() => { const v = view?.video, on = device.sfw; if (!v) return; if (on) hush(v); else if (v.dataset.hushed) { v.muted = false; delete v.dataset.hushed } })

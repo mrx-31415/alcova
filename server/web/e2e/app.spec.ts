@@ -1154,6 +1154,22 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await expect(mine).toContainText('Taken out of ' + name); await expect(mine.getByRole('link', { name })).toHaveCount(0)
 })
 
+test('captions beside a video are offered, shown one after another, and remembered', async ({ page }) => {
+  await open(page)
+  const of = async (n: string) => ((await (await page.request.post('/api/v1/scenes/query', { headers: { origin: new URL(page.url()).origin }, data: { q: n, limit: 50 } })).json()).items as { id: number; title: string }[]).find(s => s.title.endsWith(' ' + n))!.id
+  const id = await of('8'), showing = () => page.locator('.player video').evaluate((v: HTMLVideoElement) => [...v.textTracks].filter(t => t.mode === 'showing').map(t => t.label)), button = page.getByRole('button', { name: 'Captions (c)' })
+  // Not every test browser plays the video; asking it to play is enough.
+  const start = () => page.locator('.player video').dispatchEvent('play')
+  await page.goto('/#/scene/' + id); await expect(page.locator('.player')).toBeVisible(); await expect(button).toHaveCount(0); await start(); await expect(button).toBeVisible(); expect(await showing()).toEqual([]); await noSideScroll(page)
+  await button.click(); await expect.poll(showing).toEqual(['German, forced']); await expect(page.locator('.jump')).toHaveText('German, forced')
+  await page.keyboard.press('c'); await expect.poll(showing).toEqual(['English'])
+  await expect.poll(() => page.locator('.player video').evaluate((v: HTMLVideoElement) => [...v.textTracks].flatMap(t => (t.mode === 'showing' ? [...(t.cues ?? [])].map(c => (c as VTTCue).text) : [])))).toEqual(['Hello from the harbour'])
+  // The language chosen is on again the next time, until captions are turned off.
+  await page.reload(); await expect(page.locator('.player')).toBeVisible(); await start(); await expect.poll(showing).toEqual(['English'])
+  await button.click(); await expect.poll(showing).toEqual([]); await expect(page.locator('.jump')).toHaveText('Captions off')
+  await page.reload(); await expect(page.locator('.player')).toBeVisible(); await start(); await expect(button).toBeVisible(); expect(await showing()).toEqual([])
+})
+
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Select several' }).click()

@@ -371,6 +371,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("delete", "/collections/{id}", "/collections/X", ""),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
+    ("get", "/scenes/{id}/captions", "/scenes/S/captions", ""), ("get", "/scenes/{id}/captions/{file}", "/scenes/S/captions/none.srt", ""),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
     ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"),
@@ -1445,4 +1446,20 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+#[tokio::test]
+async fn captions_beside_a_video_are_served_and_nothing_else_is() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    std::fs::write(t.path().join("a/1x.en.srt"), "1\n00:00:01,000 --> 00:00:02,000\nHello\n").unwrap();
+    std::fs::write(t.path().join("a/secret.srt"), "no").unwrap();
+    std::fs::write(t.path().join("hidden/x/5x.srt"), "1\n00:00:01,000 --> 00:00:02,000\nHidden\n").unwrap();
+    assert_eq!(two.ask("GET", "/scenes/1/captions", None).await.json(), json!([{"file": "1x.en.srt", "language": "en", "note": null}]));
+    assert_eq!(two.ask("GET", "/scenes/2/captions", None).await.json(), json!([]));
+    let r = two.ask("GET", "/scenes/1/captions/1x.en.srt", None).await;
+    assert_eq!((r.status.as_u16(), String::from_utf8(r.body.to_vec()).unwrap().as_str()), (200, "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nHello\n"));
+    for no in ["secret.srt", "1x.mp4", "..%2Fsecret.srt", "..%2Fhidden%2Fx%2F5x.srt"] { assert_eq!(one.ask("GET", &format!("/scenes/1/captions/{no}"), None).await.status, 404, "{no}"); }
+    assert_eq!((one.ask("GET", "/scenes/5/captions/5x.srt", None).await.status, two.ask("GET", "/scenes/5/captions", None).await.status, two.ask("GET", "/scenes/5/captions/5x.srt", None).await.status), (StatusCode::OK, StatusCode::NOT_FOUND, StatusCode::NOT_FOUND));
 }
