@@ -496,6 +496,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count the folders of the scenes the moments are in, within a filter of moments */
+        post: operations["folders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/query": {
         parameters: {
             query?: never;
@@ -1004,6 +1021,23 @@ export interface paths {
         post: operations["find_details"];
         /** Stops finding details after the scenes being asked about now. What was filled in stays, and can be undone */
         delete: operations["stop_finding"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count the folders scenes are in, each with what is below it, within a filter */
+        post: operations["count_folders"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2456,6 +2490,23 @@ export interface components {
             found: number;
             /** @description Files looked for here */
             tried: number;
+        };
+        /** @description A folder with something in it, itself or below it. */
+        FolderCount: {
+            /** Format: int64 */
+            count: number;
+            /**
+             * @description For the condition `folder`: the number of the library's folder, then the path in it
+             * @example 2/films/new
+             */
+            id: string;
+            /** @example new */
+            name: string;
+            /**
+             * @description The folders it is in, from the library's own
+             * @example videos/films
+             */
+            within: string;
         };
         /** @description What a scan found */
         Found: {
@@ -5753,6 +5804,38 @@ export interface operations {
             };
         };
     };
+    folders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneQuery"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderCount"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     query: {
         parameters: {
             query?: never;
@@ -6959,6 +7042,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    count_folders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "filter": {
+                 *         "field": "studio",
+                 *         "op": "is_null"
+                 *       },
+                 *       "limit": 20
+                 *     }
+                 */
+                "application/json": components["schemas"]["SceneQuery"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderCount"][];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

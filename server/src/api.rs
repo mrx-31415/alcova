@@ -45,7 +45,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(me, change_me)).routes(routes!(keys, make_key)).routes(routes!(remove_key))
         .routes(routes!(rate, unrate)).routes(routes!(favorite, unfavorite)).routes(routes!(watched)).routes(routes!(unfinished)).routes(routes!(history))
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
-        .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(scene)).routes(routes!(fields))
+        .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
         .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
@@ -461,6 +461,9 @@ async fn find_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json
 /// Count tags, performers and studios within a filter
 #[utoipa::path(post, path = "/scenes/facets", tag = "Scenes", request_body(content = SceneQuery, example = json!({"filter": {"field": "duration", "op": "gte", "value": 1800}, "limit": 20})), responses((status = 200, body = Facets)))]
 async fn count_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> { blocking(move || scenes::facets(&a, &who, &q)).await.map(Json) }
+/// Count the folders scenes are in, each with what is below it, within a filter
+#[utoipa::path(post, path = "/scenes/folders", tag = "Scenes", request_body(content = SceneQuery, example = json!({"filter": {"field": "studio", "op": "is_null"}, "limit": 20})), responses((status = 200, body = Vec<crate::index::FolderCount>)))]
+async fn count_folders(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Vec<crate::index::FolderCount>>> { blocking(move || scenes::folders(&a, &who, &q, false)).await.map(Json) }
 
 /// Everything about one scene
 #[utoipa::path(get, path = "/scenes/{id}", tag = "Scenes", params(("id" = i64, Path)), responses((status = 200, body = Scene)))]

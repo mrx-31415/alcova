@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(add)).routes(routes!(one, change, remove)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(folders)).routes(routes!(add)).routes(routes!(one, change, remove)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(picture)).routes(routes!(clip)) }
 
 /// Stash names them by the scene's hash and the whole second.
@@ -123,6 +123,10 @@ async fn facets(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Face
         Ok(Json(Facets::new(a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?)))
     })).await
 }
+
+/// Count the folders of the scenes the moments are in, within a filter of moments
+#[utoipa::path(post, path = "/moments/folders", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Vec<crate::index::FolderCount>)))]
+async fn folders(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Vec<crate::index::FolderCount>>> { blocking(move || scenes::folders(&a, &who, &q, true)).await.map(Json) }
 
 fn file_of(a: &App, who: &Who, id: i64, clip: bool) -> Result<PathBuf> {
     let scene = a.index.moment_scene(&who.viewer, id).ok_or_else(Problem::not_found)?;
