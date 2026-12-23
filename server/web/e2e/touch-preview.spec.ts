@@ -78,7 +78,7 @@ test('holding a moment plays its clip until release, when moments don’t play b
   await expect(cover).toBeVisible(); await expect(clip).toHaveCount(0)
   asked.length = 0
   await press(cover)
-  await expect(clip).toHaveCount(1); expect(asked).toHaveLength(1)
+  await expect(clip).toHaveCount(1); await expect.poll(() => asked.length).toBe(1)
   await release(cover)
   await expect(clip).toHaveCount(0)
   // The tap that ends a hold doesn't open the scene, a quick one does.

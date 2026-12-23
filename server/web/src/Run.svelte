@@ -30,7 +30,7 @@
   const n = (k: string) => (!r ? 0 : k === '' ? r.run.counts.changed + r.run.counts.suggested + r.run.counts.nothing + r.run.counts.undone + r.run.counts.current : r.run.counts[k as keyof Schemas['Counts']])
   const label = (s: string) => ({ made: 'Made', merged: 'Merged', deleted: 'Deleted', changed: 'Changed', suggested: 'Suggestions', nothing: 'Nothing found', undone: 'Undone', current: 'Up to date' })[s] ?? s
 </script>
-<div class="head"><a class="sback chback" href="#/changes" aria-label="All changes"><Icon name="back" /></a><h1>{r?.run.name ?? 'Changes'}</h1></div>
+<div class="head"><a class="sback chback" href="#/changes" aria-label="All changes"><Icon name="back" /></a><h1 class="rname">{r?.run.name ?? 'Changes'}</h1></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if r}
   <p class="hint2 chint">{ago(r.run.at)}{r.run.by ? ` by ${r.run.by}` : ''}{r.run.undone ? ' · all of it was undone' : ''}</p>
@@ -102,3 +102,6 @@
   {#if r.scenes.length < r.total || r.people.length < r.people_total}<button class="do more1" disabled={more} onclick={further}>Show more ({num(r.total - r.scenes.length + r.people_total - r.people.length)})</button>{/if}
 {/if}
 {#if editing}<Editor s={editing} ask={editing.services.length + editing.unknown_to.length > 0} close={() => (editing = null)} done={() => { editing = null; read(true) }} />{/if}
+<style>
+  .rname { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+</style>

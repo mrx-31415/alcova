@@ -1124,6 +1124,8 @@ test('scenes are put in a collection, opened there in order, taken out and put b
   await said.getByRole('button', { name: 'Undo' }).click(); await expect(tile).toHaveCount(1)
   // The change is listed, and can be looked at.
   await page.goto('/#/changes'); await page.locator('.chr', { hasText: 'Made a collection' }).first().click(); await expect(page.locator('.chc', { hasText: 'Kites ' }).first()).toContainText('+ ')
+  // The longest name wraps on a phone.
+  await page.goto('/#/changes'); await page.locator('.chr', { hasText: 'Took scenes out of a collection' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Took scenes out of a collection'); await noSideScroll(page)
 })
 
 test('a scene shows its collections, and a collection plays from the start or where someone was', async ({ page, baseURL }) => {
