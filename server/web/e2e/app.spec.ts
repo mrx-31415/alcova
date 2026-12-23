@@ -214,10 +214,24 @@ for (const at of ['scenes', 'moments']) test(`see why shows how much each part l
   const [a, b, both] = [await count(four), await count(long), await count(four, long)]
   await expect(row('4K').locator('.bar')).toContainText(says(a, b - both)); await expect(row('Length 20 min or more').locator('.bar')).toContainText(says(b, a - both))
   // The one that keeps the most away is pointed out, unless both keep as many.
+  // The same numbers as circles: only the one, only the other, and both.
+  const venn = why.getByRole('img', { name: /^How the parts overlap/ }), areas = venn.locator('text'), n = (x: number) => x.toLocaleString('en')
+  await expect.poll(async () => (await areas.allTextContents()).sort()).toEqual([n(a - both), n(b - both), n(both)].sort()); await expect(venn).toHaveAccessibleName(new RegExp(`both: ${n(both)}$`)); await expect(venn.locator('text.main')).toHaveText(n(both)); expect((await venn.boundingBox())!.width).toBeGreaterThan(180)
   await expect(why.locator('.tight')).toHaveCount(a === b ? 0 : 1); if (a !== b) { await expect(row(b > a ? '4K' : 'Length 20 min or more').locator('.tight')).toBeVisible() }
   await noSideScroll(page)
   // Switched off, it still says what it is by itself, and the other one is all there is.
   await why.getByRole('checkbox', { name: '4K', exact: true }).uncheck(); await expect(row('4K').locator('.bar small')).toHaveText(says(a)); await expect(row('Length 20 min or more').locator('.bar')).toContainText(says(b, await count() - b)); await expect(why.locator('.tight')).toHaveCount(0)
+  await expect(areas).toHaveText([n(b)])
+  await why.getByRole('checkbox', { name: '4K', exact: true }).check(); await expect(areas).toHaveCount(3)
+  // A third makes seven areas, which add up to everything that fits any of them; a fourth is too many.
+  await side.getByLabel('Year from', { exact: true }).fill('2021'); await side.getByLabel('Year from', { exact: true }).press('Tab'); await expect(areas).toHaveCount(7); const any = ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter: { any: [four, long, { field: 'date', op: 'gte', value: '2021' }] }, limit: 0 } })).json()) as { total: number }).total
+  await expect.poll(async () => (await areas.allTextContents()).reduce((n, t) => n + +t.replace(/,/g, ''), 0)).toBe(any); await noSideScroll(page)
+  // With one of the three off, the other two are as before it came. It is never drawn from old and new numbers together, not even for a moment.
+  const seven = (await areas.allTextContents()).join()
+  await venn.evaluate(e => { const seen: string[] = ((window as any).seen = []); new MutationObserver(() => seen.push([...e.querySelectorAll('text')].map(t => t.textContent).join())).observe(e, { subtree: true, childList: true, characterData: true }) })
+  await why.getByRole('checkbox', { name: 'Year 2021 or more' }).uncheck(); await expect.poll(async () => (await areas.allTextContents()).sort()).toEqual([n(a - both), n(b - both), n(both)].sort())
+  const last = (await areas.allTextContents()).join(); expect((await page.evaluate(() => (window as any).seen as string[])).filter(t => t !== seven && t !== last)).toEqual([])
+  await side.getByLabel('Not watched yet').click(); await expect(venn).toHaveCount(0); await expect(why.locator('.bar')).toHaveCount(4)
   await why.getByRole('button', { name: 'Done', exact: true }).click(); await expect(why).toHaveCount(0)
 })
 
