@@ -3732,6 +3732,63 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/frame": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time",
+        "operationId": "frame",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "description": "In seconds",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "exact",
+            "in": "query",
+            "description": "The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The frame",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/look-up": {
       "post": {
         "tags": [
