@@ -5652,6 +5652,157 @@
         }
       }
     },
+    "/api/v1/trash": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What is in the trash",
+        "description": "Only for administrators, as are the three below.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trash"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Move files that can go to the trash",
+        "description": "Only those in `/duplicates/extra`, and only with the setting `trash` on. The file to keep has to be there. Each is moved to a\nfolder `.alcova-trash` in the folder of its library, where it stays until someone empties the trash.",
+        "operationId": "put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/empty": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Delete files in the trash for good",
+        "description": "This can't be undone. One stays if its scene has no other file any more.",
+        "operationId": "empty",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/restore": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Put files from the trash back where they were",
+        "operationId": "restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/work/claim": {
       "post": {
         "tags": [
@@ -8515,6 +8666,50 @@
           }
         }
       },
+      "InTrash": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path",
+          "size",
+          "at",
+          "scene"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was moved here"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where it was, and goes back to"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scene it is a file of, if that is still there"
+          }
+        }
+      },
       "Inside": {
         "type": "object",
         "required": [
@@ -10176,6 +10371,26 @@
           "state": {
             "type": "string",
             "description": "`refused`, `missing`, `unsure` or `waiting`"
+          }
+        }
+      },
+      "NotTrashed": {
+        "type": "object",
+        "required": [
+          "file",
+          "name",
+          "why"
+        ],
+        "properties": {
+          "file": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
           }
         }
       },
@@ -12875,6 +13090,11 @@
             "type": "boolean",
             "description": "Make the pictures for the timeline",
             "default": true
+          },
+          "trash": {
+            "type": "boolean",
+            "description": "Files that can go may be moved to a trash folder. While it is off, no video file is ever touched",
+            "default": false
           }
         },
         "additionalProperties": false
@@ -14042,6 +14262,78 @@
           "working": {
             "type": "boolean",
             "description": "Their lists are being read"
+          }
+        }
+      },
+      "Trash": {
+        "type": "object",
+        "required": [
+          "on",
+          "files",
+          "size"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InTrash"
+            },
+            "description": "The last one first"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Whether the setting `trash` is on"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes that emptying it would free"
+          }
+        }
+      },
+      "TrashFiles": {
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "At most a thousand"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "files": [
+            7
+          ]
+        }
+      },
+      "Trashed": {
+        "type": "object",
+        "required": [
+          "files",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotTrashed"
+            },
+            "description": "The others, and why not"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Those it worked for"
           }
         }
       },

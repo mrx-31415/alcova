@@ -483,6 +483,35 @@ test('duplicates become one scene, what is too many can go, and it is undone', a
   await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(group.getByRole('article')).toHaveCount(2)
 })
 
+test('files that can go are moved to the trash, put back, and deleted only when it is emptied', async ({ page }) => {
+  const sent: unknown[] = []; let bin = false, on = false
+  const g = async () => (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0]
+  await page.route('**/api/v1/duplicates/extra', async r => { const x = await g(); await r.fulfill({ json: bin ? { size: 0, files: [] } : { size: 5e8, files: [{ file: { ...x.scenes[1].files[0], id: 77, name: 'can go.mp4' }, scene: 143, title: 'Two of it', path: '/videos/a/can go.mp4', keep: 'kept.mp4' }] } }) })
+  await page.route('**/api/v1/trash', async r => {
+    if (r.request().method() === 'POST') { sent.push(['move', r.request().postDataJSON().files]); bin = true; return r.fulfill({ json: { files: [77], failed: [] } }) }
+    await r.fulfill({ json: { on, size: bin ? 5e8 : 0, files: bin ? [{ id: 77, name: 'can go.mp4', path: '/videos/a/can go.mp4', size: 5e8, at: Date.now() / 1000 - 60, scene: 143, title: 'Two of it' }] : [] } })
+  })
+  let stuck = true
+  await page.route('**/api/v1/trash/restore', async r => { sent.push(['back', r.request().postDataJSON().files]); bin = false; await r.fulfill({ json: { files: [77], failed: [] } }) })
+  await page.route('**/api/v1/trash/empty', async r => { sent.push(['empty', r.request().postDataJSON().files]); if (stuck) { stuck = false; return r.fulfill({ json: { files: [], failed: [{ file: 77, name: 'can go.mp4', why: 'the file that was kept instead isn’t there any more' }] } }) } bin = false; await r.fulfill({ json: { files: [77], failed: [] } }) })
+  // Off, there is only the way to turn it on.
+  await open(page); await page.goto('/#/health/duplicates/extra'); const kinds = page.getByRole('group', { name: 'Which duplicates' }), all = page.getByRole('button', { name: 'Move it to the trash' })
+  await expect(page.getByText('Alcova can move them to a trash folder for you')).toBeVisible(); await expect(all).toHaveCount(0); await expect(kinds.getByRole('button', { name: /^Trash/ })).toHaveCount(0)
+  // On, one press moves it and one brings it back.
+  on = true; await page.reload(); await all.click(); await expect(page.getByRole('status').filter({ hasText: '1 file moved to the trash' })).toBeVisible(); await expect(kinds.getByRole('button', { name: /^Trash/ })).toHaveText('Trash1')
+  await page.getByRole('button', { name: 'Undo' }).click(); await page.getByRole('button', { name: 'Move can go.mp4 to the trash' }).click(); await noSideScroll(page)
+  await kinds.getByRole('button', { name: /^Trash/ }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await noSideScroll(page)
+  // Emptying asks first, and says what stayed.
+  await page.getByRole('button', { name: 'Empty the trash…' }).click(); await expect(page.getByText('This can’t be undone')).toBeVisible(); await page.getByRole('button', { name: 'Cancel' }).click(); expect(sent).toEqual([['move', [77]], ['back', [77]], ['move', [77]]])
+  const empty = async () => { await page.getByRole('button', { name: 'Empty the trash…' }).click(); await page.getByRole('button', { name: 'Delete 1 file for good' }).click() }
+  await empty(); await expect(page.getByRole('alert')).toContainText('“can go.mp4”: the file that was kept instead isn’t there any more.'); await empty(); await expect(page.getByText('The trash is empty.')).toBeVisible(); await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+})
+
+test('the trash folder is off until it is turned on in the settings', async ({ page }) => {
+  await open(page); await page.goto('/#/settings/libraries/trash'); const flip = page.getByRole('switch', { name: 'Trash folder' })
+  await expect(flip).toHaveAttribute('aria-checked', 'false'); await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'true'); await noSideScroll(page); await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'false')
+})
+
 test('the search in the bar looks through the list on the page, and each keeps its own words', async ({ page }) => {
   await open(page); const box = page.locator('#q'), n = page.locator('#main .head h1 .n:visible')
   await page.goto('/#/performers'); await expect(page.locator('.person').first()).toBeVisible(); await expect(page.locator('#main input[type=search]:visible')).toHaveCount(0)

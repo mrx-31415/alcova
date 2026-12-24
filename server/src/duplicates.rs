@@ -271,6 +271,32 @@ struct Extra {
 }
 #[derive(Serialize, ToSchema)]
 struct ExtraFile { file: Copy1, scene: i64, title: String, /** Where it is on the server, for administrators */ path: Option<String>, /** The file of the same scene to keep instead */ keep: String }
+/// Which files of a scene can go, and which of the same scene to keep instead, as places among all files.
+type TooMany = (Vec<Print>, Vec<usize>, HashMap<usize, usize>);
+fn too_many(a: &App, c: &Connection, who: &Who) -> Result<TooMany> {
+    let all = prints(a, c, who)?;
+    let (groups, same) = groups(&all, 4, &Left::read(c)?);
+    let [exact, close, _] = groups;
+    // Within a scene, among those that belong together. The closest kind comes last, as it holds the other.
+    let mut keep: HashMap<usize, usize> = HashMap::new();
+    for (_, g) in exact.iter().chain(&close) {
+        let mut by: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+        for i in g { by.entry(all[*i].scene).or_default().push(*i); }
+        for mine in by.into_values().filter(|m| m.len() > 1) {
+            let (one, _) = best(&all, &mine, &filled(c, &all, &mine)?);
+            for i in mine { if i == one { keep.remove(&i); } else { keep.insert(i, one); } }
+        }
+    }
+    // One that is kept never goes itself.
+    let stay: HashSet<usize> = keep.values().copied().collect();
+    keep.retain(|i, _| !stay.contains(i));
+    Ok((all, same, keep))
+}
+/// The same as files: one that can go, and the one to keep.
+pub fn can_go(a: &App, c: &Connection, who: &Who) -> Result<Vec<(i64, i64)>> {
+    let (all, _, keep) = too_many(a, c, who)?;
+    Ok(keep.into_iter().map(|(i, one)| (all[i].file, all[one].file)).collect())
+}
 /// Files of scenes that have a better one, or the same one, and can be deleted
 ///
 /// Only scenes that are one already: duplicates that are still scenes of their own would leave one without a file. Alcova
@@ -279,19 +305,7 @@ struct ExtraFile { file: Copy1, scene: i64, title: String, /** Where it is on th
 async fn extra(State(a): S, who: Who) -> R<Json<Extra>> {
     who.must_edit()?;
     blocking(move || a.db.read(|c| {
-        let all = prints(&a, c, &who)?;
-        let (groups, same) = groups(&all, 4, &Left::read(c)?);
-        let [exact, close, _] = groups;
-        // Within a scene, among those that belong together. The closest kind comes last, as it holds the other.
-        let mut keep: HashMap<usize, usize> = HashMap::new();
-        for (_, g) in exact.iter().chain(&close) {
-            let mut by: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
-            for i in g { by.entry(all[*i].scene).or_default().push(*i); }
-            for mine in by.into_values().filter(|m| m.len() > 1) {
-                let (one, _) = best(&all, &mine, &filled(c, &all, &mine)?);
-                for i in mine { if i == one { keep.remove(&i); } else { keep.insert(i, one); } }
-            }
-        }
+        let (all, same, keep) = too_many(&a, c, &who)?;
         let mut files = vec![];
         for (i, one) in keep {
             for mut g in told(&a, c, &who, &all, &same, &[i, one], one)? {
