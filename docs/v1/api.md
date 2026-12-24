@@ -66,7 +66,7 @@ A query is a tree, and also what a saved filter stores:
   Any other tree is allowed here, also ones the interface can't show.
 - On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
 - `GET /fields` lists scene fields, their operand kinds, supported operations and whether they can be
-  sorted. Moments accept the same fields and use their own tags for `tags`. The table below lists the
+  sorted. Moments accept the same fields and use their own tags for `tags`; `scene.tags` are those of the scene they are in. The table below lists the
   additional moment fields. Performers have a separate query interface.
 - For `contains` and text `eq`, send a string. `details` supports `contains` and `is_null`.
   `path` supports `contains` and `eq` on the path relative to the library root. Use `file.is_null`

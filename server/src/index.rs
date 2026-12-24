@@ -499,7 +499,7 @@ impl Ask<'_> {
     }
     /// The moments of these scenes.
     fn moments_of(&self, scenes: &Bits) -> Bits { let m = &self.d.moments; Bits::filter(m.len(), |i| scenes.has(m[i].slot)) }
-    /// Like `eval`, for moments: tags are the moment's own, everything else is its scene's.
+    /// Like `eval`, for moments: tags are the moment's own, `scene.tags` those of its scene, and everything else is its scene's.
     fn eval_moments(&self, v: &Value, depth: usize) -> Result<Bits> {
         ensure!(depth < 20, "the filter is nested too deeply");
         let o = v.as_object().ok_or_else(|| anyhow!("a filter must be an object, got {v}"))?;
@@ -516,6 +516,8 @@ impl Ask<'_> {
             return Ok(out);
         }
         let field = o.get("field").and_then(Value::as_str).unwrap_or("");
+        // The tags of the scene it is in, which can be others than its own.
+        if field == "scene.tags" { let mut own = o.clone(); own.insert("field".into(), "tags".into()); return Ok(self.moments_of(&self.leaf(&own)?)); }
         if field != "tags" && !field.starts_with("moment.") { return Ok(self.moments_of(&self.eval(v, depth)?)); }
         if let Some(k) = o.keys().find(|k| !["field", "op", "value", "children"].contains(&k.as_str())) { bail!("unknown key {k:?} in a condition"); }
         // The moment's own: where it is in the scene, how long it lasts, its title.
@@ -683,12 +685,14 @@ impl Index {
         Ok(out.into_iter().map(|i| m[i].id).collect())
     }
     /// How many matching moments each tag (their own), performer and studio has, most first.
-    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3], Choices)> {
+    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 4], Choices)> {
         let d = self.data();
         let b = Ask { d: &d, c, who }.matching_moments(filter, q)?;
         let (mut tags, mut people, mut studios): (HashMap<i64, u64>, HashMap<i64, u64>, HashMap<i64, u64>) = Default::default();
+        let mut in_scene = vec![0u64; d.ids.len()];
         for i in b.slots() {
             let m = &d.moments[i as usize];
+            in_scene[m.slot as usize] += 1;
             for t in m.tags.iter() { *tags.entry(*t).or_default() += 1; }
             for p in d.people_of[m.slot as usize].iter() { *people.entry(*p).or_default() += 1; }
             let s = d.studio[m.slot as usize];
@@ -699,7 +703,8 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
+        let of_scenes: HashMap<i64, u64> = d.tags.par_iter().map(|(t, s)| (*t, s.iter().map(|s| in_scene[s as usize]).sum())).filter(|x| x.1 > 0).collect();
+        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios), top("tags", of_scenes)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
     }
     /// The scene of a moment, if this person can see it.
     pub fn moment_scene(&self, who: &Viewer, moment: i64) -> Option<i64> {

@@ -7401,6 +7401,16 @@
               "$ref": "#/components/schemas/Facet"
             }
           },
+          "scene_tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "For moments: the tags of the scenes they are in, where `tags` are their own"
+          },
           "studios": {
             "type": "array",
             "items": {

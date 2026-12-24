@@ -189,3 +189,13 @@ describe('switching parts off', () => {
     expect(parts(s).map(p => !!p.wrong)).toEqual([true, false])
   })
 })
+
+describe('the tags of the scene a moment is in', () => {
+  it('are asked for apart from its own', () => {
+    const s = none(); s.chips = [{ kind: 'tags', id: 1, name: 'Kite', not: false }, { kind: 'scene.tags', id: 2, name: 'Sunset', not: false }, { kind: 'scene.tags', id: 1, name: 'Kite', not: true }]
+    const is = (field: string, id: number) => ({ field, op: 'any', value: [id], children: true })
+    expect(node(s)).toEqual({ all: [is('tags', 1), is('scene.tags', 2), { not: is('scene.tags', 1) }] })
+    expect(node(s, 'scene.tags')).toEqual({ all: [is('tags', 1), { not: is('scene.tags', 1) }] })
+    expect(parts(s).map(p => p.text)).toEqual(['Kite', 'Scene: Sunset', 'Scene: Kite'])
+  })
+})

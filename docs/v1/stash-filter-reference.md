@@ -96,7 +96,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | Stash field(s) | Stash surface | Alcova storage and runtime/UI | Saved import |
 | --- | --- | --- | --- |
 | `tags` | UI | Partial. `markers.tag_id` plus `marker_tags`; API and UI moment tags with all-descendant expansion. | Emits `tags`. |
-| `scene_tags` | UI | Scene tags stored, missing distinct moment predicate/UI. Unprefixed `tags` means moment tags. | Emits `scene.tags`; evaluator rejects it. |
+| `scene_tags` | UI | `scene.tags`; API and UI membership incl. descendants, and missing in the API. Unprefixed `tags` means moment tags. | Emits `scene.tags`. |
 | `performers`, `scenes` | UI | Partial. Parent performers via unprefixed `performers` with membership UI; parent-ID membership via API `id`. | Emits `scene.performers` (rejected at runtime); `scenes` none. |
 | `duration`, `created_at` | UI | Partial. `moment.length` is end minus start and NULL for point markers. `moment.created_at` uses numeric seconds. UI length and end presence; no creation predicate in UI. | Emits unprefixed names; queries parent duration/creation time when values parse. |
 | `updated_at` | UI | Missing marker update timestamp. Unprefixed field resolves to the parent scene. | Emits unprefixed `updated_at`; wrong scope. |
@@ -218,7 +218,7 @@ and `Origin: http://127.0.0.1:8631`. Compare IDs as sets unless testing sorts. I
 | Family | Query on the fresh fixture | Expected IDs, nulls and visibility |
 | --- | --- | --- |
 | Scene | POST `/scenes/query` with `{"filter":{"all":[{"field":"id","op":"any","value":[1,4,5,7,9,20,21,30]},{"field":"title","op":"is_null"}]}}` | `[7]`. In the same scope, `not(date gt "2009")` gives `[9]` because the missing date fails the positive comparison. Intersect with allowed libraries after evaluation, including negation. |
-| Scene marker | POST `/moments/query` with `{"filter":{"all":[{"field":"id","op":"any","value":[4]},{"field":"moment.length","op":"is_null"}]}}` | `[40,41,42]`. Points have no end; an explicit end at the start would have length zero. Visibility follows scene 4. A `scene.tags` leaf returns 400. |
+| Scene marker | POST `/moments/query` with `{"filter":{"all":[{"field":"id","op":"any","value":[4]},{"field":"moment.length","op":"is_null"}]}}` | `[40,41,42]`. Points have no end; an explicit end at the start would have length zero. Visibility follows scene 4. A `scene.tags` leaf asks for tags of scene 4, `tags` for those of the moment. |
 | Performer | POST `/performers/query` with `{"gender":[],"sort":"name","height_cm":{"from":180}}` | `[3,6]`. The range excludes performer 4's unknown height. With restricted libraries, only performers with a visible scene remain, and displayed counts use those scenes. |
 | Tag | GET `/tags`; select cards where `aliases` contains `Seaside`. | `[2]`. Empty aliases are an empty array, and zero uses are numeric zeros. For a restricted viewer, a tag needs a scene use either directly or below it. A scene using two descendants counts once in the parent total. |
 | File | SQL A below. GET `/files` returns 404. | `[1]`. An absent fingerprint has no matching row. Match visibility via the associated scene and allowed roots before listing or counting. File 5's pathname is absent from disk at import but its `missing_since` is initially NULL. `file is_null` in the scene scope above returns `[]` until scan/index state records the absence. |

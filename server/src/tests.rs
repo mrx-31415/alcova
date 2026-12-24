@@ -94,8 +94,8 @@ fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> String {
         return format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id{t})");
     }
     let (f, op, x) = (v["field"].as_str().unwrap(), v["op"].as_str().unwrap(), &v["value"]);
-    if let "tags" | "performers" | "studio" = f {
-        let (own, tree) = match f { "tags" if m => ("SELECT m.tag_id WHERE m.tag_id IS NOT NULL UNION SELECT tag_id FROM marker_tags WHERE marker_id=m.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "tags" => ("SELECT tag_id FROM scene_tags WHERE scene_id=s.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "performers" => ("SELECT performer_id FROM scene_performers WHERE scene_id=s.id", "SELECT i FROM t WHERE 0"), _ => ("SELECT s.studio_id WHERE s.studio_id IS NOT NULL", "SELECT id FROM studios JOIN t ON parent_id=i") };
+    if let "tags" | "scene.tags" | "performers" | "studio" = f {
+        let (own, tree) = match f { "tags" if m => ("SELECT m.tag_id WHERE m.tag_id IS NOT NULL UNION SELECT tag_id FROM marker_tags WHERE marker_id=m.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "tags" | "scene.tags" => ("SELECT tag_id FROM scene_tags WHERE scene_id=s.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "performers" => ("SELECT performer_id FROM scene_performers WHERE scene_id=s.id", "SELECT i FROM t WHERE 0"), _ => ("SELECT s.studio_id WHERE s.studio_id IS NOT NULL", "SELECT id FROM studios JOIN t ON parent_id=i") };
         if op == "is_null" { return format!("NOT EXISTS({own})"); }
         let set = format!("SELECT value FROM json_each({})", arg(x.to_string().into()));
         return if v["children"] == true { format!("EXISTS({own} INTERSECT SELECT i FROM (WITH RECURSIVE t(i) AS ({set} UNION {tree}) SELECT i FROM t))") } else { format!("EXISTS({own} INTERSECT {set})") };
@@ -167,7 +167,7 @@ fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
         9 => json!({"field": pick(r, &["code", "director"]), "op": pick(r, &["contains", "eq", "is_null"]), "value": pick(r, &["Ab", "ab 1", "zz"])}),
         10 => json!({"field": "production_date", "op": op, "value": pick(r, &["2011", "2012-03-01", "2013-05"])}),
         8 => { let some: Vec<&str> = (0..r.random_range(1..3)).map(|_| pick(r, &CODECS)).collect(); json!({"field": pick(r, &CHOICES), "op": pick(r, &["any", "any", "is_null"]), "value": some}) }
-        0 | 1 => json!({"field": "tags", "op": some, "value": ids, "children": r.random_bool(0.5)}),
+        0 | 1 => json!({"field": if m && r.random_bool(0.5) { "scene.tags" } else { "tags" }, "op": some, "value": ids, "children": r.random_bool(0.5)}),
         2 => json!({"field": pick(r, &["performers", "studio"]), "op": some, "value": ids, "children": true}),
         3 => json!({"field": "date", "op": op, "value": pick(r, &["2011", "2012-03-01", "2020", "2013-05"])}),
         4 => json!({"field": "title", "op": "contains", "value": pick(r, &["A", "b1", "hid"])}),
@@ -539,11 +539,12 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         fields.push(json!({"field": field, "ops": ["eq", "gt", "gte", "lt", "lte", "between", "is_null"]}));
     }
     fields.push(json!({"field": "moment.title", "ops": ["contains", "is_null"]}));
+    fields.push(json!({"field": "scene.tags", "ops": ["any", "is_null"]}));
 
     for spec in fields {
         let field = spec["field"].as_str().unwrap();
         for moments in [false, true] {
-            if field.starts_with("moment.") && !moments { continue; }
+            if (field.starts_with("moment.") || field == "scene.tags") && !moments { continue; }
             let path = if moments { "/moments/query" } else { "/scenes/query" };
             let (expr, value) = match field {
                 "title" => ("s.title", json!("PAPER KITE")),
@@ -573,7 +574,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "moments" => ("(SELECT count(*) FROM markers WHERE scene_id=s.id)", json!(2)),
                 "id" => ("s.id", json!([2,5])),
                 "tags" if moments => ("m.tag_id", json!([7])),
-                "tags" => ("(SELECT tag_id FROM scene_tags WHERE scene_id=s.id ORDER BY tag_id=7 DESC LIMIT 1)", json!([7])),
+                "tags" | "scene.tags" => ("(SELECT tag_id FROM scene_tags WHERE scene_id=s.id ORDER BY tag_id=7 DESC LIMIT 1)", json!([7])),
                 "performers" => ("(SELECT performer_id FROM scene_performers WHERE scene_id=s.id)", json!([1])),
                 "studio" => ("s.studio_id", json!([1,11])),
                 "services" => ("(SELECT service FROM external_ids WHERE kind='scene' AND item=s.id)", json!(["https://one.example"])),
@@ -1343,6 +1344,16 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     assert_eq!(ids(&ask(&one, json!({"filter": {"field": "moment.title", "op": "contains", "value": "JUMP"}})).await), vec![id]);
     assert_eq!(ask(&one, json!({"filter": {"field": "moment.title", "op": "is_null"}})).await["total"], n("SELECT count(*) FROM markers WHERE coalesce(title,'')=''"));
     assert_eq!(ask(&one, json!({"filter": {"all": [{"field": "moment.created_at", "op": "gt", "value": 100}, {"field": "tags", "op": "any", "value": [6]}]}})).await["total"], 1);
+    // The tags of the scene are another matter than the moment's own, counted apart, and follow a change of the scene.
+    let inside = |tag: i64| json!({"filter": {"all": [{"field": "id", "op": "any", "value": [2]}, {"field": "scene.tags", "op": "any", "value": [tag]}]}});
+    let of_scene = n("SELECT count(*) FROM markers WHERE scene_id=2");
+    assert_eq!(one.ask("PATCH", "/scenes/2", Some(json!({"tags": [7]}))).await.status, StatusCode::OK);
+    assert_eq!((ask(&one, inside(7)).await["total"].as_i64(), ask(&one, inside(6)).await["total"].as_i64()), (Some(of_scene), Some(0)));
+    let counts = one.ask("POST", "/moments/facets", Some(inside(7))).await.json();
+    assert_eq!((&counts["scene_tags"][0]["id"], counts["scene_tags"][0]["count"].as_i64(), counts["tags"].as_array().unwrap().iter().find(|t| t["id"] == 7).and_then(|t| t["count"].as_i64())), (&json!(7), Some(of_scene), Some(1)), "{counts}");
+    assert_eq!(one.ask("PATCH", "/scenes/2", Some(json!({"tags": [6]}))).await.status, StatusCode::OK);
+    assert_eq!((ask(&one, inside(7)).await["total"].as_i64(), ask(&one, inside(6)).await["total"].as_i64()), (Some(0), Some(of_scene)));
+    assert_eq!(one.ask("POST", "/scenes/query", Some(json!({"filter": {"field": "scene.tags", "op": "any", "value": [6]}}))).await.status, StatusCode::BAD_REQUEST);
     for bad in [json!({"field": "moment.nothing", "op": "eq", "value": 1}), json!({"field": "moment.length", "op": "eq", "value": "x"}), json!({"field": "moment.length", "op": "near", "value": 1}), json!({"field": "moment.title", "op": "eq", "value": "x"}), json!({"field": "moment.seconds", "op": "between", "value": [1]})] {
         assert_eq!(one.ask("POST", "/moments/query", Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{bad}");
     }
