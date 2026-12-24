@@ -51,6 +51,8 @@ struct RawManifest {
     #[serde(default)] setup: Option<String>,
     /// A short line under a setting, saying what it does
     #[serde(default)] help: std::collections::BTreeMap<String, String>,
+    /// The values a setting can have, when it is one of a few
+    #[serde(default)] choices: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics
@@ -78,7 +80,12 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub runtime: Option<String>, pub setup: Option<String> }
+pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String> }
+
+impl Manifest {
+    /// Whether a setting can have this value: any, unless it is one of a few.
+    fn offers(&self, setting: &str, value: &Value) -> bool { self.choices.get(setting).is_none_or(|all| all.iter().any(|x| value == x)) }
+}
 
 fn size(s: &str) -> Option<u64> {
     let (n, unit) = s.trim().split_once(' ')?;
@@ -107,12 +114,17 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let settings = serde_json::to_value(&m.settings).map_err(|e| e.to_string())?.as_object().cloned().unwrap_or_default();
     if let Some(k) = m.help.keys().find(|k| !settings.contains_key(*k)) { return Err(format!("There is help for {k}, which isn't a setting")) }
     if let Some(k) = m.help.iter().find(|(_, h)| h.chars().count() > 120 || h.chars().any(char::is_control)).map(|h| h.0) { return Err(format!("The help for {k} must be one line of at most 120 characters")) }
+    for (k, all) in &m.choices {
+        let Some(now) = settings.get(k) else { return Err(format!("There are choices for {k}, which isn't a setting")) };
+        if !(2..=20).contains(&all.len()) || all.iter().enumerate().any(|(i, x)| x.trim().is_empty() || x.chars().count() > 40 || x.chars().any(char::is_control) || all[..i].contains(x)) { return Err(format!("The choices for {k} must be 2 to 20 different short texts")) }
+        if !all.iter().any(|x| now == x) { return Err(format!("The default of {k} must be one of its choices")) }
+    }
     let help = m.help.into_iter().map(|(k, h)| (k, Value::String(h))).collect();
     if let Some(r) = &m.runtime && !r.strip_prefix("python-").is_some_and(|v| !v.is_empty() && v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))) {
         return Err(format!("Runtime {r} is unknown: use python-3.12, or leave it out"))
     }
     if let Some(s) = &m.setup && !plain_name(s) { return Err("Its setup must be a file in its folder".into()) }
-    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings, help, runtime: m.runtime, setup: m.setup })
+    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -129,7 +141,8 @@ fn base(m: &Manifest, settings: &Map<String, Value>) -> String {
 /// The settings a plugin runs with: its defaults, with what the administrator changed on top.
 fn settings_of(m: &Manifest, chosen: &Map<String, Value>) -> Map<String, Value> {
     let mut s = m.settings.clone();
-    for (k, v) in chosen { if s.contains_key(k) { s.insert(k.clone(), v.clone()); } }
+    // A choice this version no longer has goes back to the default.
+    for (k, v) in chosen { if s.contains_key(k) && m.offers(k, v) { s.insert(k.clone(), v.clone()); } }
     s
 }
 
@@ -198,6 +211,8 @@ pub struct Plugin {
     #[schema(value_type = Object)] pub settings: Map<String, Value>,
     /// What a setting does, from its manifest, for some or all of them
     #[schema(value_type = Object, example = json!({"strength": "0 is still, 2 moves the most"}))] pub help: Map<String, Value>,
+    /// The values a setting can have, for those that are one of a few
+    #[schema(example = json!({"model": ["Fast", "Accurate"]}))] pub choices: std::collections::BTreeMap<String, Vec<String>>,
     pub selection: Selection,
     /// What it made that is kept, and the space it takes
     pub media: u64, pub media_bytes: u64, pub store_bytes: u64,
@@ -220,7 +235,7 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
     let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
     Ok(Plugin {
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
-        asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(),
+        asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(), choices: m.as_ref().map(|m| m.choices.clone()).unwrap_or_default(),
         selection: serde_json::from_str(&selection).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
         place: Place::of(&place), workers: a.db.read(|c| Ok(c.prepare_cached("SELECT worker FROM plugin_workers WHERE plugin=?1 ORDER BY worker")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?,
     })
@@ -267,6 +282,7 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
         let Ok(man) = m else { return Err(Problem::field("on", "Its manifest has a problem, so it can't be used").into()) };
         if let Some(s) = &b.settings {
             if let Some(k) = s.keys().find(|k| !man.settings.contains_key(*k)) { return Err(Problem::field("settings", &format!("It has no setting {k}")).into()) }
+            if let Some((k, _)) = s.iter().find(|(k, v)| !v.is_null() && !man.offers(k, v)) { return Err(Problem::field("settings", &format!("{k} must be one of its choices")).into()) }
         }
         // It reads a person's history, which stays on this computer.
         if man.permissions.adds.iter().any(|k| k == recommend::KIND) && (b.place.is_some_and(|p| p != Place::Here) || b.workers.as_ref().is_some_and(|w| !w.is_empty())) {

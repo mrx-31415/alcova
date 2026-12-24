@@ -3977,6 +3977,18 @@ export interface components {
         };
         Plugin: {
             asks?: components["schemas"]["Permissions"] | null;
+            /**
+             * @description The values a setting can have, for those that are one of a few
+             * @example {
+             *       "model": [
+             *         "Fast",
+             *         "Accurate"
+             *       ]
+             *     }
+             */
+            choices: {
+                [key: string]: string[];
+            };
             granted?: components["schemas"]["Permissions"] | null;
             /** @description What a setting does, from its manifest, for some or all of them */
             help: Record<string, never>;

@@ -1708,7 +1708,8 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', asks: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, granted: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, place: 'here', workers: [], selection: { query: {}, limit: null } }] }))
   await page.route('**/api/v1/plugins/finder/labels', route => { if (route.request().method() === 'PUT') { put.push(route.request().postDataJSON()); tag = { id: 3, name: 'Chosen' } } return route.fulfill({ json: [{ label: 'Somersault', tag }] }) })
   await page.goto('/#/settings/plugins'); const row = page.locator('[data-plugin="finder"]')
-  await expect(row).toContainText('Reads the video of a scene it is asked to look at'); await expect(row).toContainText('No tag')
+  await row.getByText('What it may do').click(); await expect(row).toContainText('Reads the video of a scene it is asked to look at')
+  await row.getByText('What its words mean').click(); await expect(row).toContainText('No tag')
   await row.getByRole('button', { name: 'Change the tag for Somersault' }).click(); await noSideScroll(page)
   await row.getByRole('textbox', { name: 'Tag for Somersault' }).fill('a'); await row.locator('.sug button').first().click()
   await expect(row).toContainText('Chosen'); expect(Object.keys(put[0] as object)).toEqual(['Somersault'])
@@ -1807,4 +1808,28 @@ test('a plugin makes lists for whoever asks, and stops when they say so', async 
   // A no is asked twice, as it deletes.
   await main.getByRole('button', { name: 'Turn off' }).click(); expect(asked).toEqual([true])
   await main.getByRole('button', { name: /Delete my lists/ }).click(); await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); expect(asked).toEqual([true, false])
+})
+
+test('each plugin is a card of its own that says whether it is on, and a setting can be a choice', async ({ page }) => {
+  const asks = { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, long = 'A line that is long enough to need two rows on a phone, so that it pushes at the switch beside it'
+  const one = (id: string, name: string, state: string, more = {}) => ({ id, name, version: '1.2.0', state, asks, granted: asks, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {}, limit: null }, ...more })
+  let all = [one('finder', 'Finder', 'on', { settings: { graphics_card: true, model: 'Fast' }, help: { graphics_card: long, model: long }, choices: { model: ['Fast', 'Accurate', 'Large'] } }), one('lister', 'Lister', 'off'), one('newer', 'Newer', 'waiting')]
+  const put: unknown[] = []
+  await page.route('**/api/v1/plugins**', route => {
+    if (route.request().method() !== 'PUT') return route.fulfill({ json: all })
+    const b = route.request().postDataJSON(); put.push(b); all = all.map(p => p.id === 'finder' ? { ...p, settings: { ...p.settings, ...b.settings } } : p); return route.fulfill({ json: all[0] })
+  })
+  await page.route('**/api/v1/plugins/finder/labels', route => route.fulfill({ json: [] }))
+  await open(page); await page.goto('/#/settings/plugins')
+  const card = (id: string) => page.locator(`[data-plugin="${id}"]`), head = (id: string) => card(id).getByRole('button', { expanded: id === 'newer' }).first()
+  // All are in sight at once, with their state. Only the one that needs something is open.
+  await expect(head('finder')).toContainText(/Finder.*On$/); await expect(head('lister')).toContainText(/Lister.*Off$/); await expect(head('newer')).toContainText(/Newer.*Needs your OK$/)
+  await expect(card('newer').getByRole('button', { name: 'Allow the new version' })).toBeVisible(); await expect(card('finder').getByRole('switch')).toHaveCount(0); await noSideScroll(page)
+  await head('finder').click()
+  await expect(card('finder')).toContainText('press Find moments under Moments')
+  const flip = card('finder').getByRole('switch', { name: 'Graphics card' }); await expect(flip).toBeVisible(); await noSideScroll(page)
+  const [box, knob] = await flip.evaluate(e => [e.getBoundingClientRect(), e.querySelector('i')!.getBoundingClientRect()].map(r => ({ left: r.left, right: r.right, width: r.width })))
+  expect(box.width).toBeCloseTo(50, 0); expect(knob.right).toBeLessThanOrEqual(box.right); expect(knob.left).toBeGreaterThanOrEqual(box.left)
+  const model = card('finder').getByRole('combobox', { name: 'Model' }); await expect(model).toHaveValue('Fast'); expect((await model.boundingBox())!.width, 'room for its words').toBeGreaterThan(90)
+  await model.selectOption('Large'); await expect.poll(() => put).toEqual([{ settings: { model: 'Large' } }]); await expect(model).toHaveValue('Large')
 })

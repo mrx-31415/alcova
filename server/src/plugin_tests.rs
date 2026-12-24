@@ -207,6 +207,13 @@ fn manifest_rules() {
     assert_eq!(helped("How it behaves").unwrap().help["mode"], "How it behaves");
     assert!(helped(&"x".repeat(121)).unwrap_err().contains("120"));
     assert!(parse_manifest(&format!("{ok}\n[help]\ncolour = \"Red\"\n")).unwrap_err().contains("colour"));
+    // A setting that is one of a few: its default is one of them, and they differ.
+    let picks = |c: &str| parse_manifest(&format!("{ok}\n[choices]\n{c}\n"));
+    let word = m.settings["mode"].as_str().unwrap();
+    assert_eq!(picks(&format!("mode = [\"{word}\", \"other\"]")).unwrap().choices["mode"], [word, "other"]);
+    for (c, why) in [("mode = [\"other\", \"another\"]".to_string(), "default"), (format!("mode = [\"{word}\"]"), "2 to 20"), (format!("mode = [\"{word}\", \"{word}\"]"), "different"), ("colour = [\"Red\", \"Blue\"]".into(), "colour")] {
+        let e = picks(&c).unwrap_err(); assert!(e.contains(why), "{c}: {e}");
+    }
     for (s, n) in [("2 KB", 2000), ("1.5 GB", 1_500_000_000), ("1 TB", 1_000_000_000_000)] {
         assert_eq!(parse_manifest(&ok.replace("10 MB", s)).unwrap().permissions.store, Some(n));
     }

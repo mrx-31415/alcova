@@ -164,7 +164,8 @@ For this kind of plugin the list grows:
 
 Settings are a `[settings]` table of defaults. A `[help]` table may give each one a short line, shown under it on the
 plugin's page: `strength = "0 is still, 2 moves the most"`. Help for a setting that doesn't exist, or longer than
-120 characters, makes the manifest invalid.
+120 characters, makes the manifest invalid. A `[choices]` table gives a setting that is one of a few its values, shown
+as a list to pick from: `model = ["Fast", "Accurate"]`. They are 2 to 20 different texts, and the default is one of them.
 
 - **Installing** shows the list in plain words. Turning a plugin on gives all of it, or it stays off. Until
   [X3](https://github.com/mrx-31415/alcova/issues/39), installing is putting its folder in `data/plugins/<id>/`, where

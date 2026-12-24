@@ -11741,6 +11741,7 @@
           "state",
           "settings",
           "help",
+          "choices",
           "selection",
           "media",
           "media_bytes",
@@ -11759,6 +11760,25 @@
                 "type": "null"
               }
             ]
+          },
+          "choices": {
+            "type": "object",
+            "description": "The values a setting can have, for those that are one of a few",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "example": {
+              "model": [
+                "Fast",
+                "Accurate"
+              ]
+            }
           },
           "granted": {
             "oneOf": [
