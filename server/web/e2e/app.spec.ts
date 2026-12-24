@@ -1602,8 +1602,10 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
     const r = await route.fetch(), j = await r.json()
     await route.fulfill({ response: r, json: { ...j, running: [{ id: 7, kind: 'plugin', only: null, name: null, title: null, cover: null, since: 0, done: 0.4, files: null, pictures: null, parts: [], note: 'Painting out the background', glimpse: '/api/v1/jobs/7/glimpse?n=2' }] } })
   })
-  await page.goto('/#/settings/plugins')
+  // Its own address opens the page at it, with what turns it on at hand.
+  await page.goto('/#/settings/plugins/portraits')
   const row = page.locator('[data-plugin="portraits"]')
+  await expect(row.getByRole('button', { name: 'Allow and turn on' })).toBeFocused(); await expect(row).toBeInViewport()
   await expect(row).toContainText('Frames a second')
   await expect(row).toContainText("Reads performers' photos"); await expect(row).toContainText('Reaches no other sites'); await noSideScroll(page)
   await row.getByRole('button', { name: 'Allow and turn on' }).click()

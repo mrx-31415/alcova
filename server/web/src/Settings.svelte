@@ -32,7 +32,7 @@
       if (!row) return
       stop()
       row.scrollIntoView({ block: row.offsetHeight > innerHeight * 0.6 ? 'start' : 'center' })
-      const all = 'button:enabled,a[href],input:enabled,select:enabled', control = row.matches(all) ? row : row.querySelector<HTMLElement>('[aria-pressed=true]') ?? row.querySelector<HTMLElement>(all)
+      const all = 'button:enabled,a[href],input:enabled,select:enabled', control = row.matches(all) ? row : row.querySelector<HTMLElement>('[data-main]:enabled') ?? row.querySelector<HTMLElement>('[aria-pressed=true]') ?? row.querySelector<HTMLElement>(all)
       control?.focus({ preventScroll: true })
       row.classList.remove('foundset'); void row.offsetWidth; row.classList.add('foundset')
       row.addEventListener('animationend', e => { if (e.target === row) row.classList.remove('foundset') })

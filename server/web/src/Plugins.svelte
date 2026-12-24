@@ -8,7 +8,7 @@
   let all = $state<Plugin[] | null>(null), wrong = $state(''), note = $state(''), busy = $state(false), sure = $state('')
   const read = async () => { [all, machines] = await Promise.all([api.get<Plugin[]>('/plugins'), api.get<Schemas['Worker'][]>('/workers')]) }
   async function save(f: () => Promise<unknown>, done = '') { wrong = note = ''; busy = true; try { await f(); note = done } catch (e) { wrong = (e as Error).message } finally { busy = false } }
-  save(read)
+  read().catch(e => (wrong = (e as Error).message))
   const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); all = all!.map(x => (x.id === id ? p : x))
     // Settings that need a plugin show or hide with it.
     if (change.on != null && app.me) app.me.made_by = (await api.get<Schemas['Me']>('/me')).made_by }, done)
@@ -35,11 +35,11 @@
   <div class="sets">
     {#if !all.length}<div class="set1 tall"><div><h3>No plugins yet</h3><p>Put a plugin's folder in the plugins folder of the server's data. It shows here, off until you turn it on.</p></div></div>{/if}
     {#each all as p (p.id)}
-      <div class="set1 tall plugin1" data-plugin={p.id}>
+      <div class="set1 tall plugin1" id="s-{p.id}" data-plugin={p.id}>
         <div><h3>{p.name ?? p.id}{#if p.version} <small>{p.version}</small>{/if}</h3>
           {#if p.problem}<p class="wrong">{p.problem}</p>{:else if p.state === 'waiting'}<p>This version asks for more than you allowed. It is off until you agree.</p>{:else}<p>{p.state === 'on' ? 'On' : 'Off'}{p.media ? `. Made ${num(p.media)}, ${bytes(p.media_bytes)}` : ''}{p.store_bytes ? `. Keeps ${bytes(p.store_bytes)} of its own` : ''}</p>{/if}</div>
         {#if p.asks}<div class="lines"><div><span><b>{p.state === 'on' ? 'May' : 'Turning it on allows it to'}</b>{#each may(p.asks) as m (m)}<small class:new1={more(p).includes(m)}>{m}</small>{/each}</span>
-          {#if p.state === 'on'}<button class="do" disabled={busy} onclick={() => put(p.id, { on: false })}>Turn off</button>{:else}<button class="do main" disabled={busy} onclick={() => put(p.id, { on: true }, 'On. It starts with the first performers by itself.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button>{/if}</div></div>
+          {#if p.state === 'on'}<button class="do" data-main disabled={busy} onclick={() => put(p.id, { on: false })}>Turn off</button>{:else}<button class="do main" data-main disabled={busy} onclick={() => put(p.id, { on: true }, 'On. It starts with the first performers by itself.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button>{/if}</div></div>
           {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div class="wrap1"><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
             <button class="do" disabled={busy} title="Filter and sort the performers list first" onclick={() => put(p.id, { selection: { query: { ...body(), photo: true }, limit: p.selection.limit } }, 'It uses the performers list as it is now')}>Use the list as it is now</button></div>
             <div><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}
