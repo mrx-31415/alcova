@@ -496,13 +496,24 @@
           {
             "name": "differ",
             "in": "query",
-            "description": "How many of the 64 bits of the fingerprints of their pictures may differ, at most 8",
+            "description": "How many of the 64 bits of the fingerprints of their pictures may differ, at most 8. For `alike`, 0 also asks for the same length within 1.5 seconds",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
               "default": 4,
               "maximum": 8,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "over",
+            "in": "query",
+            "description": "Only groups that need more than this many to differ, to see just the less certain ones",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
               "minimum": 0
             }
           },
@@ -7511,6 +7522,15 @@
           "same"
         ],
         "properties": {
+          "apart": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many of the 64 bits of the fingerprint of its pictures differ from those of the group's `against`. None if either has no usable one",
+            "minimum": 0
+          },
           "audio_codec": {
             "type": [
               "string",
@@ -8251,10 +8271,17 @@
         "type": "object",
         "required": [
           "extra",
+          "against",
+          "needs",
           "why",
           "scenes"
         ],
         "properties": {
+          "against": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The file the others are compared with: the one to keep, or the longest if there is none"
+          },
           "extra": {
             "type": "integer",
             "format": "int64",
@@ -8275,6 +8302,12 @@
             ],
             "format": "int64",
             "description": "The file to keep. None for `other_length`, as those may be different videos"
+          },
+          "needs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The least `differ` that finds this group: 0 is certain, 8 is a guess",
+            "minimum": 0
           },
           "scenes": {
             "type": "array",

@@ -1481,6 +1481,12 @@ async fn files_that_are_there_twice_are_found_among_what_is_seen() {
     assert_eq!(g["extra"], 1000 + seen[1].1, "all but the one to keep");
     assert!(g["scenes"].as_array().unwrap().iter().all(|s| s["files"][0]["plays"] == true && s["files"][0]["library"].is_string()));
     assert_eq!((&g["keep"], &g["why"]), (&json!(seen[0].1), &json!(["quality"])), "{g}");
+    // How much each differs from the one the others are compared with, and only those that need more than so much.
+    let apart = |g: &Value| { let mut l: Vec<i64> = g["scenes"].as_array().unwrap().iter().map(|s| s["files"][0]["apart"].as_i64().unwrap()).collect(); l.sort(); l };
+    assert_eq!((&g["against"], &g["needs"], apart(&g)), (&g["keep"], &json!(1), vec![0, 1]));
+    let long = ask(&two, "other_length").await["groups"][0].clone();
+    assert_eq!((&long["keep"], &long["needs"], long["against"] == seen[2].1), (&Value::Null, &json!(1), false), "the longest is what the others are held against");
+    assert_eq!((ask(&two, "alike&over=0").await["alike"].clone(), ask(&two, "alike&over=1").await["alike"].clone(), ask(&two, "alike&differ=0").await["alike"].clone()), (json!(1), json!(0), json!(0)));
     // Left alone it is gone for everyone, until it is brought back. A file someone doesn't see can't be named.
     let leave = async |who: &Client, b: Value| who.ask("POST", "/duplicates/leave", Some(b)).await.status;
     assert_eq!(leave(&two, json!({"files": [seen[0].1, hidden[0].1], "leave": true})).await, StatusCode::NOT_FOUND);
