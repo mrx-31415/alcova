@@ -20,20 +20,41 @@
   const read = async () => {
     try {
       const x = await api.get<Tracks>(`/scenes/${untrack(() => scene)}/tracks`)
-      if (t?.upto != null && x.upto == null && x.rows.length) { fresh = true; setTimeout(() => (fresh = false), 1800) }
       t = x
+      if (x.upto != null) sweep(x.upto, 1200)
+      else if (watched && !live) { watched = false; if (x.rows.length) sweep(length, 300 + 2400 * (1 - (edge ?? 0) / length), true); else edge = null }
       if (x.upto == null) skip(x.skip ?? null)
     } catch { /* the page works without them */ }
   }
+  // A graphics card is done in a few seconds, so what comes in is played back: a line goes over the video, and what it
+  // passes appears. It holds up nothing: a touch ends it.
+  let edge = $state<number | null>(null), watched = false, raf = 0, to = 0, speed = 0, last = false
+  function sweep(target: number, ms: number, end = false) {
+    if (document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches) { edge = end ? null : target; return }
+    edge ??= 0; to = Math.max(edge, target); speed = (to - edge) / Math.max(200, ms); last = end
+    if (raf) return
+    let was = performance.now()
+    const step = (now: number) => {
+      raf = 0
+      if (edge == null) return
+      edge = Math.min(to, edge + speed * (now - was)); was = now
+      if (edge < to) raf = requestAnimationFrame(step)
+      else if (last) { edge = null; fresh = true; setTimeout(() => (fresh = false), 1500) }
+    }
+    raf = requestAnimationFrame(step)
+  }
+  function settle() { cancelAnimationFrame(raf); raf = 0; if (last) edge = null }
+  $effect(() => () => cancelAnimationFrame(raf))
+  $effect(() => { if (live) watched = true })
   $effect(() => { void again; untrack(read) })
   $effect(() => { if (!live) return; const i = setInterval(read, EVERY); return () => clearInterval(i) })
   // Those with something to see, in the order they come.
-  const seen = $derived((t?.rows ?? []).filter(r => r.blocks.length || r.first != null).sort((a, b) => (a.first ?? 1e9) - (b.first ?? 1e9)))
-  $effect(() => { rows = seen })
-  const upto = $derived(t?.upto ?? null)
+  const every = $derived((t?.rows ?? []).filter(r => r.blocks.length || r.first != null).sort((a, b) => (a.first ?? 1e9) - (b.first ?? 1e9)))
+  $effect(() => { rows = every })
+  const upto = $derived(edge), seen = $derived(edge == null ? every : every.filter(r => (r.blocks[0]?.[0] ?? r.first ?? 0) <= edge!))
   const shown = $derived(all || choosing || upto != null ? seen : seen.slice(0, FEW))
-  const parts = $derived(mostly(seen, t?.spacing ?? 0, upto ?? length))
-  $effect(() => { player?.acts(parts.map(p => ({ from: p.from, to: p.to, color: seen[p.row]?.color ?? '#cdb8ff' }))) })
+  const parts = $derived(mostly(every, t?.spacing ?? 0, t?.upto ?? length))
+  $effect(() => { player?.acts(parts.map(p => ({ from: p.from, to: p.to, color: every[p.row]?.color ?? '#cdb8ff' }))) })
   $effect(() => { const v = player?.video; if (!v || !seen.length) return; const go = () => (at = v.currentTime); go(); v.addEventListener('timeupdate', go); v.addEventListener('seeking', go); return () => { v.removeEventListener('timeupdate', go); v.removeEventListener('seeking', go) } })
   const name = (r: Row) => r.tag?.name ?? r.label
   const pct = (x: number) => 100 * Math.max(0, Math.min(1, x / (length || 1)))
@@ -62,7 +83,7 @@
     if (exact) { ahead ??= follow(exact, f => { drop(); real = URL.createObjectURL(f) }); ahead.to(Math.round(peek.t * 10) / 10) }
   }
   function leave() { peek = null; held = null; ahead?.stop(); drop() }
-  function down(e: PointerEvent) { if (e.button || held != null) return; held = e.pointerId; pad!.setPointerCapture(e.pointerId); look(e) }
+  function down(e: PointerEvent) { if (e.button || held != null) return; settle(); held = e.pointerId; pad!.setPointerCapture(e.pointerId); look(e) }
   const other = (e: PointerEvent) => held != null && held !== e.pointerId
   function up(e: PointerEvent) { if (other(e)) return; if (held != null && peek) { const to = peek.t; at = to; seek(to) } leave() }
   $effect(() => leave)
@@ -86,7 +107,7 @@
   // Labels chosen on other scenes that this one doesn't have stay chosen.
   const flipped = (label: string) => { const own = (app.me?.settings as Record<string, unknown> | undefined)?.skip_to, had = Array.isArray(own) ? (own as string[]) : (t?.rows ?? []).filter(r => r.skip_to).map(r => r.label); return choose(had.includes(label) ? had.filter(l => l !== label) : [...had, label]) }
 </script>
-{#if t && (seen.length || upto != null)}
+{#if t && (every.length || upto != null)}
   <div class="tracks" class:live={upto != null} class:fresh style="--upto:{pct(upto ?? length)}%">
     <div class="ahead">
       <p class="tnowis" style="--c:{colour(now)}">{#if upto != null}<b>{seen.length || 'Nothing'}</b> found so far{:else if now}{#key now.label}<i></i><b>{name(now)}</b>{/key}{:else}<span>{seen.length} found</span>{/if}</p>
@@ -96,12 +117,12 @@
     <div class="tgrid">
       {#if film}<div class="tside"></div><div class="tfilm" aria-hidden="true">{#each { length: film } as _, i (i)}{@const mid = ((i + 0.5) / film) * length}<span class="pic" class:later={upto != null && mid > upto} style={frame!(mid)}></span>{/each}</div>{/if}
       <div class="tside">Mostly</div>
-      <div class="tmost">{#each parts as p (p.from)}<span class:is={at >= p.from && at < p.to} style="left:{pct(p.from)}%;width:{pct(p.to - p.from)}%;--c:{colour(seen[p.row])}">{#if (width * (p.to - p.from)) / length > 58}<b>{name(seen[p.row])}</b>{/if}</span>{/each}</div>
+      <div class="tmost">{#each parts as p (p.from)}<span class:is={at >= p.from && at < p.to} style="left:{pct(p.from)}%;width:{pct(p.to - p.from)}%;--c:{colour(every[p.row])}">{#if (width * (p.to - p.from)) / length > 58}<b>{name(every[p.row])}</b>{/if}</span>{/each}</div>
       <div class="trows">
-        {#each shown as r, i (r.label)}
-          <div class="arow" class:is={upto == null && on(r, at)} class:lit={lit?.label === r.label} style="--c:{colour(r)};--i:{i}" animate:flip={{ duration: 260 }}>
+        {#each shown as r (r.label)}
+          <div class="arow" class:is={upto == null && on(r, at)} class:lit={lit?.label === r.label} style="--c:{colour(r)}" animate:flip={{ duration: 260 }}>
             {#if choosing}<label class="aname"><input type="checkbox" checked={r.skip_to} disabled={busy} onchange={() => flipped(r.label)} /><span>{name(r)}</span></label>
-            {:else}<button class="aname" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => seek(next(r, at))}><i></i><span>{name(r)}{#if r.blocks.length > 1}<span class="steps" aria-hidden="true">{#each r.blocks.slice(0, 12) as [a, b] (a)}<u class:is={at >= a && at < b}></u>{/each}</span>{/if}</span><small>{time(r.first ?? r.blocks[0][0])}</small></button>{/if}
+            {:else}<button class="aname" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}{#if r.blocks.length > 1}<span class="steps" aria-hidden="true">{#each r.blocks.slice(0, 12) as [a, b] (a)}<u class:is={at >= a && at < b}></u>{/each}</span>{/if}</span><small>{time(r.first ?? r.blocks[0][0])}</small></button>{/if}
             <div class="alane"><svg viewBox="0 0 {length} 100" preserveAspectRatio="none" aria-hidden="true">{#if r.scores.length}<path class="low" d={shape(r, t.spacing)} />{/if}{#each r.blocks as [a, b] (a)}<rect x={a} width={b - a} height="100" />{#if r.scores.length}<path d={shape(r, t.spacing, a, b)} />{/if}{/each}</svg>{#if lit?.label === r.label}<i class="tlit" style="left:{pct(lit.from)}%;width:{Math.max(1.2, pct(lit.to - lit.from))}%"></i>{/if}</div>
           </div>
         {/each}
@@ -155,14 +176,11 @@
   .tscan { position: absolute; top: 0; bottom: 18px; left: -1px; width: 2px; background: var(--accent2); box-shadow: 0 0 12px var(--accent2); pointer-events: none; }
   .tscan .pic { position: absolute; top: -4px; left: 0; width: 116px; border-radius: calc(8px * var(--rs)); box-shadow: 0 0 0 2px var(--accent2), 0 8px 24px #000a; }
   .lnk { min-height: 36px; }
-  /* It moves on about once a second; the line and what it uncovers glide there together. */
-  .live .tscan { transition: transform 1.15s linear; } .live .tscan .pic { transition: translate 1.15s linear; } .live .alane svg { transition: clip-path 1.15s linear; }
+  .tmost { clip-path: inset(0 calc(100% - var(--upto)) 0 0 round calc(7px * var(--rs))); }
   .live .arow { animation: come .5s ease-out both; } .live .arow .aname > i { animation: ring 1.1s ease-out; }
-  .fresh .alane svg { animation: wipe .6s ease-out both; animation-delay: calc(var(--i) * 45ms); }
   .fresh .tmost::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, #fff9 50%, transparent 65%); animation: sheen 1.1s .2s ease-out both; }
   @keyframes come { from { opacity: 0; transform: translateY(-8px); } }
   @keyframes ring { from { box-shadow: 0 0 0 0 var(--c); } to { box-shadow: 0 0 0 14px transparent; } }
-  @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
   @keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   @keyframes swap { from { opacity: 0; transform: translateY(5px); } }
   @media (prefers-reduced-motion: reduce) { .tracks :global(*), .tracks :global(*)::after { animation: none !important; } .fresh .tmost::after { display: none; } }

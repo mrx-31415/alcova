@@ -22,7 +22,7 @@
   let scrolled = false
   $effect(() => { const f = () => (scrolled = true); addEventListener('wheel', f, { once: true, passive: true }); addEventListener('touchmove', f, { once: true, passive: true }); addEventListener('keydown', f, { once: true }); return () => { scrolled = true; removeEventListener('wheel', f); removeEventListener('touchmove', f); removeEventListener('keydown', f) } })
   $effect(() => { api.get<Found>(at).then(first, e => (wrong = (e as Error).message)) })
-  $effect(() => { if (!looking) return; const t = setInterval(() => api.get<Found>(at).then(show, () => {}), 1500); return () => clearInterval(t) })
+  $effect(() => { if (!looking) return; const t = setInterval(() => api.get<Found>(at).then(show, () => {}), 1000); return () => clearInterval(t) })
   const look = () => ask(async () => { run = null; said = []; show(await api.post<Found>(at + '/look', {})) })
   const add = () => ask(async () => { const r = await api.post<Schemas['Answered']>(at, { add: chosen.map(m => m.id) }); said = []; run = r.run ? { id: r.run, n: r.added } : null; show(r.found); changed() })
   const no = (ids: number[]) => ask(async () => { const r = await api.post<Schemas['Answered']>(at, { refuse: ids }); run = null; said = ids; show(r.found) })

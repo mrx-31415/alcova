@@ -1861,6 +1861,14 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   await expect(rows).toHaveCount(4); await expect(box.locator('.ahead')).toHaveText('4 found so far'); await noSideScroll(page)
   looking = 'done'
   await expect(rows).toHaveCount(5); await expect(box.locator('.tscan')).toHaveCount(0); await expect(box.getByRole('heading', { level: 3 })).toHaveText('Finder found 6 moments'); await noSideScroll(page)
+  // Looking again is over before the page could ask how far it is: it is played back all the same, and a touch ends that.
+  // (The browser only holds on to real fingers.)
+  let quick = 0; await page.evaluate(() => { Element.prototype.setPointerCapture = () => {} })
+  await page.route('**/api/v1/scenes/4/found/look', route => { quick = 1; return route.fulfill({ json: { ...found(), looking: 'working', done: 0, moments: [] } }) })
+  await box.getByRole('button', { name: 'Look again' }).click(); await expect(box.locator('.tscan')).toBeVisible(); expect(quick).toBe(1)
+  await box.getByRole('slider', { name: 'Go through what is in the video' }).dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch', button: 0, clientX: 0, clientY: 0 })
+  await expect(box.locator('.tscan')).toHaveCount(0); await expect(rows).toHaveCount(5)
+  await pad.dispatchEvent('pointercancel', { pointerId: 9, pointerType: 'touch' })
   // The row, the line for the whole video, the player and the found moments have the same colour.
   await expect(rows.nth(1).locator('rect').first()).toHaveCSS('fill', 'rgb(91, 157, 255)'); await expect(box.locator('li').nth(2).locator('.fpick span')).toHaveCSS('background-color', 'rgb(91, 157, 255)')
   await expect(box.locator('.tmost span')).toHaveCount(6); expect(await page.locator('.player .acts').evaluate(e => e.style.background)).toContain('91, 157, 255')
@@ -1868,7 +1876,6 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   const asked: string[] = []; page.on('request', q => { if (q.url().includes('/play') || q.url().includes('/frame?')) asked.push(q.url()) })
   await pad.evaluate(e => { const r = e.getBoundingClientRect(); scrollBy({ top: r.top + r.height / 2 - innerHeight * 0.72, behavior: 'instant' }) }); const b = (await pad.boundingBox())!, y = b.y + b.height / 2, finger = { pointerId: 5, pointerType: 'touch', isPrimary: true, button: 0 }
   const place = (t: number) => ({ ...finger, clientX: b.x + (b.width * t) / length, clientY: y })
-  await pad.evaluate(e => { e.setPointerCapture = () => {} })
   await pad.dispatchEvent('pointerdown', place(5)); await expect(box.locator('.tpeek')).toContainText('0:05'); await expect(box.locator('.tpeek')).toContainText('Walking')
   // It isn't behind the player, which stays on top on a phone, nor off the screen.
   const seen = await page.evaluate(() => { const r = document.querySelector('.tpeek')!.getBoundingClientRect(), p = document.querySelector('.player')!.getBoundingClientRect(); return { clear: r.top >= p.bottom - 1 || r.top >= p.top && getComputedStyle(document.querySelector('.stage')!).position !== 'sticky', inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth } })

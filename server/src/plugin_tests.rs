@@ -558,7 +558,7 @@ fn a_clip(t: &Path, extra: &[&str]) -> Vec<u8> {
     std::fs::read(out).unwrap()
 }
 /// Adds a worker machine, lets the plugin pick it, and joins with its setup code as the machine would. Its key.
-async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
+pub(crate) async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
     let r = c.ask("POST", "/workers", Some(json!({"name": name}))).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     let made = r.json();
@@ -960,7 +960,7 @@ async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_
 }
 
 /// The app on a port of its own, for the worker program, which speaks HTTP. Its address.
-async fn served(a: &Arc<App>) -> String {
+pub(crate) async fn served(a: &Arc<App>) -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     let r = crate::serve::router(a.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
