@@ -4,7 +4,7 @@ import { called, search, find, input, look, make, ready, step, taken, unit, ways
 const f = (field: string, kind: string, ops: string[]): Field => ({ field, label: field + ' label', kind, ops, sortable: true })
 const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
 const FIELDS = [f('title', 'text', ['contains', 'eq', 'is_null']), f('duration', 'number', NUM), f('size', 'number', NUM), f('date', 'date', NUM),
-  f('created_at', 'time', NUM), f('cover', 'picture', ['is_null']), f('organized', 'yesno', NUM), f('services', 'text list', ['any', 'is_null']),
+  f('created_at', 'time', NUM), f('cover', 'picture', ['is_null']), f('organized', 'yesno', NUM), f('services', 'choice', ['any', 'is_null']),
   f('tags', 'tags', ['any', 'is_null']), f('path', 'text', ['contains', 'eq']), f('mystery', 'number', ['eq']), f('video_codec', 'choice', ['any', 'is_null']), f('frame_rate', 'number', NUM), f('bit_rate', 'number', NUM)]
 const by = (name: string) => FIELDS.find(x => x.field === name)!
 const way = (name: string, label: string) => ways(by(name)).find(w => w.label === label)!
@@ -32,7 +32,7 @@ describe('ways to compare', () => {
     expect(ways(by('date')).map(w => w.label)).toEqual(['on or after', 'on or before', 'between', 'on', 'is not known', 'is known'])
     expect(ways(by('organized')).map(w => w.label)).toEqual(['yes', 'no'])
     expect(ways(by('cover')).map(w => w.label)).toEqual(['is there', 'is missing'])
-    expect(ways(by('services')).map(w => w.label)).toEqual(['yes', 'no'])
+    expect(ways(by('services')).map(w => w.label)).toEqual(['yes', 'no', 'to', 'not to'])
     expect([input(by('date')), input(by('created_at')), input(by('title')), input(by('size'))]).toEqual(['date', 'date', 'text', 'number'])
   })
   it('tells half typed from ready', () => {
@@ -62,6 +62,8 @@ describe('the condition', () => {
   it('needs no value for yes, no, there and missing', () => {
     expect(make(by('cover'), way('cover', 'is there'), [])).toEqual({ field: 'cover', op: 'is_null', text: 'Cover is there', invert: true })
     expect(make(by('organized'), way('organized', 'no'), [])).toEqual({ field: 'organized', op: 'eq', value: false, text: 'Organized: no' })
+    expect(make(by('services'), way('services', 'to'), ['https://stashdb.org/graphql', 'https://box.example:9/graphql'])).toEqual({ field: 'services', op: 'any', value: ['https://stashdb.org/graphql', 'https://box.example:9/graphql'], text: 'Linked to StashDB or box.example:9' })
+    expect(make(by('services'), way('services', 'not to'), ['https://stashdb.org/graphql'])).toMatchObject({ invert: true, text: 'Not linked to StashDB' })
     expect(make(by('services'), way('services', 'no'), [])).toEqual({ field: 'services', op: 'is_null', text: 'Linked to a service: no' })
   })
   it('takes in the whole of the last day of a time', () => {

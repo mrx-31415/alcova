@@ -91,9 +91,11 @@ impl App {
     pub fn mine_revision(&self, person: i64) -> u64 { self.mine.lock().unwrap().get(&person).copied().unwrap_or(0) }
     pub fn changed_mine(&self, person: i64, scene: i64) -> Result<()> {
         self.index.changed_mine(&self.db, person, scene)?;
-        *self.mine.lock().unwrap().entry(person).or_default() += 1;
+        self.mine_moved(person);
         Ok(())
     }
+    /// Answers kept for this person may not be right any more.
+    pub fn mine_moved(&self, person: i64) { *self.mine.lock().unwrap().entry(person).or_default() += 1; }
 }
 
 pub fn description() -> String { serde_json::to_string_pretty(&api::routes().1).unwrap() }

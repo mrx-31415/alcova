@@ -1,9 +1,9 @@
 <script module lang="ts">
   import { api, type Schemas } from './lib/api'
-  import type { Field } from './lib/conditions'
+  import { ADDED, type Field } from './lib/conditions'
   // The fields are the same for everyone and don't change while the page is open.
   let asked: Promise<Field[]> | null = null
-  export const load = () => (asked ??= api.get<Field[]>('/fields').catch(e => { asked = null; throw e }))
+  export const load = () => (asked ??= api.get<Field[]>('/fields').then(l => [...l, ADDED]).catch(e => { asked = null; throw e }))
 </script>
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'

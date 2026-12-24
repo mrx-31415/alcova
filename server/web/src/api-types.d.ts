@@ -2527,6 +2527,8 @@ export interface components {
             choices: {
                 [key: string]: components["schemas"]["ChoiceCount"][];
             };
+            /** @description Tags of the performers in them */
+            performer_tags: components["schemas"]["Facet"][];
             performers: components["schemas"]["Facet"][];
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];
@@ -2541,7 +2543,7 @@ export interface components {
         };
         Field: {
             field: string;
-            /** @description Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */
+            /** @description Operand kind: `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */
             kind: string;
             label: string;
             ops: string[];
