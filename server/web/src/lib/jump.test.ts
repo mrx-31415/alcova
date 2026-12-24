@@ -1,9 +1,9 @@
 import { expect, test, vi } from 'vitest'
 import { EDGE, follow, lap, signed, turned } from './jump'
 test('a turn is fine near the middle and fast on the outer circle', () => {
-  expect([lap(1800, 5), lap(1800, 40), lap(1800, 110)]).toEqual([{ seconds: 0, name: '' }, { seconds: 30, name: 'Fine' }, { seconds: 300, name: 'Fast' }])
+  expect([lap(1800, 5), lap(1800, 40), lap(1800, 110)]).toEqual([{ seconds: 0, name: '' }, { seconds: 45, name: 'Fine' }, { seconds: 450, name: 'Fast' }])
   // A short video still moves, and a long one can still be aimed at.
-  expect([lap(60, 110).seconds, lap(9000, 110).seconds]).toEqual([60, 600])
+  expect([lap(60, 110).seconds, lap(9000, 110).seconds]).toEqual([90, 900])
   // Along the edge it stays what it was.
   expect([lap(1800, EDGE + 5, 'Fine').name, lap(1800, EDGE + 11, 'Fine').name, lap(1800, EDGE - 5, 'Fast').name, lap(1800, EDGE - 11, 'Fast').name]).toEqual(['Fine', 'Fast', 'Fast', 'Fine'])
 })

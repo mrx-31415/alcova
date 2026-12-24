@@ -10,7 +10,7 @@ export type Speed = '' | 'Fine' | 'Fast'
 export function lap(len: number, r: number, was: Speed = ''): { seconds: number; name: Speed } {
   if (r < 16) return { seconds: 0, name: '' }
   const fast = r >= EDGE + (was === 'Fine' ? 10 : was === 'Fast' ? -10 : 0)
-  return fast ? { seconds: within(len / 6, 60, 600), name: 'Fast' } : { seconds: 30, name: 'Fine' }
+  return fast ? { seconds: within(len / 4, 90, 900), name: 'Fast' } : { seconds: 45, name: 'Fine' }
 }
 /** The shorter way round between two angles, as a part of a turn. */
 export const turned = (a: number, b: number) => { const d = (b - a) / (2 * Math.PI); return d - Math.round(d) }

@@ -132,7 +132,7 @@ test('a finger turns through the video: fine near the middle, fast on the outer 
     await expect(hud).toContainText(name); await expect(page.locator('.jring i.on')).toHaveAttribute('data-said', name)
     await send(end, r, 0.25); await expect(page.locator('.jring')).toBeHidden(); await expect(hud).toBeHidden(); return (await at()) - from
   }
-  expect(await quarter(45, 'Fine')).toBeCloseTo(7.5, 0); expect(await quarter(115, 'Fast')).toBeCloseTo(15, 0)
+  expect(await quarter(45, 'Fine')).toBeCloseTo(11.25, 0); expect(await quarter(115, 'Fast')).toBeCloseTo(22.5, 0)
   // Taken away by the browser it goes nowhere, and only resting neither.
   expect(await quarter(115, 'Fast', 'pointercancel')).toBe(0)
   const still = await at(); await send('pointerdown', 0, 0); await expect(hud).toContainText('Turn around here'); await send('pointerup', 0, 0); await expect(hud).toBeHidden(); expect(await at()).toBe(still)
