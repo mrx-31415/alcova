@@ -601,6 +601,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The scenes where moments a plugin found wait for an answer, those looked at last first */
+        get: operations["waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/query": {
         parameters: {
             query?: never;
@@ -2774,6 +2791,11 @@ export interface components {
              */
             waiting: number;
         };
+        FoundInScene: {
+            /** @description How many moments wait there */
+            found: number;
+            scene: components["schemas"]["Card"];
+        };
         FoundMoment: {
             /** Format: double */
             end?: number | null;
@@ -2808,6 +2830,14 @@ export interface components {
             moments: components["schemas"]["FoundMoment"][];
             /** @description The plugin that looks for moments. Without one there is nothing to ask */
             plugin?: string | null;
+        };
+        FoundWaiting: {
+            moments: number;
+            /** @description The plugin that found them */
+            plugin?: string | null;
+            scenes: components["schemas"]["FoundInScene"][];
+            /** @description Scenes with some */
+            total: number;
         };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
@@ -6426,6 +6456,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FolderCount"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    waiting: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundWaiting"];
                 };
             };
             /** @description It didn't work. `code` says why */

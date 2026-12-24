@@ -1673,8 +1673,17 @@ test('moments a plugin found wait below the scene until someone adds them or say
     await route.fulfill({ json: { run: b.add?.length ? 77 : null, added: b.add?.length ?? 0, found: found() } })
   })
   await page.route('**/api/v1/runs/77/undo', route => { undone++; left = all; return route.fulfill({ json: {} }) })
-  await page.goto('/#/scene/4')
-  const box = page.locator('.found')
+  // The Moments page lists the scenes where some wait, and goes to them.
+  await page.route('**/api/v1/moments/found?*', async route => {
+    const s = await (await page.request.post('/api/v1/scenes/query', { data: { limit: 14 }, headers: { origin: new URL(page.url()).origin } })).json(), n = +new URL(route.request().url()).searchParams.get('offset')!
+    await route.fulfill({ json: { plugin: 'Finder', total: 14, moments: 28, scenes: s.items.slice(n, n + (n ? 12 : 6)).map((scene: object) => ({ scene, found: 2 })) } })
+  })
+  await page.goto('/#/moments'); const wait = page.getByRole('region', { name: 'Found moments' })
+  await expect(wait.getByRole('heading')).toHaveText('Finder found 28 moments in 14 scenes'); await expect(wait.getByRole('link')).toHaveCount(6)
+  await wait.getByRole('button', { name: 'Show more' }).click(); await expect(wait.getByRole('link')).toHaveCount(14); await noSideScroll(page)
+  await expect(wait.getByRole('link').first()).toHaveAttribute('href', /#\/scene\/\d+\/found$/)
+  await page.goto('/#/scene/4/found')
+  const box = page.locator('.found'); await expect(box).toBeInViewport()
   await box.getByRole('button', { name: 'Find moments' }).click()
   await expect(box.getByRole('status')).toContainText('Finder is looking through the video, 40%'); await expect(box.getByRole('progressbar')).toBeVisible()
   await expect(box.getByRole('heading')).toHaveText('Finder found 3 moments'); await noSideScroll(page)

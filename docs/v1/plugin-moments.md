@@ -38,6 +38,10 @@ meanwhile is dropped.
 A word becomes the tag with that name, or the only tag with that other name. An administrator can choose another tag, or
 none, under Settings, Plugins. Without a tag the word becomes the moment's title.
 
+## What waits
+
+The Moments page starts with the scenes where found moments wait for an answer, and each opens at that part of its page.
+
 ## Answers stay
 
 Looking again replaces only what is still waiting. It doesn't propose again what was added or refused, nor what you marked

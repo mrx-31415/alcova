@@ -77,6 +77,12 @@ async fn found_moments_wait_are_added_once_and_can_be_undone() {
     assert_eq!(two.ask("GET", "/scenes/1/found", None).await.status, StatusCode::OK);
     for (m, p, b) in [("GET", "/scenes/5/found", None), ("POST", "/scenes/5/found/look", None), ("POST", "/scenes/5/found", Some(json!({"add": [1]})))] { assert_eq!(two.ask(m, p, b).await.status, StatusCode::NOT_FOUND, "{m} {p}"); }
 
+    // What waits is listed, only on scenes someone sees.
+    let wait = one.ask("GET", "/moments/found", None).await.json();
+    assert_eq!((&wait["plugin"], &wait["total"], &wait["moments"], &wait["scenes"][0]["scene"]["id"], &wait["scenes"][0]["found"]), (&json!("Fake finder"), &json!(1), &json!(3), &json!(1), &json!(3)));
+    assert_eq!(starts(&look(&a, &one, 5).await).len(), 3);
+    assert_eq!((one.ask("GET", "/moments/found?limit=1", None).await.json()["total"].clone(), two.ask("GET", "/moments/found", None).await.json()["moments"].clone()), (json!(2), json!(3)));
+
     let id = |i: usize| f["moments"][i]["id"].clone();
     // Another scene's address can't answer for this one.
     assert_eq!(one.ask("POST", "/scenes/5/found", Some(json!({"add": [id(0)]}))).await.status, StatusCode::BAD_REQUEST);
