@@ -72,7 +72,8 @@ A query is a tree, and also what a saved filter stores:
   `path` supports `contains` and `eq` on the path relative to the library root. Use `file.is_null`
   (field `file`, operation `is_null`) to find missing or unattached files.
 - For `any`, send a list of integer database IDs for `id`, `tags`, `performers` and `studio`,
-  or a list of service addresses for `services`. Tag and studio conditions can include descendants
+  or a list of service addresses for `services`. `performers.tags` are the tags of the performers, not of
+  the scene. Tag and studio conditions can include descendants
   with `"children": true`. `is_null` takes no operand.
 - For comparisons, send JSON numbers for `number` and Unix seconds for `time`. For `date`, send a
   string such as `"2024-05-01"` or `"2024"`, or its numeric form `20240501` or `20240000`.

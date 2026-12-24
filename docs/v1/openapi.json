@@ -7956,6 +7956,7 @@
           "tags",
           "performers",
           "studios",
+          "performer_tags",
           "choices"
         ],
         "properties": {
@@ -7971,6 +7972,13 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "performer_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "Tags of the performers in them"
           },
           "performers": {
             "type": "array",
@@ -8037,7 +8045,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of"
+            "description": "Operand kind: `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of"
           },
           "label": {
             "type": "string"

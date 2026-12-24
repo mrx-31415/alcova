@@ -293,7 +293,8 @@ async fn own(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, valu
     blocking(move || {
         kind.seen(&a, &who, id)?;
         a.db.write(|c| { let mut q = c.prepare_cached(sql)?; Ok(match value { Some(v) => q.execute(params![who.id, kind.word(), id, v])?, None => q.execute(params![who.id, kind.word(), id])? }) })?;
-        if kind == Kind::Scene { a.changed_mine(who.id, id)?; }
+        // Scenes can be filtered by who in them is a favourite.
+        match kind { Kind::Scene => a.changed_mine(who.id, id)?, Kind::Performer => a.mine_moved(who.id), _ => {} }
         Ok(StatusCode::NO_CONTENT)
     }).await
 }
