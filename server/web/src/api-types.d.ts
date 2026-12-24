@@ -1206,6 +1206,23 @@ export interface paths {
         patch: operations["edit_scene"];
         trace?: never;
     };
+    "/api/v1/scenes/{id}/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time */
+        get: operations["frame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/{id}/look-up": {
         parameters: {
             query?: never;
@@ -7715,6 +7732,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Edited"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    frame: {
+        parameters: {
+            query: {
+                /** @description In seconds */
+                at: number;
+                /** @description The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most */
+                exact?: boolean;
+                /** @description Without `exact`: as close to that time as it comes in a moment, instead of the quickest one. Better for small steps */
+                near?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The frame */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
                 };
             };
             /** @description It didn't work. `code` says why */

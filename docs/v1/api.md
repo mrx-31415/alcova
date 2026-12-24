@@ -95,6 +95,7 @@ A query is a tree, and also what a saved filter stores:
 | `GET /media/{ticket}` | The video. A ticket is for one file and one session, and ends after a day |
 | `GET /pictures/{hash}?w=` | Covers and photos; never change, so they may be kept forever |
 | `GET /scenes/{id}/preview`, `/sprites` | Hover preview and timeline pictures |
+| `GET /scenes/{id}/frame?at=` | A small picture of the video at that second, quick but maybe seconds off, closer with `near=true`, or with `exact=true` right there. Ask for one at a time |
 
 Tickets let players outside the browser work without giving them a key. Pictures also need a session, and
 the server checks that the person can see something that uses them.
