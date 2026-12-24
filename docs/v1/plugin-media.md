@@ -148,6 +148,8 @@ the machine, takes back the job it holds.
 
 ## Permissions
 
+`/#/settings/plugins/<id>` opens the settings at one plugin, so a guide or another page can link to where it is turned on.
+
 A plugin asks for what it needs in its manifest, and the administrator sees the list when installing it. The badge
 manifest's `reads` ([findings 14](../findings.md#14-a-badge-plugin-with-least-privilege)) is the first part of this.
 For this kind of plugin the list grows:
