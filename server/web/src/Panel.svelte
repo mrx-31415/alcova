@@ -102,8 +102,7 @@
   <Chooser kind="tags" name="Moment tags" folds items={tags} />
   <section class="mown"><Fold name="The moment" n={count('m.') + ranges('mlen', 'mat')}>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></Fold></section>
   <h3 class="sub1">The scene it is in</h3>
-  {@render part('Watching')}
-{:else}{@render part('Watching')}<Chooser kind="tags" name="Tags" folds items={tags} />{/if}
+{:else}<Chooser kind="tags" name="Tags" folds items={tags} />{/if}
 <Chooser kind="performers" name="Performers" folds items={performers} also={count('w.') + ranges('wage', 'wcm', 'wcup', 'whips') + conds('People')}>
   {#snippet more()}{@const p = inPart(fields, 'People')}
     <Condition rows={p.rows} few={p.few} opens={() => fold('Performers', true)} />
@@ -120,7 +119,7 @@
 </Chooser>
 <Chooser kind="studio" name="Studios" folds items={studios} />
 {#if folders.length > 1 || set.chips.some(c => c.kind === 'folder')}<Chooser kind="folder" name="Folders" folds items={folders} />{/if}
-{@render part('Scene')}{@render part('Video')}{@render part('Other')}
+{@render part('Scene')}{@render part('Video')}{@render part('Watching')}{@render part('Other')}
 <Chooser kind="missing" name="Details missing" folds items={LACKS} />
 {/if}
 <style>
