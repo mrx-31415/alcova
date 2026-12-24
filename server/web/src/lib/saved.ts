@@ -11,9 +11,9 @@ export type Saved = Schemas['SavedFilter']
 export function current(page: Page) {
   if (page === 'performers') return { query: body() }
   if (page === 'tags') {
-    const { q, sort, group, cats, only, under, above, view, bycat } = look, uses = Object.fromEntries(Object.entries(look.uses).filter(([, s]) => !open(s)))
+    const { q, sort, desc, group, cats, only, under, above, view, bycat } = look, uses = Object.fromEntries(Object.entries(look.uses).filter(([, s]) => !open(s)))
     // What isn't chosen is left out, so filters saved before there was such a choice stay the same.
-    return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}) } }
+    return { query: { q, sort, group, cats, only, view, bycat, ...(desc == null ? {} : { desc }), ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}) } }
   }
   // What is only switched off to look around is saved as it is with it on.
   const all = whole(app.view)
@@ -44,8 +44,8 @@ export async function prepare(row: Saved) {
     if (filter && JSON.stringify(filter) !== '{"all":[]}') return unsupported()
     if (!strings(cats) || !strings(only) || !only.every(v => v in ONLY) || !ids(under) || !ids(above) || !spans(uses) || typeof group !== 'string' ||
       (view !== 'groups' && view !== 'tree') || typeof bycat !== 'boolean' || !tagSorts.some(([k]) => k === sort) ||
-      (desc != null && desc !== (sort !== 'name')) || Object.keys(rest).some(k => !['group','cats','only','under','above','uses','view','bycat'].includes(k))) return unsupported()
-    return () => { Object.assign(look, { q, sort, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
+      (desc != null && typeof desc !== 'boolean') || Object.keys(rest).some(k => !['group','cats','only','under','above','uses','view','bycat'].includes(k))) return unsupported()
+    return () => { Object.assign(look, { q, sort, desc: desc === (sort !== 'name') ? undefined : desc ?? undefined, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
   }
   if (page === 'performers') {
     const { favorites = false, gender, limit, offset, ...f } = rest

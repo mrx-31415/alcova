@@ -5,7 +5,7 @@
   import { api } from './lib/api'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
-  import { byId, chosen, GROUPS, keep, load, look, order, said, SORTS, store } from './lib/tags.svelte'
+  import { byId, chosen, descending, GROUPS, keep, load, look, order, reverse, said, SORTS, store } from './lib/tags.svelte'
   import type { Schemas } from './lib/api'
   type Tag = Schemas['TagCard']
   import Chips from './Chips.svelte'
@@ -82,7 +82,8 @@
   <div class="seg views" role="group" aria-label="View">{#each [['groups', 'Groups'], ['tree', 'Tree']] as const as [k, t] (k)}<button aria-pressed={look.view === k} onclick={() => { look.view = k; keep() }}>{t}</button>{/each}</div>
   <div class="chips"><Chips parts={tagParts()} /></div>
   {#if app.me?.can_edit}<a class="headb" href="#/tags/tidy"><Icon name="gear" /><span>Tidy up</span></a><button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
-  <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={look.sort} onchange={e => { look.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={look.sort} onchange={e => { look.desc = undefined; look.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
+  <button class="headb" aria-label={descending() ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={reverse}><Icon name={descending() ? 'down' : 'up'} /></button>
 </div>
 {#if store.done}<div class="strip" role="status"><span>{store.done.said}</span>{#if store.done.run}<a class="do" href="#/changes/{store.done.run}">See what changed</a><button class="do" onclick={undo}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (store.done = null)}><Icon name="close" /></button></div>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
