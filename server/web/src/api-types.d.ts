@@ -8342,6 +8342,8 @@ export interface operations {
                 at: number;
                 /** @description The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most */
                 exact?: boolean;
+                /** @description Without `exact`: as close to that time as it comes in a moment, instead of the quickest one. Better for small steps */
+                near?: boolean;
             };
             header?: never;
             path: {

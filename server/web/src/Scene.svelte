@@ -45,7 +45,7 @@
   let intro = $state<number | null>(null), looked = $state(0)
   // What a plugin sees in the video: whether it looks right now, what there is, and the stretch pointed at.
   let looking = $state(false), seen = $state.raw<Row[]>([]), lit = $state.raw<{ label: string; from: number; to: number } | null>(null)
-  const still = (at: number, exact: boolean) => `/api/v1/scenes/${id}/frame?at=${at}${exact ? '&exact=true' : ''}`
+  const still = (at: number, exact: boolean, near = false) => `/api/v1/scenes/${id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}`
   $effect(() => { view?.skip(intro) })
   let editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
   const edited = (e: Schemas['Edited']) => { editing = false; if (s && e.scene.id === s.id) s = { ...e.scene, my: s.my }; saved = e.run ?? null }
@@ -68,7 +68,7 @@
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
-    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : ''}` })
+    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
     const v = p.video
     box.append(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()

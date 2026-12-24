@@ -10,7 +10,7 @@
   /** What a plugin saw over the whole video: a row for each thing, in its own colour. Going over it shows that place, and
    *  letting go plays from there. While the plugin looks, it fills in behind a line that carries the frame it is at. */
   let { scene, length, player, frame, exact, seek, skip, again, live = false, lit = null, rows = $bindable([]) }: {
-    scene: number; length: number; player: Player | null; /** A picture near a time, as a style */ frame?: (t: number) => string; /** Where the frame at a time is */ exact?: (t: number, exact: boolean) => string
+    scene: number; length: number; player: Player | null; /** A picture near a time, as a style */ frame?: (t: number) => string; /** Where the frame at a time is */ exact?: (t: number, exact: boolean, near: boolean) => string
     seek: (t: number) => void; /** Hears where the intro ends */ skip: (t: number | null) => void; /** Changes when the plugin has looked again */ again: number; /** It is looking right now */ live?: boolean
     /** A stretch to point out */ lit?: { label: string; from: number; to: number } | null; /** What there is, for whoever shows the same things */ rows?: Row[]
   } = $props()
@@ -79,8 +79,12 @@
     const i = [...pad!.parentElement!.querySelectorAll('.alane')].findIndex(l => { const r = l.getBoundingClientRect(); return y >= r.top - 2 && y <= r.bottom + 2 })
     // Above the finger, unless the bar on top or the player, which stays in sight on a phone, is there.
     const p = player?.box.getBoundingClientRect(), roof = Math.max(76, p && p.top < 40 && p.bottom < y ? p.bottom : 0)
+    const was = peek?.t
     peek = { t: (x / b.width) * length, x, y: y - b.top, below: y - roof < 205, row: shown[i] ?? null }
-    if (exact) { ahead ??= follow(exact, f => { drop(); real = URL.createObjectURL(f) }); ahead.to(Math.round(peek.t * 10) / 10) }
+    if (!exact) return
+    ahead ??= follow(exact, f => { drop(); real = URL.createObjectURL(f) })
+    // In small steps the closest frame counts; a sweep takes the quick one.
+    ahead.to(Math.round(peek.t * 10) / 10, was != null && Math.abs(peek.t - was) < 10)
   }
   function leave() { peek = null; held = null; ahead?.stop(); drop() }
   function down(e: PointerEvent) { if (e.button || held != null) return; settle(); held = e.pointerId; pad!.setPointerCapture(e.pointerId); look(e) }

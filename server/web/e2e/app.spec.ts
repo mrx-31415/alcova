@@ -1884,6 +1884,9 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   await pad.dispatchEvent('pointermove', { ...place(50), pointerId: 1, pointerType: 'mouse' }); await expect(box.locator('.tpeek')).toContainText('0:05')
   await pad.dispatchEvent('pointermove', place(30)); await expect(box.locator('.tpeek')).toContainText('0:30'); await expect(box.locator('.tpeek')).toContainText('Jumping'); await noSideScroll(page)
   await expect.poll(() => asked.some(u => /frame\?at=(29\.9|30|30\.1)&exact=true$/.test(u))).toBe(true)
+  // Small steps ask for frames close by.
+  await expect(async () => { for (const t of [33, 30]) await pad.dispatchEvent('pointermove', place(t)); expect(asked.some(u => u.endsWith('&near=true'))).toBe(true) }).toPass()
+  await expect(box.locator('.tpeek')).toContainText('0:30')
   await pad.dispatchEvent('pointerup', place(30)); await expect(box.locator('.tpeek')).toHaveCount(0); await expect(pad).toHaveAttribute('aria-valuetext', /0:/)
   // Scrolling the page with a finger that starts on it goes nowhere.
   await pad.dispatchEvent('pointerdown', place(50)); await pad.dispatchEvent('pointercancel', place(50)); await expect(box.locator('.tpeek')).toHaveCount(0)
