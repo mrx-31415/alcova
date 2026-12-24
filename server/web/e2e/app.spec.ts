@@ -1852,7 +1852,7 @@ test('For you lists what one hasn’t watched, says why, and follows a new favou
   const before = await api('GET', '/me/for-you?limit=100'), had = new Set(before.items.flatMap((x: { reasons: { item: { id: number } }[] }) => x.reasons.map(r => r.item.id)))
   const who = before.items.flatMap((x: { scene: { performers: { id: number; name: string }[] } }) => x.scene.performers).find((p: { id: number }) => !had.has(p.id))
   test.skip(!who, 'everyone here is a favourite already')
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: 'For you' }).click()
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'For you' }).click()
   const main = page.locator('#main'), first = main.locator('.pick').first()
   await expect(main.getByRole('heading', { name: 'For you' })).toBeVisible(); await expect(first.locator('.card')).toBeVisible(); await noSideScroll(page)
   await api('PUT', `/me/favorites/performer/${who.id}`)
