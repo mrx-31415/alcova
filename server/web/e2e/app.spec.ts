@@ -508,8 +508,12 @@ test('files that can go are moved to the trash, put back, and deleted only when 
 })
 
 test('the trash folder is off until it is turned on in the settings', async ({ page }) => {
+  // The server is shared by all of these tests, so the switch is only pretended.
+  let trash = false; const sent: unknown[] = []
+  await page.route('**/api/v1/settings', async r => { if (r.request().method() === 'PATCH') { sent.push(r.request().postDataJSON()); trash = r.request().postDataJSON().trash } const a = await r.fetch({ method: 'GET', postData: undefined }); await r.fulfill({ response: a, json: { ...await a.json(), trash } }) })
   await open(page); await page.goto('/#/settings/libraries/trash'); const flip = page.getByRole('switch', { name: 'Trash folder' })
   await expect(flip).toHaveAttribute('aria-checked', 'false'); await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'true'); await noSideScroll(page); await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'false')
+  expect(sent).toEqual([{ trash: true }, { trash: false }])
 })
 
 test('the search in the bar looks through the list on the page, and each keeps its own words', async ({ page }) => {
