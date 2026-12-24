@@ -48,6 +48,7 @@ pub struct App {
     pub tickets: Mutex<HashMap<String, Ticket>>,
     pub plays: Mutex<HashMap<(i64, i64), Play>>,
     pub helpers: play::Helpers,
+    pub frames: crate::frames::Frames,
     pub converting: Arc<Semaphore>,
     pub drawing: Arc<Semaphore>,
     pub made: std::sync::OnceLock<std::collections::HashSet<String>>,
@@ -76,7 +77,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, plugins: Default::default(), waking: Default::default() }))
+            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, plugins: Default::default(), waking: Default::default() }))
     }
     /// Call it after a change to these scenes was saved.
     pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
@@ -90,9 +91,11 @@ impl App {
     pub fn mine_revision(&self, person: i64) -> u64 { self.mine.lock().unwrap().get(&person).copied().unwrap_or(0) }
     pub fn changed_mine(&self, person: i64, scene: i64) -> Result<()> {
         self.index.changed_mine(&self.db, person, scene)?;
-        *self.mine.lock().unwrap().entry(person).or_default() += 1;
+        self.mine_moved(person);
         Ok(())
     }
+    /// Answers kept for this person may not be right any more.
+    pub fn mine_moved(&self, person: i64) { *self.mine.lock().unwrap().entry(person).or_default() += 1; }
 }
 
 pub fn description() -> String { serde_json::to_string_pretty(&api::routes().1).unwrap() }
