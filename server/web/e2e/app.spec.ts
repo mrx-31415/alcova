@@ -346,7 +346,7 @@ test('any field can be a condition, and half typed is not the same as nothing fo
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })
   await side.getByRole('searchbox', { name: 'Find a filter' }).fill('duration')
-  await side.getByRole('button', { name: /^Length/ }).click()
+  await side.getByRole('button', { name: 'Other ways: Length' }).click()
   await expect(side.getByText('Type a value')).toBeVisible()
   await expect(add).toBeDisabled()
   await side.getByLabel('Value').fill('50')
