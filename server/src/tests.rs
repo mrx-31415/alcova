@@ -411,6 +411,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         INSERT INTO scene_performers VALUES(2,1),(5,1);
         INSERT OR IGNORE INTO scene_tags VALUES(2,7),(5,7);
         INSERT OR REPLACE INTO ratings VALUES(2,'scene',2,50),(2,'scene',5,50);
+        UPDATE files SET captions=id%2 WHERE id<9;
         INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
         INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
         INSERT INTO external_ids(kind,item,service,id) VALUES('scene',2,'https://one.example','x'),('scene',5,'https://one.example','y');
@@ -448,6 +449,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "folder" => ("(d.root_id||iif(d.path='','','/'||d.path))", json!(["1"])),
                 "cover" => ("s.cover", Value::Null),
                 "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
+                "captions" => ("coalesce(f.captions,0)", json!(true)),
                 "date" => ("CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)", json!("2020")),
                 "organized" => ("s.organized", json!(true)),
                 "created_at" => ("s.created_at", json!(12)),
@@ -488,7 +490,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 let scalar = match field {
                     "date" => json!(20200000),
                     "production_date" => json!(20190500),
-                    "organized" | "my.favorite" => json!(1),
+                    "organized" | "my.favorite" | "captions" => json!(1),
                     _ => value.clone(),
                 };
                 let cmp = match op {

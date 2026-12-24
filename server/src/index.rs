@@ -51,6 +51,9 @@ const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f
     f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,r.id,d.path
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
+/// Whether captions are beside the file that plays, as a scan saw it. Read when it is asked for.
+const CAPTIONS: &str = "captions";
+
 /// Slots in ascending order, then those without a value.
 struct Order { sorted: Vec<u32>, empty: Vec<u32> }
 pub struct Name { pub id: i64, pub name: String, pub picture: Option<String>, parent: Option<i64>, /** The name and other names, lower case. */ said: Vec<String>, also: Vec<String> }
@@ -477,10 +480,17 @@ impl Ask<'_> {
     fn numbers(&self, field: &str) -> Result<std::borrow::Cow<'_, [f64]>> {
         if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
         if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.person)?[i].clone().into()); }
+        if field == CAPTIONS {
+            let mut b = Bits::new(self.n(), false);
+            let mut q = self.c.prepare_cached("SELECT s.id FROM files f JOIN scenes s ON s.file_id=f.id WHERE f.captions=1")?;
+            let mut rows = q.query([])?;
+            while let Some(r) = rows.next()? { if let Some(s) = self.d.slot(r.get(0)?) { b.set(s); } }
+            return Ok((0..self.n() as u32).map(|i| b.has(i) as i64 as f64).collect::<Vec<_>>().into());
+        }
         bail!("unknown field {field:?}")
     }
     fn order(&self, field: &str) -> Result<Arc<Order>> {
-        let shared = !field.starts_with("my.");
+        let shared = !field.starts_with("my.") && field != CAPTIONS;
         if let (true, Some(o)) = (shared, self.d.orders.lock().unwrap().get(field)) { return Ok(o.clone()); }
         let all = 0..self.n() as u32;
         let o = Arc::new(if let "title" | "path" = field {

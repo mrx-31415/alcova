@@ -1168,6 +1168,9 @@ test('captions beside a video are offered, shown one after another, and remember
   await page.reload(); await expect(page.locator('.player')).toBeVisible(); await start(); await expect.poll(showing).toEqual(['English'])
   await button.click(); await expect.poll(showing).toEqual([]); await expect(page.locator('.jump')).toHaveText('Captions off')
   await page.reload(); await expect(page.locator('.player')).toBeVisible(); await start(); await expect(button).toBeVisible(); expect(await showing()).toEqual([])
+  // A scan has noted which videos have some.
+  const some = await (await page.request.post('/api/v1/scenes/query', { headers: { origin: new URL(page.url()).origin }, data: { filter: { field: 'captions', op: 'eq', value: true } } })).json()
+  expect(some.items.map((s: { id: number }) => s.id)).toEqual([id])
 })
 
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {

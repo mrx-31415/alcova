@@ -30,6 +30,7 @@ const LOOK: Record<string, Look> = {
   frame_rate: { name: 'Frame rate', group: 'The file', also: 'fps frames a second smooth', unit: 'fps', step: 0.001, near: 0.005 },
   bit_rate: { name: 'Bitrate', group: 'The file', also: 'bits quality', unit: 'Mbit/s', scale: 1e6, step: 0.1, near: 0.05 },
   size: { name: 'File size', group: 'The file', also: 'bytes big large small', unit: 'GB', scale: 1024 ** 3, step: 0.1 },
+  captions: { name: 'Captions', group: 'The file', also: 'subtitles subtitle srt vtt text' },
   path: { name: 'Path', group: 'The file', also: 'folder file name location where' },
   file: { name: 'The file itself', group: 'The file', also: 'missing gone deleted' },
   'my.rating': { name: 'My rating', group: 'Watching', also: 'stars score', unit: 'of 10', scale: 10 },

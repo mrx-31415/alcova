@@ -99,8 +99,8 @@ Three directions were tried with a real library; this is what was chosen from th
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
 - **Collections** are scenes that belong together, such as a series, in an order of their own. They are everyone's, and
   whoever may edit changes them, like studios and tags. One isn't put inside another. Groups in Stash stay there for now.
-- **Captions** are files beside the video with its name, looked for when it is played. Nothing is scanned or stored, so a
-  file put there later is simply there. Those inside a video file aren't shown yet.
+- **Captions** are files beside the video with its name, looked for when it is played, so a file put
+  there later is simply there. A scan only notes which videos have some, to filter by it. Those inside a video file aren't shown yet.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Themes** (Settings, Look) are chosen per device, apart from dark or light. Each has three accents: the main one, a
   second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the
