@@ -59,7 +59,7 @@
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
-    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : ''}` })
+    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
     const v = p.video
     box.append(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()

@@ -68,6 +68,8 @@ struct Where {
     at: f64,
     /// The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most
     #[serde(default)] exact: bool,
+    /// Without `exact`: as close to that time as it comes in a moment, instead of the quickest one. Better for small steps
+    #[serde(default)] near: bool,
 }
 /// A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time
 #[utoipa::path(get, path = "/scenes/{id}/frame", tag = "Playing", params(("id" = i64, Path), Where), responses((status = 200, description = "The frame", content_type = "image/jpeg")))]
@@ -80,7 +82,7 @@ async fn frame(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Where
     }).await?;
     // Finished also when nobody waits for it any more, so that the file stays open for the next one.
     let b = a.clone();
-    let jpeg = tokio::spawn(async move { b.frames.get(&path, &Frame { at: q.at, exact: q.exact, width: 480 }).await }).await.ok().and_then(Result::ok).flatten().ok_or_else(Problem::not_found)?;
+    let jpeg = tokio::spawn(async move { b.frames.get(&path, &Frame { at: q.at, exact: q.exact, near: q.near, width: 480 }).await }).await.ok().and_then(Result::ok).flatten().ok_or_else(Problem::not_found)?;
     let b = a.clone();
     tokio::spawn(async move { tokio::time::sleep(IDLE + Duration::from_secs(1)).await; b.frames.close_idle(); });
     Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=600")], jpeg))

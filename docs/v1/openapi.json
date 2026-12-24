@@ -3767,6 +3767,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "near",
+            "in": "query",
+            "description": "Without `exact`: as close to that time as it comes in a moment, instead of the quickest one. Better for small steps",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

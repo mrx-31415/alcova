@@ -6,7 +6,7 @@ import { jumping } from './jump'
 type Mark = { seconds: number; title: string }
 type Sheet = { url: string; w: number; h: number } | null
 export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; /** The sheet of small pictures, when it is here */ sprite(s: Sheet): void; /** Moments changed */ marks(l: Mark[]): void; onmoment(f: (i: number) => void): void; /** Another thing to do from here, with a key: shown among the controls */ also(name: string, key: string, sign: string, f: () => void): void; fail(why: string): void; start(at: number, autoplay: boolean): void; close(): void }
-export function player({title,poster,duration,ratio,markers,sprite,back,frame=null}: { title: string; poster: string | null; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void; /** Where a frame of it is, for looking ahead */ frame?: ((at: number, exact: boolean) => string) | null }): Player {
+export function player({title,poster,duration,ratio,markers,sprite,back,frame=null}: { title: string; poster: string | null; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void; /** Where a frame of it is, for looking ahead */ frame?: ((at: number, exact: boolean, near: boolean) => string) | null }): Player {
   const video=el('video',{playsinline:true,preload:'auto',poster,'aria-label':title}),btn=(n,label,f,cls)=>el('button',{class:cls||null,'aria-label':label,title:label,onclick:e=>{e.stopPropagation();f();wake()}},icon(n))
   let initialPosition = 0, playOnMetadata = false
   const len=()=>duration||(isFinite(video.duration)?video.duration:0)||0

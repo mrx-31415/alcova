@@ -17,10 +17,10 @@ export const turned = (a: number, b: number) => { const d = (b - a) / (2 * Math.
 export const signed = (s: number) => (s < 0 ? '−' : '+') + (Math.abs(s) < 60 ? `${Math.abs(s).toFixed(Math.abs(s) < 10 ? 1 : 0)} s` : time(Math.abs(s)))
 
 /** Frames that follow a finger: always the newest place, one question at a time, and the exact frame once the finger rests. */
-export function follow(url: (at: number, exact: boolean) => string, show: (blob: Blob) => void) {
-  let want = 0, busy = false, rest = 0, last = '', live = false, still = false
+export function follow(url: (at: number, exact: boolean, near: boolean) => string, show: (blob: Blob) => void) {
+  let want = 0, small = false, busy = false, rest = 0, last = '', live = false, still = false
   async function ask(exact: boolean) {
-    const at = want, u = url(at, exact)
+    const at = want, u = url(at, exact, small && !exact)
     if (u === last) return
     busy = true
     try { const a = await fetch(u); if (a.ok) { const b = await a.blob(); if (live) { last = u; show(b) } } } catch { /* the small pictures are still there */ }
@@ -28,7 +28,8 @@ export function follow(url: (at: number, exact: boolean) => string, show: (blob:
     if (live && (still ? !exact || want !== at : want !== at)) ask(still)
   }
   return {
-    to(at: number) { if (live && at === want) return; live = true; still = false; want = at; if (!busy) ask(false); clearTimeout(rest); rest = window.setTimeout(() => { still = true; if (!busy) ask(true) }, 160) },
+    /** `near`: the steps are small, so a frame that is some seconds off is no use */
+    to(at: number, near = false) { small = near; if (live && at === want) return; live = true; still = false; want = at; if (!busy) ask(false); clearTimeout(rest); rest = window.setTimeout(() => { still = true; if (!busy) ask(true) }, 160) },
     stop() { live = still = false; clearTimeout(rest); last = '' },
   }
 }
@@ -36,7 +37,7 @@ export function follow(url: (at: number, exact: boolean) => string, show: (blob:
 type Sheet = { url: string; w: number; h: number } | null
 type With = {
   box: HTMLElement; video: HTMLVideoElement; len(): number
-  /** Where a frame of the video is, if the server can make them */ frame: ((at: number, exact: boolean) => string) | null
+  /** Where a frame of the video is, if the server can make them */ frame: ((at: number, exact: boolean, near: boolean) => string) | null
   /** Where it would go, shown on the line; nothing when it is over */ aim(t: number | null): void
   go(t: number): void; /** The tap before this isn't one */ forget(): void
 }
@@ -54,7 +55,7 @@ export function jumping({ box, video, frame, len, aim, go, forget }: With) {
     // Small pictures only while there is no frame.
     small.hidden = !sheet || !real.hidden
     if (sheet && !small.hidden) { const i = Math.min(TILES - 1, Math.floor((TILES * at) / (len() || 1))), k = 130 / sheet.w; small.style.cssText = `width:130px;height:${sheet.h * k}px;background-size:900% 900%;background-image:url(${sheet.url});background-position:${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%` }
-    big.textContent = time(at); word.textContent = [at === start ? '' : signed(at - start), speed || 'Turn around here'].filter(Boolean).join(' · '); frames?.to(Math.round(at * 10) / 10); aim(at)
+    big.textContent = time(at); word.textContent = [at === start ? '' : signed(at - start), speed || 'Turn around here'].filter(Boolean).join(' · '); frames?.to(Math.round(at * 10) / 10, speed !== 'Fast'); aim(at)
   }
   const begin = () => {
     clearTimeout(hold); on = true; at = start = video.currentTime; clear(); box.classList.add('jumping'); forget()
