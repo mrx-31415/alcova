@@ -41,6 +41,7 @@
 {#snippet two(k: RangeKey, min: number, max: number, step = 1)}
   <div class="two" data-edit={k}>{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
 {/snippet}
+{#snippet grouped()}<div class="grps"><button class="addor" onclick={() => app.group()}>Add a group…</button><button class="addor" title="One and the same file has to fit all of it, for scenes with more than one" onclick={() => app.group(undefined, 'file')}>One file with…</button></div>{/snippet}
 {#snippet ranged(k: RangeKey, min: number, max: number, step?: number)}<section><h4>{RANGES[k][0]}{RANGES[k][1] && `, ${RANGES[k][1].trim()}`}</h4>{@render two(k, min, max, step)}</section>{/snippet}
 <div class="top">
   <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
@@ -55,7 +56,7 @@
           {#each s.groups ?? [] as g (g.id)}{#if !many || i === view.cur}<Group {g} />{:else}<small class="gsum word">{g.not ? 'Not ' : ''}{say(g)}</small>{/if}{/each}
         </div>
       {/each}
-      {#if !app.grouping}<button class="addor" onclick={() => app.group()}>Add a group…</button>{/if}
+      {#if !app.grouping}{@render grouped()}{/if}
       {#if parts(set).length && !app.grouping}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}
     </div>
   {/if}
@@ -64,7 +65,7 @@
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 <Condition />
-{#if !some && !many}<button class="addor" onclick={() => app.group()}>Add a group…</button>{/if}
+{#if !some && !many}{@render grouped()}{/if}
 {#if app.page === 'moments'}
   <Chooser kind="tags" name="Moment tags" items={tags} />
   <section class="mown"><h4>The moment</h4>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></section>
@@ -90,3 +91,6 @@
 <section><label class="tick" data-edit="unplayed"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
   <label class="tick" data-edit="fav"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label></section>
 <Chooser kind="missing" name="Details missing" items={LACKS} />
+<style>
+  .grps { display: flex; flex-wrap: wrap; gap: 0 20px; }
+</style>

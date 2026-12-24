@@ -169,9 +169,9 @@ class Shown {
   explain(on: boolean) { if (this.grouping) this.grouped(true); this.why = on; if (on && !matchMedia('(min-width:1080px)').matches) this.panel = true; if (!on) this.allOn() }
   allOn() { if (this.view.sets.some(s => switchedOff(s).length)) { this.view = whole($state.snapshot(this.view) as View); this.changed() } }
   /** Starts changing a group, a new one if none is named. */
-  group(id?: number) {
+  group(id?: number, mode?: 'file') {
     this.#whole ??= $state.snapshot(this.view) as View
-    if (id == null) addGroup(this.view); else this.view.at = id
+    if (id == null) { addGroup(this.view); if (mode) target(this.view).mode = mode } else this.view.at = id
     this.changed()
   }
   /** The part whose values are being changed, by its key, until the panel has opened it. */

@@ -440,7 +440,7 @@ test('library health counts what may need work, and each check opens the list wi
 test('one file of a scene has to fit all of a group, and copies and fingerprints are found', async ({ page }) => {
   const side = page.locator('#side'), sent: { url: string; body: { filter?: unknown; every_file?: boolean } }[] = []
   page.on('request', r => { if (r.method() === 'POST' && /scenes\/(query|facets)$/.test(r.url())) sent.push({ url: r.url(), body: r.postDataJSON() }) })
-  await open(page); await filters(page); await side.getByRole('button', { name: 'Add a group…' }).click(); await side.getByLabel("How the group's parts go together").selectOption('file')
+  await open(page); await filters(page); await side.getByRole('button', { name: 'One file with…' }).click(); await expect(side.getByLabel("How the group's parts go together")).toHaveValue('file')
   await expect(side.locator('.grp')).toContainText('also one that isn’t the one that plays')
   const add = async (field: string, how?: string, pick?: RegExp, value?: string) => {
     const box = side.locator('.cnd'); await box.getByRole('button', { name: 'Add a condition' }).click(); await box.getByRole('searchbox').fill(field); await box.locator('.cnd-list button').first().click()
