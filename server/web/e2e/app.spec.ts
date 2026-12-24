@@ -426,9 +426,9 @@ test('the parts of the filter panel are one line each until they are opened, and
   await open(page); await filters(page); const side = page.locator('#side'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: name }) })
   await expect(part('Performers')).toBeVisible(); await expect(side.locator('details[open]')).toHaveCount(0); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(side.getByLabel('Favourites', { exact: true })).toBeHidden(); await noSideScroll(page)
   // What is asked for most comes first, what I watched right after the video, and a group is started where it will be shown.
-  await expect(side.locator('details summary').first()).toHaveText(/^\s*Tags/); expect((await side.locator('details summary').allInnerTexts()).map(t => t.trim()).join()).toContain('Video,Watching'); await expect(side.getByRole('button', { name: 'Add a group…' })).toBeInViewport()
-  await part('Watching').locator('summary').click(); await expect(part('Watching').getByRole('checkbox')).toHaveCount(2); await side.getByLabel('Favourites', { exact: true }).check(); await expect(part('Watching').getByLabel('1 chosen')).toBeVisible(); await part('Watching').locator('summary').click()
-  await side.locator('.chip').getByRole('button', { name: 'Favourites', exact: true }).click(); await expect(side.getByLabel('Favourites', { exact: true })).toBeFocused(); await part('Watching').locator('summary').click(); await side.getByRole('button', { name: 'Remove Favourites' }).click()
+  await expect(side.locator('details summary').first()).toHaveText(/^\s*Tags/); expect((await side.locator('details summary').allInnerTexts()).map(t => t.trim()).join()).toContain('Video,Watched and rated'); await expect(side.getByRole('button', { name: 'Add a group…' })).toBeInViewport()
+  await part('Watched and rated').locator('summary').click(); await expect(part('Watched and rated').getByRole('checkbox')).toHaveCount(2); await side.getByLabel('Favourites', { exact: true }).check(); await expect(part('Watched and rated').getByLabel('1 chosen')).toBeVisible(); await part('Watched and rated').locator('summary').click()
+  await side.locator('.chip').getByRole('button', { name: 'Favourites', exact: true }).click(); await expect(side.getByLabel('Favourites', { exact: true })).toBeFocused(); await part('Watched and rated').locator('summary').click(); await side.getByRole('button', { name: 'Remove Favourites' }).click()
   await part('Video').locator('summary').click(); await side.getByLabel('Length from', { exact: true }).fill('10'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: '720p', exact: true }).click()
   // How much is chosen in it shows while it is closed, and a press on a chip opens it.
   await part('Video').locator('summary').click(); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(part('Video').getByLabel('2 chosen')).toBeVisible()
@@ -452,6 +452,30 @@ test('one search finds a filter wherever it is, and each field opens where it st
   await expect(part('Video').getByRole('button', { name: /^Frame rate/ })).toHaveCount(0); await part('Video').getByRole('button', { name: 'More filters' }).click(); await expect(part('Video').getByRole('button', { name: /^Frame rate/ })).toBeVisible()
   // Length has boxes of its own, and every other way beside them.
   await part('Video').getByRole('button', { name: 'Other ways' }).first().click(); await part('Video').getByLabel('How', { exact: true }).selectOption({ label: 'is not known' }); await expect(part('Video').getByText('would match')).toBeVisible()
+})
+
+test('the search for filters gives the same controls as the parts, knows the parts by name, and says when there is more', async ({ page }) => {
+  await open(page); await filters(page); const side = page.locator('#side'), find = side.getByLabel('Find a filter'), finds = side.locator('.finds'), chip = side.locator('.picked .chip')
+  // A tick is a tick here too, and Enter goes to it without pressing it.
+  await find.fill('favourite'); const tick = finds.getByLabel('Favourites', { exact: true }); await expect(tick).toBeVisible(); await find.press('Enter'); await expect(tick).toBeFocused(); await expect(tick).not.toBeChecked()
+  await tick.check(); await expect(chip).toHaveText(['Favourites']); await side.getByRole('button', { name: 'Clear', exact: true }).click()
+  await find.fill('length'); await finds.getByLabel('Length from', { exact: true }).fill('10'); await finds.getByLabel('Length from', { exact: true }).press('Tab'); await expect(chip).toHaveCount(1); await side.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(finds.getByRole('button', { name: 'Other ways: Length' })).toBeVisible(); await noSideScroll(page)
+  // The name of a part shows what is in it.
+  await find.fill('watched and'); await expect(finds.getByRole('button', { name: 'Last watched' })).toBeVisible(); await expect(finds.getByLabel('Favourites', { exact: true })).toBeVisible()
+  await find.fill('studios'); await expect(finds.getByRole('heading', { name: 'Studios', exact: true })).toBeVisible(); await expect(finds.locator('li .yes').first()).toBeVisible()
+  await find.fill('tags'); await expect(finds.getByText(/^\d+ more\. Open Tags to see them\.$/)).toBeVisible(); await noSideScroll(page); await find.press('Escape')
+  const tags = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }); if ((await tags.getAttribute('open')) == null) await tags.locator('summary').click()
+  await expect(tags.getByText(/^\d+ more\. Type above to find them\.$/)).toBeVisible()
+})
+
+test('a chip opens its control also when that is inside a closed part of a closed part', async ({ page }) => {
+  await page.addInitScript(() => { if (!sessionStorage.started) { sessionStorage.started = 'yes'; localStorage['alcova-open'] = '[]' } })
+  await open(page); await filters(page); const side = page.locator('#side'), age = side.getByLabel('Performer’s age from', { exact: true })
+  const outer = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Performers/ }) }), inner = outer.locator('details').filter({ has: page.locator('summary', { hasText: 'With a performer who is…' }) })
+  await outer.locator('summary').first().click(); await inner.locator('summary').click(); await age.fill('30'); await age.press('Tab'); await expect(side.locator('.picked .chip')).toHaveCount(1)
+  await inner.locator('summary').click(); await outer.locator('summary').first().click(); await expect(age).toBeHidden()
+  await side.locator('.picked .chip button').first().click(); await expect(age).toBeFocused(); await expect(age).toBeInViewport()
 })
 
 test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {

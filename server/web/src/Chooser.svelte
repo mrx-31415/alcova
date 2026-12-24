@@ -6,6 +6,7 @@
   import type { Snippet } from 'svelte'
   import { alwaysAny, choose, within, type Chip, type Kind } from './lib/filter'
   import { num } from './lib/format'
+  import { called } from './lib/conditions'
   import { app } from './lib/state.svelte'
   import Fold from './Fold.svelte'
   import Icon from './Icon.svelte'
@@ -22,8 +23,9 @@
     <button class="no" aria-pressed={!!c?.not} aria-label="Exclude {x.name}" title="Exclude" onclick={() => pick(x, true)}><Icon name="minus" /></button>
   </li>
 {/snippet}
-{#snippet found()}{@const l = items.filter(x => x.name.toLowerCase().includes(text)).slice(0, 6)}
-  {#if l.length}<section><h4>{name}</h4><ul>{#each l as x (x.id)}{@render row(x, picked.find(c => c.id === x.id))}{/each}</ul></section>{/if}
+{#snippet left(n: number, how: string)}{#if n > 0}<li class="none">{num(n)} more. {how}.</li>{/if}{/snippet}
+{#snippet found()}{@const fit = items.filter(x => x.name.toLowerCase().includes(text))}{@const l = called(name, text) ? [...fit, ...items.filter(x => !fit.includes(x))] : fit}
+  {#if l.length}<section><h4>{name}</h4><ul>{#each l.slice(0, 6) as x (x.id)}{@render row(x, picked.find(c => c.id === x.id))}{/each}{@render left(l.length - 6, fit.length > 6 ? 'Type more of the name' : `Open ${name} to see them`)}</ul></section>{/if}
 {/snippet}
 {#snippet list()}
   {#if !alwaysAny(kind) && within(set, kind).length > 1}
@@ -33,6 +35,7 @@
   <ul>
     {#each picked as c (c.id)}{@render row(c, c)}{/each}
     {#each rest.slice(0, text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
+    {@render left(rest.length - (text ? 20 : 7), text ? 'Type more of the name' : 'Type above to find them')}
     {#if text && !rest.length}<li class="none">Nothing found</li>{/if}
   </ul>
 {/snippet}

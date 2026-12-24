@@ -1,6 +1,6 @@
 import { test as plain, expect, type Page } from '@playwright/test'
 export { expect }
-const PARTS = ['Tags', 'Moment tags', 'Performers', 'Studios', 'Folders', 'With a performer who is…', 'Scene', 'Video', 'Watching', 'The moment', 'Details missing']
+const PARTS = ['Tags', 'Moment tags', 'Performers', 'Studios', 'Folders', 'With a performer who is…', 'Scene', 'Video', 'Watched and rated', 'The moment', 'Details missing']
 /** Every test also fails on an error in the page, or if anything is asked from another site. */
 export const test = plain.extend<{ watched: void }>({
   watched: [async ({ page, baseURL }, use) => {

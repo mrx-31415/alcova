@@ -3,7 +3,7 @@
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
   import { around, cleared, CUPS, isAny, LACKS, MOMENT_HAS, none, parts, RANGES, say, type RangeKey } from './lib/filter'
-  import { find, inPart, partOf, type Field } from './lib/conditions'
+  import { called, inPart, partOf, search, type Field } from './lib/conditions'
   import { fold } from './lib/folds.svelte'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
@@ -44,17 +44,17 @@
   // Every field the server knows is in one of the parts, or found by name.
   let fields = $state.raw<Field[]>([]), typed = $state('')
   $effect(() => { load().then(l => (fields = l)).catch(() => {}) })
-  const words = $derived(typed.trim()), hits = $derived(words ? find(fields, words).flatMap(([, l]) => l) : [])
+  const words = $derived(typed.trim()), hits = $derived(words ? search(fields, words) : [])
   /** Fields that have a control of their own, for how they are mostly asked for. */
   const OWN = ['date', 'duration', 'height', 'my.plays', 'my.favorite', 'my.rating']
   const conds = (name: string) => (set.conds ?? []).filter(c => { const f = fields.find(f => f.field === c.field); return f && partOf(f) === name }).length
-  const quicks = (name: string) => (name === 'Scene' ? ranges('year') : name === 'Video' ? ranges('min') + (set.height ? 1 : 0) : name === 'Watching' ? ranges('stars') + (set.unplayed ? 1 : 0) + (set.fav ? 1 : 0) : 0)
+  const quicks = (name: string) => (name === 'Scene' ? ranges('year') : name === 'Video' ? ranges('min') + (set.height ? 1 : 0) : name === 'Watched and rated' ? ranges('stars') + (set.unplayed ? 1 : 0) + (set.fav ? 1 : 0) : 0)
   // To change something the list of parts is needed, not what was searched for.
   $effect(() => { if (app.editing) typed = '' })
   const lists = $derived<{ kind: 'tags' | 'performers' | 'studio' | 'folder' | 'missing'; name: string; items: { id: number | string; name: string; count?: number }[] }[]>([
     { kind: 'tags', name: app.page === 'moments' ? 'Moment tags' : 'Tags', items: tags }, { kind: 'performers', name: 'Performers', items: performers }, { kind: 'studio', name: 'Studios', items: studios }, { kind: 'folder', name: 'Folders', items: folders }, { kind: 'missing', name: 'Details missing', items: LACKS },
   ])
-  const nothing = $derived(!!words && !hits.length && !lists.some(l => l.items.some(x => x.name.toLowerCase().includes(words.toLowerCase()))))
+  const nothing = $derived(!!words && !hits.length && !lists.some(l => l.items.length && called(l.name, words) || l.items.some(x => x.name.toLowerCase().includes(words.toLowerCase()))))
 </script>
 {#snippet two(k: RangeKey, min: number, max: number, step = 1)}
   <div class="two" data-edit={k}>{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
@@ -90,10 +90,10 @@
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 <input class="ffind" type="search" placeholder="Find a filter: codec, a tag, a name…" aria-label="Find a filter" bind:value={typed}
-  onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); document.querySelector<HTMLElement>('#side .finds button')?.click() } }} />
+  onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); const to = document.querySelector<HTMLElement>('#side .finds :is(input, button)'); if (to?.closest('.cnd-own')) to.focus(); else to?.click() } }} />
 {#if words}
   <div class="finds">
-    {#if hits.length}<section><Condition rows={hits} done={() => (typed = '')} /></section>{/if}
+    {#if hits.length}<section><Condition rows={hits} own={OWN} {quick} done={() => (typed = '')} /></section>{/if}
     {#each lists as l (l.kind)}<Chooser kind={l.kind} name={l.name} items={l.items} find={words} />{/each}
     {#if nothing}<p class="hint2" role="status">No filter, tag or name fits that</p>{/if}
   </div>
@@ -119,7 +119,7 @@
 </Chooser>
 <Chooser kind="studio" name="Studios" folds items={studios} />
 {#if folders.length > 1 || set.chips.some(c => c.kind === 'folder')}<Chooser kind="folder" name="Folders" folds items={folders} />{/if}
-{@render part('Scene')}{@render part('Video')}{@render part('Watching')}{@render part('Other')}
+{@render part('Scene')}{@render part('Video')}{@render part('Watched and rated')}{@render part('Other')}
 <Chooser kind="missing" name="Details missing" folds items={LACKS} />
 {/if}
 <style>

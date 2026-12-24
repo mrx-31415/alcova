@@ -6,7 +6,7 @@ type Look = { name: string; group: string; also?: string; unit?: string; scale?:
 /** How a condition is put: what is sent, and how many values it needs. */
 export type Way = { op: string; label: string; not?: boolean; value?: unknown; needs: 0 | 1 | 2 }
 
-export const GROUPS = ['The scene', 'The file', 'Watching', 'People', 'Links', 'Other']
+export const GROUPS = ['The scene', 'The file', 'Watched and rated', 'People', 'Links', 'Other']
 const LOOK: Record<string, Look> = {
   title: { name: 'Title', group: 'The scene', also: 'name' },
   date: { name: 'Release date', group: 'The scene', also: 'year released when' },
@@ -32,12 +32,12 @@ const LOOK: Record<string, Look> = {
   size: { name: 'File size', group: 'The file', also: 'bytes big large small', unit: 'GB', scale: 1024 ** 3, step: 0.1 },
   path: { name: 'Path', group: 'The file', also: 'folder file name location where' },
   file: { name: 'The file itself', group: 'The file', also: 'missing gone deleted' },
-  'my.rating': { name: 'My rating', group: 'Watching', also: 'stars score', unit: 'of 10', scale: 10 },
-  'my.favorite': { name: 'Favourite', group: 'Watching', also: 'liked heart' },
-  'my.plays': { name: 'Times watched', group: 'Watching', also: 'plays views played count not yet never unwatched' },
-  'my.last_played': { name: 'Last watched', group: 'Watching', also: 'played recently when' },
-  'my.o': { name: 'O count', group: 'Watching' },
-  'my.resume': { name: 'Where I stopped', group: 'Watching', also: 'resume position', unit: 'min', scale: 60 },
+  'my.rating': { name: 'My rating', group: 'Watched and rated', also: 'stars score', unit: 'of 10', scale: 10 },
+  'my.favorite': { name: 'Favourite', group: 'Watched and rated', also: 'liked heart' },
+  'my.plays': { name: 'Times watched', group: 'Watched and rated', also: 'plays views played count not yet never unwatched' },
+  'my.last_played': { name: 'Last watched', group: 'Watched and rated', also: 'played recently when' },
+  'my.o': { name: 'O count', group: 'Watched and rated' },
+  'my.resume': { name: 'Where I stopped', group: 'Watched and rated', also: 'resume position', unit: 'min', scale: 60 },
   age_at_scene: { name: 'Age of someone in it', group: 'People', also: 'performer old young years' },
   services: { name: 'Linked to a service', group: 'Links', also: 'stashdb stash id metadata known' },
 }
@@ -145,6 +145,15 @@ export function taken(f: Field, c: Cond): { way: number; values: string[] } | nu
 const PART: Record<string, string> = { 'The scene': 'Scene', Links: 'Scene', 'The file': 'Video' }
 const FIRST = ['date', 'title', 'created_at', 'tag_count', 'duration', 'height', 'video_codec', 'size', 'my.plays', 'my.favorite', 'my.rating', 'my.last_played', 'my.unfinished', 'performer_count', 'age_at_scene']
 export const partOf = (f: Field) => PART[look(f).group] ?? look(f).group
+/** Whether what was typed is the name of a part of the panel, or begins one of its words. A letter or two could be anything. */
+export const called = (name: string, typed: string) => { const t = typed.trim().toLowerCase(); return t.length > 2 && (' ' + name.toLowerCase()).includes(' ' + t) }
+/** What to show for what was typed: the fields that fit it, then the rest of a part by that name. */
+export function search(fields: Field[], typed: string): Field[] {
+  const fit = find(fields, typed).flatMap(([, l]) => l)
+  // In the panel, fields about people are in the part Performers.
+  const more = fields.filter(f => usable(f) && !fit.includes(f) && called(partOf(f) === 'People' ? 'Performers' : partOf(f), typed))
+  return [...fit, ...more]
+}
 /** The fields of a part, and how many of them come before More. A last one or two aren't worth hiding. */
 export function inPart(fields: Field[], name: string): { rows: Field[]; few: number } {
   const all = fields.filter(f => usable(f) && partOf(f) === name), first = FIRST.flatMap(n => all.filter(f => f.field === n)), rows = [...first, ...all.filter(f => !first.includes(f))]

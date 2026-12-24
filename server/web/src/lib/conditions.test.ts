@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'vitest'
-import { find, input, look, make, ready, step, taken, unit, ways, word, type Field, inPart, partOf } from './conditions'
+import { called, search, find, input, look, make, ready, step, taken, unit, ways, word, type Field, inPart, partOf } from './conditions'
 
 const f = (field: string, kind: string, ops: string[]): Field => ({ field, label: field + ' label', kind, ops, sortable: true })
 const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
@@ -100,9 +100,14 @@ describe('changing a condition', () => {
   })
 })
 
+test('the name of a part finds what is in it, after what fits by itself', () => {
+  const f = (field: string) => ({ field, label: field, kind: 'number', ops: ['eq'], sortable: false }), l = [f('size'), f('my.o'), f('my.plays'), f('performer_count'), f('video_codec')]
+  expect(search(l, 'watched').map(x => x.field)).toEqual(['my.plays', 'my.o']); expect(search(l, 'performers').map(x => x.field)).toEqual(['performer_count']); expect(search(l, 'video').map(x => x.field)).toEqual(['video_codec', 'size'])
+  expect([called('Tags of performers', 'perf'), called('Tags', 'ta'), called('Studios', 'dios')]).toEqual([true, false, false])
+})
 test('fields are in parts, the common ones first, and a few more are not hidden', () => {
   const f = (field: string, kind = 'number') => ({ field, label: field, kind, ops: ['eq'], sortable: false })
-  expect(['title', 'services', 'size', 'my.o', 'other'].map(n => partOf(f(n)))).toEqual(['Scene', 'Scene', 'Video', 'Watching', 'Other'])
+  expect(['title', 'services', 'size', 'my.o', 'other'].map(n => partOf(f(n)))).toEqual(['Scene', 'Scene', 'Video', 'Watched and rated', 'Other'])
   const video = [f('width'), f('path'), f('size'), f('frame_rate'), f('duration'), f('tags', 'tags')]
   expect(inPart(video, 'Video').rows.map(x => x.field)).toEqual(['duration', 'size', 'width', 'path', 'frame_rate']); expect(inPart(video, 'Video').few).toBe(2)
   expect(inPart(video.slice(0, 3), 'Video').few).toBe(3); expect(inPart([f('x'), f('y'), f('z')], 'Other').few).toBe(3)

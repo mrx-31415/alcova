@@ -90,7 +90,7 @@
     <p class="hint2" aria-live="polite">{!ok ? (field.kind === 'choice' ? 'Choose one or more' : way?.needs === 2 ? 'Type both ends' : 'Type a value') : count == null ? 'Counting…' : `${num(count)} would match`}</p>
     <div class="cnd-do"><button class="addor" onclick={close}>Cancel</button><button class="cnd-ok" disabled={!ok} onclick={add}>{was ? 'Change' : 'Add'}</button></div>
 {/if}{/snippet}
-{#snippet line(f: Field, name = look(f).name)}<button class="cnd-row" aria-expanded={open && field?.field === f.field} onclick={() => { if (open && field?.field === f.field) return close(); close(); fields = rows!; open = true; pick(f) }}>{name}{#if name === look(f).name && unit(f)}<small>{unit(f)}</small>{/if}</button>{/snippet}
+{#snippet line(f: Field, name = look(f).name)}<button class="cnd-row" aria-label={name === look(f).name ? undefined : `${name}: ${look(f).name}`} aria-expanded={open && field?.field === f.field} onclick={() => { if (open && field?.field === f.field) return close(); close(); fields = rows!; open = true; pick(f) }}>{name}{#if name === look(f).name && unit(f)}<small>{unit(f)}</small>{/if}</button>{/snippet}
 <section class="cnd" class:rows={!!rows} aria-label={was ? 'Change a condition' : rows ? undefined : 'Add a condition'}>
   {#if rows}
     {#if failed && !field}<p class="none">Something couldn't be loaded. Try again.</p>{/if}
@@ -137,12 +137,16 @@
   .cnd.rows { gap: 0; padding: 0; }
   .cnd-row { display: flex; justify-content: space-between; align-items: center; width: calc(100% + 16px); min-height: 38px; margin: 0 -8px; padding: 0 8px; border-radius: calc(9px * var(--rs)); text-align: left; }
   .cnd-row:hover, .cnd-row:focus-visible, .cnd-row[aria-expanded=true] { background: var(--up); }
-  .cnd-row small { color: var(--dim); font-size: 13px; font-weight: 450; }
+  .cnd-row small { margin: 0 auto 0 8px; color: var(--dim); font-size: 13px; font-weight: 450; }
+  .cnd-row::after { content: ''; flex: none; width: 7px; height: 7px; margin: -4px 5px 0 8px; border: solid var(--dim); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .cnd-row[aria-expanded=true]::after { margin-top: 4px; transform: rotate(225deg); }
   .cnd-own { position: relative; }
-  .cnd-own > :global(section) { padding: 8px 0; }
-  .cnd-own > .cnd-row { position: absolute; top: 1px; right: 0; width: auto; min-height: 34px; margin: 0; color: var(--dim); font-size: 13px; }
+  .cnd-own > :global(section) { margin-top: 0 !important; }
+  .cnd-own > .cnd-row::after { display: none; }
+  .cnd-own > .cnd-row { position: absolute; top: 3px; right: 0; width: auto; min-height: 34px; margin: 0; color: var(--dim); font-size: 13px; }
+  .cnd-own:has(> :global(section)) > .cnd-row { top: 5px; }
   .cnd-in { display: grid; gap: 8px; margin: 4px 0 10px; padding: 10px 12px 12px; border-radius: calc(12px * var(--rs)); background: var(--up); }
-  @media (pointer: coarse) { .cnd-row { min-height: 44px; } }
+  @media (pointer: coarse) { .cnd-row, .cnd-own > .cnd-row, .cnd-own > :global(.tick) { min-height: 44px; } .cnd-own > .cnd-row, .cnd-own:has(> :global(section)) > .cnd-row { top: 0; } }
   .cnd-how { grid-template-columns: 1fr; }
   .cnd-how:not(.alone):has(input + input) { grid-template-columns: 1fr 1fr; }
   .cnd-how:not(.alone):has(input + input) select { grid-column: 1 / -1; }
