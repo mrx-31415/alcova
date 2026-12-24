@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { time } from './lib/format'
+  import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
   /** Moments a plugin found in this scene. They wait here until someone adds them or says no. */
   let { scene, frame, seek, changed, ended }: { scene: number; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
@@ -14,7 +15,12 @@
   function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => looking); f = x; if (was && x.looking === 'done') ended?.() }
   async function ask(g: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await g() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const at = `/scenes/${untrack(() => scene)}/found`
-  $effect(() => { api.get<Found>(at).then(show, e => (wrong = (e as Error).message)) })
+  // Opened from the list of what waits: that is what the page is about then.
+  let box = $state<HTMLElement>()
+  const first = async (x: Found) => { show(x); if (app.path[2] !== 'found') return; for (const ms of [0, 400, 1200]) { await new Promise(r => setTimeout(r, ms)); await tick(); if (scrolled) return; box?.scrollIntoView({ block: 'center' }) } }
+  let scrolled = false
+  $effect(() => { const f = () => (scrolled = true); addEventListener('wheel', f, { once: true, passive: true }); addEventListener('touchmove', f, { once: true, passive: true }); addEventListener('keydown', f, { once: true }); return () => { scrolled = true; removeEventListener('wheel', f); removeEventListener('touchmove', f); removeEventListener('keydown', f) } })
+  $effect(() => { api.get<Found>(at).then(first, e => (wrong = (e as Error).message)) })
   $effect(() => { if (!looking) return; const t = setInterval(() => api.get<Found>(at).then(show, () => {}), 1500); return () => clearInterval(t) })
   const look = () => ask(async () => { run = null; said = []; show(await api.post<Found>(at + '/look', {})) })
   const add = () => ask(async () => { const r = await api.post<Schemas['Answered']>(at, { add: chosen.map(m => m.id) }); said = []; run = r.run ? { id: r.run, n: r.added } : null; show(r.found); changed() })
@@ -22,7 +28,7 @@
   const undo = () => ask(async () => { if (run) { await api.post(`/runs/${run.id}/undo`, {}); run = null; show(await api.get<Found>(at)); changed() } else { const r = await api.post<Schemas['Answered']>(at, { reopen: said }); said = []; show(r.found) } })
 </script>
 {#if f?.plugin}
-  <div class="found" aria-busy={looking}>
+  <div class="found" aria-busy={looking} bind:this={box}>
     <div class="fhead">
       {#if looking}<p role="status">{f.looking === 'waiting' ? `Waiting for ${f.plugin}` : `${f.plugin} is looking through the video`}{#if f.done != null}, {Math.round(f.done * 100)}%{/if}</p>
       {:else if f.moments.length}<h3>{f.plugin} found {words(f.moments.length)}</h3>

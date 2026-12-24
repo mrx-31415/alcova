@@ -4,15 +4,15 @@ use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::db::now;
 use crate::plugins::{self, Input, Prepared};
-use crate::problem::{Json, Path, Problem, R};
-use crate::scenes::Ref;
+use crate::problem::{Json, Path, Problem, Query, R};
+use crate::scenes::{Card, Ref, cards};
 use crate::{App, lookup, tracks, work};
 use anyhow::{Result, anyhow, bail, ensure};
 use axum::extract::State;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -25,7 +25,7 @@ const MOST: usize = 1000;
 /// Two looks rarely agree on the second: a start this close with the same label is the same moment.
 const NEAR: f64 = 15.0;
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(found, answer)).routes(routes!(look)).routes(routes!(labels, set_labels)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(found, answer)).routes(routes!(look)).routes(routes!(waiting)).routes(routes!(labels, set_labels)) }
 
 // The kind ----------------------------------------------------------------------------------------
 
@@ -207,6 +207,31 @@ fn seen(a: &App, who: &Who, scene: i64) -> Result<()> { if a.index.can_see(&who.
 async fn found(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<FoundMoments>> {
     who.must_edit()?;
     blocking(move || { seen(&a, &who, id)?; Ok(Json(state(&a, &who, id)?)) }).await
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+struct Part { #[serde(default)] offset: usize, /** At most 100 */ #[serde(default = "few")] limit: usize }
+fn few() -> usize { 12 }
+#[derive(Serialize, ToSchema)]
+struct FoundInScene { scene: Card, /** How many moments wait there */ found: usize }
+#[derive(Serialize, ToSchema)]
+struct FoundWaiting { /** The plugin that found them */ plugin: Option<String>, /** Scenes with some */ total: usize, moments: usize, scenes: Vec<FoundInScene> }
+/// The scenes where moments a plugin found wait for an answer, those looked at last first
+#[utoipa::path(get, path = "/moments/found", tag = "Moments", params(Part), responses((status = 200, body = FoundWaiting)))]
+async fn waiting(State(a): S, who: Who, Query(p): Query<Part>) -> R<Json<FoundWaiting>> {
+    who.must_edit()?;
+    blocking(move || {
+        let Some((plugin, name, _)) = finder(&a)? else { return Ok(Json(FoundWaiting { plugin: None, total: 0, moments: 0, scenes: vec![] })) };
+        a.db.read(|c| {
+            let all: HashMap<i64, usize> = c.prepare_cached("SELECT scene_id,count(*) FROM plugin_found WHERE plugin=?1 AND state='open' GROUP BY scene_id")?.query_map([&plugin], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?.collect::<rusqlite::Result<_>>()?;
+            let looked: Vec<i64> = if all.is_empty() { vec![] } else { c.prepare_cached("SELECT scene_id FROM plugin_looks WHERE plugin=?1 AND found>0 ORDER BY at DESC,scene_id DESC")?.query_map([&plugin], |r| r.get(0))?.collect::<rusqlite::Result<_>>()? };
+            let seen = a.index.seen(&who.viewer, looked.into_iter().filter(|s| all.contains_key(s)).collect());
+            let part: Vec<i64> = seen.iter().skip(p.offset).take(p.limit.min(100)).copied().collect();
+            let mut shown: HashMap<i64, Card> = cards(&a, c, &who, &part)?.into_iter().map(|s| (s.id, s)).collect();
+            let scenes = part.iter().filter_map(|s| Some(FoundInScene { scene: shown.remove(s)?, found: all[s] })).collect();
+            Ok(Json(FoundWaiting { plugin: Some(name), total: seen.len(), moments: seen.iter().map(|s| all[s]).sum(), scenes }))
+        })
+    }).await
 }
 
 /// Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered

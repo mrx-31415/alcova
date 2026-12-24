@@ -1814,6 +1814,57 @@
         }
       }
     },
+    "/api/v1/moments/found": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "The scenes where moments a plugin found wait for an answer, those looked at last first",
+        "operationId": "waiting",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundWaiting"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/query": {
       "post": {
         "tags": [
@@ -8211,6 +8262,23 @@
           }
         }
       },
+      "FoundInScene": {
+        "type": "object",
+        "required": [
+          "scene",
+          "found"
+        ],
+        "properties": {
+          "found": {
+            "type": "integer",
+            "description": "How many moments wait there",
+            "minimum": 0
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
       "FoundMoment": {
         "type": "object",
         "required": [
@@ -8305,6 +8373,38 @@
               "null"
             ],
             "description": "The plugin that looks for moments. Without one there is nothing to ask"
+          }
+        }
+      },
+      "FoundWaiting": {
+        "type": "object",
+        "required": [
+          "total",
+          "moments",
+          "scenes"
+        ],
+        "properties": {
+          "moments": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin that found them"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundInScene"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Scenes with some",
+            "minimum": 0
           }
         }
       },
