@@ -42,21 +42,19 @@
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
   const count = (kind: string) => set.chips.filter(c => c.kind.startsWith(kind)).length, ranges = (...of: RangeKey[]) => of.filter(k => set.r[k]?.some(v => v !== '')).length
   // Every field the server knows is in one of the parts, or found by name.
-  let fields = $state.raw<Field[]>([]), typed = $state(''), panel = $state<HTMLElement>()
+  let fields = $state.raw<Field[]>([]), typed = $state('')
   $effect(() => { load().then(l => (fields = l)).catch(() => {}) })
   const words = $derived(typed.trim()), hits = $derived(words ? find(fields, words).flatMap(([, l]) => l) : [])
   /** Fields that have a control of their own, for how they are mostly asked for. */
-  const OWN = ['date', 'duration', 'height', 'my.rating']
+  const OWN = ['date', 'duration', 'height', 'my.plays', 'my.favorite', 'my.rating']
   const conds = (name: string) => (set.conds ?? []).filter(c => { const f = fields.find(f => f.field === c.field); return f && partOf(f) === name }).length
-  const quicks = (name: string) => (name === 'Scene' ? ranges('year') : name === 'Video' ? ranges('min') + (set.height ? 1 : 0) : name === 'Watching' ? ranges('stars') : 0)
+  const quicks = (name: string) => (name === 'Scene' ? ranges('year') : name === 'Video' ? ranges('min') + (set.height ? 1 : 0) : name === 'Watching' ? ranges('stars') + (set.unplayed ? 1 : 0) + (set.fav ? 1 : 0) : 0)
   // To change something the list of parts is needed, not what was searched for.
   $effect(() => { if (app.editing) typed = '' })
   const lists = $derived<{ kind: 'tags' | 'performers' | 'studio' | 'folder' | 'missing'; name: string; items: { id: number | string; name: string; count?: number }[] }[]>([
     { kind: 'tags', name: app.page === 'moments' ? 'Moment tags' : 'Tags', items: tags }, { kind: 'performers', name: 'Performers', items: performers }, { kind: 'studio', name: 'Studios', items: studios }, { kind: 'folder', name: 'Folders', items: folders }, { kind: 'missing', name: 'Details missing', items: LACKS },
   ])
   const nothing = $derived(!!words && !hits.length && !lists.some(l => l.items.some(x => x.name.toLowerCase().includes(words.toLowerCase()))))
-  /** What was started at the end of the panel is shown at its top. */
-  const above = (f: () => void) => { f(); panel?.closest('#side')?.scrollTo({ top: 0 }) }
 </script>
 {#snippet two(k: RangeKey, min: number, max: number, step = 1)}
   <div class="two" data-edit={k}>{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
@@ -64,6 +62,8 @@
 {#snippet ranged(k: RangeKey, min: number, max: number, step?: number)}<section><h4>{RANGES[k][0]}{RANGES[k][1] && `, ${RANGES[k][1].trim()}`}</h4>{@render two(k, min, max, step)}</section>{/snippet}
 {#snippet quick(f: Field)}
   {#if f.field === 'duration'}{@render ranged('min', 0, 999)}{:else if f.field === 'date'}{@render ranged('year', 1950, 2100)}{:else if f.field === 'my.rating'}{@render ranged('stars', 0, 10, 1)}
+  {:else if f.field === 'my.plays'}<label class="tick" data-edit="unplayed"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
+  {:else if f.field === 'my.favorite'}<label class="tick" data-edit="fav"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label>
   {:else}<section><h4>Quality</h4><div class="seg" data-edit="height">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>{/if}
 {/snippet}
 {#snippet part(name: string)}{@const p = inPart(fields, name)}
@@ -86,9 +86,10 @@
   {/if}
   {#if app.grouping}<div class="ging" role="status"><span>Choices go into the group</span><button class="do" onclick={e => { const it = e.currentTarget; app.grouped(false); onwards(it) }}>Cancel</button><button class="do main" onclick={e => { const it = e.currentTarget; app.grouped(true); onwards(it) }}>Done</button></div>{/if}
 </div>
+{#if !app.grouping}<div class="comb"><button class="addor" onclick={() => app.group()}>Add a group…</button>{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}</div>{/if}
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
-<input class="ffind" type="search" placeholder="Find a filter: codec, a tag, a name…" aria-label="Find a filter" bind:value={typed} bind:this={panel}
+<input class="ffind" type="search" placeholder="Find a filter: codec, a tag, a name…" aria-label="Find a filter" bind:value={typed}
   onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); document.querySelector<HTMLElement>('#side .finds button')?.click() } }} />
 {#if words}
   <div class="finds">
@@ -97,13 +98,12 @@
     {#if nothing}<p class="hint2" role="status">No filter, tag or name fits that</p>{/if}
   </div>
 {:else}
-<section><label class="tick" data-edit="unplayed"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
-  <label class="tick" data-edit="fav"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label></section>
 {#if app.page === 'moments'}
   <Chooser kind="tags" name="Moment tags" folds items={tags} />
   <section class="mown"><Fold name="The moment" n={count('m.') + ranges('mlen', 'mat')}>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></Fold></section>
   <h3 class="sub1">The scene it is in</h3>
-{:else}<Chooser kind="tags" name="Tags" folds items={tags} />{/if}
+  {@render part('Watching')}
+{:else}{@render part('Watching')}<Chooser kind="tags" name="Tags" folds items={tags} />{/if}
 <Chooser kind="performers" name="Performers" folds items={performers} also={count('w.') + ranges('wage', 'wcm', 'wcup', 'whips') + conds('People')}>
   {#snippet more()}{@const p = inPart(fields, 'People')}
     <Condition rows={p.rows} few={p.few} opens={() => fold('Performers', true)} />
@@ -120,15 +120,10 @@
 </Chooser>
 <Chooser kind="studio" name="Studios" folds items={studios} />
 {#if folders.length > 1 || set.chips.some(c => c.kind === 'folder')}<Chooser kind="folder" name="Folders" folds items={folders} />{/if}
-{@render part('Scene')}{@render part('Video')}{@render part('Watching')}{@render part('Other')}
+{@render part('Scene')}{@render part('Video')}{@render part('Other')}
 <Chooser kind="missing" name="Details missing" folds items={LACKS} />
 {/if}
-{#if !app.grouping}<section class="comb"><h4>Combine</h4>
-  <button class="addor" onclick={() => above(() => app.group())}>Add a group…</button>
-  {#if parts(set).length}<button class="addor" onclick={() => above(() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() })}>Or something else…</button>{/if}
-</section>{/if}
 <style>
   .ffind { margin: 10px 0 6px; }
-  .comb { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 10px; border-top: 1px solid var(--line); }
-  .comb h4 { flex: 1 0 100%; }
+  .comb { display: flex; flex-wrap: wrap; gap: 0 12px; }
 </style>

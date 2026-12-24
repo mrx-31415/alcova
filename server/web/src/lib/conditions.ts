@@ -34,7 +34,7 @@ const LOOK: Record<string, Look> = {
   file: { name: 'The file itself', group: 'The file', also: 'missing gone deleted' },
   'my.rating': { name: 'My rating', group: 'Watching', also: 'stars score', unit: 'of 10', scale: 10 },
   'my.favorite': { name: 'Favourite', group: 'Watching', also: 'liked heart' },
-  'my.plays': { name: 'Times watched', group: 'Watching', also: 'plays views played count' },
+  'my.plays': { name: 'Times watched', group: 'Watching', also: 'plays views played count not yet never unwatched' },
   'my.last_played': { name: 'Last watched', group: 'Watching', also: 'played recently when' },
   'my.o': { name: 'O count', group: 'Watching' },
   'my.resume': { name: 'Where I stopped', group: 'Watching', also: 'resume position', unit: 'min', scale: 60 },
@@ -143,7 +143,7 @@ export function taken(f: Field, c: Cond): { way: number; values: string[] } | nu
 
 /** The parts of the filter panel these fields are in, and those that are asked for most, which come first. */
 const PART: Record<string, string> = { 'The scene': 'Scene', Links: 'Scene', 'The file': 'Video' }
-const FIRST = ['date', 'title', 'created_at', 'tag_count', 'duration', 'height', 'video_codec', 'size', 'my.rating', 'my.plays', 'my.last_played', 'my.unfinished', 'performer_count', 'age_at_scene']
+const FIRST = ['date', 'title', 'created_at', 'tag_count', 'duration', 'height', 'video_codec', 'size', 'my.plays', 'my.favorite', 'my.rating', 'my.last_played', 'my.unfinished', 'performer_count', 'age_at_scene']
 export const partOf = (f: Field) => PART[look(f).group] ?? look(f).group
 /** The fields of a part, and how many of them come before More. A last one or two aren't worth hiding. */
 export function inPart(fields: Field[], name: string): { rows: Field[]; few: number } {
