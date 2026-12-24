@@ -11,6 +11,8 @@ describe('a set as a question', () => {
     expect(node(s, 'tags')).toEqual({ all: [{ not: is([3]) }] })
   })
   it('counts several studios as any of them, and never asks for what is below a performer', () => {
+    const p = make(s => (s.chips = [{ kind: 'performers.tags', id: 4, name: 'Tall', not: false }, { kind: 'performers.tags', id: 5, name: 'New', not: true }])), of = (v: number) => ({ field: 'performers.tags', op: 'any', value: [v], children: true })
+    expect(node(p).all).toEqual([of(4), { not: of(5) }]); expect(parts(p)[0].text).toBe('Performer with Tall')
     const s = make(s => (s.chips = [{ kind: 'studio', id: 1, name: 'a', not: false }, { kind: 'studio', id: 2, name: 'b', not: false }, { kind: 'performers', id: 3, name: 'c', not: false }]))
     expect(node(s).all).toEqual([{ field: 'performers', op: 'any', value: [3], children: false }, { field: 'studio', op: 'any', value: [1, 2], children: true }])
     const f = make(s => (s.chips = [{ kind: 'folder', id: '1/films', name: 'films', not: false }, { kind: 'folder', id: '1/new', name: 'new', not: false }, { kind: 'folder', id: '2', name: 'more', not: true }]))
