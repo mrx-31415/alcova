@@ -2,10 +2,11 @@
 // Controls around the video: moments on the timeline, pictures while searching, keys and taps.
 import { el, icon } from './dom'
 import { time } from './format'
+import { jumping } from './jump'
 type Mark = { seconds: number; title: string }
 type Sheet = { url: string; w: number; h: number } | null
 export type Player = { box: HTMLElement; video: HTMLVideoElement; seek(t: number): void; /** The sheet of small pictures, when it is here */ sprite(s: Sheet): void; /** Moments changed */ marks(l: Mark[]): void; onmoment(f: (i: number) => void): void; /** Another thing to do from here, with a key: shown among the controls */ also(name: string, key: string, sign: string, f: () => void): void; /** Where the intro ends: a button goes there until then. Null takes it away */ skip(to: number | null): void; fail(why: string): void; start(at: number, autoplay: boolean): void; close(): void }
-export function player({title,poster,duration,ratio,markers,sprite,back}: { title: string; poster: string | null; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void }): Player {
+export function player({title,poster,duration,ratio,markers,sprite,back,frame=null}: { title: string; poster: string | null; duration: number | null; ratio: number; markers: Mark[]; sprite: Sheet; back: () => void; /** Where a frame of it is, for looking ahead */ frame?: ((at: number, exact: boolean, near: boolean) => string) | null }): Player {
   const video=el('video',{playsinline:true,preload:'auto',poster,'aria-label':title}),btn=(n,label,f,cls)=>el('button',{class:cls||null,'aria-label':label,title:label,onclick:e=>{e.stopPropagation();f();wake()}},icon(n))
   let initialPosition = 0, playOnMetadata = false
   const len=()=>duration||(isFinite(video.duration)?video.duration:0)||0
@@ -31,7 +32,7 @@ export function player({title,poster,duration,ratio,markers,sprite,back}: { titl
   let own:Record<string,()=>void>={}
   const box=el('div',{class:'player show'},video,el('div',{class:'shade'}),btn('back','Back',back,'pback'),btn(document.documentElement.hasAttribute('data-sfw')?'hide':'show','SFW mode (Alt S)',()=>dispatchEvent(new Event('sfw')),'psfw sfwb'),wait,jump,big,msg,past,bar);box.style.setProperty('--ratio',Math.max(.56,Math.min(ratio,2.4)))
   // The sheet of small pictures can come after the player: the page doesn't wait for it.
-  const useSprite=(x:Sheet)=>{sprite=x;if(x){const k=176/x.w;shot.style.cssText=`width:176px;height:${x.h*k}px;background-image:url(${x.url});background-size:${900}% ${900}%`;shot.hidden=false}else shot.hidden=true};useSprite(sprite)
+  const useSprite=(x:Sheet)=>{sprite=x;if(x){const k=176/x.w;shot.style.cssText=`width:176px;height:${x.h*k}px;background-image:url(${x.url});background-size:${900}% ${900}%`;shot.hidden=false}else shot.hidden=true;jumps?.sheet(x)};let jumps=null;useSprite(sprite)
   const name=t=>{let r='';for(const m of markers)if(m.seconds<=t+.5)r=m.title;return r}
   let drag=null,idle=0,moment=-2,tell=()=>{},gone=false
   const paint=()=>{const d=len(),t=drag??video.currentTime;if(!d)return;done.style.width=knob.style.left=100*t/d+'%';now.textContent=time(t);line.setAttribute('aria-valuenow',Math.round(t));line.setAttribute('aria-valuetext',time(t));let e=0;for(let i=0;i<video.buffered.length;i++)if(video.buffered.start(i)<=video.currentTime+.5)e=Math.max(e,video.buffered.end(i));have.style.width=100*Math.min(1,e/d)+'%';past.hidden=intro==null||t>=intro-1
@@ -55,11 +56,12 @@ export function player({title,poster,duration,ratio,markers,sprite,back}: { titl
     if(again)jumpBy(s);else if(s)late=setTimeout(()=>{late=0;if(!gone&&box.isConnected)toggle()},TWICE);else toggle()
     wake()}
   box.ondblclick=e=>{if(surface(e)&&kind!=='touch')full()};box.onpointermove=e=>{if(e.pointerType==='mouse')wake()};box.onpointerleave=()=>{if(!video.paused&&drag==null&&kind==='mouse')box.classList.remove('show')}
+  jumps=jumping({box,video,frame,len,aim:t=>{drag=t;paint();wake()},go:position,forget});jumps.sheet(sprite)
   const state=()=>{pp.replaceChildren(icon(video.paused?'play':'pause'));box.classList.toggle('paused',video.paused);big.hidden=!video.paused||!msg.hidden;if(video.paused)box.classList.add('show');else wake()},sound=()=>{mute.replaceChildren(icon(video.muted||!video.volume?'mute':'sound'));vol.value=video.muted?0:video.volume}
   video.onplay=video.onpause=state;video.onvolumechange=sound;video.ontimeupdate=video.onprogress=paint;video.onended=state;let slow=0;video.onwaiting=video.onseeking=()=>{clearTimeout(slow);slow=setTimeout(()=>wait.hidden=false,350)};video.onplaying=video.onseeked=video.oncanplay=()=>{clearTimeout(slow);wait.hidden=true}
   const step=d=>{const t=video.currentTime,m=d>0?markers.find(m=>m.seconds>t+1):markers.filter(m=>m.seconds<t-3).at(-1);if(m)seek(m.seconds)}
   const keys=e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;const onButton=e.target.closest('button,a'),k={' ':toggle,k:toggle,ArrowLeft:()=>skip(-10),ArrowRight:()=>skip(10),j:()=>skip(-10),l:()=>skip(10),f:full,m:()=>video.muted=!video.muted,n:()=>step(1),p:()=>step(-1),...(intro!=null&&{s:over}),...own}[e.key];if(!k||e.key===' '&&onButton)return;e.preventDefault();k();wake()}
   addEventListener('keydown',keys);state();sound();paint()
   return{box,video,seek,sprite:useSprite,skip:t=>{intro=t;past.hidden=true;paint()},marks:l=>{ticks.forEach(t=>t.remove());markers.splice(0,markers.length,...l);ticks=markers.map(tick);(line.firstChild as HTMLElement).append(...ticks);moment=-2;paint()},also:(name,key,sign,f)=>{own={...own,[key]:f};mute.before(btn(sign,`${name} (${key})`,f,'also1'))},onmoment:f=>{tell=f;moment=-2;paint()},fail:why=>{if(gone)return;msg.textContent="Couldn't play this: "+why;msg.hidden=false;wait.hidden=true;big.hidden=true},
-    start:(at,auto)=>{initialPosition=at;playOnMetadata=auto;video.addEventListener('loadedmetadata',metadata,{once:true})},close:()=>{gone=true;video.removeEventListener('loadedmetadata',metadata);clearTimeout(idle);clearTimeout(slow);clearTimeout(hide);forget();removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
+    start:(at,auto)=>{initialPosition=at;playOnMetadata=auto;video.addEventListener('loadedmetadata',metadata,{once:true})},close:()=>{gone=true;jumps.close();video.removeEventListener('loadedmetadata',metadata);clearTimeout(idle);clearTimeout(slow);clearTimeout(hide);forget();removeEventListener('keydown',keys);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}}
 }

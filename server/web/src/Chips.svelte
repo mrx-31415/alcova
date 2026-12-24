@@ -14,7 +14,7 @@
   async function open(p: Part) {
     app.edit(p); await tick()
     const box = document.querySelector<HTMLElement>(`#side [data-edit="${p.key}"]`); if (!p.key.startsWith('cond:')) app.editing = ''; if (!box) return
-    const fold = box.closest('details'); if (fold) fold.open = true
+    for (let fold = box.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true
     const all = [...box.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input,select,button[aria-pressed=true]')], to = all.find(x => x.value !== '') ?? all[0]
     to?.focus({ preventScroll: true }); box.scrollIntoView({ block: 'center' }); box.animate([{ boxShadow: '0 0 0 3px var(--accent)' }, { boxShadow: '0 0 0 3px transparent' }], { duration: 1200, easing: 'ease-in' }); if (to instanceof HTMLInputElement) to.select()
   }
