@@ -113,7 +113,7 @@ for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there
   const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
   const { choices, total: all } = (await (await page.request.post(`/api/v1/${at}/facets`, { headers, data: {} })).json()) as { total: number; choices: { video_codec: { value: string; count: number }[] } }, codecs = choices.video_codec
   expect(codecs[0].value).toBe('h264')
-  const pick = async (word: string) => { await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('codec'); await side.getByRole('button', { name: 'Video codec' }).click(); if (word) await side.getByLabel('How').selectOption({ label: word }) }
+  const pick = async (word: string) => { await side.getByRole('searchbox', { name: 'Find a filter' }).fill('codec'); await side.getByRole('button', { name: 'Video codec' }).click(); if (word) await side.getByLabel('How').selectOption({ label: word }) }
   await pick(''); const list = side.getByRole('group', { name: 'Video codec' }); await expect(list.getByRole('button')).toHaveCount(codecs.length); await expect(side.getByText('Choose one or more')).toBeVisible()
   await list.getByRole('button', { name: /^H\.264/ }).click(); await expect(list.getByRole('button', { name: /^H\.264/ })).toHaveText(new RegExp(`${codecs[0].count.toLocaleString('en')}$`))
   await expect(side.getByText(`${codecs[0].count.toLocaleString('en')} would match`)).toBeVisible(); await noSideScroll(page); await side.getByRole('button', { name: 'Add', exact: true }).click()
@@ -126,7 +126,7 @@ for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there
 test('facts about the file are asked for in the units people use', async ({ page }) => {
   await open(page); await filters(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
   const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total
-  const field = async (typed: string, name: string, how: string) => { await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill(typed); await side.getByRole('button', { name: new RegExp('^' + name) }).click(); await side.getByLabel('How').selectOption({ label: how }) }
+  const field = async (typed: string, name: string, how: string) => { await side.getByRole('searchbox', { name: 'Find a filter' }).fill(typed); await side.getByRole('button', { name: new RegExp('^' + name) }).click(); await side.getByLabel('How').selectOption({ label: how }) }
   await field('fps', 'Frame rate', 'exactly'); await side.getByLabel('Value').fill('24'); const film = await count({ field: 'frame_rate', op: 'eq', value: 24 }); expect(film).toBeGreaterThan(0)
   await expect(side.getByText(`${film} would match`)).toBeVisible(); await side.getByLabel('Value').fill('23.976'); await expect(side.getByText('0 would match')).toBeVisible(); await side.getByRole('button', { name: 'Cancel', exact: true }).click()
   await field('bits', 'Bitrate', 'at most'); await side.getByLabel('Value').fill('1'); await side.getByRole('button', { name: 'Add', exact: true }).click()
@@ -141,7 +141,7 @@ test('gaps in scenes are found from the panel, and by how many tags or performer
     await side.getByRole('button', { name, exact: true }).click(); await expect(side.locator('.chip')).toHaveText('Missing: ' + name); await expect(total(page)).toHaveText(await count({ field, op: 'is_null' }))
     await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(side.locator('.chip')).toHaveCount(0)
   }
-  await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('number of tags'); await side.getByRole('button', { name: /^Number of tags/ }).click(); await side.getByLabel('How').selectOption({ label: 'at most' }); await side.getByLabel('Value').fill('2'); await side.getByRole('button', { name: 'Add', exact: true }).click()
+  await side.getByRole('searchbox', { name: 'Find a filter' }).fill('number of tags'); await side.getByRole('button', { name: /^Number of tags/ }).click(); await side.getByLabel('How').selectOption({ label: 'at most' }); await side.getByLabel('Value').fill('2'); await side.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(side.locator('.chip')).toHaveText('Number of tags at most 2'); await expect(total(page)).toHaveText(await count({ field: 'tag_count', op: 'lte', value: 2 })); await noSideScroll(page)
   await page.reload(); await expect(total(page)).toHaveText(await count({ field: 'tag_count', op: 'lte', value: 2 }))
 })
@@ -158,7 +158,7 @@ for (const at of ['scenes', 'moments']) test(`groups of filters are built, cance
   await side.getByRole('button', { name: '4K', exact: true }).click(); await over('5', '10')
   const first = { any: [{ field: 'height', op: 'gte', value: 2000 }, { all: long(5, 10) }] }, any = await count({ any: [{ all: long(5, 10) }, first.any[0]] }); await expect(n).toHaveText(any); await done.click(); await expect(done).toHaveCount(0)
   await start.click(); const second = group.nth(1); await second.getByLabel("How the group's parts go together").selectOption('all'); await second.getByRole('button', { name: 'Not', exact: true }).click(); await over('8', '20')
-  await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('organized'); await side.getByRole('button', { name: 'Organized' }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: 'no' }); await side.getByRole('button', { name: 'Add', exact: true }).click(); await done.click()
+  await side.getByRole('searchbox', { name: 'Find a filter' }).fill('organized'); await side.getByRole('button', { name: 'Organized' }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: 'no' }); await side.getByRole('button', { name: 'Add', exact: true }).click(); await done.click()
   const whole = { all: [first, { not: { all: [...long(8, 20), { field: 'organized', op: 'eq', value: false }] } }] }, both = await count(whole)
   await expect(n).toHaveText(both); expect(both).not.toBe(any); await noSideScroll(page)
   await expect(page.locator('#main .head:visible .chip')).toHaveText([/^\(.*4K.*\) *$/, /^Not \(Length 8 to 20 min and Organized: no\) *$/])
@@ -289,7 +289,7 @@ for (const at of ['scenes', 'moments']) test(`a filter is changed by tapping it,
   await chips.getByRole('button', { name: 'Year 2019 or more', exact: true }).click(); await expect(from).toBeFocused(); await expect(from).toBeInViewport(); await expect(from).toHaveValue('2019')
   await page.keyboard.type('2021'); await page.keyboard.press('Enter'); await expect(chips).toHaveText(['Year 2021 or more']); await expect(n).toHaveText(await count(since('2021')))
   // A condition opens with what was chosen and typed, and takes its own place again.
-  await side.getByRole('button', { name: 'Add a condition' }).click(); await side.getByRole('searchbox', { name: 'Find a field' }).fill('number of tags'); await side.getByRole('button', { name: /^Number of tags/ }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: 'at most' }); await side.getByLabel('Value').fill('2'); await side.getByRole('button', { name: 'Add', exact: true }).click()
+  await side.getByRole('searchbox', { name: 'Find a filter' }).fill('number of tags'); await side.getByRole('button', { name: /^Number of tags/ }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: 'at most' }); await side.getByLabel('Value').fill('2'); await side.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(chips).toHaveText(['Year 2021 or more', 'Number of tags at most 2']); await closeFilters(page)
   await chips.getByRole('button', { name: 'Number of tags at most 2', exact: true }).click(); const box = side.getByRole('region', { name: 'Change a condition' })
   await expect(box.getByLabel('How', { exact: true })).toBeFocused(); await expect(box.getByLabel('How', { exact: true }).locator('option:checked')).toHaveText('at most'); await expect(box.getByLabel('Value')).toHaveValue('2')
@@ -344,8 +344,7 @@ for (const at of ['scenes', 'moments']) test(`a folder is a filter, with what is
 test('any field can be a condition, and half typed is not the same as nothing found', async ({ page }, info) => {
   await open(page); await filters(page)
   const side = page.locator('#side'), add = side.getByRole('button', { name: 'Add', exact: true })
-  await side.getByRole('button', { name: 'Add a condition' }).click()
-  await side.getByRole('searchbox', { name: 'Find a field' }).fill('duration')
+  await side.getByRole('searchbox', { name: 'Find a filter' }).fill('duration')
   await side.getByRole('button', { name: /^Length/ }).click()
   await expect(side.getByText('Type a value')).toBeVisible()
   await expect(add).toBeDisabled()
@@ -357,8 +356,7 @@ test('any field can be a condition, and half typed is not the same as nothing fo
   await add.click()
   await expect(total(page)).toHaveText(long)
   // The keyboard alone: find a field, take the first, type a value and add it.
-  await side.getByRole('button', { name: 'Add a condition' }).click()
-  await page.keyboard.type('title'); await page.keyboard.press('Enter')
+  await side.getByRole('searchbox', { name: 'Find a filter' }).focus(); await page.keyboard.type('title'); await page.keyboard.press('Enter')
   await side.getByLabel('Value').fill('quiet'); await expect(hint).toBeVisible()
   const both = (await hint.textContent())!.split(' ')[0]
   await page.keyboard.press('Enter')
@@ -426,17 +424,34 @@ test('the parts of the filter panel are one line each until they are opened, and
   await page.addInitScript(() => { if (!sessionStorage.started) { sessionStorage.started = 'yes'; localStorage['alcova-open'] = '[]' } })
   await open(page); await filters(page); const side = page.locator('#side'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: name }) })
   await expect(part('Performers')).toBeVisible(); await expect(side.locator('details[open]')).toHaveCount(0); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(side.getByLabel('Favourites', { exact: true })).toBeVisible(); await noSideScroll(page)
-  await part('Length, quality').locator('summary').click(); await side.getByLabel('Length from', { exact: true }).fill('10'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: '720p', exact: true }).click()
+  await part('Video').locator('summary').click(); await side.getByLabel('Length from', { exact: true }).fill('10'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: '720p', exact: true }).click()
   // How much is chosen in it shows while it is closed, and a press on a chip opens it.
-  await part('Length, quality').locator('summary').click(); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(part('Length, quality').getByLabel('2 chosen')).toBeVisible()
+  await part('Video').locator('summary').click(); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(part('Video').getByLabel('2 chosen')).toBeVisible()
   await side.locator('.chip').getByRole('button', { name: /^Length/ }).click(); await expect(side.getByLabel('Length from', { exact: true })).toBeFocused()
   await part('Studios').locator('summary').click(); await expect(part('Studios').locator('li').first()).toBeVisible()
   await page.reload(); await expect(page.locator('#main .card').first()).toBeVisible(); await filters(page); await expect(side.locator('details[open]')).toHaveCount(2); await expect(part('Studios')).toHaveAttribute('open')
 })
 
+test('one search finds a filter wherever it is, and each field opens where it stands', async ({ page }) => {
+  await page.addInitScript(() => { if (!sessionStorage.started) { sessionStorage.started = 'yes'; localStorage['alcova-open'] = '[]' } })
+  await open(page); await filters(page); const side = page.locator('#side'), find = side.getByLabel('Find a filter'), finds = side.locator('.finds'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: name }) })
+  // A tag and a field, by one search. The parts are back when it is empty.
+  await find.fill('boat'); await expect(finds.getByRole('heading', { name: 'Tags', exact: true })).toBeVisible(); await expect(side.locator('details')).toHaveCount(0); await noSideScroll(page)
+  await find.fill('hevc'); await expect(finds.getByRole('button', { name: 'Video codec' })).toBeVisible(); await find.fill('nothing like it'); await expect(finds.getByText('No filter, tag or name fits that')).toBeVisible()
+  await find.press('Escape'); await expect(find).toHaveValue(''); await expect(part('Video')).toBeVisible()
+  // In its part it opens below its name, and what was made shows how much is chosen there.
+  await part('Video').locator('summary').click(); await part('Video').getByRole('button', { name: 'Video codec' }).click(); await part('Video').getByRole('group', { name: 'Video codec' }).getByRole('button', { name: /^H\.264/ }).click()
+  await part('Video').getByRole('button', { name: 'Add', exact: true }).click(); await expect(side.locator('.chip')).toHaveText(/H\.264/); await expect(part('Video').getByLabel('1 chosen')).toBeVisible(); await noSideScroll(page)
+  // From the chip it opens there again, also from a closed part. Those that are asked for less are behind More.
+  await part('Video').locator('summary').click(); await side.locator('.chip button').first().click(); await expect(part('Video')).toHaveAttribute('open'); await expect(part('Video').getByRole('button', { name: 'Change', exact: true })).toBeVisible(); await part('Video').getByRole('button', { name: 'Cancel' }).click()
+  await expect(part('Video').getByRole('button', { name: /^Frame rate/ })).toHaveCount(0); await part('Video').getByRole('button', { name: 'More filters' }).click(); await expect(part('Video').getByRole('button', { name: /^Frame rate/ })).toBeVisible()
+  // Length has boxes of its own, and every other way beside them.
+  await part('Video').getByRole('button', { name: 'Other ways' }).first().click(); await part('Video').getByLabel('How', { exact: true }).selectOption({ label: 'is not known' }); await expect(part('Video').getByText('would match')).toBeVisible()
+})
+
 test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More', exact: true }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
   await expect(page.locator('main h1:visible')).toHaveText('Library health')
   const card = (name: string) => page.getByRole('button', { name: new RegExp(name) })
   await expect(card('No studio')).toBeVisible(); await noSideScroll(page)

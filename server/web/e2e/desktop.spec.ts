@@ -89,7 +89,7 @@ test('the API explorer lists every request and runs one', async ({ page, request
 
 test('the menu opens under the More button, wherever the button is, and each page in it has its own icon', async ({ page }) => {
   await open(page)
-  const more = page.getByRole('button', { name: 'More' }), menu = page.locator('#menu')
+  const more = page.getByRole('button', { name: 'More', exact: true }), menu = page.locator('#menu')
   // Narrower, Moments and Tags move into the menu, and the button moves left.
   for (const width of [1280, 900]) {
     await page.setViewportSize({ width, height: 800 })

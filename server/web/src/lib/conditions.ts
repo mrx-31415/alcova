@@ -140,3 +140,13 @@ export function taken(f: Field, c: Cond): { way: number; values: string[] } | nu
   }
   return null
 }
+
+/** The parts of the filter panel these fields are in, and those that are asked for most, which come first. */
+const PART: Record<string, string> = { 'The scene': 'Scene', Links: 'Scene', 'The file': 'Video' }
+const FIRST = ['date', 'title', 'created_at', 'tag_count', 'duration', 'height', 'video_codec', 'size', 'my.rating', 'my.plays', 'my.last_played', 'my.unfinished', 'performer_count', 'age_at_scene']
+export const partOf = (f: Field) => PART[look(f).group] ?? look(f).group
+/** The fields of a part, and how many of them come before More. A last one or two aren't worth hiding. */
+export function inPart(fields: Field[], name: string): { rows: Field[]; few: number } {
+  const all = fields.filter(f => usable(f) && partOf(f) === name), first = FIRST.flatMap(n => all.filter(f => f.field === n)), rows = [...first, ...all.filter(f => !first.includes(f))]
+  return { rows, few: first.length && rows.length - first.length > 2 ? first.length : rows.length }
+}

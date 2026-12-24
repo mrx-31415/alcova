@@ -3,6 +3,7 @@
   const typed: Record<string, string> = $state({})
 </script>
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { alwaysAny, choose, within, type Chip, type Kind } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
@@ -10,8 +11,8 @@
   import Icon from './Icon.svelte'
   type Item = { id: number | string; name: string; count?: number }
   /** A list of things to include or exclude. What is chosen stays at the top. */
-  let { kind, name, items, folds = false }: { kind: Kind; name: string; items: Item[]; /** One line until it is opened */ folds?: boolean } = $props()
-  const set = $derived(app.set), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((typed[kind] ?? '').trim().toLowerCase())
+  let { kind, name, items, folds = false, find, more, also = 0 }: { kind: Kind; name: string; items: Item[]; /** One line until it is opened */ folds?: boolean; /** Only what fits this, from the search over all filters; nothing at all if nothing does */ find?: string; /** What else is in the same part, and how much of it is chosen */ more?: Snippet; also?: number } = $props()
+  const set = $derived(app.set), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((find ?? typed[kind] ?? '').trim().toLowerCase())
   const rest = $derived(items.filter(x => !picked.some(c => c.id === x.id) && x.name.toLowerCase().includes(text))), counts = $derived(new Map(items.map(x => [x.id, x.count])))
   const pick = (x: Item, not: boolean) => { choose(set, { kind, id: x.id, name: x.name }, not); app.changed() }
 </script>
@@ -20,6 +21,9 @@
     <button class="yes" aria-pressed={!!c && !c.not} title="Include" onclick={() => pick(x, false)}><span class="mark">{#if c && !c.not}<Icon name="check" />{/if}</span><span class="what">{x.name}</span>{#if !c?.not && counts.get(x.id) != null}<i>{num(counts.get(x.id)!)}</i>{/if}</button>
     <button class="no" aria-pressed={!!c?.not} aria-label="Exclude {x.name}" title="Exclude" onclick={() => pick(x, true)}><Icon name="minus" /></button>
   </li>
+{/snippet}
+{#snippet found()}{@const l = items.filter(x => x.name.toLowerCase().includes(text)).slice(0, 6)}
+  {#if l.length}<section><h4>{name}</h4><ul>{#each l as x (x.id)}{@render row(x, picked.find(c => c.id === x.id))}{/each}</ul></section>{/if}
 {/snippet}
 {#snippet list()}
   {#if !alwaysAny(kind) && within(set, kind).length > 1}
@@ -32,4 +36,4 @@
     {#if text && !rest.length}<li class="none">Nothing found</li>{/if}
   </ul>
 {/snippet}
-<section>{#if folds}<Fold {name} n={picked.length}>{@render list()}</Fold>{:else}<h4>{name}</h4>{@render list()}{/if}</section>
+{#if find != null}{@render found()}{:else}<section>{#if folds}<Fold {name} n={picked.length + also}>{@render list()}{@render more?.()}</Fold>{:else}<h4>{name}</h4>{@render list()}{/if}</section>{/if}
