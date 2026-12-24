@@ -3,14 +3,17 @@
   const typed: Record<string, string> = $state({})
 </script>
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { alwaysAny, choose, within, type Chip, type Kind } from './lib/filter'
   import { num } from './lib/format'
+  import { called } from './lib/conditions'
   import { app } from './lib/state.svelte'
+  import Fold from './Fold.svelte'
   import Icon from './Icon.svelte'
   type Item = { id: number | string; name: string; count?: number }
   /** A list of things to include or exclude. What is chosen stays at the top. */
-  let { kind, name, items }: { kind: Kind; name: string; items: Item[] } = $props()
-  const set = $derived(app.set), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((typed[kind] ?? '').trim().toLowerCase())
+  let { kind, name, items, folds = false, find, more, also = 0, open, empty = false }: { kind: Kind; name: string; items: Item[]; /** One line until it is opened */ folds?: boolean; /** Only what fits this, from the search over all filters; nothing at all if nothing does */ find?: string; /** What else is in the same part, and how much of it is chosen */ more?: Snippet; also?: number; /** From the search to the part with all of it */ open?: () => void; /** What is chosen leaves nothing to offer */ empty?: boolean } = $props()
+  const set = $derived(app.set), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((find ?? typed[kind] ?? '').trim().toLowerCase())
   const rest = $derived(items.filter(x => !picked.some(c => c.id === x.id) && x.name.toLowerCase().includes(text))), counts = $derived(new Map(items.map(x => [x.id, x.count])))
   const pick = (x: Item, not: boolean) => { choose(set, { kind, id: x.id, name: x.name }, not); app.changed() }
 </script>
@@ -20,8 +23,11 @@
     <button class="no" aria-pressed={!!c?.not} aria-label="Exclude {x.name}" title="Exclude" onclick={() => pick(x, true)}><Icon name="minus" /></button>
   </li>
 {/snippet}
-<section>
-  <h4>{name}</h4>
+{#snippet left(n: number, how: string)}{#if n > 0}<li class="none">{num(n)} more. {how}.</li>{/if}{/snippet}
+{#snippet found()}{@const fit = items.filter(x => x.name.toLowerCase().includes(text))}{@const l = called(name, text) ? [...fit, ...items.filter(x => !fit.includes(x))] : fit}
+  {#if l.length}<section><h4>{name}</h4><ul>{#each l.slice(0, 6) as x (x.id)}{@render row(x, picked.find(c => c.id === x.id))}{/each}{#if fit.length > 6 || !open}{@render left(l.length - 6, 'Type more of the name')}{:else if l.length > 6}<li class="none"><button class="addor" onclick={open}>Open {name} to see {num(l.length - 6)} more</button></li>{/if}</ul></section>{/if}
+{/snippet}
+{#snippet list()}
   {#if !alwaysAny(kind) && within(set, kind).length > 1}
     <div class="seg small">{#each [[false, 'All of these'], [true, 'Any of these']] as const as [any, t] (t)}<button aria-pressed={!!set.any[kind] === any} onclick={() => { set.any[kind] = any; app.changed() }}>{t}</button>{/each}</div>
   {/if}
@@ -29,6 +35,8 @@
   <ul>
     {#each picked as c (c.id)}{@render row(c, c)}{/each}
     {#each rest.slice(0, text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
-    {#if text && !rest.length}<li class="none">Nothing found</li>{/if}
+    {@render left(rest.length - (text ? 20 : 7), text ? 'Type more of the name' : 'Type above to find them')}
+    {#if text && !rest.length}<li class="none">Nothing found</li>{:else if empty && !items.length && !picked.length}<li class="none">Nothing among what is shown</li>{/if}
   </ul>
-</section>
+{/snippet}
+{#if find != null}{@render found()}{:else}<section>{#if folds}<Fold {name} n={picked.length + also}>{@render list()}{@render more?.()}</Fold>{:else}<h4>{name}</h4>{@render list()}{/if}</section>{/if}
