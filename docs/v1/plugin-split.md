@@ -60,6 +60,40 @@ One view for one plugin doesn't stretch far. So the views become **blocks** that
 - **No plugin scripts, not even in a sealed-off frame.** It would be slow, look foreign and not work in a TV app. When a plugin
   needs something new that others could use too, it becomes a block.
 
+### One road for every plugin
+
+So far each kind of plugin has its own road through Alcova: `portrait-clip`, `moments` with tracks, and `recommendations`
+with pages each brought their own table, checks and view. That was right for finding out what is needed. It doesn't go on:
+**a new idea should need a new plugin, not a new Alcova.** So everything a plugin hands over becomes one of three things:
+
+| A plugin | What Alcova does with it | Today | Becomes |
+|---|---|---|---|
+| **Shows** something | Keeps it as blocks for a place, and draws it | Pages have blocks; tracks and lanes have views of their own | Tracks and lanes are blocks too, and a scene, performer, studio, tag and the start page are places like a plugin's own page |
+| **Proposes** a change | Waits for a yes, makes the change itself, and can undo it | Found moments wait for a yes; portraits are taken as they are | One waiting list for moments, tags, performers, details and pictures |
+| **Asks** something | Keeps the answer and hands it over with the next job | Not there | Matchups, "why", thumbs, one question at a time |
+
+And one of each around them:
+
+- **One job.** It is about one thing (a scene, a performer, a person's library, or a search) and its answer may hold any of
+  the three. Which reads, places and proposals it may use is in its permissions, as now.
+- **One place where results are kept,** by plugin, what they are about, and for whom, with the same rules for access,
+  size, age and removal.
+- **One look.** Names, pictures, colours, empty and waiting states, errors and progress come from Alcova's blocks. Polish on
+  a block reaches every plugin.
+
+The test for each step is a plugin nobody planned for. These should all fit without a change to Alcova:
+
+| Made-up plugin | Shows | Proposes | Asks |
+|---|---|---|---|
+| Finds who is in a scene | Faces along the video, on the scene's page | Performers | "Is this the same person?" |
+| Rates picture quality | A number on the scene's page, and a page with the worst ones | A tag | |
+| Suggests what to delete | A page of scenes with the space each takes | | "Keep or not?" |
+| Keeps a diary | Bars by month, on its own page | | |
+
+**Order.** Matchups come next and bring *asks*, built on the common store rather than beside it. Then the scene's page
+becomes a place, with Auto Seek's tracks as its first block. Then lanes. Then Expand, whose cards of things that aren't here
+are the last new block Curator needs. What exists keeps working meanwhile: old kinds are read as the new ones.
+
 Curator tries them out: Insights needs a page and charts, matchups need a choice and answers, and Discover needs cards of things
 that aren't here. Auto Seek's tracks and the ranked lists then move to the same blocks.
 
@@ -227,7 +261,8 @@ All of it is in drafts, not in a release.
 | Auto Seek: moments to review, tracks with colours, a scan that fills in | Built |
 | Curator: seven lanes with reasons | Built |
 | Blocks: a page of its own, text, numbers, bars, lines, changes, names, scene cards | Built, with Curator's "Your taste" as the first page |
-| A choice and answers, for matchups | Next |
+| Installing, updating, going back and removing, from sources the server names | Built |
+| A choice and answers, for matchups, on the common store | Next |
 | Things that aren't in the library, for Discover | After that |
 | Zoom on tracks; blocks on other pages; the maps | Later |
 
@@ -236,7 +271,6 @@ All of it is in drafts, not in a release.
 - Curator's Prune, performer takes and comments.
 - Several plugins mixed into one ranked list: a slot has one provider.
 - Learning from other people's taste.
-- Installing and updating plugins, which is [X3](https://github.com/mrx-31415/alcova/issues/39).
 
 ## Still to decide
 
