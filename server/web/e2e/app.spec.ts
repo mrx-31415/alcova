@@ -423,7 +423,7 @@ test('studios are filtered by what they lack, where they are and how many scenes
 
 test('the parts of the filter panel are one line each until they are opened, and stay as they were left', async ({ page }) => {
   await page.addInitScript(() => { if (!sessionStorage.started) { sessionStorage.started = 'yes'; localStorage['alcova-open'] = '[]' } })
-  await open(page); await filters(page); const side = page.locator('#side'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: name }) })
+  await open(page); await filters(page); const side = page.locator('#side'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) })
   await expect(part('Performers')).toBeVisible(); await expect(side.locator('details[open]')).toHaveCount(0); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(side.getByLabel('Favourites', { exact: true })).toBeHidden(); await noSideScroll(page)
   // What is asked for most comes first, what I watched right after the video, and a group is started where it will be shown.
   await expect(side.locator('details summary').first()).toHaveText(/^\s*Tags/); expect((await side.locator('details summary').allInnerTexts()).map(t => t.trim()).join()).toContain('Video,Watched and rated'); await expect(side.getByRole('button', { name: 'Add a group…' })).toBeInViewport()
@@ -435,6 +435,29 @@ test('the parts of the filter panel are one line each until they are opened, and
   await side.locator('.chip').getByRole('button', { name: /^Length/ }).click(); await expect(side.getByLabel('Length from', { exact: true })).toBeFocused()
   await part('Studios').locator('summary').click(); await expect(part('Studios').locator('li').first()).toBeVisible()
   await page.reload(); await expect(page.locator('#main .card').first()).toBeVisible(); await filters(page); await expect(side.locator('details[open]')).toHaveCount(2); await expect(part('Studios')).toHaveAttribute('open')
+})
+
+for (const at of ['scenes', 'moments']) test(`who is in it, how the picture stands, its links and more can be asked for, on ${at}`, async ({ page }) => {
+  test.slow(); await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const side = page.locator('#side'), n = side.locator('h2 .n'), chip = side.locator('.picked .chip'), headers = { origin: new URL(page.url()).origin }, find = side.getByLabel('Find a filter')
+  const count = async (filter: unknown) => ((await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 0 } })).json()) as { total: number }).total.toLocaleString('en')
+  const everything = await count(null), fits = async (text: string, filter: unknown) => { const some = await count(filter); expect([text, some]).not.toEqual([text, everything]); expect(some).not.toBe('0'); await expect(chip).toHaveText([text]); await expect(n).toHaveText(some); await noSideScroll(page); await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(n).toHaveText(everything) }
+  const ask = async (words: string, name: string, how: string, more?: () => Promise<void>) => { await find.fill(words); await side.locator('.finds').getByRole('button', { name, exact: true }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: how }); await more?.(); await side.getByRole('button', { name: 'Add', exact: true }).click(); await expect(find).toHaveValue('') }
+  // Tags of the performers, in the part Performers. The tags of the scene are others.
+  const theirs = side.locator('details').filter({ has: page.locator('summary', { hasText: 'Tags of performers' }) }).last(); await theirs.locator('summary').click(); await theirs.locator('.yes', { hasText: 'Lively' }).click()
+  await fits('Performer with Lively', { field: 'performers.tags', op: 'any', value: [7], children: true })
+  const pick = (name: RegExp) => () => side.locator('.finds .pchips').getByRole('button', { name }).click()
+  await ask('landscape', 'Orientation', 'is', pick(/^Landscape/)); await fits('Orientation is Landscape', { field: 'orientation', op: 'any', value: ['landscape'] })
+  if (at === 'scenes') {
+    await ask('url', 'Web link', 'contains', () => side.getByLabel('Value', { exact: true }).fill('EXAMPLE.com')); await fits('Web link contains “EXAMPLE.com”', { field: 'links', op: 'contains', value: 'example.com' })
+    await ask('stashdb', 'Linked to a service', 'to', pick(/^example\.com/)); await fits('Linked to example.com', { field: 'services', op: 'any', value: ['https://example.com/graphql'] })
+    await find.fill('moment added'); await expect(side.getByText('No filter, tag or name fits that')).toBeVisible()
+  } else {
+    // All of them were added on one day, so that day has them all.
+    await ask('moment added', 'Moment added', 'on', () => side.getByLabel('Value', { exact: true }).fill('2001-02-03')); await expect(chip).toHaveText(['Moment added on 2001-02-03']); await expect(n).toHaveText('0')
+    await chip.getByRole('button').first().click(); await expect(side.getByRole('button', { name: 'Change', exact: true })).toBeVisible()
+  }
+  await noSideScroll(page)
 })
 
 test('one search finds a filter wherever it is, and each field opens where it stands', async ({ page }) => {

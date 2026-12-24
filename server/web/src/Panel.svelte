@@ -4,7 +4,7 @@
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
   import { around, cleared, CUPS, isAny, LACKS, MOMENT_HAS, none, parts, RANGES, say, type RangeKey } from './lib/filter'
-  import { called, inPart, partOf, search, type Field } from './lib/conditions'
+  import { ADDED, called, inPart, partOf, search, type Field } from './lib/conditions'
   import { fold } from './lib/folds.svelte'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
@@ -19,7 +19,8 @@
   import Why from './Why.svelte'
   let { total, trouble }: { total: number | null; trouble: Trouble | null } = $props()
   type Counts = Schemas['Facets']
-  let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([]), folders = $state<ReturnType<typeof named>>([])
+  type Got = [Counts['tags'], Counts['performers'], Counts['studios'], ReturnType<typeof named>, Counts['tags']]
+  let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([]), folders = $state<ReturnType<typeof named>>([]), theirs = $state<Counts['tags']>([])
   const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length || s.groups?.length)), many = $derived(view.sets.length > 1)
   // The last counts of each page, so coming back to it shows them at once.
   // Folders stay in the panel when what is chosen leaves one or none, and an empty list says why once the counts are here.
@@ -27,28 +28,28 @@
   $effect(() => { if (folders.length > 1) several = true })
   const empty = $derived(here && some)
   let turn = 0
-  const counted = new Map<string, { key: string; got?: [Counts['tags'], Counts['performers'], Counts['studios'], ReturnType<typeof named>] }>()
+  const counted = new Map<string, { key: string; got?: Got }>()
   // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
   $effect(() => {
     const page = app.page, revision = app.revision
-    const ask = (skip?: 'tags' | 'performers' | 'studio' | 'folder') => JSON.stringify({ filter: around(view, skip), q: view.q, limit: 5000 })
-    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), studio: ask('studio'), folder: ask('folder').replace(/5000}$/, '10000}') }
+    const ask = (skip?: 'tags' | 'performers' | 'performers.tags' | 'studio' | 'folder') => JSON.stringify({ filter: around(view, skip), q: view.q, limit: 5000 })
+    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), theirs: ask(isAny(set, 'performers.tags') ? 'performers.tags' : undefined), studio: ask('studio'), folder: ask('folder').replace(/5000}$/, '10000}') }
     // Counting is the heaviest question: only while the counts can be seen, and only again when something changed.
     if (page !== 'scenes' && page !== 'moments') return
     const key = JSON.stringify([revision, edits(), want]), was = counted.get(page)
-    if (was?.key === key) { if (was.got) here = true, [tags, performers, studios, folders] = was.got; return }
-    const it: { key: string; got?: [Counts['tags'], Counts['performers'], Counts['studios'], ReturnType<typeof named>] } = { key }
+    if (was?.key === key) { if (was.got) here = true, [tags, performers, studios, folders, theirs] = was.got; return }
+    const it: { key: string; got?: Got } = { key }
     counted.set(page, it)
     const me = ++turn
     const made = new Map<string, Promise<Counts>>()
     const get = (q: string) => made.get(q) ?? made.set(q, api.post<Counts>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', JSON.parse(q))).get(q)!
-    Promise.all([get(want.tags), get(want.performers), get(want.studio), api.post<Folder[]>(page === 'moments' ? '/moments/folders' : '/scenes/folders', JSON.parse(want.folder))]).then(([t, p, s, f]) => { it.got = [t.tags, p.performers, s.studios, named(f)]; if (me === turn) here = true, [tags, performers, studios, folders] = it.got }).catch(() => { if (counted.get(page) === it) counted.delete(page) })
+    Promise.all([get(want.tags), get(want.performers), get(want.studio), api.post<Folder[]>(page === 'moments' ? '/moments/folders' : '/scenes/folders', JSON.parse(want.folder)), get(want.theirs)]).then(([t, p, s, f, o]) => { it.got = [t.tags, p.performers, s.studios, named(f), o.performer_tags]; if (me === turn) here = true, [tags, performers, studios, folders, theirs] = it.got }).catch(() => { if (counted.get(page) === it) counted.delete(page) })
   })
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
   const count = (kind: string) => set.chips.filter(c => c.kind.startsWith(kind)).length, ranges = (...of: RangeKey[]) => of.filter(k => set.r[k]?.some(v => v !== '')).length
   // Every field the server knows is in one of the parts, or found by name.
   let fields = $state.raw<Field[]>([]), typed = $state('')
-  $effect(() => { load().then(l => (fields = l)).catch(() => {}) })
+  $effect(() => { const moments = app.page === 'moments'; load().then(l => (fields = moments ? l : l.filter(f => f !== ADDED))).catch(() => {}) })
   const words = $derived(typed.trim()), hits = $derived(words ? search(fields, words) : [])
   /** Enter goes to the first result. It only presses what was asked for by name: never something that just stands first in a part, or is chosen already. */
   function first() {
@@ -69,8 +70,8 @@
   const quicks = (name: string) => (name === 'Scene' ? ranges('year') : name === 'Video' ? ranges('min') + (set.height ? 1 : 0) : name === 'Watched and rated' ? ranges('stars') + (set.unplayed ? 1 : 0) + (set.fav ? 1 : 0) : 0)
   // To change something the list of parts is needed, not what was searched for.
   $effect(() => { if (app.editing) typed = '' })
-  const lists = $derived<{ kind: 'tags' | 'performers' | 'studio' | 'folder' | 'missing'; name: string; items: { id: number | string; name: string; count?: number }[] }[]>([
-    { kind: 'tags', name: app.page === 'moments' ? 'Moment tags' : 'Tags', items: tags }, { kind: 'performers', name: 'Performers', items: performers }, { kind: 'studio', name: 'Studios', items: studios }, { kind: 'folder', name: 'Folders', items: folders }, { kind: 'missing', name: 'Details missing', items: LACKS },
+  const lists = $derived<{ kind: 'tags' | 'performers' | 'performers.tags' | 'studio' | 'folder' | 'missing'; name: string; items: { id: number | string; name: string; count?: number }[] }[]>([
+    { kind: 'tags', name: app.page === 'moments' ? 'Moment tags' : 'Tags', items: tags }, { kind: 'performers', name: 'Performers', items: performers }, { kind: 'performers.tags', name: 'Tags of performers', items: theirs }, { kind: 'studio', name: 'Studios', items: studios }, { kind: 'folder', name: 'Folders', items: folders }, { kind: 'missing', name: 'Details missing', items: LACKS },
   ])
   const nothing = $derived(!!words && !hits.length && !lists.some(l => l.items.length && called(l.name, words) || l.items.some(x => x.name.toLowerCase().includes(words.toLowerCase()))))
 </script>
@@ -118,12 +119,13 @@
 {:else}
 {#if app.page === 'moments'}
   <Chooser kind="tags" name="Moment tags" folds {empty} items={tags} />
-  <section class="mown"><Fold name="The moment" n={count('m.') + ranges('mlen', 'mat')}>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></Fold></section>
+  <section class="mown"><Fold name="The moment" n={count('m.') + ranges('mlen', 'mat') + conds('The moment')}>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /><Condition rows={inPart(fields, 'The moment').rows} opens={() => fold('The moment', true)} /></Fold></section>
   <h3 class="sub1">The scene it is in</h3>
 {:else}<Chooser kind="tags" name="Tags" folds {empty} items={tags} />{/if}
-<Chooser kind="performers" name="Performers" folds {empty} items={performers} also={count('w.') + ranges('wage', 'wcm', 'wcup', 'whips') + conds('People')}>
+<Chooser kind="performers" name="Performers" folds {empty} items={performers} also={count('w.') + count('performers.tags') + ranges('wage', 'wcm', 'wcup', 'whips') + conds('People')}>
   {#snippet more()}{@const p = inPart(fields, 'People')}
     <Condition rows={p.rows} few={p.few} opens={() => fold('Performers', true)} />
+    {#if theirs.length || count('performers.tags')}<Chooser kind="performers.tags" name="Tags of performers" folds {empty} items={theirs} />{/if}
   <Fold name="With a performer who is…" n={count('w.') + ranges('wage', 'wcm', 'wcup', 'whips')}>
       <p class="hint2">One and the same person fits all of this, with the age they had then.</p>
       {@render ranged('wage', 18, 99)}{@render ranged('wcm', 120, 220)}
