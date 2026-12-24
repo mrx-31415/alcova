@@ -1,8 +1,8 @@
 # Auto Seek, Curator and Discover as plugins
 
-**Proposal, for review.** How [Auto Seek](https://github.com/mrx-31415/stash-auto-seek) and
+**Design, being built.** How [Auto Seek](https://github.com/mrx-31415/stash-auto-seek) and
 [Curator](https://github.com/mrx-31415/stash-curator), two plugins for Stash, come to Alcova: which plugins they
-become, what each may read, what Alcova has to draw and keep for them, and in which order. Nothing here is built.
+become, what each may read, what Alcova has to draw and keep for them, and in which order. [Where it stands](#where-it-stands) says what is built.
 
 It follows the [plugin decisions](../decisions.md#plugins) and uses [workers](workers.md) for heavy work. It widens
 the questions of [X4](https://github.com/mrx-31415/alcova/issues/40) (recommendations),
@@ -45,8 +45,23 @@ A plugin has no code in the interface. These views take data from any plugin, an
 | **Map** | Points with a place and a group, and the groups' names | The page isn't there |
 | **Leads** | Scenes that aren't here, as a grid and a deck to swipe | The page isn't there |
 
-"Your taste" in Insights needs only lists, shares and small lines, which the general description of an interface as
-data should cover.
+### Building blocks
+
+One view for one plugin doesn't stretch far. So the views become **blocks** that any plugin can combine, in three layers:
+
+| Layer | What | First ones |
+|---|---|---|
+| **Places** | Where blocks show | A page of the plugin's own with a link in the menu; then the pages of a scene, performer, studio and tag |
+| **Blocks** | What shows | Text, numbers, bars, lines, changes, names, scene cards; then tracks, a choice between things, a question, and cards of things that aren't in the library |
+| **Actions** | What a press does | Alcova's own: open, play from here, rate, tag, hide, start the plugin's work. And **answers**: Alcova keeps a choice at once and hands it to the plugin with its next job |
+
+- A plugin gives data and never code. Alcova checks it, keeps it, and draws it in the person's theme and for their screen.
+- Things in the library are given by ID. Alcova adds names, links and pictures, and leaves out what the person can't see.
+- **No plugin scripts, not even in a sealed-off frame.** It would be slow, look foreign and not work in a TV app. When a plugin
+  needs something new that others could use too, it becomes a block.
+
+Curator tries them out: Insights needs a page and charts, matchups need a choice and answers, and Discover needs cards of things
+that aren't here. Auto Seek's tracks and the ranked lists then move to the same blocks.
 
 Names are Alcova's own items wherever they can be: a track or a reason points to a tag, a performer or a studio by
 ID. So it is translated, linked and hidden like that item everywhere else.
@@ -202,6 +217,19 @@ Each step is useful alone and is its own pull request or a few. Auto Seek and Cu
 
 Every step is tested with fake plugins that answer wrongly, late or not at all, and with two people who may see
 different libraries.
+
+## Where it stands
+
+All of it is in drafts, not in a release.
+
+| Part | State |
+|---|---|
+| Auto Seek: moments to review, tracks with colours, a scan that fills in | Built |
+| Curator: seven lanes with reasons | Built |
+| Blocks: a page of its own, text, numbers, bars, lines, changes, names, scene cards | Built, with Curator's "Your taste" as the first page |
+| A choice and answers, for matchups | Next |
+| Things that aren't in the library, for Discover | After that |
+| Zoom on tracks; blocks on other pages; the maps | Later |
 
 ## Left out for now
 
