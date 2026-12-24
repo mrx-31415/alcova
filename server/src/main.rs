@@ -12,6 +12,7 @@ mod people_find;
 mod runs;
 mod filters;
 mod found;
+mod frames;
 mod tracks;
 mod icons;
 mod index;
@@ -103,6 +104,9 @@ enum Command {
     /// Looks at one video file; the server starts these itself
     #[command(hide = true)]
     Look,
+    /// Cuts single frames for the server
+    #[command(hide = true)]
+    Frames,
     /// Moves everything from Stash, which is only read. Without --start it only looks
     MoveFromStash {
         /// Stash's database, stash-go.sqlite
@@ -149,6 +153,7 @@ fn main() -> Result<()> {
         Command::Worker { what: WorkerCommand::Run } => return machine::run(&machine::home()?),
         Command::Play => return play::helper(),
         Command::Look => return media::helper(),
+        Command::Frames => return media::frames(),
         Command::MoveFromStash { database, pictures, map, leave_tags, owner, start } => {
             let o = stash::Options { database, pictures, map, leave: leave_tags, owner };
             let l = stash::look(&o)?;

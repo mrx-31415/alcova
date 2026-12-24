@@ -34,12 +34,13 @@ for i,(n,up) in enumerate([('Blue Harbour',None),('Harbour Nights',1),('Paper Ki
 PEOPLE=[('Ada Birch','1990-05-10',172,'34C-25-36','Natural'),('Bea Linden','1985-01-02',160,'32A-24-33','Natural'),('Cleo Marsh','1998-11-20',181,'36DD-27-39','Fake'),('Dora Vale',None,None,None,None),('Edda Frost','1979-07-07',168,'34D-26-38','Natural'),('Felix Moor','1988-03-03',185,None,None)]
 for i,(n,b,h,m,t) in enumerate(PEOPLE,1): add('performers',id=i,name=n,birthdate=b,birthdate_precision=0 if b else None,height=h,measurements=m,fake_tits=t,gender='MALE' if n=='Felix Moor' else 'FEMALE',image_blob=photos[i-1] if i!=4 else None,favorite=0,created_at=T,updated_at=T,rating=90 if i==1 else None)
 add('performer_aliases',performer_id=1,alias='Adele Birch')
+for p,t in((1,7),(3,7),(3,6)): add('performers_tags',performer_id=p,tag_id=t)
 A=['Quiet','Golden','Windy','Late','Hidden','First','Long','Bright','Slow','Silver']; B=['Morning','Harbour','Garden','Letter','Window','Summer','Road','Kitchen','Island','Train']
 for i in range(1,151):
     f,v,a,box=KINDS[i-1 if i<=3 else 0]; name=f'{i:03} '+A[i%10].lower()+os.path.splitext(f)[1]; h=f'{i:016x}'
     # The time it was changed is the one the library says: a full scan then finds it unchanged, and keeps the made-up lengths.
     os.link(f'{out}/{f}',f'{out}/videos/new/{name}'); os.utime(f'{out}/videos/new/{name}',(STAMP,STAMP)); add('files',id=i,basename=name,parent_folder_id=2,size=os.path.getsize(f'{out}/{f}'),mod_time=T,created_at=T,updated_at=T)
-    add('video_files',file_id=i,duration=24.0 if i<=3 else 24.0+i*20,video_codec=v,format=box,audio_codec=a,width=640,height=2160 if i%25==0 else 1080 if i%2 else 720,frame_rate=24.0,bit_rate=900000); add('files_fingerprints',file_id=i,type='oshash',fingerprint=h)
+    add('video_files',file_id=i,duration=24.0 if i<=3 else 24.0+i*20,video_codec=v,format=box,audio_codec=a,width=3840 if i%25==0 else 640,height=2160 if i%25==0 else 1080 if i%2 else 720,frame_rate=24.0,bit_rate=900000); add('files_fingerprints',file_id=i,type='oshash',fingerprint=h)
     if i%2: os.link(out+'/preview.mp4',f'{out}/generated/screenshots/{h}.mp4')
     if i%3: os.link(out+'/sprite.jpg',f'{out}/generated/vtt/{h}_sprite.jpg')
     if i==4: os.makedirs(f'{out}/generated/markers/{h}'); os.link(out+'/sprite.jpg',f'{out}/generated/markers/{h}/10.jpg') # one moment with Stash's picture
