@@ -135,3 +135,17 @@ test('a worker machine joins with the program itself, and stops once removed', a
   const again = spawn(process.env.ALCOVA ?? '../../target/release/alcova', ['worker', 'run'], { env, stdio: 'ignore' })
   expect(await new Promise((done) => again.on('exit', done))).toBe(0)
 })
+
+test('nothing in the bar lies over anything else, however wide the window is', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 }); await open(page); await page.locator('#filter').click(); await page.locator('#side').getByLabel('Favourites', { exact: true }).check(); await page.locator('#side .x').click()
+  await expect(page.locator('#bar #count')).toHaveText('1')
+  for (const width of [761, 768, 810, 834, 900, 1000, 1079, 1080, 1200, 1279, 1280, 1366, 1440, 1599, 1600]) {
+    await page.setViewportSize({ width, height: 900 })
+    // The names themselves too: a link can be narrower than its word.
+    expect(await page.locator('#bar').evaluate(bar => {
+      const inside = bar.getBoundingClientRect(), all = [...bar.querySelectorAll('a,button,label')].filter(e => (e as HTMLElement).offsetParent).map(e => { const r = document.createRange(); r.selectNodeContents(e); const [a, b] = [e.getBoundingClientRect(), r.getBoundingClientRect()]; return { name: e.textContent!.trim() || e.getAttribute('aria-label'), left: Math.min(a.left, b.left || a.left), right: Math.max(a.right, b.right) } })
+      return all.flatMap((a, i) => [...(a.right > inside.right + 1 ? [a.name + ' sticks out'] : []), ...all.slice(i + 1).filter(b => a.left < b.right - 1 && b.left < a.right - 1).map(b => `${a.name} over ${b.name}`)])
+    }), `at ${width}`).toEqual([])
+    expect((await page.locator('#bar .search').boundingBox())!.width, `search at ${width}`).toBeGreaterThan(90)
+  }
+})
