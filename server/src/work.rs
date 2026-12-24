@@ -373,7 +373,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let start = Instant::now();
     let took = || Some(start.elapsed().as_secs_f64());
     let result = media::ask(&Question::Pictures(w), Duration::from_secs(600), |m| match m {
-        Made::Phash(v) => { a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) })?; step(a, j.id, "fingerprint", took(), None); Ok(()) }
+        Made::Phash(v) => { a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) })?; step(a, j.id, "fingerprint", took(), None); a.library_changed(&[]) }
         Made::Cover => { save_cover(a, j.item, &new_cover)?; step(a, j.id, "cover", took(), None); a.library_changed(&[j.item]) }
         Made::Sprites => { step(a, j.id, "timeline", took(), None); Ok(()) }
         Made::Preview => { step(a, j.id, "preview", took(), None); Ok(()) }

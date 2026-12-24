@@ -25,6 +25,8 @@ pub struct SceneQuery {
     #[serde(skip_serializing)] pub offset: usize,
     /// At most 500; 60 if left out
     #[serde(skip_serializing)] #[schema(example = 10)] pub limit: Option<usize>,
+    /// When counting: `choices` are those of every file that is there, not only of the one that plays
+    #[serde(skip_serializing)] pub every_file: bool,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Page { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<Card> }
@@ -87,7 +89,7 @@ pub fn fields() -> Vec<Field> {
      ("tag_count", "Number of tags on the scene itself", "number", true), ("performer_count", "Number of performers", "number", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
      ("size", "File size in bytes", "number", true), ("video_codec", "Video codec", "choice", false), ("audio_codec", "Audio codec, `none` for a file without sound", "choice", false), ("container", "Container", "choice", false),
      ("width", "Width of the picture", "number", true), ("frame_rate", "Frames a second", "number", true), ("bit_rate", "Bits a second", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
-     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
+     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service", "text list", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("duplicate", "Exactly the same file is there more than once", "yesno", false), ("fingerprint", "The file has a fingerprint", "yesno", false), ("looks", "Its pictures have a fingerprint", "yesno", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
             _ if field == "details" => vec!["contains", "is_null"],
@@ -126,7 +128,7 @@ pub fn page(a: &App, who: &Who, q: &SceneQuery) -> Result<Page> {
 }
 pub fn facets(a: &App, who: &Who, q: &SceneQuery) -> Result<Facets> {
     a.db.read(|c| {
-        Ok(Facets::new(a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000))?))
+        Ok(Facets::new(a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000), q.every_file)?))
     })
 }
 

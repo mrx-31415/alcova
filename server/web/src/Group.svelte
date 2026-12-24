@@ -13,13 +13,14 @@
   <div class="gtop">
     <button class="fold" aria-expanded={!g.folded} aria-label={g.folded ? 'Unfold the group' : 'Fold the group'} onclick={() => change(() => { g.folded = !g.folded })}><svg viewBox="0 0 24 24" class:up={!g.folded} aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
     {#if g.folded}<span class="gsum word">{g.not ? 'Not ' : ''}{some ? say(g) : 'empty'}</span>
-    {:else}<select aria-label="How the group's parts go together" value={g.mode ?? 'all'} onchange={e => { const any = e.currentTarget.value === 'any'; change(() => { g.mode = any ? 'any' : undefined }) }}><option value="any">Any of</option><option value="all">All of</option></select>
+    {:else}<select aria-label="How the group's parts go together" value={g.mode ?? 'all'} onchange={e => { const how = e.currentTarget.value; change(() => { g.mode = how === 'all' ? undefined : (how as 'any' | 'file') }) }}><option value="any">Any of</option><option value="all">All of</option><option value="file">One file with</option></select>
       <button class="turn" aria-pressed={!!g.not} title="Leave out what fits the group" onclick={() => change(() => { g.not = !g.not })}>Not</button>{/if}
     <span class="gap1"></span>
     {#if !on}<button class="small1" onclick={() => { g.folded = false; app.group(g.id) }}>Edit</button>{/if}
     <button class="gx" aria-label="Remove the group" onclick={() => app.dropGroup(g.id!)}><Icon name="close" /></button>
   </div>
   {#if !g.folded}
+    {#if g.mode === 'file'}<small>One and the same file has to fit all of this, also one that isn’t the one that plays. Without such a group only the one that plays counts.</small>{/if}
     {#if own.length}<div class="chips"><Chips parts={own} /></div>{/if}
     {#each g.groups ?? [] as x (x.id)}<Self g={x} depth={depth + 1} />{/each}
     {#if !some}<small>{on ? 'Empty: choose filters below' : 'Empty, so it changes nothing'}</small>{/if}

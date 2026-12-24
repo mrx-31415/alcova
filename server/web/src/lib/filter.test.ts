@@ -189,3 +189,17 @@ describe('switching parts off', () => {
     expect(parts(s).map(p => !!p.wrong)).toEqual([true, false])
   })
 })
+
+describe('a group about one file', () => {
+  const cond = (field: string, value: string, more = {}) => ({ field, op: 'any', value: [value], text: field + ' ' + value, ...more }), is = (field: string, value: string) => ({ field, op: 'any', value: [value] })
+  it('asks one file for what is about a file, and the scene for the rest', () => {
+    const s = none(); s.mode = 'file'; s.conds = [cond('container', 'mp4'), cond('video_codec', 'h264', { not: true })]; s.chips = [{ kind: 'tags', id: 1, name: 'Kite', not: false }]
+    s.groups = [{ ...none(), id: 2, mode: 'any', conds: [cond('container', 'mp4'), cond('container', 'mkv')] }, { ...none(), id: 3, mode: 'any', conds: [cond('container', 'mp4')], fav: true }]
+    expect(node(s)).toEqual({ all: [{ file: { all: [is('container', 'mp4'), { not: is('video_codec', 'h264') }, { any: [is('container', 'mp4'), is('container', 'mkv')] }] } },
+      { field: 'tags', op: 'any', value: [1], children: true }, { any: [{ field: 'my.favorite', op: 'eq', value: true }, is('container', 'mp4')] }] })
+  })
+  it('says so, and is nothing special without anything about a file', () => {
+    const s = none(); s.mode = 'file'; s.fav = true; expect(node(s)).toEqual({ all: [{ field: 'my.favorite', op: 'eq', value: true }] })
+    s.fav = false; s.conds = [cond('container', 'mp4'), cond('video_codec', 'h264')]; expect(say(s)).toBe('(container mp4 and video_codec h264, in one file)')
+  })
+})

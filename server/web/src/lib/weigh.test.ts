@@ -72,3 +72,10 @@ test('petals stand evenly around a middle that all of them cover, and leave each
   }
   expect(petals(3, 0, 0, 46, 30)[0].y).toBeCloseTo(-30); const [a] = petals(4, 0, 0, 46, 30); expect(a.x).toBeCloseTo(-a.y)
 })
+
+test('counts a part of a group about one file as one file too, and draws no circles of it', () => {
+  const v = blank(); addGroup(v); const g = v.sets[0].groups![0]; g.mode = 'file'
+  g.conds = ['mp4', 'mkv'].map(value => ({ field: 'container', op: 'any', value: [value], text: value }))
+  const is = (x: string) => ({ field: 'container', op: 'any', value: [x] })
+  expect(weigh(v).filter(w => !w.top).map(w => question(w.alone).filter)).toEqual([{ all: [{ file: { all: [is('mp4')] } }] }, { all: [{ file: { all: [is('mkv')] } }] }]); expect(inside(v)).toEqual([])
+})

@@ -72,7 +72,7 @@
 {#snippet list(s: Choice, dim: boolean, at: string)}
   <div class="wl" role="list">{#each parts(s) as p, i (p.key)}
     <div role="listitem" class:off={p.off || dim}>
-      <label class="tick"><input type="checkbox" checked={!p.off} onchange={() => { p.turn!(); app.changed() }} aria-label={`${p.not ? 'Not ' : ''}${p.text}`} /><span class="word">{#if i}<small>{s.mode === 'any' ? 'or' : 'and'}</small>{/if} {#if p.not}<b>not</b>{' '}{/if}{p.group ? (p.group.mode === 'any' ? 'any of' : 'all of') : p.text}</span></label>
+      <label class="tick"><input type="checkbox" checked={!p.off} onchange={() => { p.turn!(); app.changed() }} aria-label={`${p.not ? 'Not ' : ''}${p.text}`} /><span class="word">{#if i}<small>{s.mode === 'any' ? 'or' : 'and'}</small>{/if} {#if p.not}<b>not</b>{' '}{/if}{p.group ? (p.group.mode === 'any' ? 'any of' : p.group.mode === 'file' ? 'one file with' : 'all of') : p.text}</span></label>
       {#if p.wrong && !p.off}<p class="back1">{p.wrong}</p>{/if}
       {@render bar(place(at, p))}
       {#if p.group}{@const of = drawn(named(p.group, key => groups[place(at, p)]?.of[key]))}{#if of}<div class="own1" class:faded={p.off || dim}><small>The group by itself, without the rest of the filter</small><Venn group {of} now={groups[place(at, p)]?.now ?? 0} any={p.group.mode === 'any'} not={!!p.group.not} fits={bars[place(at, p)]?.alone} /></div>{/if}{/if}
