@@ -3,7 +3,6 @@ import { expect, open, test, total } from './base'
 test('sets joined by or, and one performer who fits everything', async ({ page }) => {
   await open(page)
   const side = page.locator('#side')
-  await side.getByText('With a performer who is…').click()
   await side.getByLabel('Performer’s cup from').selectOption({ label: 'DD / E' })
   await expect(total(page)).toHaveText('30') // Cleo Marsh
   await side.getByRole('button', { name: 'Or something else…' }).click()

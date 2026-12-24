@@ -8,6 +8,7 @@
   import Chips, { onwards } from './Chips.svelte'
   import Chooser from './Chooser.svelte'
   import Condition from './Condition.svelte'
+  import Fold from './Fold.svelte'
   import Group from './Group.svelte'
   import Icon from './Icon.svelte'
   import type { Trouble } from './lib/trouble'
@@ -37,6 +38,7 @@
     Promise.all([get(want.tags), get(want.performers), get(want.studio), api.post<Folder[]>(page === 'moments' ? '/moments/folders' : '/scenes/folders', JSON.parse(want.folder))]).then(([t, p, s, f]) => { it.got = [t.tags, p.performers, s.studios, named(f)]; if (me === turn) [tags, performers, studios, folders] = it.got }).catch(() => { if (counted.get(page) === it) counted.delete(page) })
   })
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
+  const count = (kind: string) => set.chips.filter(c => c.kind.startsWith(kind)).length, ranges = (...of: RangeKey[]) => of.filter(k => set.r[k]?.some(v => v !== '')).length
 </script>
 {#snippet two(k: RangeKey, min: number, max: number, step = 1)}
   <div class="two" data-edit={k}>{#each ['From', 'To'] as l, i (l)}<input type="number" {min} {max} {step} inputmode={step < 1 ? 'decimal' : 'numeric'} placeholder={l} aria-label="{RANGES[k][0]} {l.toLowerCase()}" value={set.r[k]?.[i] ?? ''} onchange={e => put(k, i as 0 | 1, e.currentTarget.value)} />{/each}</div>
@@ -66,16 +68,15 @@
 <Condition />
 {#if !some && !many}<button class="addor" onclick={() => app.group()}>Add a group…</button>{/if}
 {#if app.page === 'moments'}
-  <Chooser kind="tags" name="Moment tags" items={tags} />
-  <section class="mown"><h4>The moment</h4>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></section>
+  <Chooser kind="tags" name="Moment tags" folds items={tags} />
+  <section class="mown"><Fold name="The moment" n={count('m.') + ranges('mlen', 'mat')}>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /></Fold></section>
   <h3 class="sub1">The scene it is in</h3>
-{:else}<Chooser kind="tags" name="Tags" items={tags} />{/if}
-<Chooser kind="performers" name="Performers" items={performers} />
-<Chooser kind="studio" name="Studios" items={studios} />
-{#if folders.length > 1 || set.chips.some(c => c.kind === 'folder')}<Chooser kind="folder" name="Folders" items={folders} />{/if}
+{:else}<Chooser kind="tags" name="Tags" folds items={tags} />{/if}
+<Chooser kind="performers" name="Performers" folds items={performers} />
+<Chooser kind="studio" name="Studios" folds items={studios} />
+{#if folders.length > 1 || set.chips.some(c => c.kind === 'folder')}<Chooser kind="folder" name="Folders" folds items={folders} />{/if}
 <section>
-  <details class="whobox" open={set.chips.some(c => c.kind.startsWith('w.')) || (['wage', 'wcm', 'wcup', 'whips'] as const).some(k => set.r[k]) || undefined}>
-    <summary>With a performer who is…</summary>
+  <Fold name="With a performer who is…" n={count('w.') + ranges('wage', 'wcm', 'wcup', 'whips')}>
     <p class="hint2">One and the same person fits all of this, with the age they had then.</p>
     {@render ranged('wage', 18, 99)}{@render ranged('wcm', 120, 220)}
     <section><h4>Cup</h4><div class="two" data-edit="wcup">{#each ['From', 'To'] as l, i (l)}<select aria-label="{RANGES.wcup[0]} {l.toLowerCase()}" value={set.r.wcup?.[i] ?? ''} onchange={e => put('wcup', i as 0 | 1, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
@@ -83,10 +84,13 @@
     <Chooser kind="w.type" name="Breast type" items={['Natural', 'Fake'].map(x => ({ id: x, name: x }))} />
     <Chooser kind="w.butt" name="Butt" items={['Small', 'Medium', 'Large', 'Very large'].map(x => ({ id: x, name: x }))} />
     <Chooser kind="w.shape" name="Shape" items={['Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle'].map(x => ({ id: x, name: x }))} />
-  </details>
+  </Fold>
 </section>
-{@render ranged('min', 0, 999)}{@render ranged('year', 1950, 2100)}{@render ranged('stars', 0, 10, 1)}
-<section><h4>Quality</h4><div class="seg" data-edit="height">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>
+<section><Fold name="Length, quality, year and rating" n={ranges('min', 'year', 'stars') + (set.height ? 1 : 0)}>
+  {@render ranged('min', 0, 999)}
+  <section><h4>Quality</h4><div class="seg" data-edit="height">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>
+  {@render ranged('year', 1950, 2100)}{@render ranged('stars', 0, 10, 1)}
+</Fold></section>
 <section><label class="tick" data-edit="unplayed"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
   <label class="tick" data-edit="fav"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label></section>
-<Chooser kind="missing" name="Details missing" items={LACKS} />
+<Chooser kind="missing" name="Details missing" folds items={LACKS} />

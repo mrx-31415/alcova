@@ -6,10 +6,11 @@
   import { alwaysAny, choose, within, type Chip, type Kind } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
+  import Fold from './Fold.svelte'
   import Icon from './Icon.svelte'
   type Item = { id: number | string; name: string; count?: number }
   /** A list of things to include or exclude. What is chosen stays at the top. */
-  let { kind, name, items }: { kind: Kind; name: string; items: Item[] } = $props()
+  let { kind, name, items, folds = false }: { kind: Kind; name: string; items: Item[]; /** One line until it is opened */ folds?: boolean } = $props()
   const set = $derived(app.set), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((typed[kind] ?? '').trim().toLowerCase())
   const rest = $derived(items.filter(x => !picked.some(c => c.id === x.id) && x.name.toLowerCase().includes(text))), counts = $derived(new Map(items.map(x => [x.id, x.count])))
   const pick = (x: Item, not: boolean) => { choose(set, { kind, id: x.id, name: x.name }, not); app.changed() }
@@ -20,8 +21,7 @@
     <button class="no" aria-pressed={!!c?.not} aria-label="Exclude {x.name}" title="Exclude" onclick={() => pick(x, true)}><Icon name="minus" /></button>
   </li>
 {/snippet}
-<section>
-  <h4>{name}</h4>
+{#snippet list()}
   {#if !alwaysAny(kind) && within(set, kind).length > 1}
     <div class="seg small">{#each [[false, 'All of these'], [true, 'Any of these']] as const as [any, t] (t)}<button aria-pressed={!!set.any[kind] === any} onclick={() => { set.any[kind] = any; app.changed() }}>{t}</button>{/each}</div>
   {/if}
@@ -31,4 +31,5 @@
     {#each rest.slice(0, text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
     {#if text && !rest.length}<li class="none">Nothing found</li>{/if}
   </ul>
-</section>
+{/snippet}
+<section>{#if folds}<Fold {name} n={picked.length}>{@render list()}</Fold>{:else}<h4>{name}</h4>{@render list()}{/if}</section>

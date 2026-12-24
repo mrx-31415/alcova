@@ -422,6 +422,18 @@ test('studios are filtered by what they lack, where they are and how many scenes
   await page.getByRole('searchbox', { name: 'Find a studio' }).fill('night quay'); await expect(names).toHaveText(['Harbour Nights'])
 })
 
+test('the parts of the filter panel are one line each until they are opened, and stay as they were left', async ({ page }) => {
+  await page.addInitScript(() => { if (!sessionStorage.started) { sessionStorage.started = 'yes'; localStorage['alcova-open'] = '[]' } })
+  await open(page); await filters(page); const side = page.locator('#side'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: name }) })
+  await expect(part('Performers')).toBeVisible(); await expect(side.locator('details[open]')).toHaveCount(0); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(side.getByLabel('Favourites', { exact: true })).toBeVisible(); await noSideScroll(page)
+  await part('Length, quality').locator('summary').click(); await side.getByLabel('Length from', { exact: true }).fill('10'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await side.getByRole('button', { name: '720p', exact: true }).click()
+  // How much is chosen in it shows while it is closed, and a press on a chip opens it.
+  await part('Length, quality').locator('summary').click(); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(part('Length, quality').getByLabel('2 chosen')).toBeVisible()
+  await side.locator('.chip').getByRole('button', { name: /^Length/ }).click(); await expect(side.getByLabel('Length from', { exact: true })).toBeFocused()
+  await part('Studios').locator('summary').click(); await expect(part('Studios').locator('li').first()).toBeVisible()
+  await page.reload(); await expect(page.locator('#main .card').first()).toBeVisible(); await filters(page); await expect(side.locator('details[open]')).toHaveCount(2); await expect(part('Studios')).toHaveAttribute('open')
+})
+
 test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
