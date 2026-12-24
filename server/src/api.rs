@@ -50,7 +50,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(search)).routes(routes!(names))
         .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::found::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
-    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::plugins::media()).merge(crate::admin::events_route());
+    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::frames::routes()).merge(crate::plugins::media()).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();
     finish(&mut api);
     (router, api)
@@ -293,7 +293,8 @@ async fn own(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, valu
     blocking(move || {
         kind.seen(&a, &who, id)?;
         a.db.write(|c| { let mut q = c.prepare_cached(sql)?; Ok(match value { Some(v) => q.execute(params![who.id, kind.word(), id, v])?, None => q.execute(params![who.id, kind.word(), id])? }) })?;
-        if kind == Kind::Scene { a.changed_mine(who.id, id)?; }
+        // Scenes can be filtered by who in them is a favourite.
+        match kind { Kind::Scene => a.changed_mine(who.id, id)?, Kind::Performer => a.mine_moved(who.id), _ => {} }
         Ok(StatusCode::NO_CONTENT)
     }).await
 }
