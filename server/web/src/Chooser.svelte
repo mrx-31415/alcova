@@ -12,7 +12,7 @@
   import Icon from './Icon.svelte'
   type Item = { id: number | string; name: string; count?: number }
   /** A list of things to include or exclude. What is chosen stays at the top. */
-  let { kind, name, items, folds = false, find, more, also = 0 }: { kind: Kind; name: string; items: Item[]; /** One line until it is opened */ folds?: boolean; /** Only what fits this, from the search over all filters; nothing at all if nothing does */ find?: string; /** What else is in the same part, and how much of it is chosen */ more?: Snippet; also?: number } = $props()
+  let { kind, name, items, folds = false, find, more, also = 0, open, empty = false }: { kind: Kind; name: string; items: Item[]; /** One line until it is opened */ folds?: boolean; /** Only what fits this, from the search over all filters; nothing at all if nothing does */ find?: string; /** What else is in the same part, and how much of it is chosen */ more?: Snippet; also?: number; /** From the search to the part with all of it */ open?: () => void; /** What is chosen leaves nothing to offer */ empty?: boolean } = $props()
   const set = $derived(app.set), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((find ?? typed[kind] ?? '').trim().toLowerCase())
   const rest = $derived(items.filter(x => !picked.some(c => c.id === x.id) && x.name.toLowerCase().includes(text))), counts = $derived(new Map(items.map(x => [x.id, x.count])))
   const pick = (x: Item, not: boolean) => { choose(set, { kind, id: x.id, name: x.name }, not); app.changed() }
@@ -25,7 +25,7 @@
 {/snippet}
 {#snippet left(n: number, how: string)}{#if n > 0}<li class="none">{num(n)} more. {how}.</li>{/if}{/snippet}
 {#snippet found()}{@const fit = items.filter(x => x.name.toLowerCase().includes(text))}{@const l = called(name, text) ? [...fit, ...items.filter(x => !fit.includes(x))] : fit}
-  {#if l.length}<section><h4>{name}</h4><ul>{#each l.slice(0, 6) as x (x.id)}{@render row(x, picked.find(c => c.id === x.id))}{/each}{@render left(l.length - 6, fit.length > 6 ? 'Type more of the name' : `Open ${name} to see them`)}</ul></section>{/if}
+  {#if l.length}<section><h4>{name}</h4><ul>{#each l.slice(0, 6) as x (x.id)}{@render row(x, picked.find(c => c.id === x.id))}{/each}{#if fit.length > 6 || !open}{@render left(l.length - 6, 'Type more of the name')}{:else if l.length > 6}<li class="none"><button class="addor" onclick={open}>Open {name} to see {num(l.length - 6)} more</button></li>{/if}</ul></section>{/if}
 {/snippet}
 {#snippet list()}
   {#if !alwaysAny(kind) && within(set, kind).length > 1}
@@ -36,7 +36,7 @@
     {#each picked as c (c.id)}{@render row(c, c)}{/each}
     {#each rest.slice(0, text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
     {@render left(rest.length - (text ? 20 : 7), text ? 'Type more of the name' : 'Type above to find them')}
-    {#if text && !rest.length}<li class="none">Nothing found</li>{/if}
+    {#if text && !rest.length}<li class="none">Nothing found</li>{:else if empty && !items.length && !picked.length}<li class="none">Nothing among what is shown</li>{/if}
   </ul>
 {/snippet}
 {#if find != null}{@render found()}{:else}<section>{#if folds}<Fold {name} n={picked.length + also}>{@render list()}{@render more?.()}</Fold>{:else}<h4>{name}</h4>{@render list()}{/if}</section>{/if}

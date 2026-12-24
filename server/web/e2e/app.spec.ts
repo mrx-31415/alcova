@@ -464,9 +464,25 @@ test('the search for filters gives the same controls as the parts, knows the par
   // The name of a part shows what is in it.
   await find.fill('watched and'); await expect(finds.getByRole('button', { name: 'Last watched' })).toBeVisible(); await expect(finds.getByLabel('Favourites', { exact: true })).toBeVisible()
   await find.fill('studios'); await expect(finds.getByRole('heading', { name: 'Studios', exact: true })).toBeVisible(); await expect(finds.locator('li .yes').first()).toBeVisible()
-  await find.fill('tags'); await expect(finds.getByText(/^\d+ more\. Open Tags to see them\.$/)).toBeVisible(); await noSideScroll(page); await find.press('Escape')
-  const tags = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }); if ((await tags.getAttribute('open')) == null) await tags.locator('summary').click()
-  await expect(tags.getByText(/^\d+ more\. Type above to find them\.$/)).toBeVisible()
+  await find.fill('tags'); await noSideScroll(page)
+  const tags = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }); await finds.getByRole('button', { name: /^Open Tags to see \d+ more$/ }).click()
+  await expect(find).toHaveValue(''); await expect(tags).toHaveAttribute('open'); await expect(tags.locator('summary')).toBeFocused(); await expect(tags.getByText(/^\d+ more\. Type above to find them\.$/)).toBeVisible()
+})
+
+test('Enter in the search for filters adds what was named, and nothing that only stands first', async ({ page }) => {
+  await open(page); await filters(page); const side = page.locator('#side'), find = side.getByLabel('Find a filter'), first = side.locator('.finds li .yes').first(), chip = side.locator('.picked .chip')
+  await find.fill('studios'); await expect(first).toBeVisible(); await find.press('Enter'); await expect(first).toBeFocused(); await expect(chip).toHaveCount(0)
+  await find.fill('boat'); await expect(first).toContainText('Boat'); await find.press('Enter'); await expect(chip).toHaveCount(1); await expect(first).toHaveAttribute('aria-pressed', 'true')
+  // A second Enter doesn't take it away again.
+  await find.press('Enter'); await expect(first).toBeFocused(); await expect(chip).toHaveCount(1)
+})
+
+test('filters that find nothing leave the parts in their place, and say that they are empty', async ({ page }) => {
+  await page.addInitScript(() => { if (!sessionStorage.started) { sessionStorage.started = 'yes'; localStorage['alcova-open'] = '[]' } })
+  await open(page); await filters(page); const side = page.locator('#side'), find = side.getByLabel('Find a filter'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) })
+  await expect(part('Folders')).toBeVisible(); await part('Video').locator('summary').click(); await side.getByLabel('Length from', { exact: true }).fill('900'); await side.getByLabel('Length from', { exact: true }).press('Tab'); await expect(side.locator('h2 .n')).toHaveText('0')
+  await part('Studios').locator('summary').click(); await expect(part('Studios').getByText('Nothing among what is shown')).toBeVisible(); await expect(part('Folders')).toBeVisible()
+  await find.fill('boat'); await expect(side.getByText('Nothing among what is shown fits that')).toBeVisible(); await noSideScroll(page)
 })
 
 test('a chip opens its control also when that is inside a closed part of a closed part', async ({ page }) => {
