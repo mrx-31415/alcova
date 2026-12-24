@@ -5,6 +5,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
+use axum::serve::{Listener, ListenerExt, TapIo};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -124,6 +125,13 @@ async fn web(req: Request) -> Response {
     ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
 }
 
+fn at_once(s: &mut tokio::net::TcpStream) { let _ = s.set_nodelay(true); }
+/// Sends what there is at once. Otherwise the system keeps the last bit of a picture back until the browser has said it got the
+/// first, which takes the browser 40 ms.
+async fn listen_at(at: SocketAddr) -> Result<TapIo<tokio::net::TcpListener, fn(&mut tokio::net::TcpStream)>> {
+    let l = tokio::net::TcpListener::bind(at).await.with_context(|| format!("listening on {at}"))?;
+    Ok(l.tap_io(at_once as fn(&mut tokio::net::TcpStream)))
+}
 pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
     crate::log::init();
     let file = data.join("config.toml");
@@ -132,7 +140,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
     let t = Instant::now();
     let app = App::open(data, config, set_up_again)?;
     tokio::runtime::Runtime::new()?.block_on(async move {
-        let l = tokio::net::TcpListener::bind(app.config.listen).await.with_context(|| format!("listening on {}", app.config.listen))?;
+        let l = listen_at(app.config.listen).await?;
         app.helpers.refill();
         let a = app.clone();
         std::thread::spawn(move || {
@@ -157,4 +165,12 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), serving).await;
         Ok(())
     })
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn what_is_sent_goes_at_once() {
+    let mut l = listen_at(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+    let _browser = tokio::net::TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+    assert!(l.accept().await.0.nodelay().unwrap());
 }
