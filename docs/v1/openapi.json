@@ -11990,12 +11990,32 @@
             "type": "boolean",
             "default": false
           },
+          "every_file": {
+            "type": "boolean",
+            "description": "When counting: `choices` are those of every file that is there, not only of the one that plays",
+            "default": false
+          },
           "filter": {
             "type": [
               "object",
               "null"
             ],
             "description": "A condition, or a tree of them. Leave it out for everything"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "At most 500; 60 if left out",
+            "example": 10,
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many to pass over",
+            "default": 0,
+            "minimum": 0
           },
           "q": {
             "type": "string",

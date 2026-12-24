@@ -10,6 +10,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
 use utoipa::ToSchema;
 
+/// What doesn't change the order found stays out of the key it is kept under. `skip_serializing` would also hide it from the API description.
+fn not_in_key<T>(_: &T) -> bool { true }
 #[derive(Deserialize, Serialize, ToSchema, Clone, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct SceneQuery {
@@ -22,11 +24,12 @@ pub struct SceneQuery {
     pub desc: bool,
     /// With `random`: the same number gives the same order, so pages fit together
     pub seed: u64,
-    #[serde(skip_serializing)] pub offset: usize,
+    /// How many to pass over
+    #[serde(skip_serializing_if = "not_in_key")] pub offset: usize,
     /// At most 500; 60 if left out
-    #[serde(skip_serializing)] #[schema(example = 10)] pub limit: Option<usize>,
+    #[serde(skip_serializing_if = "not_in_key")] #[schema(example = 10)] pub limit: Option<usize>,
     /// When counting: `choices` are those of every file that is there, not only of the one that plays
-    #[serde(skip_serializing)] pub every_file: bool,
+    #[serde(skip_serializing_if = "not_in_key")] pub every_file: bool,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Page { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<Card> }

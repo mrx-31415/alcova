@@ -4084,8 +4084,23 @@ export interface components {
         SceneQuery: {
             /** @default false */
             desc: boolean;
+            /**
+             * @description When counting: `choices` are those of every file that is there, not only of the one that plays
+             * @default false
+             */
+            every_file: boolean;
             /** @description A condition, or a tree of them. Leave it out for everything */
             filter?: Record<string, never> | null;
+            /**
+             * @description At most 500; 60 if left out
+             * @example 10
+             */
+            limit?: number | null;
+            /**
+             * @description How many to pass over
+             * @default 0
+             */
+            offset: number;
             /**
              * @description Words in the title, names, studio, details or file name. The start of a word is enough
              * @default
