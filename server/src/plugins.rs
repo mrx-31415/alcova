@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, work};
+use crate::{App, found, recommend, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -25,9 +25,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 2] = ["performer.photo", found::VIDEO];
+const READS: [&str; 3] = ["performer.photo", found::VIDEO, recommend::LIBRARY];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 2] = [PORTRAIT, found::MOMENTS];
+const ADDS: [&str; 3] = [PORTRAIT, found::MOMENTS, recommend::KIND];
 
 /// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
@@ -99,7 +99,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if let Some(r) = m.reads.iter().find(|r| !READS.contains(&r.as_str())) { return Err(format!("It asks to read {r}, which Alcova doesn't offer")) }
     if let Some(a) = m.adds.iter().find(|a| !ADDS.contains(&a.as_str())) { return Err(format!("It asks to add {a}, which Alcova doesn't offer")) }
     if m.adds.is_empty() { return Err("It adds nothing".into()) }
-    for (adds, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO)] {
+    for (adds, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
         if m.adds.iter().any(|a| a == adds) && !m.reads.iter().any(|r| r == reads) { return Err(format!("To add {adds} it has to ask to read {reads}")) }
     }
     let store = m.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
@@ -268,6 +268,10 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
         if let Some(s) = &b.settings {
             if let Some(k) = s.keys().find(|k| !man.settings.contains_key(*k)) { return Err(Problem::field("settings", &format!("It has no setting {k}")).into()) }
         }
+        // It reads a person's history, which stays on this computer.
+        if man.permissions.adds.iter().any(|k| k == recommend::KIND) && (b.place.is_some_and(|p| p != Place::Here) || b.workers.as_ref().is_some_and(|w| !w.is_empty())) {
+            return Err(Problem::field("place", "It reads what people watched, so it runs on this server only").into());
+        }
         a.db.write(|c| {
             if b.on == Some(true) {
                 // One provider per slot: two plugins making portraits would fight over the same place.
@@ -356,7 +360,7 @@ impl Running {
 /// Looking through a whole video takes longer than drawing a portrait, and says more.
 pub(crate) fn limits_of(m: &Manifest) -> worker::Limits {
     let l = limits();
-    if m.permissions.adds.iter().any(|k| k == found::MOMENTS) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
+    if m.permissions.adds.iter().any(|k| k == found::MOMENTS || k == recommend::KIND) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
 }
 #[cfg(not(test))]
 pub(crate) fn limits() -> worker::Limits { worker::Limits::default() }
@@ -410,7 +414,7 @@ pub fn passes(a: &App) -> Result<()> {
     sync(a)?;
     let on: Vec<String> = a.db.read(|c| Ok(c.prepare("SELECT id FROM plugins WHERE state='on'")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
     for id in on { pass(a, &id)?; }
-    Ok(())
+    recommend::passes(a)
 }
 
 /// What a browser needs to know before loading it, worked out from the file and not from the plugin.
@@ -467,11 +471,11 @@ pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwra
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), recommend::KIND => recommend::job(a, item, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.
@@ -516,10 +520,19 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     let mut input = fields;
     for f in &files { input.insert(f.name.clone(), json!(std::fs::canonicalize(&f.path)?)); }
     input.insert("out".into(), json!(std::fs::canonicalize(&out)?));
-    input.insert("store".into(), json!(std::fs::canonicalize(dir.join("store"))?));
+    let lists = kind_of(options) == recommend::KIND;
+    // What it keeps about a person is apart, so it can go when they say so.
+    let store = if lists { recommend::store(a, &id, item) } else { dir.join("store") };
+    if lists {
+        std::fs::create_dir_all(&store)?;
+        let Some(p) = a.db.read(|c| crate::auth::person(c, item, Scope::Read, None))? else { return Ok(()) };
+        recommend::snapshot(a, &p.viewer, ctx["at"].as_i64().unwrap_or(0), &out.join("library.sqlite"))?;
+        input.insert("library".into(), json!(std::fs::canonicalize(out.join("library.sqlite"))?));
+    }
+    input.insert("store".into(), json!(std::fs::canonicalize(&store)?));
     let input = Value::Object(input);
     // Turned off while it works: the job is cancelled at its next step.
-    let on = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false);
+    let on = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false) && (!lists || recommend::agreed(a, &id, item));
     let mut shown: Option<std::time::Instant> = None;
     let status = w.run(input, &settings, &mut |s| {
         // A picture costs decoding: at most a few a second, and one that can't be used is only logged.
@@ -544,6 +557,7 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
         Status::Cancelled => Err(anyhow!("It was cancelled")),
     };
     let _ = std::fs::remove_dir_all(&out);
+    if let Err(e) = &kept && lists { recommend::failed(a, &id, item, &format!("{e:#}"))?; }
     kept
 }
 

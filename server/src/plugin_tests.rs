@@ -48,6 +48,17 @@ fn fake_portrait_plugin() {
             say(&r.to_string());
             continue
         }
+        // Asked for lists: notes who it was asked for, and hands back the file the setting describes.
+        if input["kind"] == "recommendations" {
+            let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+            if keys != ["at", "kind", "library", "out", "store"] { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            std::fs::copy(input["library"].as_str().unwrap_or(""), store.join("seen.sqlite")).unwrap();
+            if mode == "fails" { say(&error("not enough to go on")); continue }
+            if mode == "hangs" { std::thread::sleep(std::time::Duration::from_secs(30)); continue }
+            if mode != "no-file" { std::fs::write(out.join("lists.json"), settings["lists"].as_str().unwrap_or("")).unwrap(); }
+            say(&json!({"type": "result", "job": job, "file": if mode == "path" { "../lists.json" } else { "lists.json" }}).to_string());
+            continue
+        }
         // A job gets the photo and its own folders, and nothing else of the library.
         let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
         if keys != ["kind", "out", "photo", "photo_hash", "store"] { say(&error(&format!("unexpected input {keys:?}"))); continue }

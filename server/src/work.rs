@@ -243,6 +243,7 @@ pub fn start(a: &Arc<App>) {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
         if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
+        else if let Err(e) = crate::recommend::passes(&a) { tracing::error!("recommendations: {e:#}"); }
         if let Err(e) = crate::remote::lapsed(&a) { tracing::error!("workers: {e:#}"); }
         std::thread::sleep(Duration::from_secs(30));
     });

@@ -1749,3 +1749,56 @@ test('tracks a plugin made show below the player, and the intro is skipped to wh
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await page.keyboard.press('s')
   await expect.poll(at).toBeGreaterThanOrEqual(8.9); expect(await at()).toBeLessThan(12)
 })
+
+test('For you lists what one hasn’t watched, says why, and follows a new favourite', async ({ page }) => {
+  await open(page)
+  // Whoever is in the most scenes that weren't watched, asked of the server itself.
+  const api = (method: string, path: string) => page.evaluate(async ([m, p]) => { const r = await fetch('/api/v1' + p, { method: m }); return r.status === 200 ? r.json() : null }, [method, path])
+  const before = await api('GET', '/me/for-you?limit=100'), had = new Set(before.items.flatMap((x: { reasons: { item: { id: number } }[] }) => x.reasons.map(r => r.item.id)))
+  const who = before.items.flatMap((x: { scene: { performers: { id: number; name: string }[] } }) => x.scene.performers).find((p: { id: number }) => !had.has(p.id))
+  test.skip(!who, 'everyone here is a favourite already')
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More' }).click(); await page.locator('#menu').getByRole('link', { name: 'For you' }).click()
+  const main = page.locator('#main'), first = main.locator('.pick').first()
+  await expect(main.getByRole('heading', { name: 'For you' })).toBeVisible(); await expect(first.locator('.card')).toBeVisible(); await noSideScroll(page)
+  await api('PUT', `/me/favorites/performer/${who.id}`)
+  try {
+    await page.reload(); await expect(main.getByRole('link', { name: `Favourite: ${who.name}` }).first()).toBeVisible(); await noSideScroll(page)
+    // More come while scrolling, each once.
+    const total = (await api('GET', '/me/for-you?limit=1')).total
+    await expect(async () => { await main.locator('.pick').last().scrollIntoViewIfNeeded(); expect(await main.locator('.pick').count()).toBe(total) }).toPass({ timeout: 20_000 })
+    expect(new Set(await main.locator('.pick .card').evaluateAll(l => l.map(c => (c.closest('a') ?? c.querySelector('a'))?.getAttribute('href')))).size).toBe(total)
+  } finally { await api('DELETE', `/me/favorites/performer/${who.id}`) }
+})
+
+test('a plugin makes lists for whoever asks, and stops when they say so', async ({ page }) => {
+  await open(page)
+  const base = await page.evaluate(async () => (await fetch('/api/v1/me/for-you?limit=40')).json()), all = base.items.map((x: { scene: object }) => x.scene)
+  // The made-up library has no plugin, so its answers are played here.
+  let state = 'off', asks = 0
+  const asked: boolean[] = [], lanes = [{ id: 'for-you', name: 'For you', about: 'A bit of everything.', total: 6 }, { id: 'best-bets', name: 'Best bets', about: 'The strongest matches you haven’t watched.', total: 3 }, { id: 'dormant', name: 'Dormant', about: '', total: 0 }]
+  await page.route(/\/api\/v1\/me\/for-you/, async route => {
+    const r = route.request()
+    if (r.method() === 'PUT') { const { on } = r.postDataJSON(); asked.push(on); state = on ? 'building' : 'off'; asks = 0; return route.fulfill({ json: by() }) }
+    if (state === 'building' && ++asks > 2) state = 'ready'
+    if (state !== 'ready') return route.fulfill({ json: { ...base, by: by() } })
+    const lane = new URL(r.url()).searchParams.get('lane') ?? 'for-you', of = lane === 'for-you' ? all.slice(0, 6) : all.slice(6, 9)
+    const reasons = [{ why: 'like_performer', item: { id: 1, name: 'Someone with a rather long name' }, rating: null }, { why: 'liked_before', item: { id: 1, name: 'x' }, rating: null }, { why: 'tag', item: { id: 2, name: 'Picnic' }, rating: null }]
+    await route.fulfill({ json: { total: of.length, offset: 0, revision: lane.length, items: of.map((scene: object, i: number) => ({ scene, reasons: i ? [] : reasons })), lanes, lane, by: by() } })
+  })
+  const by = () => ({ plugin: 'lister', name: 'Lister', state, done: state === 'building' ? 0.42 : null, at: state === 'ready' ? Math.floor(Date.now() / 1000) - 60 : null, error: null })
+  await page.goto('/#/for-you')
+  const box = page.getByRole('region', { name: 'Lister' }), main = page.locator('#main'), cards = main.locator('.pick')
+  // Nothing is made without a yes, and the simple list is there all along.
+  await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); await expect(cards.first()).toBeVisible(); await noSideScroll(page); expect(asked).toEqual([])
+  await box.getByRole('button', { name: 'Make lists for me' }).click()
+  await expect(box.getByRole('status')).toContainText('making your first lists, 42%'); await expect(cards.first()).toBeVisible()
+  const lists = main.getByRole('navigation', { name: 'Lists' })
+  await expect(lists.getByRole('link')).toHaveText(['For you 6', 'Best bets 3'], { timeout: 15_000 }); await expect(cards).toHaveCount(6); await noSideScroll(page)
+  await expect(cards.first().locator('.why1')).toContainText('Like Someone with a rather long name, You liked it before, Picnic')
+  await lists.getByRole('link', { name: 'Best bets' }).click()
+  await expect(cards).toHaveCount(3); await expect(main).toContainText('The strongest matches'); await expect(lists.getByRole('link', { name: 'Best bets' })).toHaveAttribute('aria-current', 'page')
+  await page.goBack(); await expect(cards).toHaveCount(6)
+  // A no is asked twice, as it deletes.
+  await main.getByRole('button', { name: 'Turn off' }).click(); expect(asked).toEqual([true])
+  await main.getByRole('button', { name: /Delete my lists/ }).click(); await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); expect(asked).toEqual([true, false])
+})

@@ -1351,6 +1351,109 @@
         }
       }
     },
+    "/api/v1/me/for-you": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Scenes you haven't watched, best first, with reasons",
+        "description": "The order comes from your own favourites and ratings of performers, studios and tags. Scenes nothing is known about\nfollow, the newest first. Nobody else sees your list.\n\nWhile a plugin that makes lists is on, `by` says so. Once you turned it on for yourself and it made some, `lanes` has\nits lists and `items` are from one of them. They can also have scenes you watched, such as those worth another look.",
+        "operationId": "for_you",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "lane",
+            "in": "query",
+            "description": "One of `lanes`, by id. Left out: the first",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestions"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "Let the plugin make lists for you, or stop it",
+        "description": "On, it reads what you watched, rated and marked as a favourite, and the scenes you can see. That stays on this server.\nOff deletes its lists and what it kept about you. It is yours alone to say: an administrator can't turn it on for you.",
+        "operationId": "agree",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Agree"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recommender"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/history": {
       "get": {
         "tags": [
@@ -6577,6 +6680,19 @@
           "path": "/mnt/videos"
         }
       },
+      "Agree": {
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "False also deletes what it kept about you"
+          }
+        },
+        "additionalProperties": false
+      },
       "Answer": {
         "type": "object",
         "properties": {
@@ -9294,6 +9410,15 @@
           }
         }
       },
+      "Lists": {
+        "type": "string",
+        "enum": [
+          "off",
+          "building",
+          "ready",
+          "failed"
+        ]
+      },
       "Log": {
         "type": "object",
         "required": [
@@ -11844,6 +11969,49 @@
           "rating": 80
         }
       },
+      "Recommender": {
+        "type": "object",
+        "required": [
+          "plugin",
+          "name",
+          "state"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When what they are made from was read"
+          },
+          "done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How far it is, 0 to 1, while it makes lists"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong the last time"
+          },
+          "name": {
+            "type": "string",
+            "example": "Curator"
+          },
+          "plugin": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Lists"
+          }
+        }
+      },
       "Ref": {
         "type": "object",
         "required": [
@@ -13528,6 +13696,151 @@
             "type": "integer",
             "format": "int64",
             "description": "With those below it",
+            "minimum": 0
+          }
+        }
+      },
+      "SuggestedFor": {
+        "type": "string",
+        "description": "Why a scene is in the list. Clients write the sentence, so it is in their language and links to the item.",
+        "enum": [
+          "favorite_performer",
+          "rated_performer",
+          "favorite_studio",
+          "rated_studio",
+          "favorite_tag",
+          "rated_tag",
+          "performer",
+          "like_performer",
+          "studio",
+          "tag",
+          "like_scene",
+          "liked_before"
+        ]
+      },
+      "Suggestion": {
+        "type": "object",
+        "required": [
+          "scene",
+          "reasons"
+        ],
+        "properties": {
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestionReason"
+            },
+            "description": "The strongest first. None for a scene that is only here because it is new to you"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "SuggestionLane": {
+        "type": "object",
+        "description": "One of a plugin's lists.",
+        "required": [
+          "id",
+          "name",
+          "about",
+          "total"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "example": "best-bets"
+          },
+          "name": {
+            "type": "string",
+            "example": "Best bets"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "SuggestionReason": {
+        "type": "object",
+        "required": [
+          "why",
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Ref",
+            "description": "The performer, studio, tag or scene it is about"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Your rating of it"
+          },
+          "why": {
+            "$ref": "#/components/schemas/SuggestedFor"
+          }
+        }
+      },
+      "Suggestions": {
+        "type": "object",
+        "required": [
+          "total",
+          "offset",
+          "revision",
+          "items",
+          "lanes"
+        ],
+        "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Recommender",
+                "description": "The plugin that can make lists for you, if one is on"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Suggestion"
+            }
+          },
+          "lane": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The list these are from"
+          },
+          "lanes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestionLane"
+            },
+            "description": "The plugin's lists, once it made some. Empty means this is the simple order"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Another one means another order: parts read before don't fit this one",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
             "minimum": 0
           }
         }

@@ -446,6 +446,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/for-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scenes you haven't watched, best first, with reasons
+         * @description The order comes from your own favourites and ratings of performers, studios and tags. Scenes nothing is known about
+         *     follow, the newest first. Nobody else sees your list.
+         *
+         *     While a plugin that makes lists is on, `by` says so. Once you turned it on for yourself and it made some, `lanes` has
+         *     its lists and `items` are from one of them. They can also have scenes you watched, such as those worth another look.
+         */
+        get: operations["for_you"];
+        /**
+         * Let the plugin make lists for you, or stop it
+         * @description On, it reads what you watched, rated and marked as a favourite, and the scenes you can see. That stays on this server.
+         *     Off deletes its lists and what it kept about you. It is yours alone to say: an administrator can't turn it on for you.
+         */
+        put: operations["agree"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/history": {
         parameters: {
             query?: never;
@@ -2156,6 +2185,10 @@ export interface components {
             /** @description Its whole address, on the computer Alcova runs on */
             path: string;
         };
+        Agree: {
+            /** @description False also deletes what it kept about you */
+            on: boolean;
+        };
         /**
          * @example {
          *       "add": [
@@ -3200,6 +3233,8 @@ export interface components {
              */
             tags: number;
         };
+        /** @enum {string} */
+        Lists: "off" | "building" | "ready" | "failed";
         Log: {
             /**
              * Format: int64
@@ -4029,6 +4064,24 @@ export interface components {
              */
             rating: number;
         };
+        Recommender: {
+            /**
+             * Format: int64
+             * @description When what they are made from was read
+             */
+            at?: number | null;
+            /**
+             * Format: double
+             * @description How far it is, 0 to 1, while it makes lists
+             */
+            done?: number | null;
+            /** @description What went wrong the last time */
+            error?: string | null;
+            /** @example Curator */
+            name: string;
+            plugin: string;
+            state: components["schemas"]["Lists"];
+        };
         Ref: {
             /** Format: int64 */
             id: number;
@@ -4660,6 +4713,50 @@ export interface components {
              * @description With those below it
              */
             scenes: number;
+        };
+        /**
+         * @description Why a scene is in the list. Clients write the sentence, so it is in their language and links to the item.
+         * @enum {string}
+         */
+        SuggestedFor: "favorite_performer" | "rated_performer" | "favorite_studio" | "rated_studio" | "favorite_tag" | "rated_tag" | "performer" | "like_performer" | "studio" | "tag" | "like_scene" | "liked_before";
+        Suggestion: {
+            /** @description The strongest first. None for a scene that is only here because it is new to you */
+            reasons: components["schemas"]["SuggestionReason"][];
+            scene: components["schemas"]["Card"];
+        };
+        /** @description One of a plugin's lists. */
+        SuggestionLane: {
+            about: string;
+            /** @example best-bets */
+            id: string;
+            /** @example Best bets */
+            name: string;
+            total: number;
+        };
+        SuggestionReason: {
+            /** @description The performer, studio, tag or scene it is about */
+            item: components["schemas"]["Ref"];
+            /**
+             * Format: int64
+             * @description Your rating of it
+             */
+            rating?: number | null;
+            why: components["schemas"]["SuggestedFor"];
+        };
+        Suggestions: {
+            by?: components["schemas"]["Recommender"] | null;
+            items: components["schemas"]["Suggestion"][];
+            /** @description The list these are from */
+            lane?: string | null;
+            /** @description The plugin's lists, once it made some. Empty means this is the simple order */
+            lanes: components["schemas"]["SuggestionLane"][];
+            offset: number;
+            /**
+             * Format: int32
+             * @description Another one means another order: parts read before don't fit this one
+             */
+            revision: number;
+            total: number;
         };
         /** @description Keeping in step: whether, how often, how it goes and what waits. */
         SyncState: components["schemas"]["Every"] & {
@@ -6157,6 +6254,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    for_you: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+                /** @description One of `lanes`, by id. Left out: the first */
+                lane?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggestions"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    agree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Agree"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recommender"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
