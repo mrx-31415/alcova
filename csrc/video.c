@@ -6,6 +6,7 @@
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
+#include <libavutil/time.h>
 #include <libswscale/swscale.h>
 #include <math.h>
 #include <string.h>
@@ -19,6 +20,7 @@ typedef struct Video {
     SwsContext *sws[2];
     int draining;
     int64_t want; // frames before this timestamp are not needed
+    int64_t until; // when set, the time after which any frame will do
     AVFrame *upright;
     int quarters; // how often to turn the picture clockwise by 90 degrees
 } Video;
@@ -104,7 +106,7 @@ int video_next(Video *v, int keyframes_only) {
         int r = avcodec_receive_frame(v->dec, v->frame);
         if (r >= 0) {
             int64_t t = v->frame->best_effort_timestamp;
-            if (!keyframes_only && t != AV_NOPTS_VALUE && t < v->want) continue;
+            if (!keyframes_only && t != AV_NOPTS_VALUE && t < v->want && !(v->until && av_gettime_relative() >= v->until)) continue;
             return 0;
         }
         if (r != AVERROR(EAGAIN)) return r;
@@ -144,6 +146,29 @@ int video_at(Video *v, int64_t us, int keyframes_only) {
     v->draining = 0;
     v->want = av_rescale_q(us, AV_TIME_BASE_Q, v->st->time_base);
     return video_next(v, keyframes_only);
+}
+
+// The same picture as video_at, but reads on from where it is when that is the shorter way. With `within` it
+// gives up after that many microseconds, and the last picture it came to stays: the next call goes on from there.
+int video_toward(Video *v, int64_t us, int64_t within) {
+    int64_t file = v->fmt->start_time == AV_NOPTS_VALUE ? us : us + v->fmt->start_time;
+    int64_t want = av_rescale_q(file, AV_TIME_BASE_Q, v->st->time_base), at = v->frame->data[0] ? v->frame->best_effort_timestamp : AV_NOPTS_VALUE;
+    // It is there already: the first picture that isn't before `want`.
+    if (at != AV_NOPTS_VALUE && v->want <= want && want <= at) return 0;
+    int ahead = !v->draining && at != AV_NOPTS_VALUE && at < want;
+    if (ahead) {
+        // A keyframe in between is a better place to start from.
+        const AVIndexEntry *key = avformat_index_get_entry_from_timestamp(v->st, want, AVSEEK_FLAG_BACKWARD);
+        ahead = key ? key->timestamp <= at : av_rescale_q(want - at, v->st->time_base, AV_TIME_BASE_Q) < 2 * AV_TIME_BASE;
+    }
+    v->until = within ? av_gettime_relative() + within : 0;
+    int r;
+    if (ahead) {
+        v->want = want;
+        r = video_next(v, 0);
+    } else r = video_at(v, us, 0);
+    v->until = 0;
+    return r;
 }
 
 // Reads on to `us` without jumping, for files that can't. Past the end the last picture stays.

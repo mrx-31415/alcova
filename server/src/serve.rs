@@ -5,6 +5,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
+use axum::serve::{Listener, ListenerExt, TapIo};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -49,6 +50,7 @@ pub struct App {
     pub tickets: Mutex<HashMap<String, Ticket>>,
     pub plays: Mutex<HashMap<(i64, i64), Play>>,
     pub helpers: play::Helpers,
+    pub frames: crate::frames::Frames,
     pub converting: Arc<Semaphore>,
     pub drawing: Arc<Semaphore>,
     pub made: std::sync::OnceLock<std::collections::HashSet<String>>,
@@ -77,7 +79,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, plugins: Default::default(), waking: Default::default() }))
+            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, plugins: Default::default(), waking: Default::default() }))
     }
     /// Call it after a change to these scenes was saved.
     pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
@@ -91,9 +93,11 @@ impl App {
     pub fn mine_revision(&self, person: i64) -> u64 { self.mine.lock().unwrap().get(&person).copied().unwrap_or(0) }
     pub fn changed_mine(&self, person: i64, scene: i64) -> Result<()> {
         self.index.changed_mine(&self.db, person, scene)?;
-        *self.mine.lock().unwrap().entry(person).or_default() += 1;
+        self.mine_moved(person);
         Ok(())
     }
+    /// Answers kept for this person may not be right any more.
+    pub fn mine_moved(&self, person: i64) { *self.mine.lock().unwrap().entry(person).or_default() += 1; }
 }
 
 pub fn description() -> String { serde_json::to_string_pretty(&api::routes().1).unwrap() }
@@ -126,6 +130,13 @@ async fn web(req: Request) -> Response {
     ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
 }
 
+fn at_once(s: &mut tokio::net::TcpStream) { let _ = s.set_nodelay(true); }
+/// Sends what there is at once. Otherwise the system keeps the last bit of a picture back until the browser has said it got the
+/// first, which takes the browser 40 ms.
+async fn listen_at(at: SocketAddr) -> Result<TapIo<tokio::net::TcpListener, fn(&mut tokio::net::TcpStream)>> {
+    let l = tokio::net::TcpListener::bind(at).await.with_context(|| format!("listening on {at}"))?;
+    Ok(l.tap_io(at_once as fn(&mut tokio::net::TcpStream)))
+}
 pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
     crate::log::init();
     let file = data.join("config.toml");
@@ -134,7 +145,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
     let t = Instant::now();
     let app = App::open(data, config, set_up_again)?;
     tokio::runtime::Runtime::new()?.block_on(async move {
-        let l = tokio::net::TcpListener::bind(app.config.listen).await.with_context(|| format!("listening on {}", app.config.listen))?;
+        let l = listen_at(app.config.listen).await?;
         app.helpers.refill();
         let a = app.clone();
         std::thread::spawn(move || {
@@ -159,4 +170,12 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), serving).await;
         Ok(())
     })
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn what_is_sent_goes_at_once() {
+    let mut l = listen_at(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+    let _browser = tokio::net::TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+    assert!(l.accept().await.0.nodelay().unwrap());
 }

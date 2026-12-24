@@ -81,7 +81,7 @@
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS') { e.preventDefault(); sfw(); return }
     if (!inside || app.finding) return
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); app.finding = true }
-    else if (e.key === 'Escape' && !(e.target as Element)?.closest?.('.saved:has([aria-expanded=true])')) app.panel = false
+    else if (e.key === 'Escape' && !(e.target as Element)?.closest?.('.saved:has([aria-expanded=true]), .ffind:not(:placeholder-shown), .cnd-in')) app.panel = false
     else if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) { e.preventDefault(); document.getElementById('q')?.focus() }
   }
   // The player has its own button for this.
