@@ -10,7 +10,7 @@ export type Cond = { field: string; op: string; value?: unknown; text: string; i
 type Single = RangeKey | 'saved' | 'height' | 'unplayed' | 'fav'
 export type Choice = { /** Of the single parts, which are switched off */ away?: Single[]; /** For a group as a whole */ off?: boolean; saved?: { name: string; filter: Node }; conds?: Cond[]; chips: Chip[]; any: Partial<Record<Kind, boolean>>; r: Partial<Record<RangeKey, [string, string]>>; height: number; unplayed: boolean; fav: boolean
   /** Groups inside this one. A group is chosen from the same things as a whole set. */ groups?: Choice[]
-  /** For a group: any one of its parts is enough, or one and the same file has to fit all that is about a file; and whether it is turned around. A set itself always needs all of them. */ mode?: 'any' | 'file'; not?: boolean
+  /** For a group: any one of its parts is enough, and whether it is turned around. A set itself always needs all of them. */ mode?: 'any'; not?: boolean
   id?: number; /** Shown as one line in the panel */ folded?: boolean }
 /** A result has to fit one of the sets completely. */
 export type View = { q: string; sort: string; desc?: boolean; sets: Choice[]; cur: number; seed: number; /** The group that is being changed, by its id; else the set itself */ at?: number }
@@ -78,7 +78,6 @@ export const switchedOff = (s: Choice): Part[] => parts(s).flatMap(p => (p.off ?
 export function say(s: Choice): string {
   const all = parts(s).filter(p => !p.off).map(p => (p.not ? 'not ' : '') + p.text)
   if (!all.length) return '(nothing, all of it is off)'
-  if (s.mode === 'file') return `(${all.join(' and ')}, in one file)`
   return all.length === 1 ? all[0] : `(${all.join(s.mode === 'any' ? ' or ' : ' and ')})`
 }
 /** Every group in it, also those inside others, with how deep each is. */
@@ -104,12 +103,6 @@ export function closeGroup(v: View) {
 }
 
 export type Node = Record<string, unknown>
-const OF_FILE = ['duration', 'height', 'size', 'width', 'frame_rate', 'bit_rate', 'video_codec', 'audio_codec', 'container', 'path', 'folder', 'duplicate', 'fingerprint', 'looks']
-/** Whether a condition is only about a file, so that any file of a scene can be asked for it. */
-const ofFile = (n: Node): boolean => {
-  const l = n.all ?? n.any
-  return Array.isArray(l) ? l.length > 0 && l.every(ofFile) : n.not ? ofFile(n.not as Node) : OF_FILE.includes(n.field as string)
-}
 /** A set or group as a condition. `skip` leaves out what is chosen of one kind, and `but` a group, for counting what else could be. */
 export function node(all: Choice, skip?: Kind, but?: Choice): Node {
   const s = active(all)
@@ -151,11 +144,9 @@ export function node(all: Choice, skip?: Kind, but?: Choice): Node {
   if (Object.keys(w).length) add({ performer: w })
   for (const c of s.conds ?? []) { const one = { field: c.field, op: c.op, ...('value' in c ? { value: c.value } : {}) }; add(!c.invert !== !c.not ? { not: one } : one) }
   for (const g of s.groups ?? []) if (g !== but && filled(g)) add(node(g))
-  const whole = s.mode === 'any' ? { any: units.map(u => (u.length > 1 ? { all: u } : u[0])) } : { all: s.mode === 'file' ? together(units.flat()) : units.flat() }
+  const whole = s.mode === 'any' ? { any: units.map(u => (u.length > 1 ? { all: u } : u[0])) } : { all: units.flat() }
   return s.not ? { not: whole } : whole
 }
-/** What is about a file has to fit one and the same; the rest is about the scene. */
-function together(all: Node[]): Node[] { const some = all.filter(ofFile); return [...(some.length ? [{ file: { all: some } }] : []), ...all.filter(n => !ofFile(n))] }
 /** What the counts beside the choices are of: the rest of the set and, where all parts have to fit, what the group being changed has so far. */
 export function around(v: View, skip?: Kind): Node {
   const set = v.sets[v.cur], g = target(v)

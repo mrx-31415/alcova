@@ -51,15 +51,9 @@ const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f
     f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,r.id,d.path,f.id
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
-/// What can be asked of one file. The rest is about its scene.
-const OF_FILE: [&str; 14] = ["duration", "height", "size", "width", "frame_rate", "bit_rate", "video_codec", "audio_codec", "container", "path", "folder", "duplicate", "fingerprint", "looks"];
 /// Yes or no for the file that plays: whether someone can see a copy of it, and whether it has a fingerprint of itself and
 /// of its pictures. Fingerprints are read when it is asked for.
 const PRINTS: [&str; 3] = ["duplicate", "fingerprint", "looks"];
-/// Every file of a scene that is there, in the columns of `COLUMNS`: those about the scene are empty.
-const FILES: &str = "SELECT x.scene_id,NULL,NULL,NULL,f.duration,f.height,f.size,NULL,NULL,f.width,f.frame_rate,f.bit_rate,NULL,NULL,NULL,NULL,NULL,iif(d.path='','',d.path||'/')||f.name,r.library_id,0,0,1,0,0,
-    f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,r.id,d.path,f.id
-    FROM scene_files x JOIN files f ON f.id=x.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.missing_since IS NULL ORDER BY x.scene_id,f.id";
 
 /// Slots in ascending order, then those without a value.
 struct Order { sorted: Vec<u32>, empty: Vec<u32> }
@@ -104,7 +98,6 @@ struct Data {
     persons: HashMap<i64, Person>,
     orders: Mutex<HashMap<String, Arc<Order>>>,
     mine: RwLock<HashMap<i64, Arc<Mine>>>,
-    /** Every file as if it were a scene of its own, read when a filter first asks for one and the same file */ files: Mutex<Option<Arc<Data>>>,
     /** In scene order, then by time */ moments: Vec<Moment>,
 }
 /// One moment of a scene, kept beside the scenes so that it is found the same way.
@@ -149,24 +142,6 @@ impl Data {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             (*f, v)
         }).collect()
-    }
-    /// The same for every file of these scenes that is there and can be seen. A scene counts once for each value.
-    fn choices_of_files(&self, c: &Connection, who: &Viewer, slots: impl Iterator<Item = u32>) -> Result<Choices> {
-        let files = self.files(c)?;
-        let mut times = vec![0u64; self.ids.len()];
-        for s in slots { times[s as usize] += 1; }
-        let mut n: [HashMap<u32, u64>; CHOICES.len()] = Default::default();
-        let mut had: HashSet<(usize, u32, u32)> = HashSet::new();
-        for (f, id) in files.ids.iter().enumerate() {
-            if who.libraries.as_ref().is_some_and(|l| !l.contains(&files.library[f])) { continue; }
-            let Some(s) = self.slot(*id).filter(|s| times[*s as usize] > 0) else { continue };
-            for (i, l) in files.choices.iter().enumerate() { if l[f] != 0 && had.insert((i, l[f], s)) { *n[i].entry(l[f]).or_default() += times[s as usize]; } }
-        }
-        Ok(CHOICES.iter().zip(n).map(|(f, n)| {
-            let mut v: Vec<(String, u64)> = n.into_iter().map(|(w, n)| (files.said[w as usize].to_string(), n)).collect();
-            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            (*f, v)
-        }).collect())
     }
     fn slot(&self, id: i64) -> Option<u32> { self.ids.binary_search(&id).ok().map(|i| i as u32) }
 
@@ -268,7 +243,6 @@ impl Data {
         // Those that became empty were there only through these scenes.
         self.tags.retain(|_, s| !s.is_empty()); self.people.retain(|_, s| !s.is_empty()); self.services.retain(|_, s| !s.is_empty());
         self.orders.get_mut().unwrap().clear();
-        *self.files.get_mut().unwrap() = None;
         self.mine.get_mut().unwrap().clear();
         Ok(true)
     }
@@ -329,16 +303,6 @@ impl Data {
         Ok(m)
     }
 
-    fn files(&self, c: &Connection) -> Result<Arc<Data>> {
-        let mut files = self.files.lock().unwrap();
-        if let Some(f) = &*files { return Ok(f.clone()); }
-        let mut d = Self::default();
-        let mut q = c.prepare(FILES)?;
-        let mut rows = q.query([])?;
-        while let Some(r) = rows.next()? { d.put(r)?; }
-        Ok(files.insert(Arc::new(d)).clone())
-    }
-
     /// The ids, plus everything below them if `children`.
     fn family(tree: &HashMap<i64, Vec<i64>>, ids: &[i64], children: bool) -> HashSet<i64> {
         let mut all: HashSet<i64> = ids.iter().copied().collect();
@@ -365,13 +329,12 @@ impl Ask<'_> {
     fn eval(&self, v: &Value, depth: usize) -> Result<Bits> {
         ensure!(depth < 20, "the filter is nested too deeply");
         let o = v.as_object().ok_or_else(|| anyhow!("a filter must be an object, got {v}"))?;
-        for key in ["all", "any", "not", "performer", "file"] {
+        for key in ["all", "any", "not", "performer"] {
             let Some(x) = o.get(key) else { continue };
             ensure!(o.len() == 1, "\"{key}\" can't be combined with other keys");
             match key {
                 "not" => return Ok(self.eval(x, depth + 1)?.not()),
                 "performer" => return self.performer(x),
-                "file" => return self.file(x, depth + 1),
                 _ => {}
             }
             let mut out = Bits::new(self.n(), key == "all");
@@ -387,23 +350,6 @@ impl Ask<'_> {
         let mut b = Bits::new(self.n(), false);
         for s in sets.flatten() { b.set(s); }
         b
-    }
-    /// Scenes with one file that fits everything, also one that isn't the one that plays. Only files that are there and that
-    /// this person can see count.
-    fn file(&self, v: &Value, depth: usize) -> Result<Bits> {
-        fn about(v: &Value) -> Result<()> {
-            for x in ["all", "any"].iter().filter_map(|k| v[*k].as_array()).flatten() { about(x)?; }
-            if v.get("not").is_some() { about(&v["not"])?; }
-            ensure!(v.get("performer").is_none() && v.get("file").is_none(), "\"file\" only asks about a file");
-            if let Some(f) = v["field"].as_str() { ensure!(OF_FILE.contains(&f), "\"file\" only asks about a file, not {f:?}"); }
-            Ok(())
-        }
-        about(v)?;
-        let files = self.d.files(self.c)?;
-        let one = Ask { d: &files, c: self.c, who: self.who };
-        let mut b = Bits::new(self.n(), false);
-        for i in one.eval(v, depth)?.and(&one.visible()).slots() { if let Some(s) = self.d.slot(files.ids[i as usize]) { b.set(s); } }
-        Ok(b)
     }
     /// Per slot, whether its file has a copy that can be seen, or a fingerprint. A copy has a fingerprint of the same kind with the
     /// same value, and the same size: the same value of another kind says nothing.
@@ -689,7 +635,7 @@ impl Index {
     }
 
     /// How many matching scenes each tag, performer and studio has, most first.
-    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize, every_file: bool) -> Result<(usize, [Vec<Count>; 3], Choices)> {
+    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3], Choices)> {
         let d = self.data();
         let b = Ask { d: &d, c, who }.matching(filter, words)?;
         let total = b.count();
@@ -702,7 +648,7 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios)], if every_file { d.choices_of_files(c, who, b.slots())? } else { d.choices(b.slots()) }))
+        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios)], d.choices(b.slots())))
     }
 
     /// How many matching scenes, or moments, each folder has with what is below it, most first. Only folders with something
@@ -765,7 +711,7 @@ impl Index {
         Ok(out.into_iter().map(|i| m[i].id).collect())
     }
     /// How many matching moments each tag (their own), performer and studio has, most first.
-    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize, every_file: bool) -> Result<(usize, [Vec<Count>; 3], Choices)> {
+    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3], Choices)> {
         let d = self.data();
         let b = Ask { d: &d, c, who }.matching_moments(filter, q)?;
         let (mut tags, mut people, mut studios): (HashMap<i64, u64>, HashMap<i64, u64>, HashMap<i64, u64>) = Default::default();
@@ -781,7 +727,7 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios)], { let slots = b.slots().map(|i| d.moments[i as usize].slot); if every_file { d.choices_of_files(c, who, slots)? } else { d.choices(slots) } }))
+        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
     }
     /// The scene of a moment, if this person can see it.
     pub fn moment_scene(&self, who: &Viewer, moment: i64) -> Option<i64> {

@@ -4084,11 +4084,6 @@ export interface components {
         SceneQuery: {
             /** @default false */
             desc: boolean;
-            /**
-             * @description When counting: `choices` are those of every file that is there, not only of the one that plays
-             * @default false
-             */
-            every_file: boolean;
             /** @description A condition, or a tree of them. Leave it out for everything */
             filter?: Record<string, never> | null;
             /**

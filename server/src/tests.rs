@@ -93,8 +93,6 @@ fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> String {
         for (k, not) in [("in", ""), ("out", "NOT ")] { for (_, l) in p.get(k).and_then(Value::as_object).into_iter().flatten() { t += &format!(" AND coalesce(p.breast_type,'') {not}IN ({})", l.as_array().unwrap().iter().map(|x| format!("'{}'", x.as_str().unwrap())).collect::<Vec<_>>().join(",")); } }
         return format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id{t})");
     }
-    // Inside, `f` and `d` are that file and its folder instead of the one that plays.
-    if !v["file"].is_null() { return format!("EXISTS(SELECT 1 FROM scene_files xf JOIN files f ON f.id=xf.file_id JOIN folders d ON d.id=f.folder_id WHERE xf.scene_id=s.id AND f.missing_since IS NULL{} AND {})", if person == 2 { " AND d.root_id=1" } else { "" }, sql(&v["file"], person, m, args)); }
     let (f, op, x) = (v["field"].as_str().unwrap(), v["op"].as_str().unwrap(), &v["value"]);
     if let "tags" | "performers" | "studio" = f {
         let (own, tree) = match f { "tags" if m => ("SELECT m.tag_id WHERE m.tag_id IS NOT NULL UNION SELECT tag_id FROM marker_tags WHERE marker_id=m.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "tags" => ("SELECT tag_id FROM scene_tags WHERE scene_id=s.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "performers" => ("SELECT performer_id FROM scene_performers WHERE scene_id=s.id", "SELECT i FROM t WHERE 0"), _ => ("SELECT s.studio_id WHERE s.studio_id IS NOT NULL", "SELECT id FROM studios JOIN t ON parent_id=i") };
@@ -146,11 +144,6 @@ fn print(f: &str, person: i64) -> String {
         f => format!("EXISTS(SELECT 1 FROM fingerprints p WHERE p.file_id=f.id AND p.value<>'' AND p.type{}'phash')", if f == "looks" { "=" } else { "<>" }),
     }
 }
-/// Conditions on one file, now and then in a group.
-fn of_file(r: &mut StdRng, depth: usize) -> Value {
-    if depth < 2 && r.random_bool(0.55) { let l: Vec<Value> = (0..r.random_range(1..4)).map(|_| of_file(r, depth + 1)).collect(); return match r.random_range(0..4) { 0 => json!({"any": l}), 1 => json!({"not": l[0]}), _ => json!({"all": l}) }; }
-    loop { let f = filter(r, 9, false); if f["field"].as_str().is_some_and(|f| CHOICES.contains(&f) || ["duration", "height", "size", "width", "frame_rate", "bit_rate", "path", "folder", "duplicate", "fingerprint", "looks"].contains(&f)) { return f; } }
-}
 const CODECS: [&str; 7] = ["h264", "HEVC", "av1", "never seen", "aac", "none", "mp4"];
 const CHOICES: [&str; 3] = ["video_codec", "audio_codec", "container"];
 /// Such a field in SQL: lower case, null if it isn't known. A file that was read and has no sound says so.
@@ -163,7 +156,6 @@ fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
         let parts: Vec<Value> = (0..r.random_range(0..4)).map(|_| filter(r, depth + 1, m)).collect();
         return match r.random_range(0..3) { 0 => json!({"all": parts}), 1 => json!({"any": parts}), _ => json!({"not": filter(r, depth + 1, m)}) };
     }
-    if depth < 9 && r.random_bool(0.1) { return json!({"file": of_file(r, 0)}); }
     let ids: Vec<i64> = (0..r.random_range(1..4)).map(|_| r.random_range(1..12)).collect();
     let pick = |r: &mut StdRng, v: &[&'static str]| v[r.random_range(0..v.len())];
     let op = pick(r, &["eq", "gt", "gte", "lt", "lte", "is_null"]);
@@ -258,7 +250,7 @@ fn the_index_agrees_with_sql_for_two_people() {
             let mut sorted = a.index.query(c, &who, Some(&f), "", sort, round % 3 == 0)?;
             sorted.sort();
             assert_eq!(sorted, want);
-            let (n, [tags, ..], choices) = a.index.facets(c, &who, Some(&f), "", 99, false)?;
+            let (n, [tags, ..], choices) = a.index.facets(c, &who, Some(&f), "", 99)?;
             assert_eq!(n, want.len());
             for (field, got) in choices {
                 let want: Vec<(String, u64)> = c.prepare(&format!("SELECT {0} w,count(*) FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id IN (SELECT value FROM json_each(?1)) AND {0} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC,1", choice(field)))?.query_map([serde_json::to_string(&want)?], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect::<rusqlite::Result<_>>()?;
@@ -333,7 +325,7 @@ fn how_long_filters_take() {
         for (name, moments, f) in [
             ("everything", false, Value::Null), ("broad: longer than 1 s", false, is("duration", "gt", json!(1))), ("narrow: one size", false, is("size", "eq", json!(12))),
             ("a tag and those below", false, json!({"field": "tags", "op": "any", "value": [1], "children": true})), ("a folder and those below", false, json!({"field": "folder", "op": "any", "value": ["1/films"], "children": true})),
-            ("same performer: age and cup", false, json!({"performer": {"age": [25, 30], "cup": [1, 3]}})), ("my plays", false, is("my.plays", "gte", json!(2))), ("one file: size and length", false, json!({"file": {"all": [is("size", "gt", json!(5)), is("duration", "gt", json!(9))]}})), ("files there twice", false, is("duplicate", "eq", json!(true))), ("text in the details", false, is("details", "contains", json!("kite"))),
+            ("same performer: age and cup", false, json!({"performer": {"age": [25, 30], "cup": [1, 3]}})), ("my plays", false, is("my.plays", "gte", json!(2))), ("files there twice", false, is("duplicate", "eq", json!(true))), ("text in the details", false, is("details", "contains", json!("kite"))),
             ("12 groups of 3", false, json!({"all": slow})), ("moments: longer than 5 s", true, is("moment.length", "gt", json!(5))), ("moments: scene and title", true, json!({"all": [is("duration", "gt", json!(20)), is("moment.title", "contains", json!("kite"))]})),
         ] {
             let f = (!f.is_null()).then_some(&f);
@@ -1583,52 +1575,26 @@ async fn folders_with_what_is_below_them() {
 }
 
 #[tokio::test]
-async fn one_file_has_to_fit_everything_and_only_files_someone_can_see_count() {
+async fn copies_and_fingerprints_are_found_among_the_files_someone_can_see() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 12);
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
-    // Scene 1 has an MP4 with HEVC and an MKV with H.264. Scene 2 has both in one. Folder 2 is of a library Two doesn't have.
+    // 901 is another file of scene 1. Folder 2 is of a library Two doesn't have, and 902 is in it.
     let hidden: i64 = a.db.read(|c| Ok(c.query_row("SELECT id FROM folders WHERE root_id<>1 LIMIT 1", [], |r| r.get(0))?)).unwrap();
-    a.db.write(|c| Ok(c.execute_batch(&format!("INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes; DELETE FROM fingerprints; UPDATE files SET container='mov',video_codec='vp9',missing_since=NULL,size=id;
-        UPDATE files SET folder_id=1,container='mp4',video_codec='hevc' WHERE id=1; UPDATE files SET folder_id=1,container='mp4',video_codec='h264' WHERE id=2;
-        INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at,container,video_codec) VALUES(901,1,'b.mkv',9,0,0,'mkv','h264'),(902,{hidden},'c.mp4',9,0,0,'mp4','h264'),(903,1,'d.mp4',9,0,0,'mp4','h264');
-        INSERT INTO scene_files VALUES(901,1); UPDATE files SET size=9 WHERE id IN (2,3); UPDATE files SET folder_id=1 WHERE id=3;
+    a.db.write(|c| Ok(c.execute_batch(&format!("INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes; DELETE FROM fingerprints; UPDATE files SET missing_since=NULL,size=id; UPDATE files SET folder_id=1 WHERE id<4; UPDATE files SET size=9 WHERE id IN (2,3);
+        INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at) VALUES(901,1,'b.mkv',9,0,0),(902,{hidden},'c.mp4',9,0,0); INSERT INTO scene_files VALUES(901,1),(902,1);
         INSERT INTO fingerprints VALUES(1,'oshash','a'),(2,'oshash','b'),(3,'md5','b'),(901,'oshash','c'),(902,'oshash','b')"))?)).unwrap();
     a.names_changed().unwrap();
-    let is = |f: &str, v: &str| json!({"field": f, "op": "any", "value": [v]});
-    let both = json!([is("container", "mp4"), is("video_codec", "h264")]);
-    async fn found(c: &Client<'_>, f: Value) -> Vec<i64> { let r = c.ask("POST", "/scenes/query", Some(json!({"filter": f, "sort": "id"}))).await; assert_eq!(r.status, StatusCode::OK, "{f}: {}", String::from_utf8_lossy(&r.body)); let mut l: Vec<i64> = r.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect(); l.sort(); l }
-    assert_eq!(found(&one, json!({"file": {"all": both}})).await, [2]);
-    assert_eq!(found(&one, json!({"all": [{"file": both[0]}, {"file": both[1]}]})).await, [1, 2], "one each is enough when that is what is asked");
-    assert_eq!(found(&one, is("video_codec", "h264")).await, [2], "without it only the one that plays counts");
-    // What can be chosen from follows: both are offered when any file counts.
-    let codecs = |every: bool| json!({"filter": {"field": "id", "op": "any", "value": [1]}, "every_file": every});
-    let one_of = |r: Value| r["choices"]["container"].as_array().unwrap().iter().map(|x| (x["value"].as_str().unwrap().to_string(), x["count"].as_i64().unwrap())).collect::<Vec<_>>();
-    assert_eq!(one_of(one.ask("POST", "/scenes/facets", Some(codecs(false))).await.json()), [("mp4".into(), 1)]);
-    assert_eq!(one_of(one.ask("POST", "/scenes/facets", Some(codecs(true))).await.json()), [("mkv".into(), 1), ("mp4".into(), 1)]);
-    // A file someone can't see, or that isn't there, never counts. Nor does a scene without any fit \"not\" one.
     let files = |sql: &str| { a.db.write(|c| Ok(c.execute_batch(sql)?)).unwrap(); a.library_changed(&[1]).unwrap(); };
-    files("INSERT INTO scene_files VALUES(902,1)");
-    assert_eq!((found(&one, json!({"file": {"all": both}})).await, found(&two, json!({"file": {"all": both}})).await), (vec![1, 2], vec![2]));
-    files("UPDATE files SET missing_since=1 WHERE id=902; INSERT INTO scene_files VALUES(903,1)");
-    assert_eq!(found(&two, json!({"file": {"all": both}})).await, [1, 2]);
-    files("DELETE FROM scene_files WHERE file_id=903");
-    assert_eq!(found(&one, json!({"file": {"all": both}})).await, [2]);
-    assert_eq!(found(&one, json!({"all": [{"field": "id", "op": "any", "value": [1, 2]}, {"file": {"not": is("container", "mp4")}}]})).await, [1], "one that isn't MP4");
-    assert_eq!(found(&one, json!({"all": [{"field": "id", "op": "any", "value": [1, 2]}, {"not": {"file": is("container", "mp4")}}]})).await, Vec::<i64>::new(), "none that is MP4");
-    // A copy has the same value of the same kind. One in a library someone doesn't see says nothing to them.
-    let copy = |on: bool| json!({"field": "duplicate", "op": "eq", "value": on});
-    assert_eq!(found(&one, copy(true)).await, Vec::<i64>::new());
-    files("UPDATE files SET missing_since=NULL WHERE id=902");
-    assert_eq!((found(&one, copy(true)).await, found(&two, copy(true)).await, found(&one, json!({"file": copy(true)})).await), (vec![2], vec![], vec![1, 2]));
+    async fn found(c: &Client<'_>, field: &str) -> Vec<i64> { let r = c.ask("POST", "/scenes/query", Some(json!({"filter": {"field": field, "op": "eq", "value": true}, "sort": "id"}))).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); let mut l: Vec<i64> = r.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect(); l.sort(); l }
+    // A copy has the same value of the same kind. One in a library someone doesn't see says nothing to them, nor does one that is gone.
+    assert_eq!((found(&one, "duplicate").await, found(&two, "duplicate").await), (vec![2], vec![]));
+    files("UPDATE files SET missing_since=1 WHERE id=902");
+    assert_eq!(found(&one, "duplicate").await, Vec::<i64>::new());
     files("INSERT INTO fingerprints VALUES(3,'oshash','b')");
-    assert_eq!(found(&two, copy(true)).await, [2, 3]);
-    assert_eq!(found(&two, json!({"field": "fingerprint", "op": "eq", "value": true})).await, [1, 2, 3]);
-    assert_eq!(found(&two, json!({"field": "looks", "op": "eq", "value": true})).await, Vec::<i64>::new());
-    // On Moments it is about the files of the scene a moment is in.
-    let n: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM markers WHERE scene_id=2", [], |r| r.get(0))?)).unwrap();
-    assert_eq!(one.ask("POST", "/moments/query", Some(json!({"filter": {"all": [{"file": {"all": both}}, {"field": "id", "op": "any", "value": [2]}]}}))).await.json()["total"], json!(n));
-    for bad in [json!({"file": {"field": "title", "op": "eq", "value": "x"}}), json!({"file": {"any": [{"not": {"performer": {}}}]}}), json!({"file": {"file": both[0]}}), json!({"file": 3}), json!({"file": both[0], "all": []}), json!({"file": {"field": "my.plays", "op": "eq", "value": 0}})] {
-        assert_eq!(one.ask("POST", "/scenes/query", Some(json!({"filter": bad}))).await.status, StatusCode::BAD_REQUEST, "{bad}");
-    }
+    assert_eq!(found(&two, "duplicate").await, [2, 3]);
+    assert_eq!((found(&two, "fingerprint").await, found(&two, "looks").await), (vec![1, 2, 3], vec![]));
+    // On Moments it is about the scene a moment is in.
+    let n: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM markers WHERE scene_id IN (2,3)", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(one.ask("POST", "/moments/query", Some(json!({"filter": {"field": "duplicate", "op": "eq", "value": true}}))).await.json()["total"], json!(n));
 }

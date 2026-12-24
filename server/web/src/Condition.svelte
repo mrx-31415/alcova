@@ -43,7 +43,7 @@
   function around(): View { const v = $state.snapshot(app.view) as View, at = place(); if (at >= 0) { const s = target(v); s.conds = placed(s.conds, at) } return v }
   function pick(f: Field) {
     field = f; w = 0; vals = f.kind === 'choice' ? [] : ['', '']; choices = null
-    if (f.kind === 'choice') api.post<Schemas['Facets']>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', { ...question(around()), limit: 1, every_file: app.set.mode === 'file' }).then(r => { if (field === f) choices = r.choices[f.field] ?? [] }).catch(() => { if (field === f) { failed = true; field = null } })
+    if (f.kind === 'choice') api.post<Schemas['Facets']>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', { ...question(around()), limit: 1 }).then(r => { if (field === f) choices = r.choices[f.field] ?? [] }).catch(() => { if (field === f) { failed = true; field = null } })
   }
   function add() {
     if (!field || !way || !ok) return

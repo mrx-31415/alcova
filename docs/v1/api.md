@@ -62,10 +62,6 @@ A query is a tree, and also what a saved filter stores:
 - **One performer who fits everything** is one condition: `{"performer": {"age": ["", 29], "cm": [176, ""],
   "cup": [4, ""], "hips": [38, ""], "in": {"type": ["Natural"]}, "out": {}}}`. Age means the age in that scene, cup is
   a step (AA is 0, D is 4) and hips are in inches. Two separate conditions could be met by two people.
-- `{"file": {"all": [{"field": "container", "op": "any", "value": ["mp4"]}, {"field": "video_codec", "op": "any", "value": ["h264"]}]}}` means
-  one and the same file of the scene, also one that isn't the one that plays. Without it a condition on a file is about the
-  one that plays. Only files that are there and that you can see count, and only `duplicate`, `fingerprint`, `looks`,
-  `folder`, `path`, `size`, `duration`, `width`, `height`, `frame_rate`, `bit_rate`, `container` and the codecs fit in it.
 - `duplicate` is whether another file you can see has the same `oshash` or `md5` and the same size. Looking alike is
   another matter: see `/duplicates`. `fingerprint` and `looks` are whether the file, and its pictures, have one.
 - The interface makes sets joined by "or", each with everything in it required: `{"any": [{"all": […]}, {"all": […]}]}`.

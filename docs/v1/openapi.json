@@ -11990,11 +11990,6 @@
             "type": "boolean",
             "default": false
           },
-          "every_file": {
-            "type": "boolean",
-            "description": "When counting: `choices` are those of every file that is there, not only of the one that plays",
-            "default": false
-          },
           "filter": {
             "type": [
               "object",

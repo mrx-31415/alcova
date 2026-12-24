@@ -5,7 +5,7 @@ const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export const place = (at: string, p: Part) => at + '/' + p.key
 /** Only this part of it, however the others go together with it. */
 function alone(v: View, s: Choice, key: string): View {
-  const one: Choice = { ...copy(s), mode: s.mode === 'file' ? 'file' : undefined, not: false, off: false }
+  const one: Choice = { ...copy(s), mode: undefined, not: false, off: false }
   for (const p of parts(one)) if (!!p.off !== (p.key !== key)) p.turn!()
   return { ...v, q: '', sets: [one], cur: 0, at: undefined }
 }
@@ -39,8 +39,7 @@ export function inside(v: View): { at: string; whole: View; parts: (Weighed & { 
   const out: ReturnType<typeof inside> = []
   const walk = (s: Choice, at: string) => { for (const p of parts(s)) if (p.group) {
     const here = place(at, p), n = parts(p.group).length, whole: View = { ...v, q: '', sets: [{ ...copy(p.group), mode: undefined, not: false, off: false }], cur: 0, at: undefined }
-    // Two files can each have a part of what one has to have whole: circles would leave those out.
-    if ((n === 2 || n === 3) && p.group.mode !== 'file') out.push({ at: here, whole, parts: weigh(whole).filter(w => w.top).map(w => ({ ...w, key: w.at.slice(2) })) })
+    if (n === 2 || n === 3) out.push({ at: here, whole, parts: weigh(whole).filter(w => w.top).map(w => ({ ...w, key: w.at.slice(2) })) })
     walk(p.group, here)
   } }
   v.sets.forEach((s, i) => walk(s, String(i)))

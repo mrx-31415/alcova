@@ -437,22 +437,14 @@ test('library health counts what may need work, and each check opens the list wi
   await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
 })
 
-test('one file of a scene has to fit all of a group, and copies and fingerprints are found', async ({ page }) => {
-  const side = page.locator('#side'), sent: { url: string; body: { filter?: unknown; every_file?: boolean } }[] = []
-  page.on('request', r => { if (r.method() === 'POST' && /scenes\/(query|facets)$/.test(r.url())) sent.push({ url: r.url(), body: r.postDataJSON() }) })
-  await open(page); await filters(page); await side.getByRole('button', { name: 'One file with…' }).click(); await expect(side.getByLabel("How the group's parts go together")).toHaveValue('file')
-  await expect(side.locator('.grp')).toContainText('also one that isn’t the one that plays')
-  const add = async (field: string, how?: string, pick?: RegExp, value?: string) => {
-    const box = side.locator('.cnd'); await box.getByRole('button', { name: 'Add a condition' }).click(); await box.getByRole('searchbox').fill(field); await box.locator('.cnd-list button').first().click()
-    if (how) await box.getByLabel('How', { exact: true }).selectOption({ label: how }); if (pick) await box.getByRole('button', { name: pick }).first().click(); if (value) await box.getByLabel('Value').fill(value)
-    await expect(box.locator('.hint2')).toContainText('would match'); await box.getByRole('button', { name: 'Add', exact: true }).click()
+test('files that are there more than once, and those without a fingerprint, can be asked for', async ({ page }) => {
+  const side = page.locator('#side'), box = side.locator('.cnd'), many = async (field: string, value: boolean) => String((await (await page.request.post('/api/v1/scenes/query', { data: { filter: { field, op: 'eq', value }, limit: 0 }, headers: { origin: new URL(page.url()).origin } })).json()).total)
+  await open(page); await filters(page)
+  for (const [typed, how, field] of [['duplicate', 'yes', 'duplicate'], ['perceptual', 'no', 'looks']]) {
+    await box.getByRole('button', { name: 'Add a condition' }).click(); await box.getByRole('searchbox').fill(typed); await box.locator('.cnd-list button').first().click()
+    await box.getByLabel('How', { exact: true }).selectOption({ label: how }); await expect(box.locator('.hint2')).toContainText('would match'); await box.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page.locator('#side h2 .n')).toHaveText(await many(field, how === 'yes')); await noSideScroll(page); await side.getByRole('button', { name: 'Clear' }).click()
   }
-  await add('codec', undefined, /^H\.264/); expect(sent.some(s => s.url.endsWith('facets') && s.body.every_file)).toBe(true); await add('resolution', 'at least', undefined, '100')
-  await expect(side.locator('.grp')).toHaveAccessibleName(/^Group: \(.*H\.264.* and .*100 p, in one file\)$/); await noSideScroll(page)
-  await expect.poll(() => JSON.stringify(sent.filter(s => s.url.endsWith('query')).at(-1)?.body.filter)).toContain('{"file":{"all":[{"field":"video_codec","op":"any","value":["h264"]},{"field":"height","op":"gte","value":100}]}}')
-  await side.getByRole('button', { name: 'Done' }).click(); await side.getByRole('button', { name: 'Clear' }).click(); await add('duplicate', 'yes')
-  const many = async (field: string, value: boolean) => String((await (await page.request.post('/api/v1/scenes/query', { data: { filter: { field, op: 'eq', value }, limit: 0 }, headers: { origin: new URL(page.url()).origin } })).json()).total)
-  await expect(page.locator('#side h2 .n')).toHaveText(await many('duplicate', true)); await side.getByRole('button', { name: 'Clear' }).click(); await add('perceptual', 'no'); await expect(page.locator('#side h2 .n')).toHaveText(await many('looks', false)); await noSideScroll(page)
 })
 
 test('the search in the bar looks through the list on the page, and each keeps its own words', async ({ page }) => {

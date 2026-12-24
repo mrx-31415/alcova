@@ -120,7 +120,7 @@ async fn query(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Momen
 #[utoipa::path(post, path = "/moments/facets", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Facets)))]
 async fn facets(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> {
     blocking(move || a.db.read(|c| {
-        Ok(Json(Facets::new(a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000), q.every_file)?)))
+        Ok(Json(Facets::new(a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?)))
     })).await
 }
 

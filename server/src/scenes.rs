@@ -28,8 +28,6 @@ pub struct SceneQuery {
     #[serde(skip_serializing_if = "not_in_key")] pub offset: usize,
     /// At most 500; 60 if left out
     #[serde(skip_serializing_if = "not_in_key")] #[schema(example = 10)] pub limit: Option<usize>,
-    /// When counting: `choices` are those of every file that is there, not only of the one that plays
-    #[serde(skip_serializing_if = "not_in_key")] pub every_file: bool,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Page { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<Card> }
@@ -131,7 +129,7 @@ pub fn page(a: &App, who: &Who, q: &SceneQuery) -> Result<Page> {
 }
 pub fn facets(a: &App, who: &Who, q: &SceneQuery) -> Result<Facets> {
     a.db.read(|c| {
-        Ok(Facets::new(a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000), q.every_file)?))
+        Ok(Facets::new(a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000))?))
     })
 }
 
