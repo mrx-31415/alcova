@@ -34,6 +34,7 @@ mod scan;
 mod scenes;
 mod serve;
 mod services;
+mod sources;
 mod stash;
 mod stash_live;
 mod stash_api;
@@ -58,6 +59,8 @@ mod plugin_tests;
 mod found_tests;
 #[cfg(test)]
 mod recommend_tests;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod track_tests;
 #[cfg(test)]

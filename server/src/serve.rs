@@ -143,6 +143,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
     if let Some(l) = listen { config.listen = l; }
     let t = Instant::now();
     let app = App::open(data, config, set_up_again)?;
+    crate::sources::tidy(&app);
     tokio::runtime::Runtime::new()?.block_on(async move {
         let l = listen_at(app.config.listen).await?;
         app.helpers.refill();

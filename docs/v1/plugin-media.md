@@ -167,12 +167,11 @@ plugin's page: `strength = "0 is still, 2 moves the most"`. Help for a setting t
 120 characters, makes the manifest invalid. A `[choices]` table gives a setting that is one of a few its values, shown
 as a list to pick from: `model = ["Fast", "Accurate"]`. They are 2 to 20 different texts, and the default is one of them.
 
-- **Installing** shows the list in plain words. Turning a plugin on gives all of it, or it stays off. Until
-  [X3](https://github.com/mrx-31415/alcova/issues/39), installing is putting its folder in `data/plugins/<id>/`, where
-  it shows under Settings, Plugins, off. Optional permissions, such as a graphics card that only makes it faster, can
-  come later.
-- **Upgrading** to a version that asks for something new waits for the administrator. The new version's files have
-  replaced the old ones, so nothing can keep running meanwhile: the plugin is off, and what it made isn't shown,
+- **Installing** shows the list in plain words. Turning a plugin on gives all of it, or it stays off. A plugin is
+  installed from a [source](plugin-sources.md), or by putting its folder in `data/plugins/<id>/`; either way it shows
+  under Settings, Plugins, off. Optional permissions, such as a graphics card that only makes it faster, can come later.
+- **Upgrading** to a version that asks for something new needs the administrator's yes. From a source that is asked
+  before anything changes. Where someone replaced the folder by hand, the plugin is off, and what it made isn't shown,
   until the administrator agrees. A version that asks for less goes ahead by itself.
 - **Taking permissions back** is turning the plugin off.
 - **Enforcement.** For WebAssembly plugins the server enforces every permission itself, as the badge trial shows. For
@@ -181,8 +180,7 @@ as a list to pick from: `model = ["Fast", "Accurate"]`. They are 2 to 20 differe
   ([findings 15](../findings.md#15-plugin-work-in-a-supervised-process)). Until that is in place, installing a worker
   plugin says so, and sites are a promise, not a wall.
 
-This covers the plugins of this document. Installing and updating in general, and where plugins come from, are
-[X3](https://github.com/mrx-31415/alcova/issues/39)'s.
+This covers the plugins of this document. Where plugins come from and how they are updated is in [sources](plugin-sources.md).
 
 ## Which performers
 

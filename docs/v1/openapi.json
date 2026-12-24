@@ -3106,6 +3106,66 @@
         }
       }
     },
+    "/api/v1/plugin-sources": {
+      "get": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Where plugins come from, and what is there. Nothing is asked for: this is what was read last",
+        "operationId": "sources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSources"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugin-sources/look": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Read the lists again, to see what is new",
+        "operationId": "look",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSources"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/plugins": {
       "get": {
         "tags": [
@@ -3207,6 +3267,96 @@
         "responses": {
           "204": {
             "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/back": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Go back to the version before the last update. The newer one goes",
+        "operationId": "back",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/install": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Install a plugin from a source, or update it. A new one is off until it is turned on; one that is on stays on",
+        "operationId": "install",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Install"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -8791,6 +8941,32 @@
           }
         }
       },
+      "Install": {
+        "type": "object",
+        "required": [
+          "source",
+          "version"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "description": "Agree to what this version asks for beyond what was allowed. Without it, such an update of a plugin that is on is\nrefused, and the one that runs stays"
+          },
+          "source": {
+            "type": "string",
+            "description": "The source's address, as in the list of sources"
+          },
+          "version": {
+            "type": "string",
+            "description": "The version that was shown, so that nothing else is installed than what was agreed to"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "source": "https://plugins.example.org/alcova.toml",
+          "version": "1.2.0"
+        }
+      },
       "Jobs": {
         "type": "object",
         "required": [
@@ -10431,6 +10607,75 @@
           "state": {
             "type": "string",
             "description": "`refused`, `missing`, `unsure` or `waiting`"
+          }
+        }
+      },
+      "Offer": {
+        "type": "string",
+        "enum": [
+          "install",
+          "update",
+          "same",
+          "no"
+        ]
+      },
+      "Offered": {
+        "type": "object",
+        "description": "A plugin in a source's list",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "about",
+          "changes",
+          "asks",
+          "offer"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "What it does, in the words of the source"
+          },
+          "asks": {
+            "$ref": "#/components/schemas/Permissions",
+            "description": "What this version may do once it is on"
+          },
+          "cant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it can't be installed here"
+          },
+          "changes": {
+            "type": "string",
+            "description": "What is new in this version"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offer": {
+            "$ref": "#/components/schemas/Offer"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to read more"
+          },
+          "version": {
+            "type": "string"
+          },
+          "withdrawn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version that is installed was withdrawn by the source, for this reason. It keeps running until someone decides"
           }
         }
       },
@@ -12269,6 +12514,13 @@
               }
             ]
           },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version before the last update, which it can go back to"
+          },
           "choices": {
             "type": "object",
             "description": "The values a setting can have, for those that are one of a few",
@@ -12333,12 +12585,27 @@
             ],
             "description": "What is wrong with its manifest, if anything. Such a plugin can't be turned on"
           },
+          "runtime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it runs on when it doesn't bring that itself. A worker machine sets it up; on this server it has to be there",
+            "example": "python-3.12"
+          },
           "selection": {
             "$ref": "#/components/schemas/Selection"
           },
           "settings": {
             "type": "object",
             "description": "Its defaults, with what was changed on top"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The source it was installed from: see `/plugin-sources`. None if someone put it there by hand"
           },
           "state": {
             "type": "string",
@@ -12394,6 +12661,73 @@
           }
         },
         "additionalProperties": false
+      },
+      "PluginSource": {
+        "type": "object",
+        "required": [
+          "address",
+          "plugins"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Its address, or a file on the server",
+            "example": "https://plugins.example.org/alcova.toml"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Offered"
+            }
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong the last time. The list read before still counts"
+          },
+          "read_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When its list was read last, in Unix time"
+          }
+        }
+      },
+      "PluginSources": {
+        "type": "object",
+        "required": [
+          "file",
+          "sources"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The file on the server that names them"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is wrong with that file"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSource"
+            }
+          }
+        }
       },
       "PluginTags": {
         "type": "object",

@@ -1810,6 +1810,53 @@ test('a plugin makes lists for whoever asks, and stops when they say so', async 
   await main.getByRole('button', { name: /Delete my lists/ }).click(); await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); expect(asked).toEqual([true, false])
 })
 
+test('plugins are installed from a source, updated with a yes to what is new, taken back and uninstalled', async ({ page }) => {
+  // The made-up library has no plugin and no source, so the server's answers are played here.
+  const asks = (gpu = false) => ({ adds: ['moments'], reads: ['scene.video'], store: 2_000_000, sites: [] as string[], gpu }), address = 'https://plugins.example.org/alcova.toml', sent: string[] = []
+  const one = (version: string, state: string, before: string | null, gpu = false) => ({ id: 'finder', name: 'Finder', version, state, asks: asks(gpu), granted: state === 'on' ? asks(gpu) : null, media: 0, media_bytes: 0, store_bytes: 1000, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {} }, source: address, before, runtime: 'python-3.12' })
+  const offer = (x: object) => ({ id: 'finder', name: 'Finder', version: '1.0.0', about: 'Finds moments in a video.', changes: '', page: null, asks: asks(), offer: 'install', cant: null, withdrawn: null, ...x })
+  let have: ReturnType<typeof one>[] = [], list = [offer({}), offer({ id: 'badge', name: 'A badge with a rather long name that has to fit on a phone', offer: 'no', cant: 'It needs a newer Alcova' })], read_at = 1000, looks = 0
+  const sources = () => ({ file: '/data/a/rather/long/path/for/a/server/plugins.toml', problem: null, sources: [{ address, name: 'Example plugins', read_at, problem: null, plugins: list }] })
+  await page.route('**/api/v1/plugin-sources**', route => { if (route.request().method() === 'POST') { looks++; read_at = Math.floor(Date.now() / 1000) - 60 } return route.fulfill({ json: sources() }) })
+  await page.route('**/api/v1/plugins/finder/labels', route => route.fulfill({ json: [] }))
+  await page.route(/\/api\/v1\/plugins(\/finder(\/(install|back))?)?$/, route => {
+    const r = route.request(), what = r.url().split('/').pop()!, b = r.postDataJSON()
+    if (r.method() !== 'GET') sent.push(`${r.method()} ${what} ${JSON.stringify(b)}`)
+    if (what === 'install') { have = [have[0]?.state === 'on' ? one(b.version, 'on', have[0].version, b.allow) : one(b.version, 'off', null)]; list = [offer({ version: b.version, offer: 'same' }), list[1]] }
+    else if (what === 'back') have = [one('1.0.0', 'on', null)]
+    else if (r.method() === 'PUT') have = [{ ...have[0], state: b.on ? 'on' : 'off', granted: b.on ? have[0].asks : null }]
+    else if (r.method() === 'DELETE') { have = []; list = [offer({}), list[1]]; return route.fulfill({ status: 204 }) }
+    return route.fulfill({ json: r.method() === 'GET' ? have : have[0] })
+  })
+  const shot = async (name: string) => { if (!process.env.SHOT) return; for (const mode of ['dark', 'light']) { await page.evaluate(m => { document.documentElement.dataset.mode = m }, mode); await page.screenshot({ path: `${process.env.SHOT}/plugins-${name}-${mode}-${test.info().project.name}.png`, fullPage: true }) } }
+  await open(page); await page.goto('/#/settings/plugins')
+  // The list is from long ago, so it is read again by itself, while the page is there already.
+  const main = page.locator('.sbody'), card = main.locator('[data-plugin="finder"]'), offered = main.locator('[data-offer="finder"]')
+  await expect(offered).toContainText('Finds moments in a video.'); await expect.poll(() => looks).toBe(1); await expect(main).toContainText('Looked 1 minute ago')
+  await expect(main.locator('[data-offer="badge"]')).toContainText('It needs a newer Alcova'); await expect(main.locator('[data-offer="badge"]').getByRole('button')).toHaveCount(0)
+  await offered.getByText('What it may do').click(); await expect(offered).toContainText('Reaches no other sites'); await expect(main).toContainText('never from this page'); await noSideScroll(page); await shot('new')
+  // Installed, it is off, open, and says what it asks for.
+  await offered.getByRole('button', { name: 'Install Finder' }).click()
+  await expect(main.getByRole('status')).toContainText('Finder is installed'); await expect(offered).toHaveCount(0); await expect(card).toContainText('It needs Python 3.12 on this server')
+  await card.getByRole('button', { name: 'Allow and turn on' }).click(); await expect(card.getByRole('button', { name: 'Turn off' })).toBeVisible()
+  // An update that asks for more says what, before anything happens.
+  list = [offer({ version: '1.1.0', offer: 'update', changes: 'Finds more, sooner.', asks: asks(true) }), list[1]]
+  await main.getByRole('button', { name: 'Check for updates' }).click(); await expect(main).toContainText('1 update')
+  await expect(card).toContainText('Finder 1.1.0 is here'); await expect(card).toContainText('It asks for more: Uses the graphics card'); await noSideScroll(page); await shot('update')
+  await card.getByRole('button', { name: 'Allow and update' }).click(); await expect(main.getByRole('status')).toHaveText('Finder is 1.1.0 now, and still on.')
+  expect(sent.at(-1)).toBe(`POST install ${JSON.stringify({ source: address, version: '1.1.0', allow: true })}`)
+  await card.getByRole('button', { name: 'Go back to 1.0.0' }).click(); await expect(main.getByRole('status')).toHaveText('Finder is back at 1.0.0.')
+  // A version its source took back keeps running, and says so.
+  list = [offer({ version: '1.0.1', offer: 'update', withdrawn: 'It could stop halfway.' }), list[1]]
+  await main.getByRole('button', { name: 'Check for updates' }).click(); await expect(card.getByRole('note')).toContainText('It could stop halfway.'); await expect(card.getByRole('button', { name: 'Update', exact: true })).toBeVisible(); await shot('withdrawn')
+  // Uninstalling says what goes, and asks once.
+  await card.getByRole('button', { name: 'Uninstall' }).click(); const sure = card.getByRole('alertdialog')
+  await expect(sure).toContainText('What it keeps and its program and settings go with it. Moments you added stay.'); await noSideScroll(page); await shot('uninstall')
+  await sure.getByRole('button', { name: 'Keep' }).click(); await expect(sure).toHaveCount(0)
+  await card.getByRole('button', { name: 'Uninstall' }).click(); await sure.getByRole('button', { name: 'Uninstall' }).click()
+  await expect(card).toHaveCount(0); await expect(offered).toBeVisible(); expect(sent.slice(-2)).toEqual(['PUT finder {"on":false}', 'DELETE finder null'])
+})
+
 test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, names and scenes', async ({ page }) => {
   await open(page)
   const scenes = await page.evaluate(async () => (await (await fetch('/api/v1/me/for-you?limit=3')).json()).items.map((x: { scene: object }) => x.scene))

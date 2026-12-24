@@ -1024,6 +1024,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugin-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where plugins come from, and what is there. Nothing is asked for: this is what was read last */
+        get: operations["sources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugin-sources/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the lists again, to see what is new */
+        post: operations["look"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plugins": {
         parameters: {
             query?: never;
@@ -1054,6 +1088,40 @@ export interface paths {
         post?: never;
         /** Remove a plugin that is off: its folder, with its program, store and what it made */
         delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go back to the version before the last update. The newer one goes */
+        post: operations["back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install a plugin from a source, or update it. A new one is off until it is turned on; one that is on stays on */
+        post: operations["install"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2981,6 +3049,23 @@ export interface components {
             /** @description Videos directly in it */
             videos: number;
         };
+        /**
+         * @example {
+         *       "source": "https://plugins.example.org/alcova.toml",
+         *       "version": "1.2.0"
+         *     }
+         */
+        Install: {
+            /**
+             * @description Agree to what this version asks for beyond what was allowed. Without it, such an update of a plugin that is on is
+             *     refused, and the one that runs stays
+             */
+            allow?: boolean;
+            /** @description The source's address, as in the list of sources */
+            source: string;
+            /** @description The version that was shown, so that nothing else is installed than what was agreed to */
+            version: string;
+        };
         Jobs: {
             /** @description At most 100 */
             failed: components["schemas"]["Failed"][];
@@ -3613,6 +3698,27 @@ export interface components {
             /** @description `refused`, `missing`, `unsure` or `waiting` */
             state: string;
         };
+        /** @enum {string} */
+        Offer: "install" | "update" | "same" | "no";
+        /** @description A plugin in a source's list */
+        Offered: {
+            /** @description What it does, in the words of the source */
+            about: string;
+            /** @description What this version may do once it is on */
+            asks: components["schemas"]["Permissions"];
+            /** @description Why it can't be installed here */
+            cant?: string | null;
+            /** @description What is new in this version */
+            changes: string;
+            id: string;
+            name: string;
+            offer: components["schemas"]["Offer"];
+            /** @description Where to read more */
+            page?: string | null;
+            version: string;
+            /** @description The version that is installed was withdrawn by the source, for this reason. It keeps running until someone decides */
+            withdrawn?: string | null;
+        };
         /** @description Forgets the key for a service, which is then no longer asked */
         Order: {
             /** @description Addresses of services with a key, the first asked first */
@@ -4114,6 +4220,8 @@ export interface components {
         };
         Plugin: {
             asks?: components["schemas"]["Permissions"] | null;
+            /** @description The version before the last update, which it can go back to */
+            before?: string | null;
             /**
              * @description The values a setting can have, for those that are one of a few
              * @example {
@@ -4141,9 +4249,16 @@ export interface components {
             place: components["schemas"]["Place"];
             /** @description What is wrong with its manifest, if anything. Such a plugin can't be turned on */
             problem?: string | null;
+            /**
+             * @description What it runs on when it doesn't bring that itself. A worker machine sets it up; on this server it has to be there
+             * @example python-3.12
+             */
+            runtime?: string | null;
             selection: components["schemas"]["Selection"];
             /** @description Its defaults, with what was changed on top */
             settings: Record<string, never>;
+            /** @description The source it was installed from: see `/plugin-sources`. None if someone put it there by hand */
+            source?: string | null;
             /**
              * @description Off until it is turned on. `waiting` is a new version that asks for more than was granted
              * @example off
@@ -4163,6 +4278,29 @@ export interface components {
             /** @example Insights */
             name: string;
             sections: components["schemas"]["PageSection"][];
+        };
+        PluginSource: {
+            /**
+             * @description Its address, or a file on the server
+             * @example https://plugins.example.org/alcova.toml
+             */
+            address: string;
+            name?: string | null;
+            plugins: components["schemas"]["Offered"][];
+            /** @description What went wrong the last time. The list read before still counts */
+            problem?: string | null;
+            /**
+             * Format: int64
+             * @description When its list was read last, in Unix time
+             */
+            read_at?: number | null;
+        };
+        PluginSources: {
+            /** @description The file on the server that names them */
+            file: string;
+            /** @description What is wrong with that file */
+            problem?: string | null;
+            sources: components["schemas"]["PluginSource"][];
         };
         PluginTags: {
             plugin: string;
@@ -7737,6 +7875,62 @@ export interface operations {
             };
         };
     };
+    sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSources"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSources"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -7816,6 +8010,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    install: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Install"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

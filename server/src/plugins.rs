@@ -9,16 +9,16 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, recommend, work};
+use crate::{App, found, pages, recommend, sources, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -55,6 +55,26 @@ struct RawManifest {
     #[serde(default)] choices: std::collections::BTreeMap<String, Vec<String>>,
 }
 
+/// What a plugin asks for, as it is written in a manifest and in a source's list.
+#[derive(Deserialize)]
+pub struct RawPermissions { pub adds: Vec<String>, pub reads: Vec<String>, #[serde(default)] pub store: Option<String>, #[serde(default)] pub sites: Vec<String>, #[serde(default)] pub gpu: bool }
+impl RawPermissions {
+    /// Whether Alcova has all of it to give.
+    pub fn read(self) -> Result<Permissions, String> {
+        if let Some(r) = self.reads.iter().find(|r| !READS.contains(&r.as_str())) { return Err(format!("It asks to read {r}, which Alcova doesn't offer")) }
+        if let Some(a) = self.adds.iter().find(|a| !ADDS.contains(&a.as_str())) { return Err(format!("It asks to add {a}, which Alcova doesn't offer")) }
+        if self.adds.is_empty() { return Err("It adds nothing".into()) }
+        let adds = |k: &str| self.adds.iter().any(|a| a == k);
+        if adds(pages::KIND) && !adds(recommend::KIND) { return Err("To add pages it has to add recommendations too: they are made together".into()) }
+        for (k, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
+            if adds(k) && !self.reads.iter().any(|r| r == reads) { return Err(format!("To add {k} it has to ask to read {reads}")) }
+        }
+        let store = self.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
+        if let Some(s) = self.sites.iter().find(|s| s.is_empty() || s.contains(['/', ':', ' '])) { return Err(format!("The site {s} isn't a host name")) }
+        Ok(Permissions { reads: self.reads, adds: self.adds, store, sites: self.sites, gpu: self.gpu })
+    }
+}
+
 /// What a plugin may do. Alcova enforces what it hands over and what it keeps; sites, other files and the graphics
 /// card need the operating system's confinement, which worker plugins don't have yet.
 #[derive(Serialize, Deserialize, ToSchema, Clone, PartialEq, Debug, Default)]
@@ -77,6 +97,8 @@ impl Permissions {
         want.reads.iter().all(|r| self.reads.contains(r)) && want.adds.iter().all(|a| self.adds.contains(a)) && want.sites.iter().all(|s| self.sites.contains(s))
             && (!want.gpu || self.gpu) && want.store.is_none_or(|w| self.store.is_some_and(|s| s >= w))
     }
+    /// Whether both ask for the same, in whatever order it is written.
+    pub fn same(&self, o: &Permissions) -> bool { self.covers(o) && o.covers(self) }
 }
 
 #[derive(Clone, Debug)]
@@ -93,26 +115,17 @@ fn size(s: &str) -> Option<u64> {
     let by = match unit.trim() { "KB" => 1e3, "MB" => 1e6, "GB" => 1e9, "TB" => 1e12, _ => return None };
     (n >= 0.0).then(|| (n * by) as u64)
 }
+pub fn id_fits(id: &str) -> bool { (1..=40).contains(&id.len()) && id.starts_with(|c: char| c.is_ascii_lowercase()) && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') }
 pub fn plain_name(s: &str) -> bool { !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\', ':']) }
 
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let m: RawManifest = toml::from_str(text).map_err(|e| e.message().to_string())?;
     if m.manifest != 1 { return Err(format!("Manifest format {} is unknown", m.manifest)) }
-    let id_ok = (1..=40).contains(&m.id.len()) && m.id.starts_with(|c: char| c.is_ascii_lowercase()) && m.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if !id_ok { return Err("The id must be 1 to 40 lowercase letters, digits and dashes".into()) }
+    if !id_fits(&m.id) { return Err("The id must be 1 to 40 lowercase letters, digits and dashes".into()) }
     if m.name.trim().is_empty() || m.name.chars().count() > 60 { return Err("The name must be 1 to 60 characters".into()) }
     if m.protocol != worker::PROTOCOL { return Err(format!("It speaks protocol {}, and Alcova speaks {}", m.protocol, worker::PROTOCOL)) }
     if !plain_name(&m.command) { return Err("The command must be a file name in the plugin's folder".into()) }
-    if let Some(r) = m.reads.iter().find(|r| !READS.contains(&r.as_str())) { return Err(format!("It asks to read {r}, which Alcova doesn't offer")) }
-    if let Some(a) = m.adds.iter().find(|a| !ADDS.contains(&a.as_str())) { return Err(format!("It asks to add {a}, which Alcova doesn't offer")) }
-    if m.adds.is_empty() { return Err("It adds nothing".into()) }
-    let adds = |k: &str| m.adds.iter().any(|a| a == k);
-    if adds(pages::KIND) && !adds(recommend::KIND) { return Err("To add pages it has to add recommendations too: they are made together".into()) }
-    for (adds, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
-        if m.adds.iter().any(|a| a == adds) && !m.reads.iter().any(|r| r == reads) { return Err(format!("To add {adds} it has to ask to read {reads}")) }
-    }
-    let store = m.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
-    if let Some(s) = m.sites.iter().find(|s| s.is_empty() || s.contains(['/', ':', ' '])) { return Err(format!("The site {s} isn't a host name")) }
+    let permissions = RawPermissions { adds: m.adds, reads: m.reads, store: m.store, sites: m.sites, gpu: m.gpu }.read()?;
     let settings = serde_json::to_value(&m.settings).map_err(|e| e.to_string())?.as_object().cloned().unwrap_or_default();
     if let Some(k) = m.help.keys().find(|k| !settings.contains_key(*k)) { return Err(format!("There is help for {k}, which isn't a setting")) }
     if let Some(k) = m.help.iter().find(|(_, h)| h.chars().count() > 120 || h.chars().any(char::is_control)).map(|h| h.0) { return Err(format!("The help for {k} must be one line of at most 120 characters")) }
@@ -126,7 +139,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         return Err(format!("Runtime {r} is unknown: use python-3.12, or leave it out"))
     }
     if let Some(s) = &m.setup && !plain_name(s) { return Err("Its setup must be a file in its folder".into()) }
-    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions: Permissions { reads: m.reads, adds: m.adds, store, sites: m.sites, gpu: m.gpu }, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -221,6 +234,12 @@ pub struct Plugin {
     pub place: Place,
     /// The worker machines its jobs may go to, by id: see `/workers`
     pub workers: Vec<i64>,
+    /// The source it was installed from: see `/plugin-sources`. None if someone put it there by hand
+    pub source: Option<String>,
+    /// The version before the last update, which it can go back to
+    pub before: Option<String>,
+    /// What it runs on when it doesn't bring that itself. A worker machine sets it up; on this server it has to be there
+    #[schema(example = "python-3.12")] pub runtime: Option<String>,
 }
 
 fn bytes_in(dir: &std::path::Path) -> u64 {
@@ -235,7 +254,9 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
     let (media, media_bytes) = (media as u64, media_bytes as u64);
     let granted: Option<Permissions> = (state != "off").then(|| serde_json::from_str(&granted).ok()).flatten();
     let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
+    let (source, before) = sources::history(a, id);
     Ok(Plugin {
+        source, before, runtime: m.as_ref().ok().and_then(|m| m.runtime.clone()),
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
         asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(), choices: m.as_ref().map(|m| m.choices.clone()).unwrap_or_default(),
         selection: serde_json::from_str(&selection).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
@@ -274,6 +295,45 @@ impl Place {
     fn of(s: &str) -> Self { match s { "away" => Self::Away, "either" => Self::Either, _ => Self::Here } }
 }
 
+/// A plugin that is on and adds something of the same kind. One provider per slot: two plugins making portraits would
+/// fight over the same place.
+fn rival(c: &Connection, found: &[(String, Result<Manifest, String>)], id: &str, asks: &Permissions) -> Result<Option<String>> {
+    let on: Vec<String> = c.prepare("SELECT id FROM plugins WHERE state='on' AND id<>?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| asks.adds.contains(k))))))
+}
+
+/// Refuses a version that asks for more than was allowed, for a plugin that is on: it would be off after the update.
+pub fn may_grow(a: &App, id: &str, asks: &Permissions, allow: bool) -> Result<()> {
+    let row: Option<(String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,granted FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+    let Some((state, granted)) = row else { return Ok(()) };
+    let granted: Permissions = serde_json::from_str(&granted).unwrap_or_default();
+    if state == "on" && !allow && !granted.covers(asks) { return Err(Problem::field("allow", "This version asks for more than you allowed. Agree to that first").into()) }
+    if state != "off" && allow {
+        let found = sync(a)?;
+        if let Some(o) = a.db.read(|c| rival(c, &found, id, asks))? { return Err(Problem::field("allow", format!("{o} makes these already. Turn it off first")).into()) }
+    }
+    Ok(())
+}
+
+/// After its program was exchanged: one that was on, or waited for a yes that is here now, goes on.
+pub fn settle(a: &App, id: &str, allow: bool) -> Result<Plugin> {
+    let found = sync(a)?;
+    if let Some((_, Ok(m))) = found.iter().find(|f| f.0 == id) {
+        a.db.write(|c| {
+            let (state, granted): (String, String) = c.query_row("SELECT state,granted FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let granted: Permissions = serde_json::from_str(&granted).unwrap_or_default();
+            if state == "waiting" && (allow || granted.covers(&m.permissions)) && rival(c, &found, id, &m.permissions)?.is_none() {
+                let all = if allow { &m.permissions } else { &granted };
+                c.execute("UPDATE plugins SET state='on',granted=?2,changed_at=?3 WHERE id=?1", params![id, serde_json::to_string(all)?, now()])?;
+            }
+            Ok(())
+        })?;
+    }
+    pass(a, id)?;
+    recommend::passes(a)?;
+    describe(a, id, &found.into_iter().find(|f| f.0 == id).map(|f| f.1).unwrap_or(Err(String::new())))
+}
+
 /// Turn a plugin on or off, or change its settings or which performers it makes clips for
 #[utoipa::path(put, path = "/plugins/{id}", tag = "Plugins", params(("id" = String, Path)), request_body = Change, responses((status = 200, body = Plugin)))]
 async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Change>) -> R<Json<Plugin>> {
@@ -292,11 +352,7 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
         }
         a.db.write(|c| {
             if b.on == Some(true) {
-                // One provider per slot: two plugins making portraits would fight over the same place.
-                let other: Option<String> = c.query_row("SELECT id FROM plugins WHERE state='on' AND id<>?1", [&id], |r| r.get(0)).optional()?;
-                if let Some(o) = other.filter(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| man.permissions.adds.contains(k))))) {
-                    return Err(Problem::field("on", &format!("{o} makes these already. Turn it off first")).into());
-                }
+                if let Some(o) = rival(c, &found, &id, &man.permissions)? { return Err(Problem::field("on", &format!("{o} makes these already. Turn it off first")).into()) }
                 c.execute("UPDATE plugins SET state='on',granted=?2,chosen_by=coalesce(chosen_by,?3),changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(&man.permissions)?, who.id, now()])?;
             }
             if b.on == Some(false) { c.execute("UPDATE plugins SET state='off',changed_at=?2 WHERE id=?1", params![id, now()])?; }
@@ -351,6 +407,7 @@ async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::
         if state.as_deref() == Some("on") { return Err(Problem::field("id", "Turn it off first").into()) }
         a.plugins.stop(&id);
         std::fs::remove_dir_all(folder(&a, &id)).context("removing the plugin's folder")?;
+        sources::forget(&a, &id);
         sync(&a)?;
         Ok(axum::http::StatusCode::NO_CONTENT)
     }).await
@@ -360,19 +417,34 @@ async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::
 
 /// The workers that are running, one per plugin.
 #[derive(Default)]
-pub struct Running(Mutex<HashMap<String, Arc<Mutex<Worker>>>>);
+pub struct Running { all: Mutex<HashMap<String, Arc<Mutex<Worker>>>>, /** Those whose files are being exchanged */ changing: Mutex<HashSet<String>>, changed: Condvar, /** Held while one is installed */ pub installing: Mutex<()> }
 impl Running {
-    fn get(&self, a: &App, m: &Manifest) -> Result<Arc<Mutex<Worker>>> {
-        let mut all = self.0.lock().unwrap();
-        if let Some(w) = all.get(&m.id) { return Ok(w.clone()) }
+    /// None while its files are being exchanged.
+    fn get(&self, a: &App, m: &Manifest) -> Result<Option<Arc<Mutex<Worker>>>> {
+        let mut all = self.all.lock().unwrap();
+        if self.is_changing(&m.id) { return Ok(None) }
+        if let Some(w) = all.get(&m.id) { return Ok(Some(w.clone())) }
         let dir = folder(a, &m.id);
         std::fs::create_dir_all(dir.join("work"))?;
         let (program, args) = command(&dir, &m.command)?;
         let w = Arc::new(Mutex::new(Worker::new(&program, &args, &dir.join("work"), limits_of(m))));
         all.insert(m.id.clone(), w.clone());
-        Ok(w)
+        Ok(Some(w))
     }
-    pub fn stop(&self, id: &str) { if let Some(w) = self.0.lock().unwrap().remove(id) { w.lock().unwrap().stop("turned off"); } }
+    fn is_changing(&self, id: &str) -> bool { self.changing.lock().unwrap().contains(id) }
+    fn wait(&self, id: &str) { let _done = self.changed.wait_while(self.changing.lock().unwrap(), |c| c.contains(id)).unwrap(); }
+    /// Does something to a plugin's files while its program is stopped. The job it is doing stops too, and starts again
+    /// afterwards with what is there then.
+    pub fn while_stopped<T>(&self, id: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        struct Done<'a>(&'a Running, &'a str);
+        impl Drop for Done<'_> { fn drop(&mut self) { self.0.changing.lock().unwrap_or_else(|p| p.into_inner()).remove(self.1); self.0.changed.notify_all(); } }
+        self.changing.lock().unwrap().insert(id.into());
+        let _done = Done(self, id);
+        let had = self.all.lock().unwrap().remove(id);
+        if let Some(w) = had { w.lock().unwrap().stop("its files change"); }
+        f()
+    }
+    pub fn stop(&self, id: &str) { if let Some(w) = self.all.lock().unwrap().remove(id) { w.lock().unwrap().stop("turned off"); } }
 }
 
 /// Looking through a whole video takes longer than drawing a portrait, and says more.
@@ -527,10 +599,11 @@ fn portrait_result(a: &App, id: &str, performer: i64, ctx: &Value, result: &Valu
 }
 
 pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
+    a.plugins.wait(&kind_plugin(options));
     let Some(Prepared { plugin: id, m, fields, files, settings, ctx }) = prepare(a, item, options)? else { return Ok(()) };
     let dir = folder(a, &id);
     std::fs::create_dir_all(dir.join("store"))?;
-    let w = a.plugins.get(a, &m)?;
+    let Some(w) = a.plugins.get(a, &m)? else { return make(a, job, item, options) };
     let mut w = w.lock().unwrap();
     let out = dir.join("work").join(w.next_job());
     let _ = std::fs::remove_dir_all(&out);
@@ -550,7 +623,7 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     input.insert("store".into(), json!(std::fs::canonicalize(&store)?));
     let input = Value::Object(input);
     // Turned off while it works: the job is cancelled at its next step.
-    let on = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false) && (!lists || recommend::agreed(a, &id, item));
+    let on = |a: &App| !a.plugins.is_changing(&id) && a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false) && (!lists || recommend::agreed(a, &id, item));
     let mut shown: Option<std::time::Instant> = None;
     let status = w.run(input, &settings, &mut |s| {
         // A picture costs decoding: at most a few a second, and one that can't be used is only logged.
@@ -568,6 +641,7 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
         on(a)
     });
     drop(w);
+    if matches!(status, Status::Cancelled) && a.plugins.is_changing(&id) { let _ = std::fs::remove_dir_all(&out); return make(a, job, item, options) }
     let kept = match status {
         Status::Done(v) => accept(a, &id, item, kind_of(options), &ctx, &v, &out),
         Status::Failed(e) | Status::Unavailable(e) => Err(anyhow!("{e}")),
