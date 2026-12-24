@@ -43,6 +43,12 @@ fn fake_portrait_plugin() {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
             if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
             let said: Value = serde_json::from_str(settings["moments"].as_str().unwrap_or("")).unwrap_or_default();
+            // Shows what it has so far, and takes its time, so a test can look.
+            if said["so_far"].is_array() {
+                for t in said["so_far"].as_array().unwrap() { say(&json!({"type": "progress", "job": job, "done": 0.5, "tracks": t}).to_string()); }
+                while !store.join("go-on").exists() { std::thread::sleep(std::time::Duration::from_millis(50)); say(&json!({"type": "progress", "job": job, "done": 0.6}).to_string()); }
+            }
+            let mut said = said; if let Some(o) = said.as_object_mut() { o.remove("so_far"); }
             let mut r = if said.is_object() { said } else { json!({"moments": said}) };
             r["type"] = json!("result"); r["job"] = json!(job);
             say(&r.to_string());

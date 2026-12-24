@@ -354,7 +354,7 @@ impl Machine {
 /// Says how far a job is while the plugin works, also when it is quiet, which keeps the lease.
 struct Beat { shared: Arc<Mutex<BeatState>>, thread: Option<std::thread::JoinHandle<()>> }
 #[derive(Default)]
-struct BeatState { done: f64, note: Option<String>, new: bool, stop: bool, cancel: bool, gone: bool }
+struct BeatState { done: f64, note: Option<String>, tracks: Option<Value>, new: bool, stop: bool, cancel: bool, gone: bool }
 impl Beat {
     fn start(s: &Server, lease: &str) -> Beat {
         let shared = Arc::new(Mutex::new(BeatState { new: true, ..Default::default() }));
@@ -363,10 +363,12 @@ impl Beat {
             let mut sent = Instant::now() - HEARTBEAT;
             loop {
                 let (body, due) = {
-                    let st = sh.lock().unwrap();
+                    let mut st = sh.lock().unwrap();
                     if st.stop { return }
                     let due = (st.new && sent.elapsed() >= EVERY) || sent.elapsed() >= HEARTBEAT;
-                    (json!({"done": st.done}).as_object().cloned().map(|mut m| { if let Some(n) = &st.note { m.insert("note".into(), json!(n)); } m }), due)
+                    // What it saw so far is said once: a heartbeat needn't carry it again.
+                    let tracks = if due { st.tracks.take() } else { None };
+                    (json!({"done": st.done}).as_object().cloned().map(|mut m| { if let Some(n) = &st.note { m.insert("note".into(), json!(n)); } if let Some(t) = tracks { m.insert("tracks".into(), t); } m }), due)
                 };
                 if due {
                     sh.lock().unwrap().new = false;
@@ -387,6 +389,7 @@ impl Beat {
         let mut s = self.shared.lock().unwrap();
         s.done = s.done.max(st.done);
         if let Some(n) = st.note { s.note = Some(n.into()); }
+        if let Some(t) = st.tracks { s.tracks = Some(t.clone()); }
         s.new = true;
         !(s.cancel || s.gone)
     }

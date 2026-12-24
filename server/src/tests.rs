@@ -583,7 +583,7 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
     ")?)).unwrap();
     for (id, item, library) in [(9101, 1, 1), (9105, 5, 2)] {
         a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", only: None, item, since: 0, done: None, files: None,
-            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![], note: None, glimpse: None });
+            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![], note: None, glimpse: None, tracks: None });
         crate::log::done(crate::log::Done { id: id + 300, library: Some(library), kind: "pictures".into(),
             name: None, seconds: 1.0, parts: vec![], ok: library == 1, at: 0 });
     }
