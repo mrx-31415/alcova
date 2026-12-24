@@ -1,6 +1,6 @@
 # Lists of scenes made by plugins
 
-A plugin can work out what a person may want to watch, as lists with reasons on the page *For you*. It does this in the
+A plugin can work out what a person may want to watch, as lists with reasons on the page *For you*, which then takes the plugin's name. It does this in the
 background, and only for people who asked for it. Without such a plugin, or without asking, *For you* keeps its simple
 order from favourites and ratings.
 

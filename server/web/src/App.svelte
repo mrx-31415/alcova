@@ -139,7 +139,7 @@
     {#if app.me?.can_edit}<a href="#/new" class:phone1={!!app.fresh} onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
     <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
     <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
-    <a href="#/for-you" onclick={shut}><Icon name="heart" /><span>For you</span></a>
+    <a href="#/for-you" onclick={shut}><Icon name="heart" /><span>{app.forYou}</span></a>
     <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
     <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
     <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>

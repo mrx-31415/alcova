@@ -52,7 +52,7 @@
   const word = (r: Reason) => (r.why.startsWith('favorite') ? 'Favourite' : r.why.startsWith('rated') ? 'Rated high' : r.why.startsWith('like_') ? 'Like' : '')
   const open1 = $derived(lanes.find(l => l.id === shown))
 </script>
-<div class="head"><h1>For you</h1></div>
+<div class="head"><h1>{app.forYou}</h1></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if by && by.state !== 'ready'}
   <section class="ask1" aria-label={by.name}>

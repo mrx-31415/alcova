@@ -1786,7 +1786,11 @@ test('a plugin makes lists for whoever asks, and stops when they say so', async 
     await route.fulfill({ json: { total: of.length, offset: 0, revision: lane.length, items: of.map((scene: object, i: number) => ({ scene, reasons: i ? [] : reasons })), lanes, lane, by: by() } })
   })
   const by = () => ({ plugin: 'lister', name: 'Lister', state, done: state === 'building' ? 0.42 : null, at: state === 'ready' ? Math.floor(Date.now() / 1000) - 60 : null, error: null })
-  await page.goto('/#/for-you')
+  // The page and its entry in the menu are called after the plugin.
+  await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), made_by: [{ kind: 'recommendations', plugin: 'lister', name: 'Lister' }] } }) })
+  await page.reload()
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Lister' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lister')
   const box = page.getByRole('region', { name: 'Lister' }), main = page.locator('#main'), cards = main.locator('.pick')
   // Nothing is made without a yes, and the simple list is there all along.
   await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); await expect(cards.first()).toBeVisible(); await noSideScroll(page); expect(asked).toEqual([])
