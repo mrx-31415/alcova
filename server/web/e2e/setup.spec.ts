@@ -522,7 +522,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await one.getByRole('textbox', { name: /^Other words for/ }).fill('golden kites'); await press('Search', one)
     await expect(one).toContainText('Match 1 of 2'); if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
     await expect(one.getByRole('button', { name: 'Yes, use it' })).toBeDisabled(); await expect(one.getByRole('button', { name: 'Keep it without details' })).toBeVisible()
-    const at = (await one.locator('a.nfile').getAttribute('href'))!
+    const at = (await one.locator('a.nfile').getAttribute('href'))!, file = (await one.locator('.fn').textContent())!
     await press(/Ada Birch/, one); await press('Yes, use it', one); await expect(page.locator('.npart', { hasText: 'Filled in' }).locator(`a[href="${at}"]`)).toBeVisible()
 
     // Undo a change
@@ -531,6 +531,10 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await expect(page.locator('.chst').first()).toHaveText('Undone')
     await page.goto('/' + at); await press('Edit'); const edit = page.getByRole('dialog', { name: 'Edit scene' })
     await edit.getByLabel('Look up').fill('golden kites'); await press('Find details', edit); await press('Use this', edit); await expect(edit.getByRole('button', { name: /^Save/ })).toBeVisible(); await press('Cancel', edit)
+    // As it was, for the tests after this one: nothing found for it.
+    await page.goto('/#/new'); const waiting = page.locator('.iti-all'); if (await waiting.count()) { await waiting.locator('summary').click(); await waiting.getByRole('button', { name: file, exact: true }).click() }
+    const again = page.getByRole('region', { name: `Review ${file}`, exact: true }); await press('No, search myself', again)
+    await again.getByRole('textbox', { name: /^Other words for/ }).fill('zzzzz'); await press('Search', again); await expect(again).toContainText('Nothing found for those words')
 
     // Tidy up tags
     await page.goto('/#/tags'); await page.getByRole('link', { name: 'Tidy up' }).click()
