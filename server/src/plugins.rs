@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, recommend, work};
+use crate::{App, found, pages, recommend, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -27,7 +27,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub const CONTRACT: u32 = 1;
 const READS: [&str; 3] = ["performer.photo", found::VIDEO, recommend::LIBRARY];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 3] = [PORTRAIT, found::MOMENTS, recommend::KIND];
+const ADDS: [&str; 4] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND];
 
 /// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
@@ -106,6 +106,8 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if let Some(r) = m.reads.iter().find(|r| !READS.contains(&r.as_str())) { return Err(format!("It asks to read {r}, which Alcova doesn't offer")) }
     if let Some(a) = m.adds.iter().find(|a| !ADDS.contains(&a.as_str())) { return Err(format!("It asks to add {a}, which Alcova doesn't offer")) }
     if m.adds.is_empty() { return Err("It adds nothing".into()) }
+    let adds = |k: &str| m.adds.iter().any(|a| a == k);
+    if adds(pages::KIND) && !adds(recommend::KIND) { return Err("To add pages it has to add recommendations too: they are made together".into()) }
     for (adds, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
         if m.adds.iter().any(|a| a == adds) && !m.reads.iter().any(|r| r == reads) { return Err(format!("To add {adds} it has to ask to read {reads}")) }
     }
@@ -595,6 +597,10 @@ pub struct Maker {
     #[schema(example = "portrait-clip")] pub kind: String,
     #[schema(example = "moving-portraits")] pub plugin: String,
     #[schema(example = "Moving portraits")] pub name: String,
+}
+/// What a plugin is called.
+pub fn called(a: &App, id: &str) -> String {
+    std::fs::read_to_string(folder(a, id).join("plugin.toml")).ok().and_then(|t| parse_manifest(&t).ok()).map_or_else(|| id.into(), |m| m.name)
 }
 pub fn makers(a: &App) -> Result<Vec<Maker>> {
     let on: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM plugins WHERE state='on' ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;

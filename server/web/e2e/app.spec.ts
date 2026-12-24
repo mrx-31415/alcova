@@ -1810,6 +1810,45 @@ test('a plugin makes lists for whoever asks, and stops when they say so', async 
   await main.getByRole('button', { name: /Delete my lists/ }).click(); await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); expect(asked).toEqual([true, false])
 })
 
+test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, names and scenes', async ({ page }) => {
+  await open(page)
+  const scenes = await page.evaluate(async () => (await (await fetch('/api/v1/me/for-you?limit=3')).json()).items.map((x: { scene: object }) => x.scene))
+  const tag = (id: number, name: string) => ({ kind: 'tag', id, name }), long = 'A tag with a name that is far too long for a phone, and then some', quarters = ['Jan 2025', 'Apr 2025', 'Jul 2025', 'Oct 2025']
+  const made = { id: 'insights', name: 'Insights', about: 'From 120 scenes you watched.', sections: [
+    { blocks: [{ block: 'numbers', numbers: [{ label: 'Plays', value: 1234, unit: 'count' }, { label: 'Of your library', value: 0.42, unit: 'share' }, { label: 'First play', value: 1700000000, unit: 'date' }] }] },
+    { title: 'What you watch most', about: 'Its share of your watching.', blocks: [{ block: 'lines', unit: 'share', points: quarters, rows: [{ thing: tag(1, 'Picnic'), values: [0.1, 0.2, null, 0.5], value: 0.31, note: 'you said so' }, { thing: tag(2, long), values: [0.4, null, 0.3, 0.05], value: 0.2 }] }] },
+    { title: 'What sets you apart', blocks: [{ block: 'bars', unit: 'share', series: ['What you watch', 'Your library'], rows: [{ thing: tag(1, 'Picnic'), values: [0.5, 0.1], note: '5.0×' }, { label: long, values: [0.034, 0.25] }] }] },
+    { title: 'Lately', blocks: [{ block: 'changes', unit: 'share', rows: [{ thing: tag(1, 'Picnic'), from: 0.1, to: 0.3 }, { thing: tag(2, long), from: 0.4, to: 0.2 }] }, { block: 'text', text: 'Compared with everything before.' }] },
+    { title: 'Then and never', blocks: [{ block: 'things', title: 'Not for you', tone: 'bad', things: [{ thing: tag(3, 'Rain'), note: '2 plays' }, { thing: { kind: 'performer', id: 1, name: long } }] }] },
+    { title: 'Rediscovered', blocks: [{ block: 'scenes', scenes: scenes.map((s: { id: number }) => ({ id: s.id, note: 'Came back after 8 months' })) }] }] }
+  let there = true
+  await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), pages: [{ plugin: 'lister', id: 'insights', name: 'Insights' }] } }) })
+  await page.route('**/api/v1/me/pages/lister/insights', route => there ? route.fulfill({ json: { page: made, by: 'Lister', at: Math.floor(Date.now() / 1000) - 60, scenes } }) : route.fulfill({ status: 404, json: { title: 'Not found', status: 404 } }))
+  await page.reload()
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Insights' }).click()
+  const main = page.locator('#main'), part = (name: string) => main.getByRole('region', { name })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Insights'); await noSideScroll(page)
+  await expect(main.locator('.nums dd')).toHaveText(['1,234', '42%', '14 Nov 2023'])
+  // Every bar says its number, and both of a row are on one scale.
+  const bars = part('What sets you apart'); await expect(bars.locator('.bar b')).toHaveText(['What you watch: 50%', 'Your library: 10%', 'What you watch: 3.4%', 'Your library: 25%'])
+  const widths = await bars.locator('.room i').evaluateAll(l => l.map(e => e.getBoundingClientRect().width)); expect(widths[0] / widths[1]).toBeCloseTo(5, 0); expect(widths[0] / widths[3]).toBeCloseTo(2, 0)
+  await expect(bars.getByRole('link', { name: 'Picnic' })).toHaveAttribute('href', '#/tag/1')
+  await expect(part('Lately').locator('.moves b').first()).toHaveText(/10% → ?to 30%/); await expect(part('Then and never').getByRole('link').first()).toHaveText(/Rain\s*2 plays/)
+  await expect(part('Rediscovered').locator('.card')).toHaveCount(3); await expect(part('Rediscovered')).toContainText('Came back after 8 months')
+  // Going over one line shows the same time in all of them. Keys do too, and a gap says it can't tell.
+  const lines = part('What you watch most'), said = lines.locator('li > b'); await expect(said).toHaveText(['31%', '20%']); await expect(lines.locator('.when')).toHaveText('Jan 2025 to Oct 2025')
+  await lines.getByRole('group').focus(); await page.keyboard.press('ArrowLeft'); await expect(lines.locator('.when')).toHaveText('Oct 2025'); await expect(said).toHaveText(['50%', '5.0%'])
+  await page.keyboard.press('ArrowLeft'); await expect(said).toHaveText(['–', '30%'])
+  const plot = lines.locator('.plot').first(); await plot.scrollIntoViewIfNeeded(); const box = (await plot.boundingBox())!
+  await plot.dispatchEvent('pointermove', { clientX: box.x + 1, clientY: box.y + 5 }); await expect(said).toHaveText(['10%', '40%']); await expect(lines.locator('.when')).toHaveText('Jan 2025')
+  // The name, the line and the number are beside each other.
+  const row = await lines.locator('li').first().evaluate(e => [...e.children].map(c => { const r = c.getBoundingClientRect(); return { left: r.left, right: r.right, middle: Math.round(r.top + r.height / 2) } }))
+  expect(row[0].right).toBeLessThanOrEqual(row[1].left); expect(row[1].right).toBeLessThanOrEqual(row[2].left); expect(Math.abs(row[0].middle - row[1].middle)).toBeLessThan(3)
+  await plot.dispatchEvent('pointerleave'); await expect(said).toHaveText(['31%', '20%'])
+  // Gone since, it says so.
+  there = false; await page.reload(); await expect(main).toContainText('This page isn’t there')
+})
+
 test('each plugin is a card of its own that says whether it is on, and a setting can be a choice', async ({ page }) => {
   const asks = { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, long = 'A line that is long enough to need two rows on a phone, so that it pushes at the switch beside it'
   const one = (id: string, name: string, state: string, more = {}) => ({ id, name, version: '1.2.0', state, asks, granted: asks, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {}, limit: null }, ...more })

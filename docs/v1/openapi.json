@@ -1606,6 +1606,58 @@
         }
       }
     },
+    "/api/v1/me/pages/{plugin}/{page}": {
+      "get": {
+        "tags": [
+          "Me"
+        ],
+        "summary": "A page a plugin made for you",
+        "description": "It is a list of sections, each with blocks to draw: text, numbers, bars, lines, changes, names and scenes. What you can't\nsee is left out, and the names are the library's. Only you get your pages. `GET /me` lists them.",
+        "operationId": "page",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShownPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "It isn't there"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/plays": {
       "post": {
         "tags": [
@@ -9657,7 +9709,8 @@
           "scope",
           "has_password",
           "settings",
-          "made_by"
+          "made_by",
+          "pages"
         ],
         "properties": {
           "administrator": {
@@ -9682,6 +9735,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyPage"
+            },
+            "description": "Pages plugins made for you"
           },
           "scope": {
             "$ref": "#/components/schemas/Scope"
@@ -10019,6 +10079,29 @@
             "items": {
               "$ref": "#/components/schemas/Theirs"
             }
+          }
+        }
+      },
+      "MyPage": {
+        "type": "object",
+        "description": "A page a plugin made for you",
+        "required": [
+          "plugin",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "insights"
+          },
+          "name": {
+            "type": "string",
+            "example": "Insights"
+          },
+          "plugin": {
+            "type": "string",
+            "example": "curator"
           }
         }
       },
@@ -10397,6 +10480,431 @@
             "minimum": 0
           }
         }
+      },
+      "PageBarRow": {
+        "type": "object",
+        "description": "A row is about a `thing` or has a `label`, never both",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "thing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageThing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "One for each of the series"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "text",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Single numbers, each with a word",
+            "required": [
+              "numbers",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "numbers"
+                ]
+              },
+              "numbers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageNumber"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A bar per row, or one for each of two series, on one scale",
+            "required": [
+              "unit",
+              "series",
+              "rows",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "bars"
+                ]
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageBarRow"
+                }
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What the bars are, one or two"
+              },
+              "unit": {
+                "$ref": "#/components/schemas/PageUnit"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A small line per row, on one scale",
+            "required": [
+              "unit",
+              "points",
+              "rows",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "lines"
+                ]
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What each point is, such as a quarter"
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageLineRow"
+                }
+              },
+              "unit": {
+                "$ref": "#/components/schemas/PageUnit"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "From one number to another",
+            "required": [
+              "unit",
+              "rows",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "changes"
+                ]
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageChangeRow"
+                }
+              },
+              "unit": {
+                "$ref": "#/components/schemas/PageUnit"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Names beside each other",
+            "required": [
+              "things",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "things"
+                ]
+              },
+              "things": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageThingRow"
+                }
+              },
+              "title": {
+                "type": "string"
+              },
+              "tone": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PageTone"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Cards of scenes",
+            "required": [
+              "scenes",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "scenes"
+                ]
+              },
+              "scenes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageSceneRow"
+                }
+              }
+            }
+          }
+        ],
+        "description": "One part of a page"
+      },
+      "PageChangeRow": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "number",
+            "format": "double"
+          },
+          "label": {
+            "type": "string"
+          },
+          "thing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageThing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageLineRow": {
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "thing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageThing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The number beside the line"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "One for each of the points. Null where it can't tell"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageNumber": {
+        "type": "object",
+        "required": [
+          "label",
+          "value",
+          "unit"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "example": "Plays"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/PageUnit"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageSceneRow": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageSection": {
+        "type": "object",
+        "required": [
+          "blocks"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageThing": {
+        "type": "object",
+        "description": "Something in the library. Its name is Alcova's",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageThingKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "Never the plugin's to say"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageThingKind": {
+        "type": "string",
+        "enum": [
+          "performer",
+          "studio",
+          "tag"
+        ]
+      },
+      "PageThingRow": {
+        "type": "object",
+        "required": [
+          "thing"
+        ],
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "thing": {
+            "$ref": "#/components/schemas/PageThing"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageTone": {
+        "type": "string",
+        "enum": [
+          "good",
+          "bad"
+        ]
+      },
+      "PageUnit": {
+        "type": "string",
+        "description": "How a number is written",
+        "enum": [
+          "count",
+          "share",
+          "date"
+        ]
       },
       "Part": {
         "type": "object",
@@ -11858,6 +12366,35 @@
           }
         }
       },
+      "PluginPage": {
+        "type": "object",
+        "description": "A page of a plugin's",
+        "required": [
+          "id",
+          "name",
+          "sections"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "example": "insights"
+          },
+          "name": {
+            "type": "string",
+            "example": "Insights"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageSection"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "PluginTags": {
         "type": "object",
         "required": [
@@ -13127,6 +13664,37 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "ShownPage": {
+        "type": "object",
+        "required": [
+          "page",
+          "by",
+          "at",
+          "scenes"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When what it is made from was read"
+          },
+          "by": {
+            "type": "string",
+            "description": "The plugin's name",
+            "example": "Curator"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PluginPage"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Card"
+            },
+            "description": "The cards its blocks name by ID"
           }
         }
       },

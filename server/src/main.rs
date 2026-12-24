@@ -8,6 +8,7 @@ mod db;
 mod edit;
 mod log;
 mod performers;
+mod pages;
 mod people_find;
 mod runs;
 mod filters;

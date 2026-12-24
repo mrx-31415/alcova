@@ -13,7 +13,7 @@
   const put = (id: string, change: Schemas['Change'], done = '') => save(async () => { const p = await api.put<Plugin>('/plugins/' + id, change); open[id] = true; all = all!.map(x => (x.id === id ? p : x))
     // Settings that need a plugin show or hide with it.
     if (change.on != null && app.me) app.me.made_by = (await api.get<Schemas['Me']>('/me')).made_by }, done)
-  const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'Moments it finds, once you agree to each', recommendations: 'Lists of scenes, for each person who asks for them' }
+  const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'Moments it finds, once you agree to each', recommendations: 'Lists of scenes, for each person who asks for them', pages: 'Pages of its own, for each person who asks for its lists' }
   const READS: Record<string, string> = { 'performer.photo': "Performers' photos", 'scene.video': 'The video of a scene it is asked to look at', 'person.library': 'What a person watched, rated and can see, once that person asks for lists' }
   function may(p: Schemas['Permissions']) {
     return [...p.adds.map(a => `Adds ${(KINDS[a] ?? a).toLowerCase()}`), ...p.reads.map(r => `Reads ${(READS[r] ?? r).toLowerCase()}`), ...(p.store ? [`Keeps up to ${bytes(p.store)} of its own`] : []),

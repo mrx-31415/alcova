@@ -527,6 +527,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/pages/{plugin}/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A page a plugin made for you
+         * @description It is a list of sections, each with blocks to draw: text, numbers, bars, lines, changes, names and scenes. What you can't
+         *     see is left out, and the names are the library's. Only you get your pages. `GET /me` lists them.
+         */
+        get: operations["page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/plays": {
         parameters: {
             query?: never;
@@ -3337,6 +3358,8 @@ export interface components {
             /** @description Plugins that are on and make what people see, such as moving portraits */
             made_by: components["schemas"]["Maker"][];
             name: string;
+            /** @description Pages plugins made for you */
+            pages: components["schemas"]["MyPage"][];
             scope: components["schemas"]["Scope"];
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
@@ -3465,6 +3488,15 @@ export interface components {
             links: string[];
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
+        };
+        /** @description A page a plugin made for you */
+        MyPage: {
+            /** @example insights */
+            id: string;
+            /** @example Insights */
+            name: string;
+            /** @example curator */
+            plugin: string;
         };
         MyPerson: {
             favorite: boolean;
@@ -3596,6 +3628,111 @@ export interface components {
             revision: number;
             total: number;
         };
+        /** @description A row is about a `thing` or has a `label`, never both */
+        PageBarRow: {
+            label?: string;
+            note?: string;
+            thing?: components["schemas"]["PageThing"] | null;
+            /** @description One for each of the series */
+            values: number[];
+        };
+        /** @description One part of a page */
+        PageBlock: {
+            /** @enum {string} */
+            block: "text";
+            text: string;
+        } | {
+            /** @enum {string} */
+            block: "numbers";
+            numbers: components["schemas"]["PageNumber"][];
+        } | {
+            /** @enum {string} */
+            block: "bars";
+            rows: components["schemas"]["PageBarRow"][];
+            /** @description What the bars are, one or two */
+            series: string[];
+            unit: components["schemas"]["PageUnit"];
+        } | {
+            /** @enum {string} */
+            block: "lines";
+            /** @description What each point is, such as a quarter */
+            points: string[];
+            rows: components["schemas"]["PageLineRow"][];
+            unit: components["schemas"]["PageUnit"];
+        } | {
+            /** @enum {string} */
+            block: "changes";
+            rows: components["schemas"]["PageChangeRow"][];
+            unit: components["schemas"]["PageUnit"];
+        } | {
+            /** @enum {string} */
+            block: "things";
+            things: components["schemas"]["PageThingRow"][];
+            title?: string;
+            tone?: components["schemas"]["PageTone"] | null;
+        } | {
+            /** @enum {string} */
+            block: "scenes";
+            scenes: components["schemas"]["PageSceneRow"][];
+        };
+        PageChangeRow: {
+            /** Format: double */
+            from: number;
+            label?: string;
+            thing?: components["schemas"]["PageThing"] | null;
+            /** Format: double */
+            to: number;
+        };
+        PageLineRow: {
+            label?: string;
+            note?: string;
+            thing?: components["schemas"]["PageThing"] | null;
+            /**
+             * Format: double
+             * @description The number beside the line
+             */
+            value?: number | null;
+            /** @description One for each of the points. Null where it can't tell */
+            values: (number | null)[];
+        };
+        PageNumber: {
+            /** @example Plays */
+            label: string;
+            unit: components["schemas"]["PageUnit"];
+            /** Format: double */
+            value: number;
+        };
+        PageSceneRow: {
+            /** Format: int64 */
+            id: number;
+            note?: string;
+        };
+        PageSection: {
+            about?: string;
+            blocks: components["schemas"]["PageBlock"][];
+            title?: string;
+        };
+        /** @description Something in the library. Its name is Alcova's */
+        PageThing: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["PageThingKind"];
+            /** @description Never the plugin's to say */
+            name?: string;
+        };
+        /** @enum {string} */
+        PageThingKind: "performer" | "studio" | "tag";
+        PageThingRow: {
+            note?: string;
+            thing: components["schemas"]["PageThing"];
+        };
+        /** @enum {string} */
+        PageTone: "good" | "bad";
+        /**
+         * @description How a number is written
+         * @enum {string}
+         */
+        PageUnit: "count" | "share" | "date";
         Part: {
             name: string;
             note?: string | null;
@@ -4017,6 +4154,15 @@ export interface components {
             version?: string | null;
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
+        };
+        /** @description A page of a plugin's */
+        PluginPage: {
+            about?: string;
+            /** @example insights */
+            id: string;
+            /** @example Insights */
+            name: string;
+            sections: components["schemas"]["PageSection"][];
         };
         PluginTags: {
             plugin: string;
@@ -4521,6 +4667,21 @@ export interface components {
             hard?: boolean;
             id: string;
             name: string;
+        };
+        ShownPage: {
+            /**
+             * Format: int64
+             * @description When what it is made from was read
+             */
+            at: number;
+            /**
+             * @description The plugin's name
+             * @example Curator
+             */
+            by: string;
+            page: components["schemas"]["PluginPage"];
+            /** @description The cards its blocks name by ID */
+            scenes: components["schemas"]["Card"][];
         };
         SignIn: {
             /** @example Alex */
@@ -6448,6 +6609,44 @@ export interface operations {
         responses: {
             /** @description Removed */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin: string;
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShownPage"];
+                };
+            };
+            /** @description It isn't there */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

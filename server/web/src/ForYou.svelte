@@ -5,6 +5,7 @@
   import { ago, num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Empty from './Empty.svelte'
+  import Icon from './Icon.svelte'
   import SceneCard from './SceneCard.svelte'
   /** Scenes one hasn't watched, best first, each with why it is here. */
   type Pick = Schemas['Suggestion']
@@ -47,12 +48,16 @@
   const changed = since(() => app.revision)
   $effect(() => { void app.revision; untrack(() => { if (changed()) saved().then(() => read(0)) }) })
   $effect(() => { if (!end) return; const o = new IntersectionObserver(more, { rootMargin: '900px' }); o.observe(end); return () => o.disconnect() })
+  // Its other pages come and go with its lists.
+  const mine = $derived((app.me?.pages ?? []).filter(p => p.plugin === by?.plugin)), made = $derived(`${by?.state} ${by?.at}`)
+  let had = ''
+  $effect(() => { const m = made; if (!by || m === had) return; had = m; untrack(() => app.morePages().catch(() => {})) })
   type Reason = Schemas['SuggestionReason']
   const kind = (r: Reason) => (r.why === 'liked_before' ? 'scene' : r.why.split('_').at(-1))
   const word = (r: Reason) => (r.why.startsWith('favorite') ? 'Favourite' : r.why.startsWith('rated') ? 'Rated high' : r.why.startsWith('like_') ? 'Like' : '')
   const open1 = $derived(lanes.find(l => l.id === shown))
 </script>
-<div class="head"><h1>{app.forYou}</h1></div>
+<div class="head"><h1>{app.forYou}</h1>{#each mine as p (p.id)}<a class="headb" href="#/page/{p.plugin}/{p.id}"><Icon name="chart" />{p.name}</a>{/each}</div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if by && by.state !== 'ready'}
   <section class="ask1" aria-label={by.name}>

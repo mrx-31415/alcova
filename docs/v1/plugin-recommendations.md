@@ -63,6 +63,8 @@ Times are seconds since 1970, ratings 1–100. A plugin should refuse a `format`
 One mistake fails the whole answer, and the lists before it stay. Every time lists are shown, Alcova leaves out scenes the
 person can't see now, scenes without a file, scenes played since the lists were made, and reasons about anything hidden.
 
+The file may also have `pages`: [pages of the plugin's own](plugin-pages.md), if it asked to add them.
+
 ## When
 
 The first lists are made at once. After that Alcova looks every half minute whether the person's history, ratings or

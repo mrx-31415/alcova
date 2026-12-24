@@ -4,6 +4,7 @@
 use crate::auth::{Scope, person};
 use crate::db::now;
 use crate::for_you::SuggestedFor;
+use crate::pages::{self, Page};
 use crate::plugins::{self, Prepared};
 use crate::{App, index::Viewer, work};
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -42,7 +43,7 @@ struct Changed { from: String, /** When it was first seen to differ from what th
 pub fn maker(a: &App) -> Result<Option<(String, String, String)>> {
     let row: Option<(String, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT id,base FROM plugins WHERE state='on' AND EXISTS(SELECT 1 FROM json_each(granted,'$.adds') WHERE value=?1)")?.query_row([KIND], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
     let Some((id, base)) = row else { return Ok(None) };
-    let name = std::fs::read_to_string(plugins::folder(a, &id).join("plugin.toml")).ok().and_then(|t| plugins::parse_manifest(&t).ok()).map_or_else(|| id.clone(), |m| m.name);
+    let name = plugins::called(a, &id);
     Ok(Some((id, name, base)))
 }
 fn options(plugin: &str) -> Value { json!({"plugin": plugin, "kind": KIND}) }
@@ -87,7 +88,7 @@ fn made_from(a: &App, c: &Connection, who: &Viewer, base: &str) -> Result<String
     }
     let mine = one("SELECT concat_ws('.',(SELECT concat_ws('.',count(*),max(id)) FROM history WHERE person_id=?1),(SELECT concat_ws('.',count(*),sum(rating*(item%9973+7)*(length(kind)+3))) FROM ratings WHERE person_id=?1),
         (SELECT concat_ws('.',count(*),sum((item%99991+7)*(length(kind)+3))) FROM favorites WHERE person_id=?1),(SELECT max(updated_at) FROM progress WHERE person_id=?1))", &[&who.person])?;
-    Ok(format!("{base}/{:?}/{}/{mine}", who.libraries, library.1))
+    Ok(format!("{base}{}{}/{mine}", pages::access(who), library.1))
 }
 /// Queues new lists for those whose taste or library changed, once it is quiet.
 pub fn pass(a: &App, plugin: &str, now: i64) -> Result<()> {
@@ -209,9 +210,9 @@ pub struct Pick { pub id: i64, #[serde(default)] pub reasons: Vec<Reason> }
 pub struct Lane { pub id: String, pub name: String, #[serde(default)] pub about: String, pub scenes: Vec<Pick> }
 
 /// The lists, if all of them keep to the rules.
-pub fn check(text: &[u8]) -> Result<Vec<Lane>> {
-    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Edition { lanes: Vec<Lane> }
-    let Edition { mut lanes } = serde_json::from_slice(text).map_err(|e| anyhow!("Its lists can't be read: {e}"))?;
+pub fn check(text: &[u8]) -> Result<(Vec<Lane>, Vec<Page>)> {
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Edition { lanes: Vec<Lane>, #[serde(default)] pages: Vec<Page> }
+    let Edition { mut lanes, pages } = serde_json::from_slice(text).map_err(|e| anyhow!("Its lists can't be read: {e}"))?;
     ensure!((1..=MOST_LANES).contains(&lanes.len()), "It made {} lists, not 1 to {MOST_LANES}", lanes.len());
     let mut ids = HashSet::new();
     let line = |s: &str, most: usize| s.chars().count() <= most && !s.chars().any(char::is_control);
@@ -228,7 +229,8 @@ pub fn check(text: &[u8]) -> Result<Vec<Lane>> {
             ensure!(s.reasons.len() <= MOST_REASONS, "A scene in {} has {} reasons, more than {MOST_REASONS}", l.id, s.reasons.len());
         }
     }
-    Ok(lanes)
+    pages::check(&pages)?;
+    Ok((lanes, pages))
 }
 pub fn result(a: &App, plugin: &str, who: i64, ctx: &Value, result: &Value, dir: &Path) -> Result<()> {
     let name = result["file"].as_str().filter(|n| plugins::plain_name(n)).ok_or_else(|| anyhow!("Its result named no file in its folder"))?;
@@ -236,9 +238,13 @@ pub fn result(a: &App, plugin: &str, who: i64, ctx: &Value, result: &Value, dir:
     let about = std::fs::symlink_metadata(&file).map_err(|_| anyhow!("The file {name} it named isn't there"))?;
     ensure!(about.is_file(), "{name} isn't a file");
     if about.len() > MOST_BYTES { bail!("Its lists take {} MB, more than {}", about.len() >> 20, MOST_BYTES >> 20) }
-    let lanes = check(&std::fs::read(&file).context("reading its lists")?)?;
+    let (lanes, pages) = check(&std::fs::read(&file).context("reading its lists")?)?;
     // Someone who said no meanwhile has no row, and gets nothing.
-    a.db.write(|c| Ok(c.execute("UPDATE plugin_people SET lanes=?3,made_from=?4,made_at=?5,error=NULL WHERE person_id=?1 AND plugin=?2", params![who, plugin, serde_json::to_string(&lanes)?, ctx["from"].as_str(), ctx["at"].as_i64()])?))?;
+    ensure!(pages.is_empty() || plugins::working(a, plugin, pages::KIND)?.is_some(), "It made pages without asking to add them");
+    a.db.write(|c| {
+        if c.execute("UPDATE plugin_people SET lanes=?3,made_from=?4,made_at=?5,error=NULL WHERE person_id=?1 AND plugin=?2", params![who, plugin, serde_json::to_string(&lanes)?, ctx["from"].as_str(), ctx["at"].as_i64()])? > 0 { pages::keep(c, plugin, who, &pages)?; }
+        Ok(())
+    })?;
     let _ = a.work.events.send(work::Event::Library(a.revision.load(Relaxed)));
     Ok(())
 }
