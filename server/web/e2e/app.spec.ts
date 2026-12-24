@@ -451,7 +451,7 @@ test('one search finds a filter wherever it is, and each field opens where it st
 
 test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : 'More', exact: true }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
+  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
   await expect(page.locator('main h1:visible')).toHaveText('Library health')
   const card = (name: string) => page.getByRole('button', { name: new RegExp(name) })
   await expect(card('No studio')).toBeVisible(); await noSideScroll(page)

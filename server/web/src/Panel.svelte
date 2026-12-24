@@ -89,7 +89,7 @@
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 <input class="ffind" type="search" placeholder="Find a filter: codec, a tag, a name…" aria-label="Find a filter" bind:value={typed} bind:this={panel}
-  onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); e.stopPropagation(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); document.querySelector<HTMLElement>('#side .finds button')?.click() } }} />
+  onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); document.querySelector<HTMLElement>('#side .finds button')?.click() } }} />
 {#if words}
   <div class="finds">
     {#if hits.length}<section><Condition rows={hits} done={() => (typed = '')} /></section>{/if}
