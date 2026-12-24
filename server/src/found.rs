@@ -169,11 +169,11 @@ pub struct FoundMoment {
 #[derive(Serialize, ToSchema)]
 pub struct FoundMoments {
     /** The plugin that looks for moments. Without one there is nothing to ask */ pub plugin: Option<String>, pub looking: Looking,
-    /** How far it is, from 0 to 1 */ pub done: Option<f64>, /** Why it didn't work */ pub error: Option<String>, /** When it last looked */ pub at: Option<i64>,
+    /** How far it is, from 0 to 1 */ pub done: Option<f64>, /** What the plugin says it is doing */ pub note: Option<String>, /** Why it didn't work */ pub error: Option<String>, /** When it last looked */ pub at: Option<i64>,
     /** What waits for an answer, in order */ pub moments: Vec<FoundMoment>,
 }
 fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
-    let mut f = FoundMoments { plugin: None, looking: Looking::No, done: None, error: None, at: None, moments: vec![] };
+    let mut f = FoundMoments { plugin: None, looking: Looking::No, done: None, note: None, error: None, at: None, moments: vec![] };
     let Some((plugin, name, base)) = finder(a)? else { return Ok(f) };
     f.plugin = Some(name);
     let job: Option<(i64, String, Option<String>)> = a.db.read(|c| {
@@ -193,7 +193,7 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
     if let Some((id, state, error)) = job {
         match state.as_str() {
             "failed" => { f.looking = Looking::Failed; f.error = error }
-            "running" => { f.looking = Looking::Working; f.done = a.work.now.lock().unwrap().get(&id).and_then(|n| n.done) }
+            "running" => { f.looking = Looking::Working; if let Some(n) = a.work.now.lock().unwrap().get(&id) { f.done = n.done; f.note = n.note.clone(); } }
             _ => f.looking = Looking::Waiting,
         }
     }

@@ -1305,6 +1305,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes/{id}/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time */
+        get: operations["frame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/{id}/look-up": {
         parameters: {
             query?: never;
@@ -2881,6 +2898,8 @@ export interface components {
             looking: components["schemas"]["Looking"];
             /** @description What waits for an answer, in order */
             moments: components["schemas"]["FoundMoment"][];
+            /** @description What the plugin says it is doing */
+            note?: string | null;
             /** @description The plugin that looks for moments. Without one there is nothing to ask */
             plugin?: string | null;
         };
@@ -4968,6 +4987,8 @@ export interface components {
                 number,
                 number
             ][];
+            /** @description Its colour, as `#rrggbb` */
+            color?: string | null;
             /**
              * Format: double
              * @description When it is first clearly seen
@@ -4995,6 +5016,11 @@ export interface components {
              * @description Seconds between two scores
              */
             spacing: number;
+            /**
+             * Format: double
+             * @description How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none
+             */
+            upto?: number | null;
         };
         /** @example {} */
         Undo: {
@@ -5177,6 +5203,8 @@ export interface components {
             done: number;
             /** @description What it is doing, in a few words */
             note?: string | null;
+            /** @description The tracks it has so far, with `upto`, as in the plugin's progress line */
+            tracks?: Record<string, never> | null;
         };
         /** @description A worker machine. Plugins pick the ones their jobs may go to. */
         Worker: {
@@ -8294,6 +8322,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FoundMoments"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    frame: {
+        parameters: {
+            query: {
+                /** @description In seconds */
+                at: number;
+                /** @description The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most */
+                exact?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The frame */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
                 };
             };
             /** @description It didn't work. `code` says why */

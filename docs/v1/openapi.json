@@ -4125,6 +4125,63 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/frame": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time",
+        "operationId": "frame",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "description": "In seconds",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "exact",
+            "in": "query",
+            "description": "The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The frame",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/look-up": {
       "post": {
         "tags": [
@@ -8482,6 +8539,13 @@
               "$ref": "#/components/schemas/FoundMoment"
             },
             "description": "What waits for an answer, in order"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the plugin says it is doing"
           },
           "plugin": {
             "type": [
@@ -14439,6 +14503,13 @@
             },
             "description": "Start and end of each stretch, in seconds"
           },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its colour, as `#rrggbb`"
+          },
           "first": {
             "type": [
               "number",
@@ -14508,6 +14579,14 @@
             "type": "number",
             "format": "double",
             "description": "Seconds between two scores"
+          },
+          "upto": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none"
           }
         }
       },
@@ -14916,6 +14995,13 @@
               "null"
             ],
             "description": "What it is doing, in a few words"
+          },
+          "tracks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The tracks it has so far, with `upto`, as in the plugin's progress line"
           }
         },
         "additionalProperties": false

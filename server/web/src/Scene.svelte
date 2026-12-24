@@ -17,6 +17,7 @@
   import QuickMoment from './QuickMoment.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
+  import type { Row } from './lib/acts'
   import Tracks from './Tracks.svelte'
   import SceneCard from './SceneCard.svelte'
   let { id }: { id: number } = $props()
@@ -42,6 +43,9 @@
 
   // Where the intro ends. The player can come after it, and the other way round.
   let intro = $state<number | null>(null), looked = $state(0)
+  // What a plugin sees in the video: whether it looks right now, what there is, and the stretch pointed at.
+  let looking = $state(false), seen = $state.raw<Row[]>([]), lit = $state.raw<{ label: string; from: number; to: number } | null>(null)
+  const still = (at: number, exact: boolean) => `/api/v1/scenes/${id}/frame?at=${at}${exact ? '&exact=true' : ''}`
   $effect(() => { view?.skip(intro) })
   let editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
   const edited = (e: Schemas['Edited']) => { editing = false; if (s && e.scene.id === s.id) s = { ...e.scene, my: s.my }; saved = e.run ?? null }
@@ -64,7 +68,7 @@
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
-    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back })
+    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : ''}` })
     const v = p.video
     box.append(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()
@@ -131,9 +135,11 @@
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">
-      {#if s.duration && app.me?.made_by.some(m => m.kind === 'moments')}<Tracks scene={s.id} length={s.duration} video={view?.video} seek={t => view?.seek(t)} skip={t => (intro = t)} again={looked} />{/if}
+      {#if s.duration && app.me?.made_by.some(m => m.kind === 'moments')}
+        {#snippet timeline()}<Tracks scene={s!.id} length={s!.duration!} player={view} frame={s!.sprites ? frame : undefined} exact={s!.missing || !s!.file ? undefined : still} seek={t => view?.seek(t)} skip={t => (intro = t)} again={looked} live={looking} {lit} bind:rows={seen} />{/snippet}
+        <section class="inside">{#if app.me.can_edit && s.file && !s.missing}<Found scene={s.id} frame={s.sprites ? frame : undefined} exact={still} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={() => looked++} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render timeline()}</Found>{:else}{@render timeline()}{/if}</section>
+      {/if}
       {#if s.moments_list.length || app.me?.can_edit}<section class="marks"><div class="mhead"><h2>Moments <span class="n">{s.moments_list.length || ''}</span></h2>{#if app.me?.can_edit}<button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button>{/if}</div>
-        {#if app.me?.can_edit && app.me.made_by.some(m => m.kind === 'moments') && s.file && !s.missing}<Found scene={s.id} frame={s.sprites ? frame : undefined} seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={() => looked++} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }} />{/if}
         {#if s.moments_list.length}<div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
         {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}

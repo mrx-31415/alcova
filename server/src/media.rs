@@ -359,6 +359,33 @@ fn cover(w: &Wanted, jumps: bool, t: f64, dest: &Path, say: &(dyn Fn(Made) -> Re
     save_jpeg(&p, dest, 90)?;
     say(Made::Cover)
 }
+/// Frames of one video, asked for one after another: the file stays open between them. Each question is a line, each answer
+/// four bytes with its length and then a JPEG, or no bytes when there is none.
+#[derive(Serialize, Deserialize)]
+pub struct Frame { pub at: f64, /** Else the nearest one before that stands by itself, which is far quicker to get */ pub exact: bool, pub width: u32 }
+pub fn frames() -> Result<()> {
+    let (mut lines, mut out) = (std::io::stdin().lock().lines(), std::io::stdout().lock());
+    let Some(path) = lines.next() else { return Ok(()) };
+    let path: PathBuf = serde_json::from_str(&path?)?;
+    let mut v: Option<Video> = None;
+    for l in lines {
+        let q: Frame = serde_json::from_str(&l?)?;
+        let jpeg = frame(&mut v, &path, &q).unwrap_or_default();
+        out.write_all(&(jpeg.len() as u32).to_le_bytes())?;
+        out.write_all(&jpeg)?;
+        out.flush()?;
+    }
+    Ok(())
+}
+fn frame(open: &mut Option<Video>, path: &Path, q: &Frame) -> Result<Vec<u8>> {
+    let v = match open { Some(v) => v, None => open.insert(Video::open(path, true)?) };
+    v.at(q.at.max(0.0), !q.exact)?;
+    let width = v.width.min(q.width).max(2) & !1;
+    let p = v.rgb(width, Video::other(width, v.width, v.height))?;
+    let mut buf = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 72).encode_image(&p)?;
+    Ok(buf)
+}
 fn save_jpeg(img: &RgbImage, dest: &Path, quality: u8) -> Result<()> {
     let mut buf = vec![];
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(img)?;
@@ -394,6 +421,19 @@ mod tests {
             let a = about(&g).unwrap();
             assert_eq!((a.width as u32, a.height as u32, a.duration, a.video.as_str(), a.audio, a.container.as_str()), (v.width, v.height, Some(40.0), "h264", None, "mp4"));
         }
+    }
+
+    /// The quick one is the last that stands by itself, the exact one is the one asked for, and one file answers many times.
+    #[test]
+    fn frames_quick_and_exact() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("v.mp4");
+        ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=20", "-c:v", "libx264", "-g", "50", "-sc_threshold", "0", "-pix_fmt", "yuv420p", f.to_str().unwrap()]);
+        let mut open = None;
+        let mut get = |at: f64, exact: bool| frame(&mut open, &f, &Frame { at, exact, width: 320 }).unwrap();
+        assert_eq!(image::load_from_memory(&get(7.0, true)).unwrap().to_rgb8().dimensions(), (320, 180));
+        assert!(get(7.0, false) == get(5.0, true) && get(7.0, true) != get(5.0, true) && get(7.0, true) == get(7.0, true));
+        assert!(frame(&mut None, &t.path().join("none.mp4"), &Frame { at: 1.0, exact: false, width: 320 }).is_err());
     }
 
     /// Reading from the start finds the same pictures as jumping, and past the end there is still one.
