@@ -2236,6 +2236,68 @@ export interface paths {
         patch: operations["edit"];
         trace?: never;
     };
+    "/api/v1/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is in the trash
+         * @description Only for administrators, as are the three below.
+         */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Move files that can go to the trash
+         * @description Only those in `/duplicates/extra`, and only with the setting `trash` on. The file to keep has to be there. Each is moved to a
+         *     folder `.alcova-trash` in the folder of its library, where it stays until someone empties the trash.
+         */
+        post: operations["put"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/empty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete files in the trash for good
+         * @description This can't be undone. One stays if its scene has no other file any more.
+         */
+        post: operations["empty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put files from the trash back where they were */
+        post: operations["restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/claim": {
         parameters: {
             query?: never;
@@ -3493,6 +3555,24 @@ export interface components {
             files: components["schemas"]["DuplicateFile"][];
             scene: components["schemas"]["Card"];
         };
+        InTrash: {
+            /**
+             * Format: int64
+             * @description When it was moved here
+             */
+            at: number;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Where it was, and goes back to */
+            path: string;
+            /** Format: int64 */
+            scene: number;
+            /** Format: int64 */
+            size: number;
+            /** @description The scene it is a file of, if that is still there */
+            title?: string | null;
+        };
         Inside: {
             /** @description Whole addresses */
             folders: string[];
@@ -4192,6 +4272,12 @@ export interface components {
             note?: string | null;
             /** @description `refused`, `missing`, `unsure` or `waiting` */
             state: string;
+        };
+        NotTrashed: {
+            /** Format: int64 */
+            file: number;
+            name: string;
+            why: string;
         };
         /** @enum {string} */
         Offer: "install" | "update" | "same" | "no";
@@ -5383,6 +5469,11 @@ export interface components {
              * @default true
              */
             sprites: boolean;
+            /**
+             * @description Files that can go may be moved to a trash folder. While it is off, no video file is ever touched
+             * @default false
+             */
+            trash: boolean;
         };
         SharedTheme: {
             /** @description Who shared it */
@@ -5889,6 +5980,34 @@ export interface components {
              * @description How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none
              */
             upto?: number | null;
+        };
+        Trash: {
+            /** @description The last one first */
+            files: components["schemas"]["InTrash"][];
+            /** @description Whether the setting `trash` is on */
+            on: boolean;
+            /**
+             * Format: int64
+             * @description Bytes that emptying it would free
+             */
+            size: number;
+        };
+        /**
+         * @example {
+         *       "files": [
+         *         7
+         *       ]
+         *     }
+         */
+        TrashFiles: {
+            /** @description At most a thousand */
+            files: number[];
+        };
+        Trashed: {
+            /** @description The others, and why not */
+            failed: components["schemas"]["NotTrashed"][];
+            /** @description Those it worked for */
+            files: number[];
         };
         /** @example {} */
         Undo: {
@@ -11245,6 +11364,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagsChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trash"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashFiles"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trashed"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    empty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashFiles"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trashed"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashFiles"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trashed"];
                 };
             };
             /** @description It didn't work. `code` says why */

@@ -542,6 +542,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
     ("get", "/duplicates", "/duplicates?kind=same", ""), ("post", "/duplicates/leave", "", r#"{"files":[1,2],"leave":true}"#),
     ("get", "/duplicates/extra", "", ""),
+    ("get", "/trash", "", ""), ("post", "/trash", "", r#"{"files":[1]}"#), ("post", "/trash/restore", "", r#"{"files":[1]}"#), ("post", "/trash/empty", "", r#"{"files":[1]}"#),
     ("post", "/scenes/merge", "", r#"{"into":S,"scenes":[2],"play":0}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),

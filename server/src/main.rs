@@ -50,6 +50,7 @@ mod system;
 mod studios;
 mod tags;
 mod themes;
+mod trash;
 mod work;
 mod worker;
 mod wake;

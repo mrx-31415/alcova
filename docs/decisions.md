@@ -12,7 +12,11 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - **libav inside our own helper processes**, not the `ffmpeg` program. The price: building needs
   ffmpeg's headers, and a major ffmpeg upgrade means rebuilding.
 - **Phashes stay fixed and bit-identical**, since shared databases depend on them.
-- **The media library is only ever read.**
+- **The media library is only read, with one exception that is off.** An administrator can turn on a trash folder. Then files that can
+  go, because their scene has the same or a better one, are moved to `.alcova-trash` in the folder of the library, on the same disk. They
+  come back with one press, and are deleted only when someone empties the trash. Before moving and before deleting, the server checks on
+  the disk that the file to keep is there and has its size, so a scene never loses its last file. Mounted read-only, nothing can be moved.
+- **Everything else only reads the media library.**
 
 ## Work in the background
 - A durable queue with lanes per resource, priorities, leases and checkpoints. Everyone may always run
