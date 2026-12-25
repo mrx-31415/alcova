@@ -33,10 +33,16 @@ pub struct Row {
     #[serde(default)] pub first: Option<f64>,
     /// Whether this counts as the start of the video, unless a person chose otherwise
     #[serde(default)] pub start: bool,
+    /// Its colour, as `#rrggbb`
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub color: Option<String>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct Said { pub spacing: f64, pub rows: Vec<Row> }
+pub struct Said {
+    pub spacing: f64, pub rows: Vec<Row>,
+    /// How far into the video it has looked, while it still does. A result has none
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub upto: Option<f64>,
+}
 
 /// The tracks in a plugin's result, if it has any and all of them keep to the rules.
 pub fn check(result: &Value, length: f64) -> Result<Option<Said>> {
@@ -46,6 +52,7 @@ pub fn check(result: &Value, length: f64) -> Result<Option<Said>> {
     ensure!(t.rows.len() <= ROWS, "It has {} tracks, more than {ROWS}", t.rows.len());
     ensure!(t.rows.iter().map(|r| r.scores.len()).sum::<usize>() <= SCORES, "Its tracks have more than {SCORES} scores");
     let within = |t: f64| t.is_finite() && (0.0..=length + 0.5).contains(&t);
+    ensure!(t.upto.is_none_or(within), "Its tracks go up to after the video");
     let mut labels = std::collections::HashSet::new();
     for r in &mut t.rows {
         r.label = found::label(&r.label)?;
@@ -54,14 +61,29 @@ pub fn check(result: &Value, length: f64) -> Result<Option<Said>> {
         ensure!(r.blocks.iter().all(|&(a, b)| within(a) && within(b) && a < b) && r.blocks.windows(2).all(|w| w[0].1 <= w[1].0), "The blocks of {} must be within the video, in order and apart", r.label);
         ensure!(r.scores.iter().all(|s| (-1..=100).contains(s)), "The scores of {} must be from 0 to 100", r.label);
         ensure!(r.scores.len().saturating_sub(1) as f64 * t.spacing <= length + 0.5, "The scores of {} go on after the video", r.label);
+        ensure!(r.color.as_ref().is_none_or(|c| c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())), "The color of {} isn't like #ff8800", r.label);
         ensure!(r.first.is_none_or(within), "{} starts outside the video", r.label);
     }
     Ok(Some(t))
+}
+/// What a job saw so far, for whoever has the scene's page open. It is only in memory, and gone when the job ends. One
+/// that breaks the rules is left out, and the job goes on.
+pub fn so_far(a: &App, job: i64, scene: i64, said: &Value) {
+    let read = || -> Result<Option<Said>> {
+        let Some(v) = a.db.read(|c| found::video(c, scene))? else { return Ok(None) };
+        check(&serde_json::json!({"tracks": said}), v.length)
+    };
+    match read() {
+        Ok(Some(t)) if t.upto.is_some() => if let Some(n) = a.work.now.lock().unwrap().get_mut(&job) { n.tracks = Some(Arc::new(t)) },
+        Ok(_) => {}
+        Err(e) => tracing::info!("what a plugin saw so far wasn't used: {e:#}"),
+    }
 }
 /// Keeps them instead of the ones before. A plugin that has none now leaves none.
 pub fn keep(c: &rusqlite::Connection, plugin: &str, scene: i64, file: &str, tracks: Option<&Said>) -> Result<()> {
     match tracks.filter(|t| !t.rows.is_empty()) {
         Some(t) => {
+            let t = &Said { upto: None, ..t.clone() };
             for r in &t.rows { found::tag_of(c, plugin, &r.label)?; }
             c.prepare_cached("INSERT OR REPLACE INTO plugin_tracks VALUES(?1,?2,?3,?4)")?.execute(params![scene, plugin, file, serde_json::to_string(t)?])?;
         }
@@ -76,11 +98,13 @@ struct Track {
     /** Start and end of each stretch, in seconds */ blocks: Vec<(f64, f64)>,
     /** From 0 to 100 every `spacing` seconds from the start, or -1 where it couldn't tell */ scores: Vec<i8>,
     /** When it is first clearly seen */ first: Option<f64>, /** Whether you skip to it */ skip_to: bool,
+    /** Its colour, as `#rrggbb` */ color: Option<String>,
 }
 #[derive(Serialize, ToSchema)]
 struct Tracks {
     /** The plugin they are from. None while no such plugin is on */ plugin: Option<String>, /** Seconds between two scores */ spacing: f64,
     /** Where the intro ends, if it has one */ skip: Option<f64>, rows: Vec<Track>,
+    /** How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none */ upto: Option<f64>,
 }
 /// What a plugin saw over a scene's video, and where its intro ends
 ///
@@ -89,27 +113,31 @@ struct Tracks {
 async fn tracks(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Tracks>> {
     blocking(move || {
         if !a.index.can_see(&who.viewer, id) { return Err(Problem::not_found().into()); }
-        let mut t = Tracks { plugin: None, spacing: 0.0, skip: None, rows: vec![] };
+        let mut t = Tracks { plugin: None, spacing: 0.0, skip: None, rows: vec![], upto: None };
         let Some((plugin, name, _)) = found::finder(&a)? else { return Ok(Json(t)) };
         t.plugin = Some(name);
+        // What it sees right now goes before what it saw the last time.
+        let live = a.work.now.lock().unwrap().values().find(|n| n.kind == "plugin" && n.item == id && n.tracks.is_some()).and_then(|n| n.tracks.clone());
         let read = a.db.read(|c| {
             let Some(v) = found::video(c, id)? else { return Ok(None) };
-            let Some(data): Option<String> = c.prepare_cached("SELECT data FROM plugin_tracks WHERE scene_id=?1 AND plugin=?2 AND file=?3")?.query_row(params![id, plugin, v.id], |r| r.get(0)).optional()? else { return Ok(None) };
+            let said: Said = match &live {
+                Some(t) => t.as_ref().clone(),
+                None => { let Some(data): Option<String> = c.prepare_cached("SELECT data FROM plugin_tracks WHERE scene_id=?1 AND plugin=?2 AND file=?3")?.query_row(params![id, plugin, v.id], |r| r.get(0)).optional()? else { return Ok(None) }; serde_json::from_str(&data)? }
+            };
             let own: Option<String> = c.prepare_cached("SELECT settings->'$.skip_to' FROM people WHERE id=?1")?.query_row([who.id], |r| r.get(0))?;
             let mut tags = std::collections::HashMap::new();
             for r in c.prepare_cached("SELECT label,tag_id FROM plugin_labels WHERE plugin=?1 AND tag_id IS NOT NULL")?.query_map([&plugin], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
                 let (label, tag) = r?;
                 if let Some(name) = a.index.name(c, &who.viewer, "tags", tag) { tags.insert(label, Ref { id: tag, name }); }
             }
-            Ok(Some((data, own, tags)))
+            Ok(Some((said, own, tags)))
         })?;
-        let Some((data, own, mut tags)) = read else { return Ok(Json(t)) };
-        let said: Said = serde_json::from_str(&data)?;
+        let Some((said, own, mut tags)) = read else { return Ok(Json(t)) };
         // Whatever a client wrote there: anything but a list of words is as if nothing was chosen.
         let own: Option<Vec<String>> = own.and_then(|o| serde_json::from_str(&o).ok());
-        t.spacing = said.spacing;
-        t.rows = said.rows.into_iter().map(|r| Track { skip_to: own.as_ref().map_or(r.start, |o| o.contains(&r.label)), tag: tags.remove(&r.label), first: r.first.or(r.blocks.first().map(|b| b.0)), label: r.label, blocks: r.blocks, scores: r.scores }).collect();
-        t.skip = t.rows.iter().filter(|r| r.skip_to).filter_map(|r| r.first).min_by(f64::total_cmp).filter(|&s| s >= SHORT);
+        t.spacing = said.spacing; t.upto = said.upto;
+        t.rows = said.rows.into_iter().map(|r| Track { skip_to: own.as_ref().map_or(r.start, |o| o.contains(&r.label)), tag: tags.remove(&r.label), first: r.first.or(r.blocks.first().map(|b| b.0)), label: r.label, color: r.color, blocks: r.blocks, scores: r.scores }).collect();
+        if t.upto.is_none() { t.skip = t.rows.iter().filter(|r| r.skip_to).filter_map(|r| r.first).min_by(f64::total_cmp).filter(|&s| s >= SHORT); }
         Ok(Json(t))
     }).await
 }

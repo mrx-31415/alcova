@@ -8609,6 +8609,13 @@
             },
             "description": "What waits for an answer, in order"
           },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the plugin says it is doing"
+          },
           "plugin": {
             "type": [
               "string",
@@ -15081,6 +15088,13 @@
             },
             "description": "Start and end of each stretch, in seconds"
           },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its colour, as `#rrggbb`"
+          },
           "first": {
             "type": [
               "number",
@@ -15150,6 +15164,14 @@
             "type": "number",
             "format": "double",
             "description": "Seconds between two scores"
+          },
+          "upto": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none"
           }
         }
       },
@@ -15558,6 +15580,13 @@
               "null"
             ],
             "description": "What it is doing, in a few words"
+          },
+          "tracks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The tracks it has so far, with `upto`, as in the plugin's progress line"
           }
         },
         "additionalProperties": false

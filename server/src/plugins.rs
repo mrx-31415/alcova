@@ -563,6 +563,7 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
             if let Some(note) = s.note { n.note = Some(note.chars().filter(|c| !c.is_control()).take(120).collect()) }
             if let Some(webp) = glimpse { n.glimpse = Some(Arc::new(work::Glimpse { webp, n: n.glimpse.as_ref().map_or(1, |g| g.n + 1) })) }
         }
+        if let Some(t) = s.tracks && kind_of(options) == found::MOMENTS { crate::tracks::so_far(a, job, item, t); }
         // Pages look again for what they show; a bare number they read with the next look.
         if s.note.is_some() || s.picture.is_some() { let _ = a.work.events.send(work::Event::Work); }
         on(a)
