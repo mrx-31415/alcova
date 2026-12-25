@@ -141,7 +141,7 @@ pub fn tag_of(c: &Connection, plugin: &str, label: &str) -> Result<Option<i64>> 
 pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) -> Result<()> {
     let length = ctx["length"].as_f64().unwrap_or(0.0);
     let (said, tags, seen) = (check(result, length)?, check_tags(result)?, tracks::check(result, length)?);
-    let added = a.db.write(|c| {
+    let (new, took) = a.db.write(|c| {
         // Replaced while the plugin looked at it: what it found is about another video.
         if video(c, scene)?.map(|v| v.id).as_deref() != ctx["file"].as_str() { bail!("The file changed while the plugin looked at it") }
         c.execute("DELETE FROM plugin_found WHERE scene_id=?1 AND plugin=?2 AND state='open'", params![scene, plugin])?;
@@ -162,20 +162,31 @@ pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) ->
             if c.prepare_cached("SELECT 1 FROM scene_tags WHERE scene_id=?1 AND tag_id=?2")?.exists(params![scene, tag])? { continue }
             c.prepare_cached("INSERT OR IGNORE INTO plugin_scene_tags(scene_id,plugin,label,sure,at) VALUES(?1,?2,?3,?4,?5)")?.execute(params![scene, plugin, s.label, s.sure, now()])?;
         }
-        by_itself(c, plugin, scene)
+        let new: (usize, usize) = c.query_row("SELECT (SELECT count(*) FROM plugin_found WHERE scene_id=?1 AND plugin=?2 AND state='open'),(SELECT count(*) FROM plugin_scene_tags WHERE scene_id=?1 AND plugin=?2 AND state='open')", params![scene, plugin], |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)))?;
+        Ok((new, by_itself(c, plugin, scene)?))
     })?;
-    if added { a.work.changed(); a.library_changed(&[scene])?; }
+    let part = format!("{plugin}:{MOMENTS}");
+    if let Some(n) = a.work.now.lock().unwrap().values_mut().find(|n| n.item == scene && n.only.as_ref() == Some(&part)) {
+        n.result = Some(match (some(new.0, new.1), some(took.moments, took.tags)) { (None, _) => "nothing new".into(), (Some(f), None) => format!("found {f}"), (Some(f), Some(t)) => format!("found {f}, added {t}") });
+    }
+    if took.run.is_some() { a.work.changed(); a.library_changed(&[scene])?; }
     Ok(())
 }
 /// Adds what the administrator lets it add without asking.
-fn by_itself(c: &Connection, plugin: &str, scene: i64) -> Result<bool> {
-    let least = match scans_of(c, plugin)?.keep { Keep::Ask => return Ok(false), Keep::Sure => SURE, Keep::All => 0.0 };
+fn by_itself(c: &Connection, plugin: &str, scene: i64) -> Result<Taken> {
+    let least = match scans_of(c, plugin)?.keep { Keep::Ask => return Ok(Taken::default()), Keep::Sure => SURE, Keep::All => 0.0 };
     let moments: Vec<i64> = c.prepare_cached("SELECT id FROM plugin_found WHERE scene_id=?1 AND plugin=?2 AND state='open' AND coalesce(sure,1)>=?3 ORDER BY seconds,id")?.query_map(params![scene, plugin, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     // Only tags that are here already: making new ones is for a person.
     let tags: Vec<String> = c.prepare_cached("SELECT t.label FROM plugin_scene_tags t JOIN plugin_labels l ON l.plugin=t.plugin AND l.label=t.label WHERE t.scene_id=?1 AND t.plugin=?2 AND t.state='open' AND l.tag_id IS NOT NULL AND coalesce(t.sure,1)>=?3")?.query_map(params![scene, plugin, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let last: Option<i64> = c.prepare_cached("SELECT id FROM runs WHERE person_id IS NULL AND what=?1 AND undone_at IS NULL AND at>?2 ORDER BY id DESC LIMIT 1")?.query_row(params![WHAT, now() - TOGETHER_S], |r| r.get(0)).optional()?;
-    Ok(take(c, None, plugin, scene, &moments, &tags, last)?.run.is_some())
+    take(c, None, plugin, scene, &moments, &tags, last)
 }
+/// Such as "3 moments and 1 tag", or nothing.
+fn some(moments: usize, tags: usize) -> Option<String> {
+    let of = |n: usize, one: &str| (n > 0).then(|| format!("{n} {one}{}", if n == 1 { "" } else { "s" }));
+    match (of(moments, "moment"), of(tags, "tag")) { (Some(m), Some(t)) => Some(format!("{m} and {t}")), (m, t) => m.or(t) }
+}
+#[derive(Default)]
 struct Taken { run: Option<i64>, moments: usize, tags: usize, /** A tag was made for it */ made: bool }
 /// Adds these moments and tags to the scene, in `run` if there is one already and else in a new one, if there is
 /// anything to add.

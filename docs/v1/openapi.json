@@ -7271,6 +7271,27 @@
           }
         }
       },
+      "By": {
+        "type": "object",
+        "description": "Whose work it is, when a plugin does it.",
+        "required": [
+          "plugin",
+          "name",
+          "task"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string",
+            "description": "`moments`, `portrait-clip` or `recommendations`"
+          }
+        }
+      },
       "ByName": {
         "type": "string",
         "enum": [
@@ -8173,6 +8194,17 @@
             "format": "int64",
             "description": "Seconds since 1970"
           },
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/By",
+                "description": "The plugin that did it, and what"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -8180,6 +8212,13 @@
           "kind": {
             "type": "string",
             "description": "`scan`, `read`, `pictures`, `lookup`…"
+          },
+          "machine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The worker machine that did it"
           },
           "name": {
             "type": [
@@ -8198,9 +8237,39 @@
             },
             "description": "Steps and how long each took, in seconds, or what was there already"
           },
+          "performer": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The performer it was about"
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What came of it, in words"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene it was about"
+          },
           "seconds": {
             "type": "number",
             "format": "double"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its scene's own title, if it was given one"
           }
         }
       },
@@ -8346,6 +8415,17 @@
           "error"
         ],
         "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/By",
+                "description": "The plugin that tried, and what"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "error": {
             "type": "string"
           },
@@ -8361,6 +8441,27 @@
               "string",
               "null"
             ]
+          },
+          "performer": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its scene's own title, if it was given one"
           }
         }
       },
@@ -13485,6 +13586,17 @@
           "parts"
         ],
         "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/By",
+                "description": "The plugin that does it, and what"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cover": {
             "type": [
               "string",
@@ -13524,6 +13636,21 @@
             "type": "string",
             "description": "`scan`, `read` or `pictures`"
           },
+          "left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "About how many seconds are left, once that can be said"
+          },
+          "machine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The worker machine that does it"
+          },
           "name": {
             "type": [
               "string",
@@ -13551,6 +13678,14 @@
               "$ref": "#/components/schemas/Part"
             }
           },
+          "performer": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The performer it is about"
+          },
           "pictures": {
             "oneOf": [
               {
@@ -13561,6 +13696,14 @@
                 "type": "null"
               }
             ]
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene it is about"
           },
           "since": {
             "type": "integer",
@@ -15906,6 +16049,17 @@
           "done"
         ],
         "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/By",
+                "description": "The plugin that does it, and what"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "count": {
             "type": "integer",
             "format": "int64",
@@ -15924,7 +16078,7 @@
               "string",
               "null"
             ],
-            "description": "As for running work"
+            "description": "As for running work. For a plugin: its id and task"
           }
         }
       },

@@ -407,7 +407,9 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             let paths: serde_json::Map<String, Value> = files.iter().map(|f| (f.name.clone(), json!(f.path))).collect();
             let until = now() + LEASE;
             a.db.write(|c| Ok(c.execute("INSERT INTO job_leases(job_id,worker_id,token,until,since,kind,ctx,files) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![id, wid, token, until, now(), kind, ctx.to_string(), Value::Object(paths).to_string()])?))?;
-            a.work.now.lock().unwrap().insert(id, work::Now { kind: "plugin", only: None, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: Some(format!("On {name}")), glimpse: None, tracks: None });
+            let only = work::part_of("plugin", &options);
+            work::begins(&a, "plugin", only.as_deref(), item, Some(&name));
+            a.work.now.lock().unwrap().insert(id, work::Now { machine: Some(name.clone()), ..work::Now::new("plugin", only, item) });
             let _ = a.work.events.send(work::Event::Work);
             let files = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), hash: f.hash, bytes: f.bytes })).collect();
             let job = WorkJob { plugin: plugins::kind_plugin(&options), most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
@@ -479,7 +481,7 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
         a.db.write(|c| Ok(c.execute("UPDATE job_leases SET until=?2,done=?3 WHERE token=?1", params![token, until, b.done])?))?;
         if let Some(n) = a.work.now.lock().unwrap().get_mut(&l.job.id) {
             n.done = Some(b.done);
-            if let Some(note) = &b.note { n.note = Some(note.chars().filter(|c| !c.is_control()).take(120).collect()) }
+            if let Some(note) = &b.note { n.say(note); }
         }
         if let Some(t) = &b.tracks && l.kind == crate::found::MOMENTS { crate::tracks::so_far(&a, l.job.id, l.job.item, t); }
         if b.note.is_some() { let _ = a.work.events.send(work::Event::Work); }

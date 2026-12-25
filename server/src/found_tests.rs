@@ -275,3 +275,41 @@ async fn new_scenes_are_scanned_only_when_that_was_chosen() {
     install(&a, "painter", &manifest("1").replace("finder", "painter").replace("\"moments\"]", "\"portrait-clip\"]").replace("scene.video", "performer.photo"));
     assert_eq!(one.ask("PUT", "/plugins/painter", Some(json!({"scans": {}}))).await.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn background_work_says_which_plugin_did_what_and_what_came_of_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM scene_tags WHERE scene_id=5; UPDATE files SET duration=100 WHERE id=3")?)).unwrap(); a.library_changed(&[5]).unwrap();
+    says(&one, json!({"moments": [{"label": "tag3", "start": 10}, {"label": "tag4", "start": 30}], "tags": [{"label": "tag5"}]})).await;
+    one.ask("POST", "/moments/scan", Some(json!({"scenes": [5, 3]}))).await;
+    let j = one.ask("GET", "/jobs", None).await.json();
+    let by = json!({"plugin": "finder", "name": "Fake finder", "task": "moments"});
+    let w = j["waiting"].as_array().unwrap().iter().find(|w| w["kind"] == "plugin").unwrap();
+    assert_eq!((&w["only"], &w["count"], &w["by"]), (&json!("finder:moments"), &json!(2), &by));
+    run(&a);
+    let j = one.ask("GET", "/jobs", None).await.json();
+    // Other tests' work is in the same list, so look for what only this one has.
+    let d = j["recent"].as_array().unwrap().iter().find(|d| d["by"] == by && d["scene"] == 5 && d["result"] == "found 2 moments and 1 tag").unwrap_or_else(|| panic!("{}", j["recent"]));
+    assert!(d["name"].is_string() && d["ok"] == json!(true), "{d}");
+    // One that didn't work says the same.
+    says(&one, json!([{"label": "tag3", "start": 500}])).await;
+    one.ask("POST", "/scenes/5/found/look", None).await; run(&a);
+    let f = one.ask("GET", "/jobs", None).await.json()["failed"][0].clone();
+    assert_eq!((&f["by"], &f["scene"]), (&by, &json!(5))); assert!(f["error"].as_str().unwrap().contains("outside the video"));
+    // Nor does it name a scene of a library someone doesn't see, though they run the server.
+    a.db.write(|c| Ok(c.execute("DELETE FROM library_people WHERE library_id=2 AND person_id=1", [])?)).unwrap();
+    let j = one.ask("GET", "/jobs", None).await.json();
+    assert_eq!((j["failed"].as_array().unwrap().len(), j["recent"].as_array().unwrap().iter().any(|d| d["scene"] == 5)), (0, false), "{j}");
+}
+
+#[test]
+fn what_a_plugin_says_becomes_steps_and_counting_on_is_one_step() {
+    let mut n = crate::work::Now::new("plugin", Some("finder:moments".into()), 1);
+    for x in ["Loading", "Frame 1 of 90", "Frame 2 of 90", "Frame 90 of 90", "Saving"] { n.say(x); }
+    assert_eq!((n.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), n.note.as_deref()), (vec!["Loading", "Frame 90 of 90"], Some("Saving")));
+    assert_eq!(n.left(), None);
+    n.since -= 60; n.done = Some(0.25);
+    assert!((178..=186).contains(&n.left().unwrap()));
+}

@@ -628,9 +628,9 @@ async fn a_worker_elsewhere_takes_a_job_says_how_far_and_hands_back_a_clip() {
     assert_eq!((part.status.as_u16(), part.body.as_slice()), (206, &original[10..20]));
     assert_eq!(w.as_worker(&key, "GET", &format!("/work/{}/files/video", job["lease"].as_str().unwrap()), None).await.status, 404);
     let lease = format!("/work/{}", job["lease"].as_str().unwrap());
-    // Its progress shows under Background work, with the worker's name until it says something of its own.
+    // Its progress shows under Background work, with the worker's name.
     let running = admin.ask("GET", "/jobs", None).await.json()["running"][0].clone();
-    assert_eq!((running["kind"].as_str(), running["note"].as_str()), (Some("plugin"), Some("On Graphics card box")));
+    assert_eq!((running["kind"].as_str(), running["machine"].as_str()), (Some("plugin"), Some("Graphics card box")));
     let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5, "note": "Painting"}).to_string().into_bytes())).await;
     assert_eq!(heard.json()["cancel"], false);
     assert_eq!(admin.ask("GET", "/jobs", None).await.json()["running"][0]["note"], "Painting");

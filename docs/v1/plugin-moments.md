@@ -77,6 +77,13 @@ none, under Settings, Plugins. Without a tag the word becomes the moment's title
 What a plugin says in `tags` waits beside the moments, without those the scene has already. Adding one whose word is no
 tag yet makes that tag, and undoing takes it away again.
 
+## Under Background work
+
+It says which plugin scans which scene, what the plugin says it is doing, how far it is and about how long that still
+takes, and on which machine. What is done says what was found and how long each step took: each different `note` is a
+step, and one that only counts on, such as *Frame 2 of 90*, stays the same step. The log has a line when a plugin's job
+starts and one when it ends. Whom recommendations are made for is in neither.
+
 ## Many scenes
 
 *Scan* is among what can be done with selected scenes, all that a filter finds, a studio and a collection. It first says

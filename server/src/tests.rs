@@ -615,10 +615,10 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
         (9301,'pictures',1,'failed',0,'visible reason'),(9305,'pictures',5,'failed',0,'hidden reason');
     ")?)).unwrap();
     for (id, item, library) in [(9101, 1, 1), (9105, 5, 2)] {
-        a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", only: None, item, since: 0, done: None, files: None,
-            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![], note: None, glimpse: None, tracks: None });
+        a.work.now.lock().unwrap().insert(id, work::Now {
+            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), ..work::Now::new("pictures", None, item) });
         crate::log::done(crate::log::Done { id: id + 300, library: Some(library), kind: "pictures".into(),
-            name: None, seconds: 1.0, parts: vec![], ok: library == 1, at: 0 });
+            item, seconds: 1.0, ok: library == 1, ..Default::default() });
     }
     let member = Client::signed_in(&a, "Two").await;
     assert_eq!(member.ask("GET", "/jobs", None).await.status, StatusCode::FORBIDDEN);

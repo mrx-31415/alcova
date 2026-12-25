@@ -103,7 +103,32 @@ struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i
 /// Something that is being done right now.
 #[derive(Clone)]
 pub struct Now { pub kind: &'static str, /** A part of the kind's work only, such as `cards` */ pub only: Option<String>, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, pub pictures: Option<PictureProgress>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part>,
-    /** What a plugin says it is doing */ pub note: Option<String>, /** The last picture a plugin showed of it */ pub glimpse: Option<std::sync::Arc<Glimpse>>, /** What a plugin saw of a video so far */ pub tracks: Option<std::sync::Arc<crate::tracks::Said>> }
+    /** What a plugin says it is doing */ pub note: Option<String>, /** The last picture a plugin showed of it */ pub glimpse: Option<std::sync::Arc<Glimpse>>, /** What a plugin saw of a video so far */ pub tracks: Option<std::sync::Arc<crate::tracks::Said>>,
+    /** The worker machine that does it */ pub machine: Option<String>, /** When a plugin's note began to say this */ pub noted: Option<Instant>, /** What came of it, for the log */ pub result: Option<String> }
+impl Now {
+    pub fn new(kind: &'static str, only: Option<String>, item: i64) -> Self { Now { kind, only, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: None, glimpse: None, tracks: None, machine: None, noted: None, result: None } }
+    /// What a plugin says it is doing. Each thing it says is a step for the log; one that only counts on is the same step.
+    pub fn say(&mut self, note: &str) {
+        let note: String = note.chars().filter(|c| !c.is_control()).take(120).collect();
+        let same = |x: &str| x.chars().filter(|c| !c.is_ascii_digit()).collect::<String>();
+        if self.note.as_deref().map(same) != Some(same(&note)) { self.end_step(); self.noted = Some(Instant::now()); }
+        self.note = Some(note);
+    }
+    fn end_step(&mut self) {
+        if let (Some(name), Some(t)) = (self.note.clone(), self.noted.take()) && self.parts.len() < 20 { self.parts.push(crate::log::Part { name, seconds: Some(t.elapsed().as_secs_f64()), note: None }); }
+    }
+    /// Seconds until it is done if it goes on like this, once that can be said.
+    pub fn left(&self) -> Option<i64> { let (took, d) = (now() - self.since, self.done?); (took >= 5 && (0.03..1.0).contains(&d)).then(|| (took as f64 * (1.0 - d) / d).ceil() as i64) }
+}
+/// The part of a kind's work a job belongs to, counted and shown together. For a plugin's: its id and what it makes.
+pub fn part_of(kind: &str, options: &Value) -> Option<String> {
+    if kind == "plugin" { return Some(format!("{}:{}", crate::plugins::kind_plugin(options), crate::plugins::kind_of(options))) }
+    options["only"].as_str().map(String::from)
+}
+/// The same in SQL, for a row of `jobs`.
+pub const PART: &str = "CASE kind WHEN 'plugin' THEN json_extract(options,'$.plugin')||':'||coalesce(json_extract(options,'$.kind'),'portrait-clip') ELSE json_extract(options,'$.only') END";
+/// The kind whose items this work is about: a plugin that looks at videos is about scenes, as making pictures is.
+pub fn like<'a>(kind: &'a str, only: Option<&str>) -> &'a str { if kind == "plugin" && only.is_some_and(|o| o.ends_with(":moments")) { "pictures" } else { kind } }
 /// A small WebP, kept in memory only while its job runs. `n` counts them, so a page knows a new one came.
 pub struct Glimpse { pub webp: Vec<u8>, pub n: u64 }
 #[derive(Clone, serde::Serialize, utoipa::ToSchema)]
@@ -146,8 +171,9 @@ fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
 /// Does one piece of work of this kind, if there is one.
 fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let Some(j) = claim(a, kind)? else { return Ok(false) };
-    let only = j.options["only"].as_str().map(String::from);
-    a.work.now.lock().unwrap().insert(j.id, Now { kind, only: only.clone(), item: j.item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: None, glimpse: None, tracks: None });
+    let only = part_of(kind, &j.options);
+    a.work.now.lock().unwrap().insert(j.id, Now::new(kind, only.clone(), j.item));
+    begins(a, kind, only.as_deref(), j.item, None);
     let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
@@ -160,14 +186,15 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
 pub struct Taken { pub id: i64, pub item: i64, pub options: Value, pub attempts: i64 }
 /// Ends a plugin job a worker took, as if it had run here.
 pub fn close_taken(a: &App, t: Taken, seconds: f64, done: Result<()>) -> Result<()> {
-    let only = t.options["only"].as_str().map(String::from);
+    let only = part_of("plugin", &t.options);
     close(a, &Job { id: t.id, kind: "plugin", item: t.item, options: t.options, attempts: t.attempts }, seconds, only, done)
 }
 
 fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>) -> Result<()> {
     let kind = j.kind;
-    let parts = a.work.now.lock().unwrap().remove(&j.id).map(|n| n.parts).unwrap_or_default();
-    tell(a, j, seconds, parts, &done);
+    let mut n = a.work.now.lock().unwrap().remove(&j.id).unwrap_or_else(|| Now::new(kind, only.clone(), j.item));
+    n.end_step();
+    let what = tell(a, j, seconds, n, &done);
     a.db.write(|c| {
         match &done {
             Ok(()) => { c.prepare_cached("DELETE FROM jobs WHERE id=?1")?.execute([j.id])?; }
@@ -175,7 +202,7 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
             Err(e) => {
                 // A plugin's worker restarts by itself, and a clip it made wrong would be made wrong again.
                 let again = j.kind != "scan" && j.kind != "plugin" && j.attempts < TRIES;
-                tracing::warn!("{} {} didn't work: {e:#}", j.kind, j.item);
+                tracing::warn!("{what} didn't work: {e:#}");
                 let n = c.execute("UPDATE OR IGNORE jobs SET state=?2,error=?3,run_after=?4 WHERE id=?1", params![j.id, if again { "waiting" } else { "failed" }, format!("{e:#}"), now() + 30 * j.attempts])?;
                 if n == 0 || j.kind == "scan" { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
             }
@@ -192,15 +219,29 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
 }
 
 /// How long it took, in the log and for the Work page.
-fn tell(a: &App, j: &Job, seconds: f64, parts: Vec<crate::log::Part>, done: &Result<()>) {
-    let file = a.db.read(|c| file_of(c, j.kind, j.item)).ok().flatten();
+fn tell(a: &App, j: &Job, seconds: f64, n: Now, done: &Result<()>) -> String {
+    let Now { parts, only, machine, result, .. } = n;
+    let file = a.db.read(|c| file_of(c, like(j.kind, only.as_deref()), j.item)).ok().flatten();
     let (name, library) = file.map_or((None, None), |(n, l)| (Some(n), Some(l)));
     let steps: Vec<String> = parts.iter().map(|p| match (p.seconds, &p.note) { (_, Some(n)) if j.kind == "pictures" && p.name == "moments" => format!("{n} moments ready"), (Some(s), _) if j.kind == "pictures" => format!("{} ready after {s:.1} s", p.name), (Some(s), _) => format!("{} {s:.1} s", p.name), (None, n) => format!("{} {}", p.name, n.as_deref().unwrap_or("skipped")) }).collect();
-    let what = match &name { Some(n) => format!("{} {n}", j.kind), None => j.kind.to_string() };
+    let what = if j.kind == "plugin" { plugin_work(a, only.as_deref(), j.item, machine.as_deref()) } else if done.is_err() { format!("{} {}", j.kind, j.item) } else { match &name { Some(n) => format!("{} {n}", j.kind), None => j.kind.to_string() } };
     let together = if j.kind == "pictures" && parts.iter().any(|p| p.seconds.is_some()) { "made together: " } else { "" };
-    if done.is_ok() { tracing::info!("{what}: {seconds:.1} s{}", if steps.is_empty() { String::new() } else { format!(" ({together}{})", steps.join(", ")) }); }
-    crate::log::done(crate::log::Done { id: j.id, library, kind: j.kind.into(), name, seconds, parts, ok: done.is_ok(), at: now() });
+    if done.is_ok() { tracing::info!("{what}: {}{seconds:.1} s{}", result.as_ref().map_or(String::new(), |r| format!("{r}, ")), if steps.is_empty() { String::new() } else { format!(" ({together}{})", steps.join(", ")) }); }
+    crate::log::done(crate::log::Done { id: j.id, library, item: j.item, only, kind: j.kind.into(), name, seconds, parts, ok: done.is_ok(), at: now(), machine, result, ..Default::default() });
+    what
 }
+/// A plugin's job in words, for the log. Whom lists are made for isn't said.
+fn plugin_work(a: &App, only: Option<&str>, item: i64, machine: Option<&str>) -> String {
+    let (id, task) = only.and_then(|o| o.split_once(':')).unwrap_or_default();
+    let name = a.db.read(|c| match task {
+        crate::found::MOMENTS => Ok(file_of(c, "pictures", item)?.map(|f| f.0)),
+        crate::plugins::PORTRAIT => Ok(c.prepare_cached("SELECT name FROM performers WHERE id=?1")?.query_row([item], |r| r.get(0)).optional()?),
+        _ => Ok(None),
+    }).ok().flatten();
+    format!("{id} {task}{}{}", name.map_or(String::new(), |n: String| format!(" {n}")), machine.map_or(String::new(), |m| format!(" on {m}")))
+}
+/// A plugin's jobs can take minutes, so the log says when one starts too.
+pub fn begins(a: &App, kind: &str, only: Option<&str>, item: i64, machine: Option<&str>) { if kind == "plugin" { tracing::info!("{} started", plugin_work(a, only, item, machine)); } }
 /// The name and library of the file a job is about.
 pub fn file_of(c: &Connection, kind: &str, item: i64) -> Result<Option<(String, i64)>> {
     let file = match kind { "read" => "?1", "pictures" => "(SELECT file_id FROM scenes WHERE id=?1)", _ => return Ok(None) };

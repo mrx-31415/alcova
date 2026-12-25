@@ -2391,6 +2391,13 @@ export interface components {
             studios: components["schemas"]["Tally"];
             tags: components["schemas"]["Tally"];
         };
+        /** @description Whose work it is, when a plugin does it. */
+        By: {
+            name: string;
+            plugin: string;
+            /** @description `moments`, `portrait-clip` or `recommendations` */
+            task: string;
+        };
         /** @enum {string} */
         ByName: "add" | "ask" | "no";
         /**
@@ -2746,17 +2753,34 @@ export interface components {
              * @description Seconds since 1970
              */
             at: number;
+            by?: components["schemas"]["By"] | null;
             /** Format: int64 */
             id: number;
             /** @description `scan`, `read`, `pictures`, `lookup`… */
             kind: string;
+            /** @description The worker machine that did it */
+            machine?: string | null;
             /** @description The file it was about, if any */
             name?: string | null;
             ok: boolean;
             /** @description Steps and how long each took, in seconds, or what was there already */
             parts: components["schemas"]["Part"][];
+            /**
+             * Format: int64
+             * @description The performer it was about
+             */
+            performer?: number | null;
+            /** @description What came of it, in words */
+            result?: string | null;
+            /**
+             * Format: int64
+             * @description The scene it was about
+             */
+            scene?: number | null;
             /** Format: double */
             seconds: number;
+            /** @description Its scene's own title, if it was given one */
+            title?: string | null;
         };
         /** @description What sending would do now, without writing anything. The first `most` changes are checked with Stash. */
         DryRun: {
@@ -2801,11 +2825,18 @@ export interface components {
             total: number;
         };
         Failed: {
+            by?: components["schemas"]["By"] | null;
             error: string;
             /** Format: int64 */
             id: number;
             kind: string;
             name?: string | null;
+            /** Format: int64 */
+            performer?: number | null;
+            /** Format: int64 */
+            scene?: number | null;
+            /** @description Its scene's own title, if it was given one */
+            title?: string | null;
         };
         Field: {
             field: string;
@@ -4535,6 +4566,7 @@ export interface components {
             state: string;
         };
         Running: {
+            by?: components["schemas"]["By"] | null;
             /** @description Its scene's cover */
             cover?: string | null;
             /**
@@ -4556,6 +4588,13 @@ export interface components {
             id: number;
             /** @description `scan`, `read` or `pictures` */
             kind: string;
+            /**
+             * Format: int64
+             * @description About how many seconds are left, once that can be said
+             */
+            left?: number | null;
+            /** @description The worker machine that does it */
+            machine?: string | null;
             /** @description The file it is about */
             name?: string | null;
             /** @description What a plugin says it is doing */
@@ -4563,7 +4602,17 @@ export interface components {
             /** @description A part of the kind's work only: `cards` makes moment pictures small for cards */
             only?: string | null;
             parts: components["schemas"]["Part"][];
+            /**
+             * Format: int64
+             * @description The performer it is about
+             */
+            performer?: number | null;
             pictures?: components["schemas"]["PictureProgress"] | null;
+            /**
+             * Format: int64
+             * @description The scene it is about
+             */
+            scene?: number | null;
             /** Format: int64 */
             since: number;
             /** @description Its scene's own title, if it was given one */
@@ -5452,6 +5501,7 @@ export interface components {
             value: string;
         };
         Waiting: {
+            by?: components["schemas"]["By"] | null;
             /**
              * Format: int64
              * @description Waiting, those running not counted
@@ -5463,7 +5513,7 @@ export interface components {
              */
             done: number;
             kind: string;
-            /** @description As for running work */
+            /** @description As for running work. For a plugin: its id and task */
             only?: string | null;
         };
         /**

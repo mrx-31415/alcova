@@ -1327,6 +1327,27 @@ test('work follows the snapshot after reconnect and keeps picture outcomes disti
   await expect(page.getByText('Picture work finished')).toBeVisible()
 })
 
+test('work of a plugin says which one, what it does, to what, how far it is, where, and what came of it', async ({ page }) => {
+  const by = { plugin: 'finder', name: 'Finder', task: 'moments' }, blank = { kind: 'plugin', files: null, pictures: null, parts: [], only: 'finder:moments' }
+  let far = 0.4
+  const job = () => ({ ...blank, id: 31, by, name: 'Paper kite.mp4', title: 'Paper kite', cover: null, scene: 4, performer: null, machine: 'Attic', since: 1, done: far, left: 130, note: 'Looking through the video', glimpse: null })
+  const lists = { plugin: 'lister', name: 'Lister', task: 'recommendations' }
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { running: [job()], waiting: [{ kind: 'plugin', only: 'finder:moments', count: 6, done: 3, by }, { kind: 'plugin', only: 'lister:recommendations', count: 1, done: 0, by: lists }], paused: false, failed_total: 1,
+    failed: [{ id: 30, kind: 'plugin', by, name: 'Blue window.mp4', title: null, scene: 5, performer: null, error: 'The video ends early' }],
+    recent: [{ id: 29, kind: 'plugin', by, name: 'Silver road.mp4', title: 'Silver road', scene: 6, performer: null, machine: null, result: 'found 6 moments and 2 tags', ok: true, at: Math.floor(Date.now() / 1000) - 120, seconds: 95, parts: [{ name: 'Looking through the video', seconds: 80, note: null }, { name: 'Looking at places and clothes', seconds: 14, note: null }] }] } }))
+  await page.goto('/#/settings/work'); const active = page.locator('.lines[aria-live]')
+  await expect(active).toContainText('Finder is scanning videos'); await expect(active).toContainText('3 of 10 scenes'); await expect(active).toContainText('Looking through the video'); await expect(active).toContainText('40% · about 2 min left · on Attic')
+  await expect(active.getByRole('link', { name: 'Paper kite' })).toHaveAttribute('href', '#/scene/4'); await expect(active).toContainText('1 person to find recommendations for'); await noSideScroll(page)
+  // Every line has its own place, below the bar and inside its row, and the time stays in its card.
+  expect(await active.locator('.batch').first().evaluate(e => { const r = (q: string) => e.querySelector(q)!.getBoundingClientRect(), row = r('.now'), text = r('.now .what'); return row.top >= r('.meter').bottom && text.top >= row.top - 1 && text.bottom <= row.bottom + 1 }), 'lines overlap').toBe(true)
+  expect(await page.locator('.done1 time').evaluate(e => e.getBoundingClientRect().right <= e.closest('.set1')!.getBoundingClientRect().right)).toBe(true)
+  // It moves while the page is open, without anything else having changed.
+  far = 0.8; await expect(active).toContainText('80%')
+  await page.getByText('Show which').click(); await expect(page.locator('details .lines')).toContainText("Finder couldn't scan a video"); await expect(page.locator('details .lines')).toContainText('The video ends early')
+  const did = page.locator('.done1'); await expect(did).toContainText('Found 6 moments and 2 tags'); await expect(did).toContainText('Finder scanned a video'); await expect(did).toContainText('Looking at places and clothes 14 s'); await expect(did).toContainText('1 min 35 s'); await expect(did.getByRole('link', { name: 'Silver road' })).toHaveAttribute('href', '#/scene/6'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/work-${test.info().project.name}.png`, fullPage: true })
+})
+
 test('the log shows what the server did, and can be filtered', async ({ page }) => {
   await page.goto('/#/settings/work'); await expect(page.locator('.sbody h2').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Recently done' })).toBeVisible()
@@ -1753,10 +1774,9 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
 test('moments a plugin found wait below the scene until someone adds them or says no', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
   const all = [{ id: 1, label: 'jump', tag: { id: 3, name: 'Jumping over a rather long and high fence' }, seconds: 1, end: 3, sure: 0.93 }, { id: 2, label: 'Somersault', tag: null, seconds: 2, end: null, sure: 0.31 }, { id: 3, label: 'run', tag: { id: 4, name: 'Running' }, seconds: 4, end: null, sure: null }]
-  const fits = [{ label: 'Harbour', tag: { id: 5, name: 'Harbour' }, sure: null }, { label: 'Lantern room', tag: null, sure: 0.8 }, { label: 'Night', tag: { id: 6, name: 'Night' }, sure: 0.2 }]
-  let left: typeof all = [], labels: typeof fits = [], looking = 'no', asked = 0, undone = 0
-  const sent: Record<string, (number | string)[]>[] = []
-  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? 0.4 : null, error: null, at: looking === 'done' ? 1 : null, moments: left, tags: labels })
+  let left: typeof all = [], looking = 'no', asked = 0, undone = 0
+  const sent: Record<string, number[]>[] = []
+  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? 0.4 : null, error: null, at: looking === 'done' ? 1 : null, moments: left, tags: [] })
   await page.route('**/api/v1/me', async route => {
     if (route.request().method() !== 'GET') return route.continue()
     const r = await route.fetch(), j = await r.json()
@@ -1768,8 +1788,7 @@ test('moments a plugin found wait below the scene until someone adds them or say
     if (r.method() === 'GET') { if (looking === 'working' && ++asked > 1) { looking = 'done'; left = all } return route.fulfill({ json: found() }) }
     const b = r.postDataJSON(); sent.push(b)
     left = b.reopen ? all.filter(m => left.includes(m) || b.reopen.includes(m.id)) : left.filter(m => ![...(b.add ?? []), ...(b.refuse ?? [])].includes(m.id))
-    labels = b.reopen_tags?.length ? fits : labels.filter(x => ![...(b.add_tags ?? []), ...(b.refuse_tags ?? [])].includes(x.label))
-    await route.fulfill({ json: { run: b.add?.length || b.add_tags?.length ? 77 : null, added: b.add?.length ?? 0, tags: b.add_tags?.length ?? 0, found: found() } })
+    await route.fulfill({ json: { run: b.add?.length ? 77 : null, added: b.add?.length ?? 0, tags: 0, found: found() } })
   })
   await page.route('**/api/v1/runs/77/undo', route => { undone++; left = all; return route.fulfill({ json: {} }) })
   // The Moments page lists the scenes where some wait, and goes to them.
@@ -1799,14 +1818,6 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await expect(box.getByRole('status')).toContainText('Added 2 moments'); await expect(box.getByRole('heading', { level: 3 })).toHaveText('1 moment to look at'); await noSideScroll(page)
   await box.getByRole('button', { name: 'Undo' }).click(); await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments to look at')
   expect([sent, undone]).toEqual([[{ refuse: [2], refuse_tags: [] }, { reopen: [2], reopen_tags: [] }, { add: [1, 3], add_tags: [] }], 1])
-  // Tags for the whole scene are chosen the same way, and one that isn't there yet says so.
-  labels = fits; sent.length = 0; await page.reload(); const tags = box.getByRole('group', { name: 'Tags for the scene' })
-  await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments and 3 tags to look at'); await expect.poll(() => page.evaluate(() => { const h = document.querySelector('.fnew')!.getBoundingClientRect(), s = document.querySelector('.stage')!, over = getComputedStyle(s).position === 'sticky' ? s.getBoundingClientRect().bottom : 0; return h.top >= over && h.bottom <= innerHeight }), 'not behind the player').toBe(true)
-  await expect(tags.getByRole('button', { pressed: true })).toHaveText(['Harbour', 'Lantern roomnew tag']); await noSideScroll(page)
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tags-${test.info().project.name}.png` })
-  await tags.getByRole('button', { name: 'Not Harbour' }).click(); await expect(box.getByRole('status')).toContainText("It won't be proposed again"); await box.getByRole('button', { name: 'Undo' }).click()
-  await tags.getByRole('button', { name: 'Night', exact: true }).click(); await box.getByRole('button', { name: 'Add 2 moments and 3 tags' }).click(); await expect(box.getByRole('status')).toContainText('Added 2 moments and 3 tags'); await expect(tags).toHaveCount(0)
-  expect(sent).toEqual([{ refuse: [], refuse_tags: ['Harbour'] }, { reopen: [], reopen_tags: ['Harbour'] }, { add: [1, 3], add_tags: ['Harbour', 'Lantern room', 'Night'] }])
 
   // The administrator chooses which tag a word of the plugin's adds.
   let tag: { id: number; name: string } | null = null; const put: unknown[] = []
@@ -1818,6 +1829,32 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await row.getByRole('button', { name: 'Change the tag for Somersault' }).click(); await noSideScroll(page)
   await row.getByRole('textbox', { name: 'Tag for Somersault' }).fill('a'); await row.locator('.sug button').first().click()
   await expect(row).toContainText('Chosen'); expect(Object.keys(put[0] as object)).toEqual(['Somersault'])
+})
+
+test('tags a plugin found for the whole scene are chosen beside its moments', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  const fits = [{ label: 'Harbour', tag: { id: 5, name: 'Harbour' }, sure: null }, { label: 'Lantern room', tag: null, sure: 0.8 }, { label: 'Night', tag: { id: 6, name: 'Night' }, sure: 0.2 }]
+  const all = [{ id: 1, label: 'jump', tag: { id: 3, name: 'Jumping' }, seconds: 1, end: 3, sure: 0.93 }, { id: 2, label: 'Somersault', tag: null, seconds: 2, end: null, sure: 0.31 }, { id: 3, label: 'run', tag: { id: 4, name: 'Running' }, seconds: 4, end: null, sure: null }]
+  let left = all, labels = fits; const sent: Record<string, (number | string)[]>[] = []
+  const found = () => ({ plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: left, tags: labels })
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+  })
+  await page.route('**/api/v1/scenes/4/found', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: found() })
+    const b = route.request().postDataJSON(); sent.push(b); const gone = [...(b.add ?? []), ...(b.refuse ?? []), ...(b.add_tags ?? []), ...(b.refuse_tags ?? [])]
+    labels = b.reopen_tags?.length ? fits : labels.filter(x => !gone.includes(x.label)); left = left.filter(m => !gone.includes(m.id))
+    return route.fulfill({ json: { run: b.add_tags?.length ? 77 : null, added: b.add?.length ?? 0, tags: b.add_tags?.length ?? 0, found: found() } })
+  })
+  // One that isn't there yet says so.
+  await page.goto('/#/scene/4/found'); const box = page.locator('.found'), tags = box.getByRole('group', { name: 'Tags for the scene' })
+  await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments and 3 tags to look at'); await expect.poll(() => page.evaluate(() => { const h = document.querySelector('.fnew')!.getBoundingClientRect(), s = document.querySelector('.stage')!, over = getComputedStyle(s).position === 'sticky' ? s.getBoundingClientRect().bottom : 0; return h.top >= over && h.bottom <= innerHeight }), 'not behind the player').toBe(true)
+  await expect(tags.getByRole('button', { pressed: true })).toHaveText(['Harbour', 'Lantern roomnew tag']); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tags-${test.info().project.name}.png` })
+  await tags.getByRole('button', { name: 'Not Harbour' }).click(); await expect(box.getByRole('status')).toContainText("It won't be proposed again"); await box.getByRole('button', { name: 'Undo' }).click()
+  await tags.getByRole('button', { name: 'Night', exact: true }).click(); await box.getByRole('button', { name: 'Add 2 moments and 3 tags' }).click(); await expect(box.getByRole('status')).toContainText('Added 2 moments and 3 tags'); await expect(tags).toHaveCount(0)
+  expect(sent).toEqual([{ refuse: [], refuse_tags: ['Harbour'] }, { reopen: [], reopen_tags: ['Harbour'] }, { add: [1, 3], add_tags: ['Harbour', 'Lantern room', 'Night'] }])
 })
 
 test('tracks a plugin made show below the player, and the intro is skipped to where each person chose', async ({ page }) => {
