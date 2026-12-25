@@ -3783,6 +3783,72 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/frame": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time",
+        "operationId": "frame",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "description": "In seconds",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "exact",
+            "in": "query",
+            "description": "The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "near",
+            "in": "query",
+            "description": "Without `exact`: as close to that time as it comes in a moment, instead of the quickest one. Better for small steps",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The frame",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/look-up": {
       "post": {
         "tags": [
@@ -7443,6 +7509,7 @@
           "performers",
           "studios",
           "collections",
+          "performer_tags",
           "choices"
         ],
         "properties": {
@@ -7465,6 +7532,13 @@
               "$ref": "#/components/schemas/Facet"
             },
             "description": "Only those with a scene the person may see"
+          },
+          "performer_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "Tags of the performers in them"
           },
           "performers": {
             "type": "array",
@@ -7531,7 +7605,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of"
+            "description": "Operand kind: `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of"
           },
           "label": {
             "type": "string"
@@ -10189,6 +10263,13 @@
                 "type": "null"
               }
             ]
+          },
+          "in_scenes": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A filter as `/scenes/query` takes it: only those who are in a scene you can see that fits all of it"
           },
           "limit": {
             "type": [
