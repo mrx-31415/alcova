@@ -42,6 +42,7 @@ pub struct Card {
 pub struct Mine { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, pub plays: i64, pub last_played: Option<i64>, pub o: i64, /** Where to go on, in seconds */ pub resume_at: f64 }
 #[derive(Serialize, ToSchema)]
 pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet>, /** Only those with a scene the person may see */ pub collections: Vec<Facet>, /** Tags of the performers in them */ pub performer_tags: Vec<Facet>,
+    /** For moments: the tags of the scenes they are in, where `tags` are their own */ #[serde(skip_serializing_if = "Option::is_none")] pub scene_tags: Option<Vec<Facet>>,
     /** For each field of the kind `choice` in `/fields`: the values found, lower case. Files it isn't known of are in none */ pub choices: BTreeMap<String, Vec<ChoiceCount>> }
 #[derive(Serialize, ToSchema)]
 pub struct ChoiceCount { #[schema(example = "hevc")] pub value: String, pub count: u64 }
@@ -49,7 +50,11 @@ impl Facets {
     pub fn new((total, [tags, performers, studios, collections, performer_tags], choices): (usize, [Vec<index::Count>; 5], index::Choices)) -> Self {
         let f = |l: Vec<index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
         let choices = choices.into_iter().map(|(field, l)| (field.into(), l.into_iter().map(|(value, count)| ChoiceCount { value, count }).collect())).collect();
-        Self { total, tags: f(tags), performers: f(performers), studios: f(studios), collections: f(collections), performer_tags: f(performer_tags), choices }
+        Self { total, tags: f(tags), performers: f(performers), studios: f(studios), collections: f(collections), performer_tags: f(performer_tags), scene_tags: None, choices }
+    }
+    pub fn of_moments((total, [tags, performers, studios, collections, performer_tags, of_scenes], choices): (usize, [Vec<index::Count>; 6], index::Choices)) -> Self {
+        let scene_tags = Some(of_scenes.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect());
+        Self { scene_tags, ..Self::new((total, [tags, performers, studios, collections, performer_tags], choices)) }
     }
 }
 #[derive(Serialize, ToSchema)]

@@ -2917,6 +2917,8 @@ export interface components {
             /** @description Tags of the performers in them */
             performer_tags: components["schemas"]["Facet"][];
             performers: components["schemas"]["Facet"][];
+            /** @description For moments: the tags of the scenes they are in, where `tags` are their own */
+            scene_tags?: components["schemas"]["Facet"][] | null;
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];
             total: number;

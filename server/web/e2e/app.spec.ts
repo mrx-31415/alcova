@@ -1773,6 +1773,19 @@ test('a moment pressed while its picture is asked for again still plays', async 
   expect(await page.evaluate(() => (window as unknown as { hits: number }).hits)).toBe(1)
 })
 
+test('a moment is found by the tags of its scene, apart from its own', async ({ page }) => {
+  const n = page.locator('#main .head h1 .n:visible'), side = page.locator('#side'), all = async (filter: unknown) => (await (await page.request.post('/api/v1/moments/query', { data: { filter, limit: 0 }, headers: { origin: new URL(page.url()).origin } })).json()).total as number
+  await page.goto('/#/moments'); await expect(n).toHaveText('150'); await filters(page)
+  const own = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Moment tags', exact: true }) }), its = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Tags of the scene', exact: true }) })
+  const first = its.locator('li .yes').first(), name = (await first.locator('.what').innerText()).trim(), count = Number(await first.locator('i').innerText())
+  await first.click(); await expect(page.locator('#side h2 .n')).toHaveText(String(count)); await expect(own.locator('li.in')).toHaveCount(0); await expect(its.locator('li.in')).toHaveCount(1); await noSideScroll(page)
+  await closeFilters(page); await expect(page.locator('#main .head:visible .chip')).toHaveText('Scene: ' + name); await expect(n).toHaveText(String(count))
+  await filters(page); await own.getByRole('button', { name: /^Bicycle/ }).click(); await expect(own.locator('li.in')).toHaveCount(1)
+  const names = (await (await page.request.post('/api/v1/moments/facets', { data: { limit: 500 }, headers: { origin: new URL(page.url()).origin } })).json()) as Record<string, { id: number; name: string }[]>
+  const id = (l: string, x: string) => ({ field: l === 'tags' ? 'tags' : 'scene.tags', op: 'any', value: [names[l].find(t => t.name === x)!.id], children: true })
+  await expect(page.locator('#side h2 .n')).toHaveText(String(await all({ all: [id('tags', 'Bicycle'), id('scene_tags', name)] })))
+})
+
 test('moments are listed and filtered by their own tags, and open their scene at that time', async ({ page }) => {
   const n = page.locator('#main .head h1 .n:visible')
   await page.goto('/#/moments'); await expect(page.locator('#main .card:visible').first()).toBeVisible()
