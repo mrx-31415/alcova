@@ -553,6 +553,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         INSERT OR REPLACE INTO ratings VALUES(2,'scene',2,50),(2,'scene',5,50);
         INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
         INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
+        INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0); INSERT INTO collection_scenes VALUES(1,2,0),(1,5,1);
         INSERT INTO external_ids(kind,item,service,id) VALUES('scene',2,'https://one.example','x'),('scene',5,'https://one.example','y');
         INSERT INTO links(kind,item,position,url) VALUES('scene',2,0,'https://one.example/2'),('scene',5,0,'https://two.example/5');
         INSERT OR IGNORE INTO performer_tags SELECT performer_id,7 FROM scene_performers WHERE scene_id=2; INSERT INTO favorites SELECT 2,'performer',performer_id FROM scene_performers WHERE scene_id=5;
@@ -588,6 +589,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "details" => ("s.details", json!("PAPER")),
                 "path" => ("iif(d.path='', '', d.path||'/')||f.name", json!("2X.MP4")),
                 "folder" => ("(d.root_id||iif(d.path='','','/'||d.path))", json!(["1"])),
+                "collections" => ("(SELECT collection_id FROM collection_scenes WHERE scene_id=s.id)", json!([1])),
                 "cover" => ("s.cover", Value::Null),
                 "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
                 "date" => ("CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)", json!("2020")),
@@ -1065,7 +1067,9 @@ async fn collections_keep_their_order_and_can_be_undone() {
     assert_eq!((r.status, &r.json()["scenes"]), (StatusCode::CREATED, &json!(3)), "a scene is in it once");
     let (made, id) = (r.json()["run"].clone(), r.json()["id"].as_i64().unwrap());
     assert_eq!(order(id).await.unwrap(), [7, 3, 9]);
-    assert_eq!(one.ask("GET", "/scenes/3", None).await.json()["collections"], json!([{"id": id, "name": "Paper kites"}]));
+    assert_eq!(one.ask("GET", "/scenes/3", None).await.json()["collections"], json!([{"id": id, "name": "Paper kites", "part": 2, "of": 3, "previous": 7, "next": 9}]));
+    let ends = async |scene: i64| { let k = one.ask("GET", &format!("/scenes/{scene}"), None).await.json()["collections"][0].clone(); (k["previous"].clone(), k["next"].clone()) };
+    assert_eq!((ends(7).await, ends(9).await), ((Value::Null, json!(3)), (json!(3), Value::Null)), "the first and the last");
     // Names are told apart without looking at capitals, and have to be there.
     for name in ["paper KITES", "  "] { assert_eq!(one.ask("POST", "/collections", Some(json!({"name": name}))).await.json()["error"]["field"], "name", "{name}"); }
     // Adding goes to the end, and says how many were new.
@@ -1135,10 +1139,31 @@ async fn a_collection_shows_only_scenes_you_see_and_where_you_go_on() {
     let k = two.ask("GET", &at(&mixed), None).await.json();
     assert_eq!((&k["scenes"], &k["first"], &k["duration"], &k["next"]), (&json!(2), &json!(1), &json!(200.0), &Value::Null));
     assert_eq!(two.ask("GET", &at(&theirs), None).await.status, 404);
+    // Before and after a scene come those this person sees: 5 is skipped for two, and there is nothing after 2.
+    let around = async |who: &Client<'_>, scene: i64| { let k = who.ask("GET", &format!("/scenes/{scene}"), None).await.json()["collections"][0].clone(); json!([k["part"], k["of"], k["previous"], k["next"]]) };
+    assert_eq!((around(&one, 1).await, around(&two, 1).await), (json!([2, 4, 5, 2]), json!([1, 2, null, 2])));
+    assert_eq!((around(&one, 2).await, around(&two, 2).await), (json!([3, 4, 1, 10]), json!([2, 2, 1, null])));
+    // As a filter: found and counted by what each may see. Scenes 1 and 2 have moments of their own.
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM markers; INSERT INTO markers(id,scene_id,seconds,created_at) VALUES(900,1,5,0),(901,1,9,0),(902,5,5,0),(903,3,5,0)")?)).unwrap();
+    a.names_changed().unwrap();
+    let find = async |who: &Client<'_>, path: &str, filter: Value| { let mut v: Vec<i64> = who.ask("POST", path, Some(json!({"filter": filter, "limit": 500}))).await.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect(); v.sort(); v };
+    let within = |k: &[&Value]| json!({"field": "collections", "op": "any", "value": k.iter().map(|k| k["id"].clone()).collect::<Vec<_>>()});
+    assert_eq!((find(&one, "/scenes/query", within(&[&mixed])).await, find(&two, "/scenes/query", within(&[&mixed, &theirs])).await), (vec![1, 2, 5, 10], vec![1, 2]));
+    assert_eq!((find(&two, "/scenes/query", within(&[&theirs])).await, find(&two, "/scenes/query", within(&[&empty])).await), (vec![], vec![]));
+    assert_eq!((find(&one, "/moments/query", within(&[&mixed])).await, find(&two, "/moments/query", within(&[&mixed])).await), (vec![900, 901, 902], vec![900, 901]));
+    let none = find(&one, "/scenes/query", json!({"field": "collections", "op": "is_null"})).await;
+    assert!(none.contains(&3) && [1, 2, 5, 10].iter().all(|s| !none.contains(s)));
+    let counts = async |who: &Client<'_>, path: &str, filter: Value| who.ask("POST", path, Some(json!({"filter": filter}))).await.json()["collections"].as_array().unwrap().iter().map(|k| (k["name"].as_str().unwrap().to_string(), k["count"].as_u64().unwrap())).collect::<Vec<_>>();
+    let is = |l: &[(&str, u64)]| l.iter().map(|(n, c)| (n.to_string(), *c)).collect::<Vec<_>>();
+    assert_eq!(counts(&one, "/scenes/facets", Value::Null).await, is(&[("Mixed", 4), ("hidden ones", 2)]));
+    assert_eq!(counts(&two, "/scenes/facets", Value::Null).await, is(&[("Mixed", 2)]));
+    assert_eq!(counts(&one, "/scenes/facets", json!({"field": "id", "op": "any", "value": [1, 3]})).await, is(&[("Mixed", 1)]));
+    assert_eq!((counts(&one, "/moments/facets", Value::Null).await, counts(&two, "/moments/facets", Value::Null).await), (is(&[("Mixed", 3), ("hidden ones", 1)]), is(&[("Mixed", 2)])));
     // Changing it leaves the scenes they don't see, and they can't delete it or undo what they don't see.
     assert_eq!(two.ask("POST", &format!("{}/add", at(&mixed)), Some(json!({"scenes": [5]}))).await.status, 404);
     assert_eq!(two.ask("POST", &format!("{}/remove", at(&mixed)), Some(json!({"scenes": [1]}))).await.json()["scenes"], 1);
     assert_eq!(one.ask("GET", &at(&mixed), None).await.json()["scenes"], 3);
+    assert_eq!(find(&two, "/scenes/query", within(&[&mixed])).await, [2], "taken out, it is no longer found");
     assert_eq!(two.ask("DELETE", &at(&mixed), None).await.code(), "forbidden");
     for k in [&mixed, &theirs] {
         assert_eq!(two.ask("POST", &format!("/runs/{}/undo", k["run"]), Some(json!({}))).await.status, 404);

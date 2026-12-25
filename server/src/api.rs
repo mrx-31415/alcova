@@ -462,7 +462,7 @@ async fn remove_filter(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCo
 )), responses((status = 200, body = Page)))]
 async fn find_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Page>> { blocking(move || scenes::page(&a, &who, &q)).await.map(Json) }
 
-/// Count tags, performers and studios within a filter
+/// Count tags, performers, studios and collections within a filter
 #[utoipa::path(post, path = "/scenes/facets", tag = "Scenes", request_body(content = SceneQuery, example = json!({"filter": {"field": "duration", "op": "gte", "value": 1800}, "limit": 20})), responses((status = 200, body = Facets)))]
 async fn count_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> { blocking(move || scenes::facets(&a, &who, &q)).await.map(Json) }
 /// Count the folders scenes are in, each with what is below it, within a filter

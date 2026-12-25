@@ -1226,6 +1226,36 @@ test('scenes are put in a collection, opened there in order, taken out and put b
   await page.goto('/#/changes'); await page.locator('.chr', { hasText: 'Took scenes out of a collection' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Took scenes out of a collection'); await noSideScroll(page)
 })
 
+for (const at of ['scenes', 'moments']) test(`a collection is a filter on ${at}`, async ({ page, baseURL }) => {
+  await page.goto('/#/' + at); const head = page.locator('#main .head:visible'), n = head.locator('h1 .n').first(), chips = head.locator('.chip'); await expect(n).toHaveText(/\d/)
+  const headers = { origin: baseURL! }, side = page.locator('#side'), name = 'Boats ' + Math.random().toString(36).slice(2, 8), all = +(await n.textContent())!.replace(/\D/g, '')
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name, scenes: [4, 2, 9] } })).json()
+  const found = async (filter: unknown) => (await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 1 } })).json()).total as number, inside = await found({ field: 'collections', op: 'any', value: [id] }); expect(inside).toBeGreaterThan(0)
+  await page.reload(); await filters(page)
+  // Other clients make collections too, so it is looked up where there are many.
+  const list = side.locator('section', { has: page.getByRole('heading', { name: 'Collections', exact: true }) }), row = list.locator('li', { hasText: name }); await expect(list.locator('li').first()).toBeVisible()
+  if (await list.getByRole('searchbox').count()) await list.getByRole('searchbox').fill(name)
+  await expect(row.locator('i')).toHaveText(String(inside)); await row.locator('.yes').click()
+  await expect(chips).toHaveText(['Collection: ' + name]); await expect(n).toHaveText(String(inside)); await noSideScroll(page)
+  await row.locator('.no').click(); await expect(chips).toHaveText(['Not Collection: ' + name]); await expect(n).toHaveText((all - inside).toLocaleString('en')); await noSideScroll(page)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click()
+  await side.locator('section', { has: page.getByRole('heading', { name: 'Details missing' }) }).getByRole('button', { name: 'Collection', exact: true }).click(); await expect(chips).toHaveText(['Missing: Collection'])
+  expect(await found({ field: 'collections', op: 'is_null' })).toBeLessThanOrEqual(all - inside); await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
+test('everything a filter finds goes in a collection at once', async ({ page, baseURL }) => {
+  const name = 'Long ones ' + Math.random().toString(36).slice(2, 8), side = page.locator('#side'), n = page.locator('#main .head:visible h1 .n').first()
+  await open(page); await filters(page); await expect(side.getByRole('button', { name: /in a collection…$/ })).toHaveCount(0)
+  await side.getByLabel('Length from').fill('30'); await side.getByLabel('Length from').press('Tab'); await expect(page.locator('#main .head .chip:visible, #side .chip:visible').first()).toHaveText('Length 30 min or more')
+  const put = side.getByRole('button', { name: /^Put all \d+ in a collection…$/ }); await expect(put).toBeVisible(); await noSideScroll(page)
+  const many = (await n.textContent())!; await expect(put).toHaveText(`Put all ${many} in a collection…`); await put.click()
+  const d = page.getByRole('dialog', { name: 'Add to a collection' }); await expect(d.getByRole('heading')).toHaveText(`Add ${many} scenes to a collection`)
+  await d.getByLabel('Find or name a collection').fill(name); await d.getByRole('button', { name: `Make “${name}”` }).click(); await expect(d).toHaveCount(0)
+  await expect(page.locator('main .strip:visible')).toContainText(`Made ${name} with ${many} scenes`)
+  const mine = ((await (await page.request.get('/api/v1/collections')).json()) as { id: number; name: string; scenes: number }[]).find(k => k.name === name)!; expect(mine.scenes).toBe(+many)
+  await page.request.delete('/api/v1/collections/' + mine.id, { headers: { origin: baseURL! } })
+})
+
 test('a scene shows its collections, and a collection plays from the start or where someone was', async ({ page, baseURL }) => {
   const name = 'Tides ' + Math.random().toString(36).slice(2, 8), two = name + ' two'
   await open(page); const headers = { origin: baseURL! }
@@ -1239,6 +1269,11 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await expect(page).toHaveURL(new RegExp(`#/scene/${ids[0]}/0/play$`)); await expect(page.locator('.facts2 h1')).toBeVisible()
   await page.unrouteAll(); await go({ scene: ids[1], part: 2, at: 65.4 }); await page.goto('/#/scenes'); await page.reload(); await page.goto('/#/collection/' + id)
   await expect(page.getByRole('link', { name: 'Continue with 2 from 1:05' })).toHaveAttribute('href', `#/scene/${ids[1]}/65/play`)
+  // Step by step through it, from the first to the last and back.
+  await page.goto('/#/scene/' + ids[0]); const turn = page.getByRole('navigation', { name, exact: true }), next = turn.getByRole('link', { name: 'Next in ' + name }), before = turn.getByRole('link', { name: 'Previous in ' + name })
+  await expect(turn).toContainText('1 of 3'); await expect(before).toHaveCount(0); await noSideScroll(page); await next.click()
+  await expect(page).toHaveURL(new RegExp(`#/scene/${ids[1]}$`)); await expect(turn).toContainText('2 of 3'); await next.click(); await expect(turn).toContainText('3 of 3'); await expect(next).toHaveCount(0)
+  await before.click(); await expect(page).toHaveURL(new RegExp(`#/scene/${ids[1]}$`)); await expect(turn.getByRole('link', { name: name + ', 2 of 3' })).toHaveAttribute('href', '#/collection/' + id)
   // From a scene: a link to it, another made in the same step, and out of it again.
   await page.goto('/#/scene/' + ids[2]); const mine = page.locator('.incol')
   await expect(mine.getByRole('link', { name, exact: true })).toHaveAttribute('href', '#/collection/' + id)
