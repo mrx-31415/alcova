@@ -10,12 +10,12 @@ adds = ["moments"]
 reads = ["scene.video"]
 ```
 
-It gets a job only when someone scans a scene in its tab, over the [worker protocol](plugin-media.md):
+It gets a job when someone scans a scene in its tab or many at once, and for new scenes if an administrator chose that, over the [worker protocol](plugin-media.md):
 
 ```json
 {"type":"start","job":"job-7","input":{"kind":"moments","video":"/abs/scene.mp4","length":1830.5,"store":null,"out":"/abs/out/job-7/"},"settings":{}}
 {"type":"progress","job":"job-7","done":0.4,"note":"Looking"}
-{"type":"result","job":"job-7","moments":[{"label":"jump","start":312.5,"end":340,"sure":0.93}]}
+{"type":"result","job":"job-7","moments":[{"label":"jump","start":312.5,"end":340,"sure":0.93}],"tags":[{"label":"Beach","sure":0.8}]}
 ```
 
 The input holds nothing else about the scene: no title, tags, people or path of the library besides the file itself. On a
@@ -28,6 +28,7 @@ The input holds nothing else about the scene: no title, tags, people or path of 
 | `label` | The plugin's own word, 1–60 characters on one line |
 | `start`, `end` | Seconds, within the video. `end` is optional and after `start` |
 | `sure` | Optional, 0–1. Below 0.5 it is shown but not chosen |
+| `tags` | Optional: up to 100 words that fit the whole scene, each once, with an optional `sure` |
 | How many | At most 1,000 for a video |
 
 One wrong moment fails the whole answer, and what was found before stays. An answer about a file that was replaced
@@ -70,6 +71,27 @@ five seconds has no button.
 
 A word becomes the tag with that name, or the only tag with that other name. An administrator can choose another tag, or
 none, under Settings, Plugins. Without a tag the word becomes the moment's title.
+
+## Tags for the whole scene
+
+What a plugin says in `tags` waits beside the moments, without those the scene has already. Adding one whose word is no
+tag yet makes that tag, and undoing takes it away again.
+
+## Many scenes
+
+*Scan* is among what can be done with selected scenes, all that a filter finds, a studio and a collection. It first says
+how many scenes there are to scan. Those the plugin did before with the same version and settings are left out unless
+chosen. They wait behind everything else there is to do, a scene someone opens and scans goes first, and those still
+waiting can be stopped.
+
+`POST /moments/scan` takes `scenes`, a `query` or a `collection`, and with `count` only counts.
+
+## New scenes, and adding without asking
+
+Both are off until an administrator turns them on for the plugin under Settings, Plugins. *Scan new scenes by itself*
+is for scenes that are added from then on. What it finds then waits, or what it is sure of is added (0.5 or more, or
+nothing said), or everything. Tags that aren't there yet always wait. What is added by itself within twelve hours is one
+entry under Changes, which can be undone for all of it or for one scene.
 
 ## What waits
 

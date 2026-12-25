@@ -1753,9 +1753,10 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
 test('moments a plugin found wait below the scene until someone adds them or says no', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
   const all = [{ id: 1, label: 'jump', tag: { id: 3, name: 'Jumping over a rather long and high fence' }, seconds: 1, end: 3, sure: 0.93 }, { id: 2, label: 'Somersault', tag: null, seconds: 2, end: null, sure: 0.31 }, { id: 3, label: 'run', tag: { id: 4, name: 'Running' }, seconds: 4, end: null, sure: null }]
-  let left: typeof all = [], looking = 'no', asked = 0, undone = 0
-  const sent: Record<string, number[]>[] = []
-  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? 0.4 : null, error: null, at: looking === 'done' ? 1 : null, moments: left })
+  const fits = [{ label: 'Harbour', tag: { id: 5, name: 'Harbour' }, sure: null }, { label: 'Lantern room', tag: null, sure: 0.8 }, { label: 'Night', tag: { id: 6, name: 'Night' }, sure: 0.2 }]
+  let left: typeof all = [], labels: typeof fits = [], looking = 'no', asked = 0, undone = 0
+  const sent: Record<string, (number | string)[]>[] = []
+  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? 0.4 : null, error: null, at: looking === 'done' ? 1 : null, moments: left, tags: labels })
   await page.route('**/api/v1/me', async route => {
     if (route.request().method() !== 'GET') return route.continue()
     const r = await route.fetch(), j = await r.json()
@@ -1767,7 +1768,8 @@ test('moments a plugin found wait below the scene until someone adds them or say
     if (r.method() === 'GET') { if (looking === 'working' && ++asked > 1) { looking = 'done'; left = all } return route.fulfill({ json: found() }) }
     const b = r.postDataJSON(); sent.push(b)
     left = b.reopen ? all.filter(m => left.includes(m) || b.reopen.includes(m.id)) : left.filter(m => ![...(b.add ?? []), ...(b.refuse ?? [])].includes(m.id))
-    await route.fulfill({ json: { run: b.add?.length ? 77 : null, added: b.add?.length ?? 0, found: found() } })
+    labels = b.reopen_tags?.length ? fits : labels.filter(x => ![...(b.add_tags ?? []), ...(b.refuse_tags ?? [])].includes(x.label))
+    await route.fulfill({ json: { run: b.add?.length || b.add_tags?.length ? 77 : null, added: b.add?.length ?? 0, tags: b.add_tags?.length ?? 0, found: found() } })
   })
   await page.route('**/api/v1/runs/77/undo', route => { undone++; left = all; return route.fulfill({ json: {} }) })
   // The Moments page lists the scenes where some wait, and goes to them.
@@ -1796,11 +1798,19 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await box.getByRole('button', { name: 'Add 2 moments' }).click()
   await expect(box.getByRole('status')).toContainText('Added 2 moments'); await expect(box.getByRole('heading', { level: 3 })).toHaveText('1 moment to look at'); await noSideScroll(page)
   await box.getByRole('button', { name: 'Undo' }).click(); await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments to look at')
-  expect([sent, undone]).toEqual([[{ refuse: [2] }, { reopen: [2] }, { add: [1, 3] }], 1])
+  expect([sent, undone]).toEqual([[{ refuse: [2], refuse_tags: [] }, { reopen: [2], reopen_tags: [] }, { add: [1, 3], add_tags: [] }], 1])
+  // Tags for the whole scene are chosen the same way, and one that isn't there yet says so.
+  labels = fits; sent.length = 0; await page.reload(); const tags = box.getByRole('group', { name: 'Tags for the scene' })
+  await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments and 3 tags to look at'); await expect.poll(() => page.evaluate(() => { const h = document.querySelector('.fnew')!.getBoundingClientRect(), s = document.querySelector('.stage')!, over = getComputedStyle(s).position === 'sticky' ? s.getBoundingClientRect().bottom : 0; return h.top >= over && h.bottom <= innerHeight }), 'not behind the player').toBe(true)
+  await expect(tags.getByRole('button', { pressed: true })).toHaveText(['Harbour', 'Lantern roomnew tag']); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tags-${test.info().project.name}.png` })
+  await tags.getByRole('button', { name: 'Not Harbour' }).click(); await expect(box.getByRole('status')).toContainText("It won't be proposed again"); await box.getByRole('button', { name: 'Undo' }).click()
+  await tags.getByRole('button', { name: 'Night', exact: true }).click(); await box.getByRole('button', { name: 'Add 2 moments and 3 tags' }).click(); await expect(box.getByRole('status')).toContainText('Added 2 moments and 3 tags'); await expect(tags).toHaveCount(0)
+  expect(sent).toEqual([{ refuse: [], refuse_tags: ['Harbour'] }, { reopen: [], reopen_tags: ['Harbour'] }, { add: [1, 3], add_tags: ['Harbour', 'Lantern room', 'Night'] }])
 
   // The administrator chooses which tag a word of the plugin's adds.
   let tag: { id: number; name: string } | null = null; const put: unknown[] = []
-  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', asks: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, granted: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, place: 'here', workers: [], selection: { query: {}, limit: null } }] }))
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', asks: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, granted: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, place: 'here', workers: [], selection: { query: {}, limit: null }, scans: { new_scenes: false, keep: 'ask' } }] }))
   await page.route('**/api/v1/plugins/finder/labels', route => { if (route.request().method() === 'PUT') { put.push(route.request().postDataJSON()); tag = { id: 3, name: 'Chosen' } } return route.fulfill({ json: [{ label: 'Somersault', tag }] }) })
   await page.goto('/#/settings/plugins'); const row = page.locator('[data-plugin="finder"]')
   await row.getByText('What it may do').click(); await expect(row).toContainText('Reads the video of the scenes it scans')
@@ -1824,7 +1834,7 @@ test('tracks a plugin made show below the player, and the intro is skipped to wh
     const all = rows.map(({ start, ...r }) => ({ ...r, skip_to: chosen ? chosen.includes(r.label) : start })), first = all.filter(r => r.skip_to).map(r => r.first)
     return route.fulfill({ json: { plugin: 'Finder', spacing: 4, skip: first.length ? Math.min(...first) : null, rows: all } })
   })
-  await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: { plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: [] } }))
+  await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: { plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: [], tags: [] } }))
   await page.goto('/#/scene/4')
   const box = page.locator('.tracks'), video = page.locator('.player video'), skip = page.locator('.player').getByRole('button', { name: 'Skip intro' }), at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
   const shot = async (name: string) => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}-${test.info().project.name}.png`, fullPage: true }) }
@@ -2011,12 +2021,12 @@ test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, nam
 
 test('each plugin is a card of its own that says whether it is on, and a setting can be a choice', async ({ page }) => {
   const asks = { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, long = 'A line that is long enough to need two rows on a phone, so that it pushes at the switch beside it'
-  const one = (id: string, name: string, state: string, more = {}) => ({ id, name, version: '1.2.0', state, asks, granted: asks, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {}, limit: null }, ...more })
+  const one = (id: string, name: string, state: string, more = {}) => ({ id, name, version: '1.2.0', state, asks, granted: asks, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {}, limit: null }, scans: { new_scenes: false, keep: 'ask' }, ...more })
   let all = [one('finder', 'Finder', 'on', { settings: { graphics_card: true, model: 'Fast' }, help: { graphics_card: long, model: long }, choices: { model: ['Fast', 'Accurate', 'Large'] } }), one('lister', 'Lister', 'off'), one('newer', 'Newer', 'waiting')]
   const put: unknown[] = []
   await page.route('**/api/v1/plugins**', route => {
     if (route.request().method() !== 'PUT') return route.fulfill({ json: all })
-    const b = route.request().postDataJSON(); put.push(b); all = all.map(p => p.id === 'finder' ? { ...p, settings: { ...p.settings, ...b.settings } } : p); return route.fulfill({ json: all[0] })
+    const b = route.request().postDataJSON(); put.push(b); all = all.map(p => p.id === 'finder' ? { ...p, settings: { ...p.settings, ...b.settings }, scans: b.scans ?? p.scans } : p); return route.fulfill({ json: all[0] })
   })
   await page.route('**/api/v1/plugins/finder/labels', route => route.fulfill({ json: [] }))
   await open(page); await page.goto('/#/settings/plugins')
@@ -2025,12 +2035,48 @@ test('each plugin is a card of its own that says whether it is on, and a setting
   await expect(head('finder')).toContainText(/Finder.*On$/); await expect(head('lister')).toContainText(/Lister.*Off$/); await expect(head('newer')).toContainText(/Newer.*Needs your OK$/)
   await expect(card('newer').getByRole('button', { name: 'Allow the new version' })).toBeVisible(); await expect(card('finder').getByRole('switch')).toHaveCount(0); await noSideScroll(page)
   await head('finder').click()
-  await expect(card('finder')).toContainText('go to its Fake finder tab')
+  await expect(card('finder')).toContainText('go to its Finder tab')
   const flip = card('finder').getByRole('switch', { name: 'Graphics card' }); await expect(flip).toBeVisible(); await noSideScroll(page)
   const [box, knob] = await flip.evaluate(e => [e.getBoundingClientRect(), e.querySelector('i')!.getBoundingClientRect()].map(r => ({ left: r.left, right: r.right, width: r.width })))
   expect(box.width).toBeCloseTo(50, 0); expect(knob.right).toBeLessThanOrEqual(box.right); expect(knob.left).toBeGreaterThanOrEqual(box.left)
   const model = card('finder').getByRole('combobox', { name: 'Model' }); await expect(model).toHaveValue('Fast'); expect((await model.boundingBox())!.width, 'room for its words').toBeGreaterThan(90)
   await model.selectOption('Large'); await expect.poll(() => put).toEqual([{ settings: { model: 'Large' } }]); await expect(model).toHaveValue('Large')
+  // How it goes about scenes: new ones by itself, and what happens to what it finds.
+  put.length = 0; await card('finder').getByRole('switch', { name: 'Scan new scenes by itself' }).click(); await expect(card('finder').getByRole('switch', { name: 'Scan new scenes by itself' })).toBeChecked()
+  const keep = card('finder').getByRole('combobox', { name: 'Moments and tags it finds' }); await expect(keep).toHaveValue('ask'); await keep.selectOption('Add what it is sure of'); await expect(card('finder')).toContainText('The rest waits in the scene'); await noSideScroll(page)
+  expect(put).toEqual([{ scans: { new_scenes: true, keep: 'ask' } }, { scans: { new_scenes: true, keep: 'sure' } }]); if (process.env.SHOT) await card('finder').screenshot({ path: `${process.env.SHOT}/settings-${test.info().project.name}.png` })
+})
+
+test('chosen scenes, a studio and a collection can be scanned at once, after saying how many', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  let left = 0; const sent: Record<string, unknown>[] = []
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+  })
+  await page.route('**/api/v1/moments/scan', route => {
+    const m = route.request().method(), b = m === 'POST' ? route.request().postDataJSON() : null, queued = b ? (b.again ? 3 : 2) : 0
+    if (m === 'DELETE') left = 0
+    if (b && !b.count) { sent.push(b); left = queued }
+    return route.fulfill({ json: { plugin: 'Finder', left, keep: 'ask', queued, scanned: b ? 1 : 0, without: b ? 1 : 0 } })
+  })
+  const box = page.getByRole('dialog', { name: 'Scan with Finder' }), strip = page.getByText(/left to scan$/)
+  await page.goto('/#/scenes'); await page.getByRole('button', { name: 'Select several' }).click()
+  for (const i of [0, 1, 2]) await page.locator('.grid .card').nth(i).click()
+  await page.locator('#bulk').getByRole('button', { name: 'Scan with Finder' }).click()
+  await expect(box).toContainText('2 of 3 scenes to scan'); await expect(box).toContainText('1 scene has no video that can be scanned'); await noSideScroll(page); expect(sent).toEqual([])
+  await box.getByRole('checkbox').check(); await expect(box).toContainText('3 scenes to scan'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/many-${test.info().project.name}.png` })
+  expect((await box.boundingBox())!.height, 'no taller than what it says').toBeLessThan(420); await box.getByRole('button', { name: 'Scan 3 scenes' }).click(); await expect(box).toHaveCount(0); await expect(page.locator('#bulk')).toHaveCount(0)
+  await expect(strip).toHaveText('Finder has 3 scenes left to scan'); expect([(sent[0].scenes as number[]).length, sent[0].again]).toEqual([3, true]); await noSideScroll(page)
+  await page.getByRole('status').filter({ hasText: 'left to scan' }).getByRole('button', { name: 'Stop' }).click(); await expect(strip).toHaveCount(0)
+  // Everything of a studio, and a collection, each on its own page.
+  const post = (path: string, data: object) => page.request.post('/api/v1' + path, { data, headers: { origin: new URL(page.url()).origin } })
+  const s = await (await post('/scenes/query', { limit: 5 })).json(), studio = s.items.find((x: { studio?: { id: number } }) => x.studio)!.studio.id, k = await (await post('/collections', { name: 'To scan ' + test.info().project.name, scenes: s.items.slice(0, 2).map((x: { id: number }) => x.id) })).json()
+  for (const [url, key] of [['/#/studio/' + studio, 'query'], ['/#/collection/' + k.id, 'collection']]) {
+    await page.goto(url); await page.getByRole('button', { name: 'Scan with Finder' }).click(); await box.getByRole('button', { name: 'Scan 2 scenes' }).click()
+    await expect(strip).toHaveText('Finder has 2 scenes left to scan'); expect(sent.at(-1)).toHaveProperty(key); await noSideScroll(page)
+  }
+  await page.request.delete('/api/v1/collections/' + k.id, { headers: { origin: new URL(page.url()).origin } })
 })
 
 test('a scan shows what it finds as it goes, each thing has its colour, and going over it shows the place', async ({ page }) => {
@@ -2042,7 +2088,7 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   }).filter(r => r.blocks.length) })
   let looking = 'no', at = 0
   const moments = B.flatMap((all, i) => all.map(([a, b], k) => ({ id: i * 10 + k + 1, label: L[i], tag: k ? null : { id: 3 + i, name: L[i] }, seconds: a, end: b, sure: i === 3 ? 0.4 : 0.9 })))
-  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? at / length : null, note: looking === 'working' ? 'Looking through the video with the graphics card' : null, error: null, at: looking === 'done' ? 1 : null, moments: looking === 'done' ? moments : [] })
+  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? at / length : null, note: looking === 'working' ? 'Looking through the video with the graphics card' : null, error: null, at: looking === 'done' ? 1 : null, moments: looking === 'done' ? moments : [], tags: [] })
   await page.route('**/api/v1/me', async route => {
     if (route.request().method() !== 'GET') return route.continue()
     const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })

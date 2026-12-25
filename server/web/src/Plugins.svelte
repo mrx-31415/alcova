@@ -47,6 +47,7 @@
     const q = p.selection.query as Record<string, unknown>, set = Object.entries(q).filter(([k, v]) => !['sort', 'desc', 'q'].includes(k) && v != null && v !== false && !(Array.isArray(v) && !v.length))
     return `${q.q ? `Named like “${q.q}”, ` : ''}${set.length ? `${set.length} ${set.length === 1 ? 'filter' : 'filters'}, ` : 'Everyone with a photo, '}by ${sortName(q.sort as string).toLowerCase()}${q.desc ? ', reversed' : ''}`
   }
+  const KEEPS: Record<Schemas['Keep'], [string, string]> = { ask: ['Ask me', 'They wait in the scene until someone adds them'], sure: ['Add what it is sure of', 'The rest waits in the scene. What was added can be undone under Changes'], all: ['Add everything', 'What was added can be undone under Changes'] }
   const PLACES: Record<Schemas['Place'], [string, string]> = { here: ['Here', 'On this server'], away: ['Elsewhere', 'Only on the worker machines picked below. Jobs wait while none is on'], either: ['Either', 'On the worker machines picked below while one is on, here otherwise'] }
   let machines = $state<Schemas['Worker'][]>([])
   const pick = (p: Plugin, id: number, on: boolean) => put(p.id, { workers: on ? [...p.workers, id] : p.workers.filter(w => w !== id) })
@@ -79,6 +80,10 @@
           {#if p.state !== 'on'}<div class="lines"><div class="wrap1"><span><b>Turning it on allows it to</b>{@render allows(p)}</span>
             <button class="do main" data-main disabled={busy} onclick={() => put(p.id, { on: true }, p.asks!.adds.includes('portrait-clip') ? 'On. It starts with the first performers by itself.' : p.asks!.adds.includes('recommendations') ? 'On. Each person can ask for lists on its page in the menu.' : 'On. Start it on the page of a scene, in its own tab.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button></div></div>{/if}
           {#if p.state === 'on' && p.asks.adds.includes('moments')}<p class="kept">To use it, open a scene and go to its {p.name} tab below the video.</p>{/if}
+          {#if p.asks.adds.includes('moments')}<div class="lines">
+            <div><span><b>Scan new scenes by itself</b><small>Scenes that are added from now on, after everything else there is to do</small></span><button class="flip" role="switch" aria-checked={p.scans.new_scenes} aria-label="Scan new scenes by itself" disabled={busy} onclick={() => put(p.id, { scans: { ...p.scans, new_scenes: !p.scans.new_scenes } })}><i></i></button></div>
+            <div><span><b>Moments and tags it finds</b><small>{KEEPS[p.scans.keep][1]}</small></span><label class="fld pick1"><select aria-label="Moments and tags it finds" value={p.scans.keep} onchange={e => put(p.id, { scans: { ...p.scans, keep: e.currentTarget.value as Schemas['Keep'] } })}>{#each Object.entries(KEEPS) as [k, [name]] (k)}<option value={k}>{name}</option>{/each}</select></label></div>
+            <div><span><b>Scan many scenes</b><small>Choose them with Select on the <a href="#/scenes">Scenes</a> page, or press Scan on a studio or collection</small></span></div></div>{/if}
           {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{called(k)}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={called(k)} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else if p.choices?.[k]}<label class="fld pick1"><select aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: e.currentTarget.value } as never })}>{#each p.choices[k] as c (c)}<option>{c}</option>{/each}</select></label>

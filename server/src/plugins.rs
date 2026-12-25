@@ -229,6 +229,8 @@ pub struct Plugin {
     /// The values a setting can have, for those that are one of a few
     #[schema(example = json!({"model": ["Fast", "Accurate"]}))] pub choices: std::collections::BTreeMap<String, Vec<String>>,
     pub selection: Selection,
+    /// How it goes about scenes, for one that finds moments
+    pub scans: found::Scans,
     /// What it made that is kept, and the space it takes
     pub media: u64, pub media_bytes: u64, pub store_bytes: u64,
     pub place: Place,
@@ -248,8 +250,8 @@ fn bytes_in(dir: &std::path::Path) -> u64 {
 }
 
 fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
-    let row: Option<(String, String, String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,granted,settings,selection,place FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?))?;
-    let (state, granted, chosen, selection, place) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into(), "{}".into(), "here".into()));
+    let row: Option<(String, String, String, String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,granted,settings,selection,place,scans FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))?;
+    let (state, granted, chosen, selection, place, scans) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into(), "{}".into(), "here".into(), "{}".into()));
     let (media, media_bytes): (i64, i64) = a.db.read(|c| Ok(c.query_row("SELECT count(*),coalesce(sum(bytes),0) FROM plugin_media WHERE plugin=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?))?;
     let (media, media_bytes) = (media as u64, media_bytes as u64);
     let granted: Option<Permissions> = (state != "off").then(|| serde_json::from_str(&granted).ok()).flatten();
@@ -259,7 +261,7 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
         source, before, runtime: m.as_ref().ok().and_then(|m| m.runtime.clone()),
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
         asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(), choices: m.as_ref().map(|m| m.choices.clone()).unwrap_or_default(),
-        selection: serde_json::from_str(&selection).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
+        selection: serde_json::from_str(&selection).unwrap_or_default(), scans: serde_json::from_str(&scans).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
         place: Place::of(&place), workers: a.db.read(|c| Ok(c.prepare_cached("SELECT worker FROM plugin_workers WHERE plugin=?1 ORDER BY worker")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?,
     })
 }
@@ -280,6 +282,8 @@ pub struct Change {
     /// Only keys its manifest has. Those left out stay as they are; `null` brings back its default
     #[serde(default)] #[schema(value_type = Option<Object>)] pub settings: Option<Map<String, Value>>,
     #[serde(default)] pub selection: Option<Selection>,
+    /// Whether it scans new scenes by itself, and what happens to what it finds. Only for one that finds moments
+    #[serde(default)] pub scans: Option<found::Scans>,
     #[serde(default)] pub place: Option<Place>,
     /// The worker machines its jobs may go to, by id. A job one of them holds and that it may no longer have is
     /// stopped at the machine's next word
@@ -350,6 +354,7 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
         if man.permissions.adds.iter().any(|k| k == recommend::KIND) && (b.place.is_some_and(|p| p != Place::Here) || b.workers.as_ref().is_some_and(|w| !w.is_empty())) {
             return Err(Problem::field("place", "It reads what people watched, so it runs on this server only").into());
         }
+        if b.scans.is_some() && !man.permissions.adds.iter().any(|k| k == found::MOMENTS) { return Err(Problem::field("scans", "It doesn't scan videos").into()) }
         a.db.write(|c| {
             if b.on == Some(true) {
                 if let Some(o) = rival(c, &found, &id, &man.permissions)? { return Err(Problem::field("on", &format!("{o} makes these already. Turn it off first")).into()) }
@@ -363,6 +368,7 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
                 c.execute("UPDATE plugins SET settings=?2,changed_at=?3 WHERE id=?1", params![id, Value::Object(chosen).to_string(), now()])?;
             }
             if let Some(s) = &b.selection { c.execute("UPDATE plugins SET selection=?2,chosen_by=?3,changed_at=?4 WHERE id=?1", params![id, serde_json::to_string(s)?, who.id, now()])?; }
+            if let Some(s) = &b.scans { c.execute("UPDATE plugins SET scans=?2,changed_at=?3 WHERE id=?1", params![id, serde_json::to_string(s)?, now()])?; }
             if let Some(p) = b.place { c.execute("UPDATE plugins SET place=?2,changed_at=?3 WHERE id=?1", params![id, p.word(), now()])?; }
             if let Some(w) = &b.workers {
                 c.execute("DELETE FROM plugin_workers WHERE plugin=?1", [&id])?;

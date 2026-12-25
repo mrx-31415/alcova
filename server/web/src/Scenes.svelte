@@ -12,6 +12,8 @@
   import Collect from './Collect.svelte'
   import Did from './Did.svelte'
   import FindMany from './FindMany.svelte'
+  import ScanMany from './ScanMany.svelte'
+  import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
   let { total = $bindable(), why = $bindable(null) }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null } = $props()
   const SORTS = [['date', 'Release date'], ['created_at', 'Date added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['title', 'Title'], ['random', 'Shuffled']]
@@ -67,7 +69,8 @@
   let was = ''
   $effect(() => { const p = app.page, id = app.path[1]; untrack(() => { if (p === 'scene') was = id; else if (was) { const i = was; was = ''; api.get<Schemas['Scene']>('/scenes/' + i).then(s => { items = items.map(x => (x.id === s.id ? { ...x, my: s.my } : x)) }).catch(() => {}) } }) })
   // Choosing several, and finding their details together.
-  let choosing = $state(false), picked = $state<number[]>([]), whole = $state(false), finding = $state(false), collecting = $state(false)
+  let choosing = $state(false), picked = $state<number[]>([]), whole = $state(false), finding = $state(false), collecting = $state(false), scanning = $state(false), scans = $state(0)
+  const scanner = $derived(app.me?.made_by.find(m => m.kind === 'moments')?.name)
   let shut = $state(false), run = $state<Schemas['FindState'] | null>(null), said = $state('')
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
   $effect(() => { if (app.page !== 'scenes') untrack(stop) })
@@ -101,7 +104,7 @@
     <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { app.scenes.desc = !descending; app.changed() }}><Icon name={descending ? 'down' : 'up'} /></button>
   {/if}
 </div>
-{#if app.page === 'scenes'}<Did />{/if}
+{#if app.page === 'scenes'}<Did /><Scanning turn={scans} />{/if}
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
 {:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}
 <div class="box">
@@ -110,7 +113,8 @@
   <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}<Empty text="There are no videos here yet.">{#if app.me?.administrator}<a class="do main start" href="#/settings/libraries">Choose a folder</a>{/if}</Empty>{:else if total === 0}<Empty text="Nothing matches. Remove a filter to see more.">{#if chosen(app.scenes).length}<button class="do" onclick={() => app.explain(true)}>See why</button>{/if}</Empty>{/if}</div>
 </div>
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the scenes you want'}</b>
-  <div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button>{/if}{#if many}<button class="do" onclick={() => (collecting = true)}><Icon name="collection" />Collect</button><button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>
+  <div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button>{/if}{#if many}<button class="do" onclick={() => (collecting = true)}><Icon name="collection" />Collect</button>{#if scanner}<button class="do" aria-label="Scan with {scanner}" onclick={() => (scanning = true)}><Icon name="marker" />Scan</button>{/if}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>
   <button class="ex" aria-label="Stop selecting" onclick={stop}><Icon name="close" /></button></div>{/if}
 {#if collecting}<Collect n={many} what={collect} close={() => (collecting = false)} done={() => { collecting = false; stop() }} />{/if}
+{#if scanning}<ScanMany n={many} what={collect} close={() => (scanning = false)} started={() => { scanning = false; scans++; stop(); scrollTo({ top: 0 }) }} />{/if}
 {#if finding}<FindMany n={many} {ask} close={() => (finding = false)} started={n => { finding = false; stop(); said = ''; if (!n) said = 'None of these can be looked up'; refresh() }} />{/if}

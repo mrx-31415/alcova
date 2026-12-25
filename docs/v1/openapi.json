@@ -2074,6 +2074,102 @@
         }
       }
     },
+    "/api/v1/moments/scan": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "How many scenes wait for the plugin that finds moments",
+        "operationId": "scans",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scanning"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Let the plugin look for moments in many scenes, after everything else there is to do",
+        "operationId": "scan_many",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanMany"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scanning"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Take back the scenes that still wait. One that is being scanned is finished",
+        "operationId": "stop",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scanning"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/{id}": {
       "get": {
         "tags": [
@@ -6972,6 +7068,13 @@
             },
             "description": "Make these moments"
           },
+          "add_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same for tags of the whole scene, by their labels"
+          },
           "refuse": {
             "type": "array",
             "items": {
@@ -6980,6 +7083,12 @@
             },
             "description": "Not these: they aren't proposed again"
           },
+          "refuse_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "reopen": {
             "type": "array",
             "items": {
@@ -6987,6 +7096,12 @@
               "format": "int64"
             },
             "description": "Take back a no"
+          },
+          "reopen_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false,
@@ -7004,11 +7119,13 @@
         "type": "object",
         "required": [
           "added",
+          "tags",
           "found"
         ],
         "properties": {
           "added": {
             "type": "integer",
+            "description": "Moments",
             "minimum": 0
           },
           "found": {
@@ -7021,6 +7138,10 @@
             ],
             "format": "int64",
             "description": "For `/runs/{id}/undo`, if any were added"
+          },
+          "tags": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -7441,6 +7562,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Place"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scans": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Scans",
+                "description": "Whether it scans new scenes by itself, and what happens to what it finds. Only for one that finds moments"
               },
               {
                 "type": "null"
@@ -8723,7 +8855,8 @@
         "type": "object",
         "required": [
           "looking",
-          "moments"
+          "moments",
+          "tags"
         ],
         "properties": {
           "at": {
@@ -8772,6 +8905,44 @@
               "null"
             ],
             "description": "The plugin that looks for moments. Without one there is nothing to ask"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundTag"
+            },
+            "description": "Tags for the whole scene that wait for one"
+          }
+        }
+      },
+      "FoundTag": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The plugin's own word for it"
+          },
+          "sure": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From 0 to 1, if the plugin says"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref",
+                "description": "The tag it is. Without one, adding it makes a tag with this name"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9159,6 +9330,14 @@
             "format": "int64"
           }
         }
+      },
+      "Keep": {
+        "type": "string",
+        "enum": [
+          "ask",
+          "sure",
+          "all"
+        ]
       },
       "Key": {
         "type": "object",
@@ -12577,6 +12756,7 @@
           "help",
           "choices",
           "selection",
+          "scans",
           "media",
           "media_bytes",
           "store_bytes",
@@ -12673,6 +12853,10 @@
             ],
             "description": "What it runs on when it doesn't bring that itself. A worker machine sets it up; on this server it has to be there",
             "example": "python-3.12"
+          },
+          "scans": {
+            "$ref": "#/components/schemas/Scans",
+            "description": "How it goes about scenes, for one that finds moments"
           },
           "selection": {
             "$ref": "#/components/schemas/Selection"
@@ -13478,6 +13662,113 @@
             "description": "What `/{page}/query` takes"
           }
         }
+      },
+      "ScanMany": {
+        "type": "object",
+        "properties": {
+          "again": {
+            "type": "boolean",
+            "description": "Also those it scanned before with the settings and version it has now"
+          },
+          "collection": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Or the scenes of a collection"
+          },
+          "count": {
+            "type": "boolean",
+            "description": "Only say how many it would be"
+          },
+          "query": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SceneQuery",
+                "description": "Or everything this finds, as for `/scenes/query`, in its order. `offset` and `limit` don't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "These, in this order"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "count": true,
+          "scenes": [
+            4,
+            5
+          ]
+        }
+      },
+      "Scanning": {
+        "type": "object",
+        "required": [
+          "left",
+          "keep",
+          "queued",
+          "scanned",
+          "without"
+        ],
+        "properties": {
+          "keep": {
+            "$ref": "#/components/schemas/Keep",
+            "description": "What happens to what it finds"
+          },
+          "left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scenes that wait or are being scanned"
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin that scans. Without one there is nothing to start"
+          },
+          "queued": {
+            "type": "integer",
+            "description": "How many of the scenes asked for are, or would be, added to those",
+            "minimum": 0
+          },
+          "scanned": {
+            "type": "integer",
+            "description": "How many of them it scanned already, and are left out unless `again`",
+            "minimum": 0
+          },
+          "without": {
+            "type": "integer",
+            "description": "How many of them have no video to scan",
+            "minimum": 0
+          }
+        }
+      },
+      "Scans": {
+        "type": "object",
+        "description": "How a plugin that looks through videos goes about it.",
+        "properties": {
+          "keep": {
+            "$ref": "#/components/schemas/Keep",
+            "default": "ask"
+          },
+          "new_scenes": {
+            "type": "boolean",
+            "description": "Look through new scenes by itself, after everything else there is to do",
+            "default": false
+          }
+        },
+        "additionalProperties": false
       },
       "Scene": {
         "allOf": [

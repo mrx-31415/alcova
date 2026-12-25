@@ -390,6 +390,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
             // So its page of results still lists it, as undone.
             c.execute("INSERT OR IGNORE INTO run_scenes(run_id,scene_id,outcome) VALUES(?1,?2,'filled')", [run, *item])?;
+            if field == "tags" { crate::found::tags_back(c, *item)?; }
             touched.insert(*item);
         }
         let moments = crate::found::undo(c, run, only)?;

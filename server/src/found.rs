@@ -5,7 +5,7 @@ use crate::auth::Who;
 use crate::db::now;
 use crate::plugins::{self, Input, Prepared};
 use crate::problem::{Json, Path, Problem, Query, R};
-use crate::scenes::{Card, Ref, cards};
+use crate::scenes::{Card, Ref, SceneQuery, cards};
 use crate::{App, lookup, tracks, work};
 use anyhow::{Result, anyhow, bail, ensure};
 use axum::extract::State;
@@ -24,8 +24,30 @@ pub const WHAT: &str = "Add found moments";
 const MOST: usize = 1000;
 /// Two looks rarely agree on the second: a start this close with the same label is the same moment.
 const NEAR: f64 = 15.0;
+/// The most tags one look may propose for a scene.
+const TAGS: usize = 100;
+/// What it says less than this of isn't chosen, unless someone does.
+const SURE: f64 = 0.5;
+/// What is added by itself within this time is one entry in the list of changes, and undone together or scene by scene.
+const TOGETHER_S: i64 = 12 * 3600;
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(found, answer)).routes(routes!(look)).routes(routes!(waiting)).routes(routes!(labels, set_labels)) }
+/// How a plugin that looks through videos goes about it.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Default, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scans {
+    /// Look through new scenes by itself, after everything else there is to do
+    pub new_scenes: bool,
+    pub keep: Keep,
+}
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, Default, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Keep { /** Everything waits for a yes */ #[default] Ask, /** What it is sure of is added, the rest waits */ Sure, /** Everything is added */ All }
+fn scans_of(c: &Connection, plugin: &str) -> Result<Scans> {
+    let row: Option<String> = c.prepare_cached("SELECT scans FROM plugins WHERE id=?1")?.query_row([plugin], |r| r.get(0)).optional()?;
+    Ok(row.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default())
+}
+
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(found, answer)).routes(routes!(look)).routes(routes!(scans, scan_many, stop)).routes(routes!(waiting)).routes(routes!(labels, set_labels)) }
 
 // The kind ----------------------------------------------------------------------------------------
 
@@ -83,6 +105,24 @@ pub fn check(result: &Value, length: f64) -> Result<Vec<Said>> {
     }).collect()
 }
 
+/// A tag for the whole scene, as a plugin says it.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SaidTag { pub label: String, #[serde(default)] pub sure: Option<f64> }
+/// The tags in a plugin's result, if it has any.
+pub fn check_tags(result: &Value) -> Result<Vec<SaidTag>> {
+    let Some(v) = result.get("tags").filter(|v| !v.is_null()) else { return Ok(vec![]) };
+    let mut all: Vec<SaidTag> = serde_json::from_value(v.clone()).map_err(|e| anyhow!("Its tags aren't tags: {e}"))?;
+    ensure!(all.len() <= TAGS, "It has {} tags for the scene, more than {TAGS}", all.len());
+    let mut had = std::collections::HashSet::new();
+    for s in &mut all {
+        s.label = label(&s.label)?;
+        ensure!(had.insert(s.label.clone()), "It has the tag {} twice", s.label);
+        ensure!(s.sure.is_none_or(|x| (0.0..=1.0).contains(&x)), "How sure it is must be between 0 and 1");
+    }
+    Ok(all)
+}
+
 /// The tag a label stands for. A label seen for the first time gets the tag with its name, if there is just one.
 pub fn tag_of(c: &Connection, plugin: &str, label: &str) -> Result<Option<i64>> {
     if let Some(t) = c.prepare_cached("SELECT tag_id FROM plugin_labels WHERE plugin=?1 AND label=?2")?.query_row([plugin, label], |r| r.get(0)).optional()? { return Ok(t); }
@@ -100,8 +140,8 @@ pub fn tag_of(c: &Connection, plugin: &str, label: &str) -> Result<Option<i64>> 
 
 pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) -> Result<()> {
     let length = ctx["length"].as_f64().unwrap_or(0.0);
-    let (said, seen) = (check(result, length)?, tracks::check(result, length)?);
-    a.db.write(|c| {
+    let (said, tags, seen) = (check(result, length)?, check_tags(result)?, tracks::check(result, length)?);
+    let added = a.db.write(|c| {
         // Replaced while the plugin looked at it: what it found is about another video.
         if video(c, scene)?.map(|v| v.id).as_deref() != ctx["file"].as_str() { bail!("The file changed while the plugin looked at it") }
         c.execute("DELETE FROM plugin_found WHERE scene_id=?1 AND plugin=?2 AND state='open'", params![scene, plugin])?;
@@ -116,8 +156,158 @@ pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) ->
         }
         tracks::keep(c, plugin, scene, ctx["file"].as_str().unwrap_or_default(), seen.as_ref())?;
         c.execute("INSERT OR REPLACE INTO plugin_looks VALUES(?1,?2,?3,?4,?5,?6)", params![scene, plugin, ctx["file"].as_str(), ctx["base"].as_str(), n, now()])?;
-        Ok(())
-    })
+        c.execute("DELETE FROM plugin_scene_tags WHERE scene_id=?1 AND plugin=?2 AND state='open'", params![scene, plugin])?;
+        for s in &tags {
+            let tag = tag_of(c, plugin, &s.label)?;
+            if c.prepare_cached("SELECT 1 FROM scene_tags WHERE scene_id=?1 AND tag_id=?2")?.exists(params![scene, tag])? { continue }
+            c.prepare_cached("INSERT OR IGNORE INTO plugin_scene_tags(scene_id,plugin,label,sure,at) VALUES(?1,?2,?3,?4,?5)")?.execute(params![scene, plugin, s.label, s.sure, now()])?;
+        }
+        by_itself(c, plugin, scene)
+    })?;
+    if added { a.work.changed(); a.library_changed(&[scene])?; }
+    Ok(())
+}
+/// Adds what the administrator lets it add without asking.
+fn by_itself(c: &Connection, plugin: &str, scene: i64) -> Result<bool> {
+    let least = match scans_of(c, plugin)?.keep { Keep::Ask => return Ok(false), Keep::Sure => SURE, Keep::All => 0.0 };
+    let moments: Vec<i64> = c.prepare_cached("SELECT id FROM plugin_found WHERE scene_id=?1 AND plugin=?2 AND state='open' AND coalesce(sure,1)>=?3 ORDER BY seconds,id")?.query_map(params![scene, plugin, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    // Only tags that are here already: making new ones is for a person.
+    let tags: Vec<String> = c.prepare_cached("SELECT t.label FROM plugin_scene_tags t JOIN plugin_labels l ON l.plugin=t.plugin AND l.label=t.label WHERE t.scene_id=?1 AND t.plugin=?2 AND t.state='open' AND l.tag_id IS NOT NULL AND coalesce(t.sure,1)>=?3")?.query_map(params![scene, plugin, least], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let last: Option<i64> = c.prepare_cached("SELECT id FROM runs WHERE person_id IS NULL AND what=?1 AND undone_at IS NULL AND at>?2 ORDER BY id DESC LIMIT 1")?.query_row(params![WHAT, now() - TOGETHER_S], |r| r.get(0)).optional()?;
+    Ok(take(c, None, plugin, scene, &moments, &tags, last)?.run.is_some())
+}
+struct Taken { run: Option<i64>, moments: usize, tags: usize, /** A tag was made for it */ made: bool }
+/// Adds these moments and tags to the scene, in `run` if there is one already and else in a new one, if there is
+/// anything to add.
+fn take(c: &Connection, who: Option<i64>, plugin: &str, scene: i64, moments: &[i64], tags: &[String], run: Option<i64>) -> Result<Taken> {
+    let mut t = Taken { run: None, moments: 0, tags: 0, made: false };
+    let begin = |t: &mut Taken| -> Result<i64> { Ok(match t.run { Some(r) => r, None => *t.run.insert(match run { Some(r) => r, None => lookup::new_run(c, who, WHAT)? }) }) };
+    for f in moments.iter().collect::<std::collections::BTreeSet<_>>() {
+        // Answered meanwhile, by someone else or in another window: nothing is added twice.
+        let row: Option<(String, f64, Option<f64>)> = c.prepare_cached("UPDATE plugin_found SET state='added' WHERE id=?1 AND scene_id=?2 AND plugin=?3 AND state='open' RETURNING label,seconds,end_seconds")?
+            .query_row(params![f, scene, plugin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+        let Some((label, seconds, end)) = row else { return Err(Problem::field("add", "It isn't waiting for an answer any more").into()) };
+        let tag = tag_of(c, plugin, &label)?;
+        let title = tag.is_none().then_some(&label);
+        c.execute("INSERT INTO markers(scene_id,seconds,end_seconds,title,tag_id,created_at) VALUES(?1,?2,?3,?4,?5,?6)", params![scene, seconds, end, title, tag, now()])?;
+        let marker = c.last_insert_rowid();
+        let name = match tag { Some(t) => c.query_row("SELECT name FROM tags WHERE id=?1", [t], |r| r.get(0))?, None => label.clone() };
+        let after = json!({"scene": scene, "seconds": seconds, "end": end, "title": title, "tag": tag, "name": name, "found": f});
+        lookup::Run { c, id: begin(&mut t)?, from: plugin }.note("moment", marker, "found", &Value::Null, &after)?;
+        t.moments += 1;
+    }
+    let mut ids = vec![];
+    for label in tags.iter().collect::<std::collections::BTreeSet<_>>() {
+        if c.prepare_cached("UPDATE plugin_scene_tags SET state='added' WHERE scene_id=?1 AND plugin=?2 AND label=?3 AND state='open'")?.execute(params![scene, plugin, label])? == 0 { return Err(Problem::field("add_tags", "It isn't waiting for an answer any more").into()) }
+        let id = begin(&mut t)?;
+        let tag = match tag_of(c, plugin, label)? {
+            Some(i) => i,
+            None => {
+                c.execute("INSERT INTO tags(name,created_at,updated_at) VALUES(?1,?2,?2)", params![label, now()])?;
+                let i = c.last_insert_rowid();
+                lookup::Run { c, id, from: plugin }.note("tag", i, "made", &Value::Null, &json!(label))?;
+                c.execute("UPDATE plugin_labels SET tag_id=?3 WHERE plugin=?1 AND label=?2", params![plugin, label, i])?;
+                t.made = true;
+                i
+            }
+        };
+        ids.push(json!(tag)); t.tags += 1;
+    }
+    if !ids.is_empty() { lookup::Run { c, id: begin(&mut t)?, from: plugin }.more("scene", scene, "tags", ids)?; }
+    if t.moments > 0 { work::add(c, &work::pictures(scene, 20))?; }
+    Ok(t)
+}
+/// After an undo took tags off a scene: those a plugin proposed are proposed again.
+pub fn tags_back(c: &Connection, scene: i64) -> Result<()> {
+    c.prepare_cached("UPDATE plugin_scene_tags SET state='open' WHERE scene_id=?1 AND state='added' AND NOT EXISTS(SELECT 1 FROM plugin_labels l JOIN scene_tags t ON t.tag_id=l.tag_id WHERE l.plugin=plugin_scene_tags.plugin AND l.label=plugin_scene_tags.label AND t.scene_id=?1)")?.execute([scene])?;
+    Ok(())
+}
+
+// Many --------------------------------------------------------------------------------------------
+
+/// After everything a person waits for.
+const MANY: i64 = 20;
+const NEW: i64 = 5;
+/// A scan of the folders found a new scene. Its pictures and details go first.
+pub fn new_scene(c: &Connection, scene: i64) -> Result<()> {
+    let on: Option<String> = c.prepare_cached("SELECT id FROM plugins WHERE state='on' AND scans->>'$.new_scenes' AND EXISTS(SELECT 1 FROM json_each(granted,'$.adds') WHERE value=?1)")?.query_row([MOMENTS], |r| r.get(0)).optional()?;
+    if let Some(plugin) = on { work::add(c, &work::NewJob { kind: "plugin", item: scene, options: options(&plugin), priority: NEW, delay_s: 30 })?; }
+    Ok(())
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"scenes": [4, 5], "count": true}))]
+struct ScanMany {
+    /** These, in this order */ #[serde(default)] scenes: Vec<i64>,
+    /** Or everything this finds, as for `/scenes/query`, in its order. `offset` and `limit` don't count */ #[serde(default)] query: Option<SceneQuery>,
+    /** Or the scenes of a collection */ #[serde(default)] collection: Option<i64>,
+    /** Also those it scanned before with the settings and version it has now */ #[serde(default)] again: bool,
+    /** Only say how many it would be */ #[serde(default)] count: bool,
+}
+#[derive(Serialize, ToSchema)]
+struct Scanning {
+    /** The plugin that scans. Without one there is nothing to start */ plugin: Option<String>,
+    /** Scenes that wait or are being scanned */ left: i64,
+    /** What happens to what it finds */ keep: Keep,
+    /** How many of the scenes asked for are, or would be, added to those */ queued: usize,
+    /** How many of them it scanned already, and are left out unless `again` */ scanned: usize,
+    /** How many of them have no video to scan */ without: usize,
+}
+fn scanning(a: &App) -> Result<(Option<String>, Scanning)> {
+    let Some((plugin, name, _)) = finder(a)? else { return Ok((None, Scanning { plugin: None, left: 0, keep: Keep::Ask, queued: 0, scanned: 0, without: 0 })) };
+    let (left, keep) = a.db.read(|c| Ok((c.prepare_cached("SELECT count(*) FROM jobs WHERE kind='plugin' AND options=?1 AND state IN ('waiting','running')")?.query_row([options(&plugin).to_string()], |r| r.get(0))?, scans_of(c, &plugin)?.keep)))?;
+    Ok((Some(plugin), Scanning { plugin: Some(name), left, keep, queued: 0, scanned: 0, without: 0 }))
+}
+/// How many scenes wait for the plugin that finds moments
+#[utoipa::path(get, path = "/moments/scan", tag = "Moments", responses((status = 200, body = Scanning)))]
+async fn scans(State(a): S, who: Who) -> R<Json<Scanning>> {
+    who.must_edit()?;
+    blocking(move || Ok(Json(scanning(&a)?.1))).await
+}
+/// Let the plugin look for moments in many scenes, after everything else there is to do
+#[utoipa::path(post, path = "/moments/scan", tag = "Moments", request_body = ScanMany, responses((status = 200, body = Scanning)))]
+async fn scan_many(State(a): S, who: Who, Json(b): Json<ScanMany>) -> R<Json<Scanning>> {
+    who.must_edit()?;
+    blocking(move || {
+        let Some((plugin, _, base)) = finder(&a)? else { return Err(Problem::field("scenes", "No plugin that finds moments is on").into()) };
+        let all = match b.collection {
+            Some(k) => a.index.seen(&who.viewer, a.db.read(|c| crate::collections::all_in(c, k))?),
+            None => crate::collections::chosen(&a, &who, crate::collections::Which { scenes: b.scenes, query: b.query })?,
+        };
+        let (mut go, mut scanned, mut without) = (vec![], 0, 0);
+        a.db.read(|c| {
+            let mut had = c.prepare_cached("SELECT 1 FROM plugin_looks WHERE scene_id=?1 AND plugin=?2 AND file=?3 AND base=?4")?;
+            for &s in &all {
+                let Some(v) = video(c, s)? else { without += 1; continue };
+                if had.exists(params![s, plugin, v.id, base])? { scanned += 1; if !b.again { continue } }
+                go.push(s);
+            }
+            Ok(())
+        })?;
+        if !b.count && !go.is_empty() {
+            a.db.write(|c| {
+                let o = options(&plugin);
+                for &s in &go {
+                    if c.prepare_cached("SELECT 1 FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state='running'")?.exists(params![s, o.to_string()])? { continue }
+                    if b.again { c.prepare_cached("UPDATE plugin_looks SET base='' WHERE scene_id=?1 AND plugin=?2")?.execute(params![s, plugin])?; }
+                    work::add(c, &work::NewJob { kind: "plugin", item: s, options: o.clone(), priority: MANY, delay_s: 0 })?;
+                }
+                Ok(())
+            })?;
+            a.work.changed();
+        }
+        Ok(Json(Scanning { queued: go.len(), scanned, without, ..scanning(&a)?.1 }))
+    }).await
+}
+/// Take back the scenes that still wait. One that is being scanned is finished
+#[utoipa::path(delete, path = "/moments/scan", tag = "Moments", responses((status = 200, body = Scanning)))]
+async fn stop(State(a): S, who: Who) -> R<Json<Scanning>> {
+    who.must_edit()?;
+    blocking(move || {
+        if let Some((plugin, ..)) = finder(&a)? { a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE kind='plugin' AND options=?1 AND state='waiting'", [options(&plugin).to_string()])?))?; a.work.changed(); }
+        Ok(Json(scanning(&a)?.1))
+    }).await
 }
 
 // Undo --------------------------------------------------------------------------------------------
@@ -171,9 +361,12 @@ pub struct FoundMoments {
     /** The plugin that looks for moments. Without one there is nothing to ask */ pub plugin: Option<String>, pub looking: Looking,
     /** How far it is, from 0 to 1 */ pub done: Option<f64>, /** What the plugin says it is doing */ pub note: Option<String>, /** Why it didn't work */ pub error: Option<String>, /** When it last looked */ pub at: Option<i64>,
     /** What waits for an answer, in order */ pub moments: Vec<FoundMoment>,
+    /** Tags for the whole scene that wait for one */ pub tags: Vec<FoundTag>,
 }
+#[derive(Serialize, ToSchema)]
+pub struct FoundTag { /** The plugin's own word for it */ pub label: String, /** The tag it is. Without one, adding it makes a tag with this name */ pub tag: Option<Ref>, /** From 0 to 1, if the plugin says */ pub sure: Option<f64> }
 fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
-    let mut f = FoundMoments { plugin: None, looking: Looking::No, done: None, note: None, error: None, at: None, moments: vec![] };
+    let mut f = FoundMoments { plugin: None, looking: Looking::No, done: None, note: None, error: None, at: None, moments: vec![], tags: vec![] };
     let Some((plugin, name, base)) = finder(a)? else { return Ok(f) };
     f.plugin = Some(name);
     let job: Option<(i64, String, Option<String>)> = a.db.read(|c| {
@@ -187,6 +380,9 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
                 .query_map(params![scene, plugin], |r| Ok((FoundMoment { id: r.get(0)?, seconds: r.get(1)?, end: r.get(2)?, label: r.get(3)?, sure: r.get(4)?, tag: None }, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
             // A tag only found on what someone can't see isn't named.
             f.moments = rows.into_iter().map(|(m, t)| FoundMoment { tag: t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? })), ..m }).collect();
+            let rows: Vec<(String, Option<f64>, Option<i64>)> = c.prepare_cached("SELECT f.label,f.sure,l.tag_id FROM plugin_scene_tags f LEFT JOIN plugin_labels l ON l.plugin=f.plugin AND l.label=f.label WHERE f.scene_id=?1 AND f.plugin=?2 AND f.state='open' ORDER BY f.label COLLATE NOCASE")?
+                .query_map(params![scene, plugin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+            f.tags = rows.into_iter().map(|(label, sure, t)| FoundTag { label, sure, tag: t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? })) }).collect();
         }
         Ok(c.prepare_cached("SELECT id,state,error FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 ORDER BY id DESC LIMIT 1")?.query_row(params![scene, options(&plugin).to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?)
     })?;
@@ -258,9 +454,10 @@ async fn look(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<FoundMoments
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"add": [4, 5], "refuse": [6]}))]
-struct Answer { /** Make these moments */ #[serde(default)] add: Vec<i64>, /** Not these: they aren't proposed again */ #[serde(default)] refuse: Vec<i64>, /** Take back a no */ #[serde(default)] reopen: Vec<i64> }
+struct Answer { /** Make these moments */ #[serde(default)] add: Vec<i64>, /** Not these: they aren't proposed again */ #[serde(default)] refuse: Vec<i64>, /** Take back a no */ #[serde(default)] reopen: Vec<i64>,
+    /** The same for tags of the whole scene, by their labels */ #[serde(default)] add_tags: Vec<String>, #[serde(default)] refuse_tags: Vec<String>, #[serde(default)] reopen_tags: Vec<String> }
 #[derive(Serialize, ToSchema)]
-struct Answered { /** For `/runs/{id}/undo`, if any were added */ run: Option<i64>, added: usize, found: FoundMoments }
+struct Answered { /** For `/runs/{id}/undo`, if any were added */ run: Option<i64>, /** Moments */ added: usize, tags: usize, found: FoundMoments }
 /// Add found moments to the scene, or say no to them
 #[utoipa::path(post, path = "/scenes/{id}/found", tag = "Moments", params(("id" = i64, Path)), request_body = Answer, responses((status = 200, body = Answered)))]
 async fn answer(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Answer>) -> R<Json<Answered>> {
@@ -268,31 +465,18 @@ async fn answer(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Answer
     blocking(move || {
         seen(&a, &who, id)?;
         let plugin = finder(&a)?.map(|f| f.0).unwrap_or_default();
-        let (run, added) = a.db.write(|c| {
-            let mut run = None;
-            let mut done = std::collections::BTreeSet::new();
-            for f in b.add.iter().filter(|f| done.insert(**f)) {
-                // Answered meanwhile, by someone else or in another window: nothing is added twice.
-                let row: Option<(String, f64, Option<f64>)> = c.prepare_cached("UPDATE plugin_found SET state='added' WHERE id=?1 AND scene_id=?2 AND plugin=?3 AND state='open' RETURNING label,seconds,end_seconds")?
-                    .query_row(params![f, id, plugin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-                let Some((label, seconds, end)) = row else { return Err(Problem::field("add", "It isn't waiting for an answer any more").into()) };
-                let tag = tag_of(c, &plugin, &label)?;
-                let title = tag.is_none().then_some(&label);
-                c.execute("INSERT INTO markers(scene_id,seconds,end_seconds,title,tag_id,created_at) VALUES(?1,?2,?3,?4,?5,?6)", params![id, seconds, end, title, tag, now()])?;
-                let marker = c.last_insert_rowid();
-                let r = match run { Some(r) => r, None => *run.insert(lookup::new_run(c, Some(who.id), WHAT)?) };
-                let name = match tag { Some(t) => c.query_row("SELECT name FROM tags WHERE id=?1", [t], |r| r.get(0))?, None => label.clone() };
-                let after = json!({"scene": id, "seconds": seconds, "end": end, "title": title, "tag": tag, "name": name, "found": f});
-                lookup::Run { c, id: r, from: &plugin }.note("moment", marker, "found", &Value::Null, &after)?;
-            }
+        let took = a.db.write(|c| {
+            let took = take(c, Some(who.id), &plugin, id, &b.add, &b.add_tags, None)?;
             for (list, from, to) in [(&b.refuse, "open", "refused"), (&b.reopen, "refused", "open")] {
                 for f in list { c.execute("UPDATE plugin_found SET state=?5 WHERE id=?1 AND scene_id=?2 AND plugin=?3 AND state=?4", params![f, id, plugin, from, to])?; }
             }
-            if run.is_some() { work::add(c, &work::pictures(id, 20))?; }
-            Ok((run, done.len()))
+            for (list, from, to) in [(&b.refuse_tags, "open", "refused"), (&b.reopen_tags, "refused", "open")] {
+                for f in list { c.execute("UPDATE plugin_scene_tags SET state=?5 WHERE scene_id=?1 AND plugin=?2 AND label=?3 AND state=?4", params![id, plugin, f, from, to])?; }
+            }
+            Ok(took)
         })?;
-        if run.is_some() { a.work.changed(); a.library_changed(&[id])?; }
-        Ok(Json(Answered { run, added, found: state(&a, &who, id)? }))
+        if took.run.is_some() { a.work.changed(); if took.made { a.names_changed()?; } else { a.library_changed(&[id])?; } }
+        Ok(Json(Answered { run: took.run, added: took.moments, tags: took.tags, found: state(&a, &who, id)? }))
     }).await
 }
 

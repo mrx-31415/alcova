@@ -323,7 +323,7 @@ fn do_read(a: &Arc<App>, j: &Job) -> Result<()> {
             Some(h) if had.is_none() => c.prepare_cached("SELECT sf.scene_id FROM fingerprints p JOIN files f ON f.id=p.file_id JOIN scene_files sf ON sf.file_id=f.id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE p.type='oshash' AND p.value=?1 AND f.size=?2 AND r.library_id=?3 AND f.id<>?4 LIMIT 1")?.query_row(params![h, size, library, j.item], |r| r.get(0)).optional()?,
             _ => None,
         };
-        let scene = match had.or(twin) { Some(s) => s, None => { c.execute("INSERT INTO scenes(created_at,updated_at,file_id) VALUES(?1,?1,?2)", [now(), j.item])?; let s = c.last_insert_rowid(); lookup::found_new(c, s, a.work.settings().new_files)?; s } };
+        let scene = match had.or(twin) { Some(s) => s, None => { c.execute("INSERT INTO scenes(created_at,updated_at,file_id) VALUES(?1,?1,?2)", [now(), j.item])?; let s = c.last_insert_rowid(); lookup::found_new(c, s, a.work.settings().new_files)?; crate::found::new_scene(c, s)?; s } };
         if had.is_none() { c.execute("INSERT INTO scene_files VALUES(?1,?2)", [j.item, scene])?; scan::choose_file(c, scene)?; }
         // A cover made from what the file was before.
         else { c.execute("UPDATE scenes SET cover=NULL WHERE id=?1 AND EXISTS(SELECT 1 FROM sources WHERE kind='scene' AND item=?1 AND field='cover' AND source='file')", [scene])?; }

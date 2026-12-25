@@ -8,6 +8,8 @@
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import Picture from './Picture.svelte'
+  import ScanMany from './ScanMany.svelte'
+  import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
   /** One studio: where it is among the others, who and what it is known for, and its scenes. */
   let { id }: { id: number } = $props()
@@ -49,6 +51,9 @@
   $effect(() => { if (!end) return; const o = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, { rootMargin: '1200px' }); o.observe(end); return () => o.disconnect() })
   const back = $derived(scenes.slice(0, 3).flatMap(x => (x.cover ? [x.cover] : [])))
   const is = (n: number, one: string) => `${num(n)} ${n === 1 ? one : one + 's'}`
+  // Letting the plugin that finds moments go through the scenes shown here.
+  let scanning = $state(false), scans = $state(0)
+  const scanner = $derived(app.me?.can_edit ? app.me.made_by.find(m => m.kind === 'moments')?.name : undefined)
 </script>
 <div class="head"><a class="back" href="#/studios"><Icon name="back" />Studios</a></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
@@ -71,10 +76,13 @@
     <div class="sth-people">{#each people as p (p.id)}<a href="#/performer/{p.id}"><span class="sth-face"><Photo name={p.name} hash={faces[p.id]} sizes="140px" /></span><b>{p.name}</b><small>{is(p.count, 'scene')}</small></a>{/each}</div></section>{/if}
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span>
     {#if s.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the studios below it</label>{/if}
-    <button class="do" onclick={() => app.only({ kind: 'studio', id: s!.id, name: s!.name })}>Filter scenes</button></div>
+    <button class="do" onclick={() => app.only({ kind: 'studio', id: s!.id, name: s!.name })}>Filter scenes</button>
+    {#if scanner && total}<button class="do" onclick={() => (scanning = true)}>Scan with {scanner}</button>{/if}</div>
+  <Scanning turn={scans} />
   <div class="grid">{#each scenes as x (x.id)}<SceneCard scene={x} />{/each}</div>
   <div class="end" bind:this={end}>{#if counted && !total}<Empty text="No scenes yet." />{/if}</div>
 {/if}
+{#if scanning && s}<ScanMany n={total} what={{ query: query() }} close={() => (scanning = false)} started={() => { scanning = false; scans++ }} />{/if}
 <style>
   .sth { position: relative; overflow: hidden; border-radius: calc(22px * var(--rs)); margin: 4px 0 22px; background: var(--up); }
   .sth-bg { position: absolute; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; opacity: .35; filter: blur(18px) saturate(1.2); transform: scale(1.15); }

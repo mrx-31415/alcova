@@ -690,6 +690,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many scenes wait for the plugin that finds moments */
+        get: operations["scans"];
+        put?: never;
+        /** Let the plugin look for moments in many scenes, after everything else there is to do */
+        post: operations["scan_many"];
+        /** Take back the scenes that still wait. One that is being scanned is finished */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/{id}": {
         parameters: {
             query?: never;
@@ -2309,12 +2328,17 @@ export interface components {
         Answer: {
             /** @description Make these moments */
             add?: number[];
+            /** @description The same for tags of the whole scene, by their labels */
+            add_tags?: string[];
             /** @description Not these: they aren't proposed again */
             refuse?: number[];
+            refuse_tags?: string[];
             /** @description Take back a no */
             reopen?: number[];
+            reopen_tags?: string[];
         };
         Answered: {
+            /** @description Moments */
             added: number;
             found: components["schemas"]["FoundMoments"];
             /**
@@ -2322,6 +2346,7 @@ export interface components {
              * @description For `/runs/{id}/undo`, if any were added
              */
             run?: number | null;
+            tags: number;
         };
         /** @description What one service did for a new scene. */
         Asked: {
@@ -2484,6 +2509,7 @@ export interface components {
             /** @description Turning it on grants everything its manifest asks for, also for a new version that asks for more */
             on?: boolean | null;
             place?: components["schemas"]["Place"] | null;
+            scans?: components["schemas"]["Scans"] | null;
             selection?: components["schemas"]["Selection"] | null;
             /** @description Only keys its manifest has. Those left out stay as they are; `null` brings back its default */
             settings?: Record<string, never> | null;
@@ -2993,6 +3019,18 @@ export interface components {
             note?: string | null;
             /** @description The plugin that looks for moments. Without one there is nothing to ask */
             plugin?: string | null;
+            /** @description Tags for the whole scene that wait for one */
+            tags: components["schemas"]["FoundTag"][];
+        };
+        FoundTag: {
+            /** @description The plugin's own word for it */
+            label: string;
+            /**
+             * Format: double
+             * @description From 0 to 1, if the plugin says
+             */
+            sure?: number | null;
+            tag?: components["schemas"]["Ref"] | null;
         };
         FoundWaiting: {
             moments: number;
@@ -3125,6 +3163,8 @@ export interface components {
             /** Format: int64 */
             until: number;
         };
+        /** @enum {string} */
+        Keep: "ask" | "sure" | "all";
         Key: {
             /** Format: int64 */
             created_at: number;
@@ -4275,6 +4315,8 @@ export interface components {
              * @example python-3.12
              */
             runtime?: string | null;
+            /** @description How it goes about scenes, for one that finds moments */
+            scans: components["schemas"]["Scans"];
             selection: components["schemas"]["Selection"];
             /** @description Its defaults, with what was changed on top */
             settings: Record<string, never>;
@@ -4567,6 +4609,56 @@ export interface components {
             page: string;
             /** @description What `/{page}/query` takes */
             query: Record<string, never>;
+        };
+        /**
+         * @example {
+         *       "count": true,
+         *       "scenes": [
+         *         4,
+         *         5
+         *       ]
+         *     }
+         */
+        ScanMany: {
+            /** @description Also those it scanned before with the settings and version it has now */
+            again?: boolean;
+            /**
+             * Format: int64
+             * @description Or the scenes of a collection
+             */
+            collection?: number | null;
+            /** @description Only say how many it would be */
+            count?: boolean;
+            query?: components["schemas"]["SceneQuery"] | null;
+            /** @description These, in this order */
+            scenes?: number[];
+        };
+        Scanning: {
+            /** @description What happens to what it finds */
+            keep: components["schemas"]["Keep"];
+            /**
+             * Format: int64
+             * @description Scenes that wait or are being scanned
+             */
+            left: number;
+            /** @description The plugin that scans. Without one there is nothing to start */
+            plugin?: string | null;
+            /** @description How many of the scenes asked for are, or would be, added to those */
+            queued: number;
+            /** @description How many of them it scanned already, and are left out unless `again` */
+            scanned: number;
+            /** @description How many of them have no video to scan */
+            without: number;
+        };
+        /** @description How a plugin that looks through videos goes about it. */
+        Scans: {
+            /** @default ask */
+            keep: components["schemas"]["Keep"];
+            /**
+             * @description Look through new scenes by itself, after everything else there is to do
+             * @default false
+             */
+            new_scenes: boolean;
         };
         Scene: components["schemas"]["Card"] & {
             cast: components["schemas"]["Cast"][];
@@ -7131,6 +7223,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MomentPage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    scans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanning"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    scan_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanMany"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanning"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanning"];
                 };
             };
             /** @description It didn't work. `code` says why */

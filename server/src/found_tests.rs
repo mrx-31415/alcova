@@ -166,3 +166,112 @@ async fn an_administrator_chooses_what_a_label_means() {
     one.ask("POST", "/scenes/1/found", Some(json!({"add": [f["moments"][0]["id"]]}))).await;
     assert_eq!(count(&a, "SELECT tag_id FROM markers"), 6);
 }
+
+fn labels_of(f: &Value) -> Vec<&str> { f["tags"].as_array().unwrap().iter().map(|t| t["label"].as_str().unwrap()).collect() }
+fn tags_on(a: &App, scene: i64) -> Vec<i64> { a.db.read(|c| Ok(c.prepare("SELECT tag_id FROM scene_tags WHERE scene_id=?1 ORDER BY 1")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap() }
+
+#[test]
+fn what_tags_a_plugin_may_propose() {
+    let ok = |t: Value| found::check_tags(&json!({"moments": [], "tags": t}));
+    assert_eq!((ok(Value::Null).unwrap().len(), ok(json!([])).unwrap().len(), ok(json!([{"label": " Beach ", "sure": 0.7}])).unwrap()[0].label.as_str()), (0, 0, "Beach"));
+    for (bad, why) in [
+        (json!("Beach"), "aren't tags"), (json!([{"label": "x", "id": 3}]), "unknown field"), (json!([{"label": ""}]), "label"), (json!([{"label": "x"}, {"label": " x"}]), "twice"),
+        (json!([{"label": "x", "sure": 2}]), "between 0 and 1"), (json!((0..101).map(|i| json!({"label": i.to_string()})).collect::<Vec<_>>()), "more than 100"),
+    ] { let e = ok(bad.clone()).unwrap_err().to_string(); assert!(e.contains(why), "{bad}: {e}"); }
+}
+
+#[tokio::test]
+async fn tags_for_a_scene_wait_are_added_with_the_moments_and_can_be_undone() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM scene_tags WHERE scene_id=1; INSERT INTO scene_tags(scene_id,tag_id) VALUES(1,2)")?)).unwrap(); a.library_changed(&[1]).unwrap();
+    let said = json!({"moments": [{"label": "tag3", "start": 10}], "tags": [{"label": "tag2"}, {"label": "Other4", "sure": 0.8}, {"label": "Lantern room"}, {"label": "tag5"}]});
+    says(&one, said).await;
+    let f = look(&a, &one, 1).await;
+    // One the scene has already isn't proposed.
+    assert_eq!((labels_of(&f), &f["tags"][1]["tag"]["id"], &f["tags"][0]["tag"]), (vec!["Lantern room", "Other4", "tag5"], &json!(4), &Value::Null));
+    let r = one.ask("POST", "/scenes/1/found", Some(json!({"add": [f["moments"][0]["id"]], "add_tags": ["Other4", "Lantern room"], "refuse_tags": ["tag5"]}))).await.json();
+    assert_eq!((&r["added"], &r["tags"], labels_of(&r["found"])), (&json!(1), &json!(2), vec![]));
+    let made = count(&a, "SELECT id FROM tags WHERE name='Lantern room'");
+    assert_eq!(tags_on(&a, 1), [2, 4, made]);
+    assert_eq!(count(&a, "SELECT count(DISTINCT run_id) FROM changes WHERE field IN ('found','tags')"), 1, "one run for all of it");
+    // Not waiting any more, so not a second time; and what was answered isn't proposed again.
+    assert_eq!(one.ask("POST", "/scenes/1/found", Some(json!({"add_tags": ["Other4"]}))).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(labels_of(&look(&a, &one, 1).await), Vec::<&str>::new());
+    assert_eq!(labels_of(&one.ask("POST", "/scenes/1/found", Some(json!({"reopen_tags": ["tag5"]}))).await.json()["found"]), ["tag5"]);
+    // Undone: they are off the scene and wait again, and the tag made for it is gone.
+    assert!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status.is_success());
+    assert_eq!((tags_on(&a, 1), count(&a, "SELECT count(*) FROM tags WHERE name='Lantern room'"), count(&a, "SELECT count(*) FROM markers")), (vec![2], 0, 0));
+    let f = one.ask("GET", "/scenes/1/found", None).await.json();
+    assert_eq!((labels_of(&f), starts(&f)), (vec!["Lantern room", "Other4", "tag5"], vec![10.0]));
+}
+
+#[tokio::test]
+async fn what_it_finds_can_be_added_by_itself() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM scene_tags WHERE scene_id IN (1,5)")?)).unwrap(); a.library_changed(&[1, 5]).unwrap();
+    says(&one, json!({"moments": [{"label": "tag3", "start": 10, "sure": 0.9}, {"label": "tag3", "start": 60, "sure": 0.3}, {"label": "tag4", "start": 80}], "tags": [{"label": "tag5"}, {"label": "tag6", "sure": 0.2}, {"label": "Lantern room"}]})).await;
+    let put = |v: Value| { let one = &one; async move { let r = one.ask("PUT", "/plugins/finder", Some(json!({"scans": v}))).await; (r.status, r.json()["scans"].clone()) } };
+    assert_eq!(put(json!({"keep": "sure"})).await, (StatusCode::OK, json!({"new_scenes": false, "keep": "sure"})));
+    // What it isn't sure of waits, and so does a tag that would have to be made.
+    let f = look(&a, &one, 1).await;
+    assert_eq!((starts(&f), labels_of(&f), tags_on(&a, 1), count(&a, "SELECT count(*) FROM markers")), (vec![60.0], vec!["Lantern room", "tag6"], vec![5], 2));
+    // The next scene goes in the same run, which nobody in particular did, and one of them can be taken back alone.
+    put(json!({"keep": "all"})).await;
+    let f = look(&a, &one, 5).await;
+    assert_eq!((starts(&f), labels_of(&f), tags_on(&a, 5), count(&a, "SELECT count(*) FROM markers")), (vec![], vec!["Lantern room"], vec![5, 6], 5));
+    assert_eq!((count(&a, "SELECT count(*) FROM runs WHERE what='Add found moments'"), count(&a, "SELECT count(*) FROM runs WHERE what='Add found moments' AND person_id IS NULL")), (1, 1));
+    let run = count(&a, "SELECT max(id) FROM runs");
+    assert_eq!(one.ask("GET", &format!("/runs/{run}"), None).await.json()["total"], 2);
+    assert!(one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({"scenes": [1]}))).await.status.is_success());
+    assert_eq!((tags_on(&a, 1), tags_on(&a, 5), count(&a, "SELECT count(*) FROM markers")), (vec![], vec![5, 6], 3));
+    assert!(one.ask("PUT", "/plugins/finder", Some(json!({"scans": {"keep": "often"}}))).await.status.is_client_error());
+}
+
+#[tokio::test]
+async fn many_scenes_are_scanned_after_each_other_and_the_rest_can_be_taken_back() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    assert_eq!(one.ask("GET", "/moments/scan", None).await.json()["plugin"], Value::Null);
+    assert_eq!(one.ask("POST", "/moments/scan", Some(json!({"scenes": [1]}))).await.status, StatusCode::BAD_REQUEST);
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100 WHERE id IN (3,4); INSERT INTO collections(id,name,created_at,updated_at) VALUES(9,'Ferries',0,0); INSERT INTO collection_scenes VALUES(9,4,0),(9,3,1),(9,2,2)")?)).unwrap();
+    for (m, b) in [("GET", None), ("POST", Some(json!({"scenes": [1]}))), ("DELETE", None)] { assert_eq!(two.ask(m, "/moments/scan", b).await.status, StatusCode::FORBIDDEN); }
+    look(&a, &one, 1).await;
+    let ask = |b: Value| { let one = &one; async move { let r = one.ask("POST", "/moments/scan", Some(b)).await; assert_eq!(r.status, StatusCode::OK); let j = r.json(); ["queued", "scanned", "without", "left"].map(|k| j[k].as_i64().unwrap()) } };
+    // Counting starts nothing. Scene 1 was scanned, and 2 has no video of a known length.
+    assert_eq!(ask(json!({"scenes": [1, 2, 3, 4, 5], "count": true})).await, [3, 1, 1, 0]);
+    assert_eq!(ask(json!({"scenes": [1, 2, 3, 4, 5], "count": true, "again": true})).await, [4, 1, 1, 0]);
+    assert_eq!(ask(json!({"query": {}, "count": true})).await, [3, 1, 1, 0]);
+    assert_eq!(ask(json!({"collection": 9})).await, [2, 0, 1, 2]);
+    // In the order of the collection, and after what someone asks for on a scene's own page.
+    let next = "SELECT item FROM jobs WHERE kind='plugin' AND state='waiting' ORDER BY priority DESC,id LIMIT 1";
+    assert_eq!(count(&a, next), 4);
+    one.ask("POST", "/scenes/5/found/look", None).await; assert_eq!(count(&a, next), 5);
+    assert_eq!(one.ask("DELETE", "/moments/scan", None).await.json()["left"], 0);
+    assert_eq!(ask(json!({"query": {}, "again": true})).await, [4, 1, 1, 4]);
+    run(&a);
+    assert_eq!((failures(&a), count(&a, "SELECT count(*) FROM plugin_looks WHERE base<>''")), (vec![], 4));
+    assert_eq!(ask(json!({"query": {}})).await, [0, 4, 1, 0]);
+}
+
+#[tokio::test]
+async fn new_scenes_are_scanned_only_when_that_was_chosen() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    let came = |s: i64| { a.db.write(|c| found::new_scene(c, s)).unwrap(); count(&a, "SELECT count(*) FROM jobs WHERE kind='plugin'") };
+    assert_eq!(came(1), 0);
+    one.ask("PUT", "/plugins/finder", Some(json!({"scans": {"new_scenes": true}}))).await;
+    assert_eq!((came(1), count(&a, "SELECT priority FROM jobs WHERE kind='plugin'")), (1, 5));
+    one.ask("PUT", "/plugins/finder", Some(json!({"on": false}))).await;
+    assert_eq!(came(5), 1);
+    // A plugin that doesn't look at videos has nothing to choose there.
+    install(&a, "painter", &manifest("1").replace("finder", "painter").replace("\"moments\"]", "\"portrait-clip\"]").replace("scene.video", "performer.photo"));
+    assert_eq!(one.ask("PUT", "/plugins/painter", Some(json!({"scans": {}}))).await.status, StatusCode::BAD_REQUEST);
+}
