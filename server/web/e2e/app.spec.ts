@@ -1302,6 +1302,58 @@ for (const kind of ['scene', 'performer']) test(`custom fields of a ${kind} are 
   await box.getByRole('button', { name: 'Undo' }).click(); await expect(value('shelf')).toHaveText('4'); expect(await saved()).toEqual({ shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' })
 })
 
+test('a collection is put in another order, gets another picture, and plays on', async ({ page, baseURL }, { project }) => {
+  const name = 'Waves ' + Math.random().toString(36).slice(2, 8), headers = { origin: baseURL! }; await open(page)
+  const ids = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name, scenes: ids } })).json(), [a, b, c, d] = ids
+  const saved = async () => ((await (await page.request.get(`/api/v1/collections/${id}/scenes`)).json()).items as { id: number }[]).map(s => s.id)
+  await page.goto('/#/collection/' + id); await page.getByRole('button', { name: 'Order', exact: true }).click()
+  const rows = page.locator('li[data-row]'), row = (i: number) => page.locator(`li[data-row="${i}"]`), shown = () => rows.evaluateAll(l => l.map(x => +(x as HTMLElement).dataset.row!)); await expect(rows).toHaveCount(4); await noSideScroll(page)
+  // With a number, with the keys, and by dragging. Each is saved, and the last can be undone.
+  const number = row(d).getByRole('spinbutton'); await number.fill('1'); await number.press('Enter'); await number.blur(); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c])
+  // What can be changed is one line, and so are what was done and Undo, on a phone too.
+  const tops = await page.getByRole('group', { name: 'Change this collection' }).getByRole('button').evaluateAll(l => l.map(b => Math.round(b.getBoundingClientRect().top))); expect(tops.length).toBeGreaterThan(2); expect(new Set(tops).size).toBe(1)
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to 1' })).toBeVisible(); expect((await page.getByRole('status').filter({ hasText: 'Moved to 1' }).boundingBox())!.height).toBeLessThan(75); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/coll-${project.name}.png` })
+  await row(d).locator('.grip').focus(); await page.keyboard.press('ArrowDown'); await expect.poll(saved).toEqual([a, d, b, c]); await expect(row(d).locator('.grip')).toBeFocused()
+  await row(c).scrollIntoViewIfNeeded(); await row(a).evaluate(e => e.scrollIntoView({ block: 'center' })); const from = (await row(a).locator('.grip').boundingBox())!, to = (await row(d).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(from.x + 20, to.y + to.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c]); await page.mouse.up()
+  await expect.poll(saved).toEqual([d, a, b, c]); const said = page.locator('main .strip:visible'); await expect(said).toContainText('Moved to 2'); await said.getByRole('button', { name: 'Undo' }).click(); await expect.poll(shown).toEqual([a, d, b, c])
+  await page.getByRole('button', { name: 'Done', exact: true }).click(); await expect(page.locator('.kin .card')).toHaveCount(4)
+  // The picture of another scene, and that of the first again.
+  const looks = async () => (await (await page.request.get('/api/v1/collections/' + id)).json()) as { picture: string; picture_chosen: boolean }
+  await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.locator(`.kin .card[data-id="${b}"]`).click(); await noSideScroll(page); await page.getByRole('button', { name: 'Use as picture' }).click(); await expect.poll(async () => (await looks()).picture_chosen).toBe(true)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.getByRole('button', { name: 'Use its first scene’s picture' }).click(); await expect.poll(async () => (await looks()).picture_chosen).toBe(false)
+  // At the end of a part the next is offered: stopped, chosen, or by itself.
+  const end = () => page.locator('.player video').dispatchEvent('ended'), on = page.getByRole('region', { name: 'Next part' })
+  await page.locator(`.kin .card[data-id="${a}"] .cover`).click(); await expect(page).toHaveURL(new RegExp(`#/scene/${a}$`)); await expect(page.locator('.player')).toBeVisible(); await end()
+  await expect(on).toContainText('2 of 4'); await expect(on.getByRole('button', { name: 'Play now' })).toBeFocused(); await noSideScroll(page); await on.getByRole('button', { name: 'Stop' }).click(); await expect(on).toHaveCount(0)
+  await end(); await on.getByRole('button', { name: 'Play now' }).click(); await expect(page).toHaveURL(new RegExp(`#/scene/${d}/0/play$`)); await expect(on).toHaveCount(0)
+  if (project.name === 'desktop-chromium') { await expect(page.locator('.turn').first()).toContainText('2 of 4'); await end(); await expect(page).toHaveURL(new RegExp(`#/scene/${b}/0/play$`), { timeout: 15_000 }) }
+  // Opened from elsewhere, a scene that ends has simply ended.
+  await page.goto('/#/scenes'); await page.goto('/#/scene/' + a); await expect(page.locator('.player')).toBeVisible(); await expect(page.locator('.turn').first()).toBeVisible(); await end(); await page.waitForTimeout(300); await expect(on).toHaveCount(0)
+  await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
+test('a row dragged while the list is read again stays where it was put', async ({ page, baseURL }) => {
+  const headers = { origin: baseURL! }; await open(page)
+  const [a, b, c, d] = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name: 'Tides ' + Math.random().toString(36).slice(2, 8), scenes: [d, a, b, c] } })).json()
+  const saved = async () => ((await (await page.request.get(`/api/v1/collections/${id}/scenes`)).json()).items as { id: number }[]).map(s => s.id)
+  await page.goto('/#/collection/' + id); await page.getByRole('button', { name: 'Order', exact: true }).click()
+  const rows = page.locator('li[data-row]'), row = (i: number) => page.locator(`li[data-row="${i}"]`), shown = () => rows.evaluateAll(l => l.map(x => +(x as HTMLElement).dataset.row!)); await expect(rows).toHaveCount(4)
+  // The list that is read again after one move comes while the next row is dragged already: the drag stays, and is saved.
+  const list = (u: URL) => u.pathname.endsWith(`/collections/${id}/scenes`); let slow = 0
+  await page.route(list, async r => { slow++; await new Promise(f => setTimeout(f, 700)); await r.continue() })
+  const held = page.waitForResponse(r => list(new URL(r.url()))); await row(d).locator('.grip').focus(); await page.keyboard.press('ArrowDown'); await expect.poll(() => slow).toBe(1); await expect.poll(shown).toEqual([a, d, b, c])
+  // The bar that says so pushes the rows down, so they are measured together once they stay where they are.
+  await expect(page.locator('main .strip:visible')).toContainText('Moved to 2'); let was = ''
+  const tops = () => rows.evaluateAll(l => l.map(x => { const r = x.getBoundingClientRect(), g = x.querySelector('.grip')!.getBoundingClientRect(); return { x: g.x, y: r.y, width: g.width, height: r.height } }))
+  await expect.poll(async () => { const now = JSON.stringify(await tops()), same = now === was; was = now; return same }, { intervals: [150] }).toBe(true)
+  const [f2, t2] = await tops(); await page.mouse.move(f2.x + f2.width / 2, f2.y + f2.height / 2); await page.mouse.down(); await page.mouse.move(f2.x + 20, t2.y + t2.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c])
+  await held; await page.waitForTimeout(200); expect(await shown()).toEqual([d, a, b, c]); await page.mouse.up(); await page.unroute(list, undefined); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c]);
+  await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Select several' }).click()

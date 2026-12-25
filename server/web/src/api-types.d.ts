@@ -37,7 +37,7 @@ export interface paths {
         delete: operations["delete"];
         options?: never;
         head?: never;
-        /** Changes a collection's name or description. What is left out stays */
+        /** Changes a collection's name, description or picture. What is left out stays */
         patch: operations["change"];
         trace?: never;
     };
@@ -52,6 +52,23 @@ export interface paths {
         put?: never;
         /** Adds scenes at the end. Those in it already stay where they are */
         post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gives a scene another place in a collection. Numbers count the scenes you can see */
+        post: operations["move_to"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2669,6 +2686,8 @@ export interface components {
             name: string;
             next?: components["schemas"]["Next"] | null;
             picture?: string | null;
+            /** @description The picture was chosen, so it isn't simply its first scene's */
+            picture_chosen: boolean;
             /** @description Scenes you can see */
             scenes: number;
         };
@@ -2710,6 +2729,8 @@ export interface components {
             /** @description Empty takes it away */
             details?: string | null;
             name?: string | null;
+            /** @description The cover of a scene in it, by its hash. Empty is that of its first scene again */
+            picture?: string | null;
         };
         ConfigFile: {
             /** @description Where it is */
@@ -3764,6 +3785,18 @@ export interface components {
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
         };
+        /**
+         * @example {
+         *       "scene": 3,
+         *       "to": 1
+         *     }
+         */
+        Move: {
+            /** Format: int64 */
+            scene: number;
+            /** @description The number it gets, from 1. Past the last one is the end */
+            to: number;
+        };
         /** @description A page a plugin made for you */
         MyPage: {
             /** @example insights */
@@ -4610,6 +4643,8 @@ export interface components {
             changes: components["schemas"]["FieldChange"][];
             /** Format: int64 */
             id: number;
+            /** @description The same scenes, in another order */
+            moved: boolean;
             name: string;
             /** @description Scenes it took out */
             removed: number;
@@ -5964,6 +5999,40 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Which"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    move_to: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Move"];
             };
         };
         responses: {

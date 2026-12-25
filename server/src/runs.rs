@@ -46,7 +46,7 @@ pub struct RunTag { pub id: i64, pub name: String, /** `changed`, `merged`, `del
 #[derive(Serialize, ToSchema)]
 pub struct RunCollection {
     pub id: i64, pub name: String, /** `made`, `changed`, `deleted` or `undone` */ pub state: String,
-    /** Scenes it put in */ pub added: usize, /** Scenes it took out */ pub removed: usize, /** Its name, description and `scenes`, by title: at most twenty each way */ pub changes: Vec<FieldChange>,
+    /** Scenes it put in */ pub added: usize, /** Scenes it took out */ pub removed: usize, /** The same scenes, in another order */ pub moved: bool, /** Its name, description and `scenes`, by title: at most twenty each way */ pub changes: Vec<FieldChange>,
 }
 /// What a run did with one performer.
 #[derive(Serialize, ToSchema)]
@@ -60,7 +60,7 @@ pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Delete collection" => "Deleted a collection".into(), "Custom fields" => "Changed custom fields".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), crate::found::WHAT => "Added found moments".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Move in collection" => "Changed the order of a collection".into(), "Delete collection" => "Deleted a collection".into(), "Custom fields" => "Changed custom fields".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), crate::found::WHAT => "Added found moments".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -172,7 +172,7 @@ fn collections(c: &Connection, run: i64, undone: bool) -> Result<Vec<RunCollecti
     let mut title = c.prepare_cached("SELECT coalesce(s.title,f.name,'Untitled') FROM scenes s LEFT JOIN files f ON f.id=s.file_id WHERE s.id=?1")?;
     let mut out: Vec<RunCollection> = vec![];
     for d in crate::collections::did(c, run)? {
-        if out.last().is_none_or(|x| x.id != d.id) { out.push(RunCollection { id: d.id, name: d.name.clone(), state: "changed".into(), added: 0, removed: 0, changes: vec![] }); }
+        if out.last().is_none_or(|x| x.id != d.id) { out.push(RunCollection { id: d.id, name: d.name.clone(), state: "changed".into(), added: 0, removed: 0, moved: false, changes: vec![] }); }
         let x = out.last_mut().unwrap();
         let text = |v: &Value| v.as_str().map(String::from);
         match d.field.as_str() {
@@ -184,7 +184,7 @@ fn collections(c: &Connection, run: i64, undone: bool) -> Result<Vec<RunCollecti
                 let (more, less): (Vec<i64>, Vec<i64>) = (f.into_iter().filter(|s| !was.contains(s)).collect(), b.into_iter().filter(|s| !is.contains(s)).collect());
                 let mut titles = |l: &[i64]| -> Vec<String> { l.iter().take(20).filter_map(|s| title.query_row([s], |r| r.get(0)).ok()).collect() };
                 x.changes.push(FieldChange { field: "scenes".into(), before: None, after: None, added: titles(&more), removed: titles(&less), from: None });
-                (x.added, x.removed) = (more.len(), less.len());
+                (x.added, x.removed, x.moved) = (more.len(), less.len(), more.is_empty() && less.is_empty());
             }
             _ => x.changes.push(FieldChange { before: text(&d.before), after: text(&d.after), field: d.field, added: vec![], removed: vec![], from: None }),
         }

@@ -507,7 +507,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
     ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
-    ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("delete", "/collections/{id}", "/collections/X", ""),
+    ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/move", "/collections/X/move", r#"{"scene":S,"to":1}"#), ("delete", "/collections/{id}", "/collections/X", ""),
     ("get", "/custom/{kind}", "/custom/scene", ""), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
@@ -1102,6 +1102,31 @@ async fn collections_keep_their_order_and_can_be_undone() {
     undo(&named["run"]).await;
     let k = one.ask("GET", &format!("/collections/{id}"), None).await.json();
     assert_eq!((&k["name"], &k["details"]), (&json!("Paper kites"), &Value::Null));
+    // Another order, one scene at a time, and back.
+    let first = one.ask("POST", &format!("/collections/{id}/move"), Some(json!({"scene": 2, "to": 1}))).await.json();
+    assert_eq!(order(id).await.unwrap(), [2, 7, 3, 9]);
+    assert_eq!(one.ask("GET", &format!("/runs/{}", first["run"]), None).await.json()["collections"][0]["moved"], true);
+    assert_eq!(one.ask("POST", &format!("/collections/{id}/move"), Some(json!({"scene": 2, "to": 1}))).await.json()["run"], Value::Null, "it is there already");
+    undo(&first["run"]).await;
+    assert_eq!(order(id).await.unwrap(), [7, 3, 9, 2]);
+    assert_eq!((one.ask("POST", &format!("/collections/{id}/move"), Some(json!({"scene": 5, "to": 1}))).await.status, one.ask("POST", &format!("/collections/{id}/move"), Some(json!({"scene": 7, "to": 0}))).await.status), (StatusCode::NOT_FOUND, StatusCode::BAD_REQUEST));
+    // A picture of its own: the cover of a scene in it, as long as that is one.
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO pictures(hash) SELECT 'h'||value FROM json_each('[3,7,8]') WHERE true ON CONFLICT DO NOTHING; UPDATE scenes SET cover='h'||id WHERE id IN (3,7,8)")?)).unwrap();
+    let look = async || { let k = one.ask("GET", &format!("/collections/{id}"), None).await.json(); (k["picture"].as_str().unwrap_or("").to_string(), k["picture_chosen"].as_bool().unwrap()) };
+    let choose = async |p: &str| one.ask("PATCH", &format!("/collections/{id}"), Some(json!({"picture": p}))).await;
+    assert_eq!(look().await, ("h7".into(), false));
+    assert_eq!(choose("h8").await.json()["error"]["field"], "picture", "8 isn't in it");
+    let chosen = choose("h3").await.json();
+    assert_eq!(look().await, ("h3".into(), true));
+    choose("").await;
+    assert_eq!(look().await, ("h7".into(), false));
+    undo(&chosen["run"]).await;
+    choose("h3").await;
+    one.ask("POST", &format!("/collections/{id}/remove"), Some(json!({"scenes": [3]}))).await;
+    assert_eq!(look().await, ("h7".into(), false), "taken out, its cover goes too");
+    one.ask("POST", &format!("/collections/{id}/move"), Some(json!({"scene": 7, "to": 1}))).await;
+    one.ask("PATCH", &format!("/collections/{id}"), Some(json!({"picture": ""}))).await;
+    a.db.write(|c| Ok(c.execute_batch(&format!("DELETE FROM collection_scenes WHERE collection_id={id}; INSERT INTO collection_scenes VALUES({id},7,0),({id},3,1),({id},9,2),({id},2,3)"))?)).unwrap();
     // Deleting leaves the scenes, and undoing brings it back, beside a new one of the same name.
     let gone = one.ask("DELETE", &format!("/collections/{id}"), None).await.json();
     assert_eq!((one.ask("GET", &format!("/collections/{id}"), None).await.status, one.ask("GET", "/scenes/7", None).await.status), (StatusCode::NOT_FOUND, StatusCode::OK));
@@ -1139,6 +1164,12 @@ async fn a_collection_shows_only_scenes_you_see_and_where_you_go_on() {
     let k = two.ask("GET", &at(&mixed), None).await.json();
     assert_eq!((&k["scenes"], &k["first"], &k["duration"], &k["next"]), (&json!(2), &json!(1), &json!(200.0), &Value::Null));
     assert_eq!(two.ask("GET", &at(&theirs), None).await.status, 404);
+    // The picture chosen by who sees everything isn't shown to who doesn't see its scene.
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO pictures(hash) VALUES('hid') ON CONFLICT DO NOTHING; UPDATE scenes SET cover='hid' WHERE id=5; UPDATE scenes SET cover=NULL WHERE id IN (1,2,10)")?)).unwrap();
+    one.ask("PATCH", &at(&mixed), Some(json!({"picture": "hid"}))).await;
+    assert_eq!((one.ask("GET", &at(&mixed), None).await.json()["picture"].clone(), two.ask("GET", &at(&mixed), None).await.json()["picture"].clone()), (json!("hid"), Value::Null));
+    assert!(!String::from_utf8_lossy(&two.ask("GET", "/collections", None).await.body).contains("hid\""));
+    assert_eq!(two.ask("PATCH", &at(&mixed), Some(json!({"picture": "hid"}))).await.json()["error"]["field"], "picture");
     // Before and after a scene come those this person sees: 5 is skipped for two, and there is nothing after 2.
     let around = async |who: &Client<'_>, scene: i64| { let k = who.ask("GET", &format!("/scenes/{scene}"), None).await.json()["collections"][0].clone(); json!([k["part"], k["of"], k["previous"], k["next"]]) };
     assert_eq!((around(&one, 1).await, around(&two, 1).await), (json!([2, 4, 5, 2]), json!([1, 2, null, 2])));
