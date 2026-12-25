@@ -1781,6 +1781,46 @@ async fn custom_fields_keep_their_type_and_stay_with_what_is_seen() {
     assert_eq!((two.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"a": 1}}))).await.status, two.ask("GET", "/custom/scene/1", None).await.status), (StatusCode::FORBIDDEN, StatusCode::OK));
 }
 
+/// Custom fields as conditions on scenes, moments and performers: text without capitals, numbers as numbers, and only what is seen.
+#[tokio::test]
+async fn custom_fields_can_be_filtered_on() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 40);
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO custom_fields SELECT 'scene',id,'shelf',CASE id%6 WHEN 0 THEN NULL WHEN 1 THEN id ELSE id%4+0.5 END FROM scenes WHERE id%3; INSERT INTO custom_fields SELECT 'scene',id,'Lent to',CASE id%4 WHEN 0 THEN 'Edda' WHEN 1 THEN ' edda b' WHEN 2 THEN 7 ELSE 'x' END FROM scenes WHERE id%2 OR id%4=0 OR id%5=1;
+        INSERT INTO custom_fields SELECT 'performer',id,'agent',iif(id%2,'Birch '||id,'Alder') FROM performers WHERE id%4; INSERT INTO custom_fields SELECT 'performer',id,'fans',id*10 FROM performers WHERE id%3; INSERT INTO custom_fields VALUES('performer',3,'shelf',1)")?)).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let of = |f: &str| format!("(SELECT value FROM custom_fields WHERE kind='scene' AND item=s.id AND field='{f}')");
+    let (shelf, lent) = (of("shelf"), of("Lent to"));
+    let number = |test: &str| format!("coalesce(typeof({shelf}) IN ('integer','real') AND {shelf}{test},0)");
+    let ids = |v: &Value| { let mut l: Vec<i64> = v["items"].as_array().unwrap_or_else(|| panic!("{v}")).iter().map(|i| i["id"].as_i64().unwrap()).collect(); l.sort(); l };
+    for (who, all) in [(&one, 1), (&two, 0)] {
+        for (f, want) in [
+            (json!({"field": "custom:shelf", "op": "gte", "value": 2.5}), number(">=2.5")), (json!({"field": "custom:shelf", "op": "gt", "value": 2.5}), number(">2.5")), (json!({"field": "custom:shelf", "op": "lt", "value": 7}), number("<7")), (json!({"field": "custom:shelf", "op": "lte", "value": 7}), number("<=7")),
+            (json!({"field": "custom:shelf", "op": "between", "value": [1.5, 7]}), number(" BETWEEN 1.5 AND 7")), (json!({"field": "custom:shelf", "op": "eq", "value": 3.5}), number("=3.5")), (json!({"field": "custom:shelf", "op": "is_null"}), format!("{shelf} IS NULL")),
+            (json!({"field": "custom:Lent to", "op": "eq", "value": "EDDA"}), format!("coalesce(lower(trim({lent}))='edda',0)")), (json!({"field": "custom:Lent to", "op": "contains", "value": "Edda"}), format!("coalesce(instr(lower({lent}),'edda')>0,0)")), (json!({"field": "custom:Lent to", "op": "eq", "value": "7"}), format!("coalesce({lent}=7,0)")),
+            (json!({"field": "custom:Lent to", "op": "gte", "value": 1}), format!("coalesce(typeof({lent})='integer',0)")), (json!({"not": {"field": "custom:Lent to", "op": "is_null"}}), format!("{lent} IS NOT NULL")), (json!({"field": "custom:nobody", "op": "contains", "value": "a"}), "0".into()), (json!({"field": "custom:nobody", "op": "is_null"}), "1".into()),
+        ] {
+            for (path, from, id) in [("/scenes/query", "scenes s", "s.id"), ("/moments/query", "scenes s JOIN markers m ON m.scene_id=s.id", "m.id")] {
+                let want: Vec<i64> = a.db.read(|c| Ok(c.prepare(&format!("SELECT {id} FROM {from} WHERE ({all} OR s.id%5) AND {want} ORDER BY 1"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+                assert_eq!(ids(&who.ask("POST", path, Some(json!({"filter": f, "limit": 500}))).await.json()), want, "{path} {f}");
+            }
+        }
+    }
+    let people = async |custom: Value| ids(&one.ask("POST", "/performers/query", Some(json!({"custom": custom, "gender": []}))).await.json());
+    assert_eq!(people(json!([{"field": "agent", "op": "contains", "value": "birch"}])).await, [1, 3, 5, 7, 9, 11]);
+    assert_eq!(people(json!([{"field": "agent", "op": "contains", "value": "birch"}, {"field": "fans", "op": "gte", "value": 50}])).await, [5, 7, 11]);
+    assert_eq!(people(json!([{"field": "agent", "op": "contains", "value": "birch", "not": true}])).await, [2, 4, 6, 8, 10]);
+    assert_eq!((people(json!([{"field": "agent", "op": "is_null"}])).await, people(json!([{"field": "fans", "op": "is_null", "not": true}])).await), (vec![4, 8], vec![1, 2, 4, 5, 7, 8, 10, 11]));
+    // Someone else sees no more of it than before.
+    assert_eq!(ids(&two.ask("POST", "/performers/query", Some(json!({"custom": [{"field": "agent", "op": "eq", "value": "Birch 11"}], "gender": []}))).await.json()), [0i64; 0]);
+    for (field, op, value) in [("shelf", "contains", json!(5)), ("shelf", "contains", json!(" ")), ("shelf", "gte", json!("5")), ("shelf", "between", json!([1])), ("shelf", "near", json!(1)), ("shelf", "eq", json!([1]))] {
+        assert_eq!(one.ask("POST", "/scenes/query", Some(json!({"filter": {"field": format!("custom:{field}"), "op": op, "value": value}}))).await.status, StatusCode::BAD_REQUEST, "{op} {value}");
+        assert_eq!(one.ask("POST", "/performers/query", Some(json!({"custom": [{"field": field, "op": op, "value": value}]}))).await.status, StatusCode::BAD_REQUEST, "{op} {value}");
+    }
+    let names = one.ask("GET", "/custom/scene", None).await.json();
+    assert_eq!(names.as_array().unwrap().iter().map(|n| (n["field"].as_str().unwrap(), n["numbers"].as_bool().unwrap())).collect::<std::collections::BTreeMap<_, _>>(), [("Lent to", false), ("shelf", true)].into());
+}
+
 #[tokio::test]
 async fn copies_and_fingerprints_are_found_among_the_files_someone_can_see() {
     let t = tempfile::tempdir().unwrap();

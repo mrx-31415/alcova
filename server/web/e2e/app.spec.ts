@@ -1301,7 +1301,8 @@ test('a scene shows its collections, and a collection plays from the start or wh
 for (const kind of ['scene', 'performer']) test(`custom fields of a ${kind} are shown, changed and put back`, async ({ page, baseURL }, { project }) => {
   // Every kind of client has one of its own, as they all run at once.
   const id = 1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name), at = `/api/v1/custom/${kind}/${id}`, headers = { origin: baseURL! }, page_text = 'Kept in the attic, behind the kites. '.repeat(20).trim()
-  const saved = async () => Object.fromEntries(((await (await page.request.get(at)).json()) as { field: string; value: unknown }[]).map(f => [f.field, f.value]))
+  // Without those of the test below, which has them on the same few performers.
+  const saved = async () => Object.fromEntries(((await (await page.request.get(at)).json()) as { field: string; value: unknown }[]).filter(f => !/^(rack|owner) /.test(f.field)).map(f => [f.field, f.value]))
   await page.request.patch(at, { headers, data: { fields: { ...Object.fromEntries(Object.keys(await saved()).map(k => [k, null])), shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' } } })
   await page.goto(`/#/${kind}/${id}`); const box = page.locator('section.custom'), value = (n: string) => box.locator('dl > div', { has: page.getByText(n, { exact: true }) }).locator('dd')
   await expect(value('shelf')).toHaveText('4'); await expect(value('page').getByRole('link')).toHaveAttribute('href', 'https://example.org/kites'); await noSideScroll(page)
@@ -1365,6 +1366,33 @@ test('a row dragged while the list is read again stays where it was put', async 
   const [f2, t2] = await tops(); await page.mouse.move(f2.x + f2.width / 2, f2.y + f2.height / 2); await page.mouse.down(); await page.mouse.move(f2.x + 20, t2.y + t2.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c])
   await held; await page.waitForTimeout(200); expect(await shown()).toEqual([d, a, b, c]); await page.mouse.up(); await page.unroute(list, undefined); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c]);
   await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
+for (const [kind, at, list, card] of [['scene', '/#/scenes', 'scenes', '#main .card[data-id]:visible'], ['performer', '/#/performers', 'performers', '.person[data-id]:visible']] as const) test(`${list} are filtered by their custom fields`, async ({ page, baseURL }, { project }) => {
+  // A field of its own for every kind of client, as they all run at once.
+  const shelf = 'rack ' + project.name, owner = 'owner ' + project.name, ids = kind === 'scene' ? [21, 22, 23] : [4, 5, 6], headers = { origin: baseURL! }
+  const put = (id: number, fields: object) => page.request.patch(`/api/v1/custom/${kind}/${id}`, { headers, data: { fields } })
+  await put(ids[0], { [shelf]: 3, [owner]: 'Edda' }); await put(ids[1], { [shelf]: 8, [owner]: 'Birch' }); await put(ids[2], { [shelf]: 12 })
+  await page.goto(at); await expect(page.locator(card).first()).toBeVisible(); await filters(page)
+  const side = page.locator('#side'), box = kind === 'scene' ? side.locator('.cnd-in') : side.getByRole('region', { name: /a condition$/ }), n = side.locator('h2 .n'), chip = (t: string) => side.locator('.chip', { hasText: t })
+  const ask = async (field: string) => { if (kind === 'performer') { await side.getByRole('button', { name: 'Add a condition' }).click(); await box.getByRole('searchbox', { name: 'Find a field' }).fill(field); await box.getByRole('button', { name: field, exact: true }).click(); return } await side.getByLabel('Find a filter').fill(field); await side.locator('.finds').getByRole('button', { name: field, exact: true }).click() }
+  await ask(shelf); await box.getByLabel('Value', { exact: true }).fill('7.5'); await expect(box.getByText('2 would match')).toBeVisible(); await noSideScroll(page)
+  await box.getByRole('button', { name: 'Add', exact: true }).click(); await expect(n).toHaveText('2')
+  await ask(owner); await box.getByLabel('How').selectOption('is empty'); await box.getByRole('button', { name: 'Add', exact: true }).click(); await expect(n).toHaveText('1')
+  // Tapped, it is changed, and never turned around.
+  await chip(`${shelf} at least 7.5`).getByTitle('Change').click(); await expect(box.getByLabel('Value', { exact: true })).toHaveValue('7.5'); await box.getByLabel('Value', { exact: true }).fill('2'); await box.getByRole('button', { name: 'Change', exact: true }).click(); await expect(chip(`${shelf} at least 2`)).toBeVisible()
+  await chip(`${owner} is empty`).getByRole('button', { name: /^Remove/ }).click(); await expect(n).toHaveText('3')
+  // Saved and opened again, it is the same and can still be changed.
+  const saved = side.getByRole('group', { name: 'Saved filters' }), title = `On a rack ${kind} ${project.name}`, button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+  await chip(`${shelf} at least 2`).getByRole('button', { name: /^Remove/ }).click(); await expect(n).not.toHaveText('3'); await button(title).click()
+  // On a small screen the panel makes way for what it found.
+  if (page.viewportSize()!.width < 1080) { await expect(side.locator('.x')).toBeHidden(); await filters(page) }
+  await expect(n).toHaveText('3')
+  await chip(`${shelf} at least 2`).getByTitle('Change').click(); await box.getByLabel('How').selectOption('between'); await box.getByLabel('From').fill('4'); await box.getByLabel('To').fill('9'); await box.getByRole('button', { name: 'Change', exact: true }).click(); await expect(n).toHaveText('1')
+  if (!await button('Manage ' + title).isVisible()) await saved.getByRole('button', { name: 'Saved filters' }).click()
+  await button('Manage ' + title).click(); await button('Delete').click()
+  for (const id of ids) await put(id, { [shelf]: null, [owner]: null })
 })
 
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {

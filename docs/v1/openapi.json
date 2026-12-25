@@ -8559,7 +8559,8 @@
         "type": "object",
         "required": [
           "field",
-          "count"
+          "count",
+          "numbers"
         ],
         "properties": {
           "count": {
@@ -8571,8 +8572,47 @@
           "field": {
             "type": "string",
             "example": "shelf"
+          },
+          "numbers": {
+            "type": "boolean",
+            "description": "It holds nothing but numbers there, so more and less can be asked"
           }
         }
+      },
+      "CustomTest": {
+        "type": "object",
+        "description": "Something asked of a custom field.",
+        "required": [
+          "field",
+          "op"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "agent"
+          },
+          "not": {
+            "type": "boolean",
+            "description": "Those it doesn't fit"
+          },
+          "op": {
+            "type": "string",
+            "description": "`contains`, `eq`, `gt`, `gte`, `lt`, `lte`, `between` or `is_null`",
+            "example": "contains"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomWant",
+                "description": "A number or text, or for `between` two numbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CustomValue": {
         "oneOf": [
@@ -8585,6 +8625,25 @@
           }
         ],
         "description": "What a field holds."
+      },
+      "CustomWant": {
+        "oneOf": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "description": "What a field is compared with."
       },
       "Done": {
         "type": "object",
@@ -12462,6 +12521,13 @@
                 "type": "null"
               }
             ]
+          },
+          "custom": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomTest"
+            },
+            "description": "All of these have to fit"
           },
           "desc": {
             "type": [

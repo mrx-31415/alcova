@@ -4,14 +4,14 @@
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
   import { around, cleared, isAny, LACKS, MOMENT_HAS, none, parts, question, RANGES, say, type RangeKey } from './lib/filter'
-  import { ADDED, called, inPart, partOf, search, type Field } from './lib/conditions'
+  import { ADDED, called, inPart, lost, partOf, search, taken, type Field } from './lib/conditions'
   import { fold } from './lib/folds.svelte'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Chips, { onwards } from './Chips.svelte'
   import Chooser from './Chooser.svelte'
   import Collect from './Collect.svelte'
-  import Condition, { load } from './Condition.svelte'
+  import Condition, { load, owned } from './Condition.svelte'
   import Fold from './Fold.svelte'
   import Group from './Group.svelte'
   import Icon from './Icon.svelte'
@@ -50,8 +50,10 @@
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
   const count = (kind: string) => set.chips.filter(c => c.kind.startsWith(kind)).length, ranges = (...of: RangeKey[]) => of.filter(k => set.r[k]?.some(v => v !== '')).length
   // Every field the server knows is in one of the parts, or found by name.
-  let fields = $state.raw<Field[]>([]), typed = $state('')
-  $effect(() => { const moments = app.page === 'moments'; load().then(l => (fields = moments ? l : l.filter(f => f !== ADDED))).catch(() => {}) })
+  let known = $state.raw<Field[]>([]), typed = $state('')
+  $effect(() => { void app.revision; const moments = app.page === 'moments'; Promise.all([load(), owned('scene').catch(() => [])]).then(l => (known = l.flat().filter(f => moments || f !== ADDED))).catch(() => {}) })
+  // A custom field nothing has any more is still there while something is asked about it.
+  const fields = $derived([...known, ...(set.conds ?? []).flatMap(c => { const f = lost(c); return f && !known.some(k => k.field === f.field && taken(k, c)) ? [f] : [] }).filter((f, i, l) => l.findIndex(x => x.field === f.field && x.kind === f.kind) === i)])
   const words = $derived(typed.trim()), hits = $derived(words ? search(fields, words) : [])
   /** Enter goes to the first result. It only presses what was asked for by name: never something that just stands first in a part, or is chosen already. */
   function first() {
@@ -137,7 +139,7 @@
 <Chooser kind="studio" name="Studios" folds {empty} items={studios} />
 {#if several || set.chips.some(c => c.kind === 'folder')}<Chooser kind="folder" name="Folders" folds {empty} items={folders} />{/if}
 {#if collections.length || set.chips.some(c => c.kind === 'collections')}<Chooser kind="collections" name="Collections" folds {empty} items={collections} />{/if}
-{@render part('Scene')}{@render part('Video')}{@render part('Watched and rated')}{@render part('Other')}
+{@render part('Scene')}{@render part('Video')}{@render part('Watched and rated')}{@render part('Custom fields')}{@render part('Other')}
 <Chooser kind="missing" name="Details missing" folds items={LACKS} all />
 {/if}
 <style>

@@ -449,6 +449,8 @@ impl Ask<'_> {
         let op = operation(o, "eq")?;
         let value = o.get("value").unwrap_or(&Value::Null);
         let children = o.get("children").and_then(Value::as_bool).unwrap_or(false);
+        // One of someone's own, by its name. Nobody having it is no mistake: the last one may just have gone.
+        if let Some(own) = field.strip_prefix(crate::custom::MARK) { let f = crate::custom::fits(self.c, "scene", own, op, value)?; return Ok(Bits::filter(n, |i| f.has(d.ids[i]))); }
         let ids = || -> Result<Vec<i64>> {
             let a = value.as_array().ok_or_else(|| anyhow!("{field} needs a list of ids"))?.iter().map(|v| v.as_i64().ok_or_else(|| anyhow!("{field} needs ids, not {v}"))).collect::<Result<Vec<_>>>()?;
             ensure!(op == "any", "{field} supports \"any\" and \"is_null\", not {op:?}");

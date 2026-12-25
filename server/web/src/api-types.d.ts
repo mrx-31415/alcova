@@ -2859,9 +2859,26 @@ export interface components {
             count: number;
             /** @example shelf */
             field: string;
+            /** @description It holds nothing but numbers there, so more and less can be asked */
+            numbers: boolean;
+        };
+        /** @description Something asked of a custom field. */
+        CustomTest: {
+            /** @example agent */
+            field: string;
+            /** @description Those it doesn't fit */
+            not?: boolean;
+            /**
+             * @description `contains`, `eq`, `gt`, `gte`, `lt`, `lte`, `between` or `is_null`
+             * @example contains
+             */
+            op: string;
+            value?: components["schemas"]["CustomWant"] | null;
         };
         /** @description What a field holds. */
         CustomValue: number | string;
+        /** @description What a field is compared with. */
+        CustomWant: number | string | number[];
         /** @description A piece of background work that ended. */
         Done: {
             /**
@@ -4219,6 +4236,8 @@ export interface components {
             butt?: string[] | null;
             country?: string[] | null;
             cup?: components["schemas"]["Between"] | null;
+            /** @description All of these have to fit */
+            custom?: components["schemas"]["CustomTest"][];
             desc?: boolean | null;
             ethnicity?: string[] | null;
             eyes?: string[] | null;

@@ -89,7 +89,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `performers_filter` | API | Partial. One `performer` node correlates age, height, cup, hips and selected facts. General nested PeopleQuery, tags, relationships and full Boolean operand parity are missing. | none |
 | `studios_filter`, `tags_filter`, `markers_filter` | API | Links stored; no general nested predicate. Membership and moment counts are narrower. | none |
 | `files_filter` | UI only for Folder, emitted as `files_filter.parent_folder`; remaining nesting API | `scene_files/files/folders` stored; missing same-file nested query/UI. Played-file filters are projections. | none |
-| `custom_fields` | UI | Generic storage; missing query/UI. | none |
+| `custom_fields` | UI | Performers and scenes are filtered on them, as `custom` and `custom:` with the name. | none |
 
 ## Scene markers — 11 inputs
 
