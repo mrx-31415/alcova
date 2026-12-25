@@ -8,7 +8,7 @@ export default defineConfig({
   use: { baseURL: `http://127.0.0.1:${port}`, trace: 'retain-on-failure', storageState: undefined },
   webServer: [{ command: 'python3 ../fixtures/box.py 8651 test-library/sprite.jpg', url: 'http://127.0.0.1:8651/', gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 } }, { command: 'python3 ../fixtures/stash_fake.py 8652 test-library/stash.sqlite test-library/blobs made-up-key', url: 'http://127.0.0.1:8652/', gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 } }, { command: `python3 ../fixtures/library.py "$ALCOVA" test-library && exec "$ALCOVA" --data test-library/data serve --listen 127.0.0.1:${port} > test-library/log`, url: `http://127.0.0.1:${port}/api/v1/status`, timeout: 90_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, reuseExistingServer: false, env: { ALCOVA: process.env.ALCOVA ?? '../../target/release/alcova' } }],
   projects: [
-    { name: 'fresh', testMatch: 'setup.spec.ts', ...(process.env.SHORT_START ? { grep: /a new server is set up/ } : {}), fullyParallel: false, workers: 1, use: { ...devices['Desktop Chrome'] } },
+    { name: 'fresh', testMatch: 'setup.spec.ts', ...(process.env.SHORT_START ? { grep: /a new server is set up|the library is made ready/ } : {}), fullyParallel: false, workers: 1, use: { ...devices['Desktop Chrome'] } },
     ...([
       ['desktop-chromium', { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }],
       ['desktop-firefox', { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } }],

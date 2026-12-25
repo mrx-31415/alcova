@@ -22,6 +22,15 @@ test('a new server is set up with the link it printed, then asks for the passwor
   await context.storageState({ path: 'test-results/signed-in.json' })
 })
 
+// What the others count on from the next test, without trying it all: a key for the made-up database, and one look at the files.
+if (process.env.SHORT_START) test('the library is made ready for the others', async ({ playwright, baseURL }) => {
+  const api = await playwright.request.newContext({ baseURL, storageState: 'test-results/signed-in.json', extraHTTPHeaders: { origin: baseURL! } })
+  expect((await api.put('/api/v1/services', { data: { endpoint: 'http://127.0.0.1:8651/graphql', key: 'made-up-key' } })).ok()).toBe(true)
+  expect((await api.post('/api/v1/scans', { data: {} })).status()).toBe(202)
+  await expect.poll(async () => (await (await api.get('/api/v1/scans')).json()).length, { timeout: 25_000 }).toBeGreaterThan(0)
+  await api.dispose()
+})
+
 // Alone, before the others: they count on 150 scenes.
 test('a new folder is read by itself, and shows up without reloading', async ({ browser }) => {
   test.slow()
