@@ -72,6 +72,14 @@ five seconds has no button.
 A word becomes the tag with that name, or the only tag with that other name. An administrator can choose another tag, or
 none, under Settings, Plugins. Without a tag the word becomes the moment's title.
 
+Who goes through what was found can give a word without a tag one of the tags there are, or a new one with its name. That
+holds from then on, and also for the moments added before with only the word as their title, if wanted
+(`POST /moments/found/tags`). Words that have a tag are left to an administrator.
+
+**Corrections.** Before it is added, a found moment's start, end, title and tags can be corrected, in the editor of any other
+moment. They are sent with the answer as `change`. What the plugin said is kept, so looking again still knows it, and undoing
+proposes it as it was found.
+
 ## Tags for the whole scene
 
 What a plugin says in `tags` waits beside the moments, without those the scene has already. Adding one whose word is no

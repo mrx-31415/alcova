@@ -222,6 +222,35 @@ async fn tags_for_a_scene_wait_are_added_with_the_moments_and_can_be_undone() {
 }
 
 #[tokio::test]
+async fn what_was_found_is_corrected_as_it_is_added_and_its_words_get_tags() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    says(&one, json!([{"label": "tag3", "start": 10, "end": 20}, {"label": "Somersault", "start": 40}, {"label": "Somersault", "start": 70}])).await;
+    let f = look(&a, &one, 1).await; let id = |i: usize| f["moments"][i]["id"].to_string();
+    let answer = |b: Value| { let one = &one; async move { one.ask("POST", "/scenes/1/found", Some(b)).await } };
+    // A correction follows the same rules as a moment made by hand, and nothing is added when it breaks them.
+    for bad in [json!({"seconds": -1}), json!({"seconds": 9, "end": 5}), json!({"seconds": 9, "tags": [999]})] { assert_eq!(answer(json!({"add": [f["moments"][0]["id"]], "change": {id(0): bad}})).await.status, StatusCode::BAD_REQUEST); }
+    assert_eq!(count(&a, "SELECT count(*) FROM markers"), 0);
+    let r = answer(json!({"add": [f["moments"][0]["id"], f["moments"][1]["id"]], "change": {id(0): {"seconds": 12.5, "end": 18, "tags": [4, 5]}}})).await.json();
+    let saved = |sql: &str| a.db.read(|c| Ok(c.query_row(sql, [], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, Option<f64>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<i64>>(3)?)))?)).unwrap();
+    assert_eq!(saved("SELECT seconds,end_seconds,title,tag_id FROM markers ORDER BY seconds LIMIT 1"), (12.5, Some(18.0), None, Some(4)));
+    assert_eq!((count(&a, "SELECT tag_id FROM marker_tags"), &r["added"]), (5, &json!(2)));
+    // A word without a tag gets one, also on what was added before. Only those who may edit, and only words without one.
+    let give = |b: Value| { let one = &one; async move { one.ask("POST", "/moments/found/tags", Some(b)).await } };
+    assert_eq!(two.ask("POST", "/moments/found/tags", Some(json!({"words": {"Somersault": null}}))).await.status, StatusCode::FORBIDDEN);
+    for bad in [json!({"words": {"tag3": 4}}), json!({"words": {"never said": null}}), json!({"words": {"Somersault": 999}})] { assert_eq!(give(bad).await.status, StatusCode::BAD_REQUEST); }
+    assert_eq!(give(json!({"words": {"Somersault": null}, "count": true})).await.json(), json!({"run": null, "before": 1}));
+    assert_eq!(count(&a, "SELECT count(*) FROM tags WHERE name='Somersault'"), 0, "counting makes nothing");
+    let g = give(json!({"words": {"Somersault": null}, "added": true})).await.json(); let made = count(&a, "SELECT id FROM tags WHERE name='Somersault'");
+    assert_eq!((&g["before"], g["run"].is_i64(), saved("SELECT seconds,end_seconds,title,tag_id FROM markers ORDER BY seconds DESC LIMIT 1")), (&json!(1), true, (40.0, None, None, Some(made))));
+    assert_eq!(one.ask("GET", "/scenes/1/found", None).await.json()["moments"][0]["tag"]["id"], json!(made));
+    // Undone, both are gone and wait again as they were found.
+    assert!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status.is_success());
+    assert_eq!((count(&a, "SELECT count(*) FROM markers"), starts(&one.ask("GET", "/scenes/1/found", None).await.json())), (0, vec![10.0, 40.0, 70.0]));
+}
+
+#[tokio::test]
 async fn what_it_finds_can_be_added_by_itself() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path()).await;

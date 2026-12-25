@@ -167,9 +167,8 @@ pub struct MomentEdit {
     /** Its tag first, then any others */ #[serde(default)] pub tags: Vec<i64>,
 }
 fn field(f: &'static str, m: impl Into<String>) -> anyhow::Error { Problem::field(f, m).into() }
-/// Checks a moment against its scene, and saves it: a new one without `id`.
-fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
-    let scene = b.scene.ok_or_else(|| field("scene", "which scene it is in"))?;
+/// Checks a moment against its scene. The answer is its title, if it has one, and its tags, each once.
+pub(crate) fn checked<'b>(a: &App, who: &Who, scene: i64, b: &'b MomentEdit) -> Result<(Option<&'b str>, Vec<i64>)> {
     if !a.index.can_see(&who.viewer, scene) { return Err(Problem::not_found().into()); }
     let length: Option<f64> = a.db.read(|c| Ok(c.query_row("SELECT f.duration FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1", [scene], |r| r.get(0)).optional()?.flatten()))?;
     let within = |t: f64| t.is_finite() && t >= 0.0 && length.is_none_or(|l| t <= l + 0.5);
@@ -181,6 +180,12 @@ fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
     for t in &b.tags { if !tags.contains(t) { tags.push(*t); } }
     // Nobody learns what is hidden by sending its id.
     if a.db.read(|c| Ok(tags.iter().any(|t| a.index.name(c, &who.viewer, "tags", *t).is_none())))? { return Err(field("tags", "no such tag")); }
+    Ok((title, tags))
+}
+/// Saves a moment: a new one without `id`.
+fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
+    let scene = b.scene.ok_or_else(|| field("scene", "which scene it is in"))?;
+    let (title, tags) = checked(a, who, scene, b)?;
     let id = a.db.write(|c| {
         let at = crate::db::now();
         let tags_changed = if let Some(id) = id {
