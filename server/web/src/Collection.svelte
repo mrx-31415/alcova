@@ -48,7 +48,7 @@
   function stop() { choosing = false; picked = []; last = null }
   /** All between the one tapped last and this one. */
   function reach(id: number) { picked = [...new Set([...picked, ...between(items.map(s => s.id), last, id)])]; last = id }
-  const held = holds(() => choosing, c => { navigator.vibrate?.(10); reach(+c.dataset.id!) }), finger = !matchMedia('(hover:hover)').matches
+  const press = holds(() => choosing, c => { navigator.vibrate?.(10); reach(+c.dataset.id!) }), finger = !matchMedia('(hover:hover)').matches
   function pick(e: MouseEvent) {
     if (!choosing) return
     const c = (e.target as HTMLElement).closest<HTMLElement>('.card[data-id]')
@@ -83,7 +83,7 @@
   <Did changed={read} />
   <Scanning turn={scans} />
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="grid kin" {@attach steady} {@attach held} onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>
+  <div class="grid kin" {@attach steady} {@attach press} onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>
   <div class="end" bind:this={end}>{#if total === 0}<Empty text="No scenes in it yet. Add them from a scene’s own page, or choose several under Scenes with Select."><a class="do main start" href="#/scenes">Go to Scenes</a></Empty>{/if}</div>
 {/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{picked.length ? `${num(picked.length)} selected` : 'Tap the scenes you want'}{#if picked.length === 1}<small>{finger ? 'Hold' : 'Shift-click'} another for all between</small>{/if}</b>
