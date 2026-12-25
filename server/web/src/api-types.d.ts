@@ -1337,6 +1337,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Where each month, letter or rating begins in the order of a query, to jump there
+         * @description For `date`, `production_date`, `created_at`, `updated_at`, `my.last_played`, `title`, `duration` and `my.rating`. Other orders have
+         *     no places. `offset` and `limit` don't count.
+         */
+        post: operations["places_of_scenes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/query": {
         parameters: {
             query?: never;
@@ -3419,6 +3440,15 @@ export interface components {
             /** @description Also take the name it has there; its own becomes an other name */
             names?: boolean;
         };
+        ListPlace: {
+            /** @description Its first scene, counted from 0 */
+            first: number;
+            /**
+             * @description A month such as 2021-03, a letter or # for anything else, a rating, or the seconds that ten minutes begin at. Empty for those without
+             * @example 2021-03
+             */
+            name: string;
+        };
         /** @description A service's list of tags, as read. */
         Listed: {
             /**
@@ -4289,6 +4319,16 @@ export interface components {
          * @enum {string}
          */
         Place: "here" | "away" | "either";
+        Places: {
+            /** @description In the order of the list */
+            places: components["schemas"]["ListPlace"][];
+            /**
+             * Format: int64
+             * @description As with the list itself
+             */
+            revision: number;
+            total: number;
+        };
         /** @description One item of a dry run, in words. */
         Planned: {
             alcova: string;
@@ -8830,6 +8870,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HowMany"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    places_of_scenes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "desc": true,
+                 *       "sort": "date"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SceneQuery"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Places"];
                 };
             };
             /** @description It didn't work. `code` says why */

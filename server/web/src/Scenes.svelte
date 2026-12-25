@@ -4,6 +4,7 @@
   import { api, type Schemas } from './lib/api'
   import { chosen, parts, question } from './lib/filter'
   import { num } from './lib/format'
+  import { row, type Place } from './lib/places'
   import { between, holds, portions } from './lib/stretch'
   import { trouble, type Trouble } from './lib/trouble'
   import { app } from './lib/state.svelte'
@@ -17,35 +18,96 @@
   import ScanMany from './ScanMany.svelte'
   import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
+  import JumpStrip from './JumpStrip.svelte'
   let { total = $bindable(), why = $bindable(null) }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null } = $props()
   const SORTS = [['date', 'Release date'], ['created_at', 'Date added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['title', 'Title'], ['random', 'Shuffled']]
   let descending = $derived(question(app.scenes).desc)
   let items = $state.raw<Schemas['Card'][]>([]), problem = $state(''), end: HTMLElement
+  // What is loaded begins at this number of the list: not always the first, as one can go to its middle.
+  let base = $state(0), grid: HTMLElement
   let turn = 0, busy = false, asked = '', shown = 0, tried = 0
   async function more() {
-    if (busy || (total != null && items.length >= total)) return
+    if (busy || (total != null && base + items.length >= total)) return
     busy = true
     const me = turn
     try {
-      const r = await api.post<Schemas['Page']>('/scenes/query', { ...JSON.parse(asked), offset: items.length, limit: 60 })
+      const r = await api.post<Schemas['Page']>('/scenes/query', { ...JSON.parse(asked), offset: base + items.length, limit: 60 })
       if (me !== turn) return
       // One that moved while scrolling would otherwise come twice.
       const have = new Set(items.map(s => s.id))
-      items = [...items, ...r.items.filter(s => !have.has(s.id))]; total = r.items.length ? r.total : items.length; problem = ''
+      items = [...items, ...r.items.filter(s => !have.has(s.id))]; total = r.items.length ? r.total : base + items.length; problem = ''
     } catch (e) { if (me === turn) problem = (e as Error).message }
     finally { if (me === turn) busy = false }
     await tick()
     if (me === turn && !problem) near()
   }
   /** Loads more when the end is near. Hidden behind another page, the list has no place and loads nothing. */
-  const near = () => { if (items.length && end.offsetParent && end.getBoundingClientRect().top < innerHeight + 1200) more() }
+  const near = () => { if (items.length && end.offsetParent && end.getBoundingClientRect().top < innerHeight + 1200) more(); else early() }
+  /** What comes before, when the list was entered further down. What is in sight stays where it is. */
+  const early = () => { if (base && !busy && grid.offsetParent && grid.getBoundingClientRect().top > -1200) before() }
+  const columns = () => getComputedStyle(grid).gridTemplateColumns.split(' ').length
+  async function before() {
+    busy = true
+    const me = turn, start = row(base - 60, columns())
+    try {
+      const r = await api.post<Schemas['Page']>('/scenes/query', { ...JSON.parse(asked), offset: start, limit: base - start })
+      if (me !== turn) return
+      const have = new Set(items.map(s => s.id)), old = grid.querySelector<HTMLElement>('.card[data-id]'), y = old?.getBoundingClientRect().top ?? 0
+      // Some browsers make up for it themselves; not all, so none should.
+      grid.style.overflowAnchor = 'none'
+      items = [...r.items.filter(s => !have.has(s.id)), ...items]; base = start; total = r.total; problem = ''
+      await tick()
+      if (old?.isConnected) scrollBy({ top: old.getBoundingClientRect().top - y, behavior: 'instant' })
+      if (aim != null) aimed = scrollY
+      requestAnimationFrame(() => requestAnimationFrame(() => (grid.style.overflowAnchor = '')))
+    } catch (e) { if (me === turn) problem = (e as Error).message }
+    finally { if (me === turn) busy = false }
+    if (me === turn && !problem) near()
+  }
+  /** To any number of the list, loading only what is there. */
+  async function go(i: number) {
+    if (i < base || i >= base + items.length) {
+      const me = ++turn, q = asked, start = row(i, columns())
+      busy = true
+      try {
+        const r = await api.post<Schemas['Page']>('/scenes/query', { ...JSON.parse(q), offset: start, limit: 60 })
+        if (me !== turn) return
+        items = r.items; base = start; total = r.total; problem = ''
+      } catch (e) { if (me === turn) problem = (e as Error).message; return }
+      finally { if (me === turn) busy = false }
+      await tick()
+    }
+    const c = grid.querySelectorAll<HTMLElement>('.card[data-id]')[i - base]
+    if (i === 0) scrollTo({ top: 0, behavior: 'instant' }); else if (c) scrollBy({ top: c.getBoundingClientRect().top - TOP, behavior: 'instant' })
+    aim = i; aimed = scrollY; look(); near()
+  }
+  // Where one is, and where each year or letter begins. That is only asked for once someone goes down the list.
+  const TOP = 96
+  // The one gone to counts until someone scrolls: it can be anywhere in its row, or too near the end to be at the top.
+  let aim: number | null = null, aimed = 0
+  let at = $state(0), places = $state.raw<Place[]>([]), placed = ''
+  function look() {
+    if (!grid.offsetParent) return
+    if (aim != null && Math.abs(scrollY - aimed) < 4) { at = aim; return }
+    aim = null
+    const l = grid.querySelectorAll<HTMLElement>('.card[data-id]'); let a = 0, b = l.length
+    while (a < b) { const m = (a + b) >> 1; if (l[m].getBoundingClientRect().bottom > TOP + 20) b = m; else a = m + 1 }
+    at = scrollY < 10 && !base ? 0 : Math.min(base + a, Math.max(0, (total ?? 1) - 1))
+  }
+  $effect(() => { let f = 0; const s = () => { cancelAnimationFrame(f); f = requestAnimationFrame(look) }; addEventListener('scroll', s, { passive: true }); return () => { cancelAnimationFrame(f); removeEventListener('scroll', s) } })
+  function wanted() {
+    const q = asked, key = q + shown
+    if (!q || placed === key) return
+    placed = key
+    api.post<Schemas['Places']>('/scenes/places', JSON.parse(q)).then(r => { if (q === asked) places = r.places }, () => { if (placed === key) placed = '' })
+  }
   async function first(q: string) {
     const me = ++turn
     busy = true; asked = q
     try {
       const r = await api.post<Schemas['Page']>('/scenes/query', { ...JSON.parse(q), limit: 60 })
       // The old ones stay until the new ones are here, so nothing blinks while typing.
-      if (me === turn) { items = r.items; total = r.total; shown = r.revision; problem = ''; why = null }
+      if (me === turn) { if (base) { base = 0; scrollTo({ top: 0, behavior: 'instant' }) } items = r.items; total = r.total; shown = r.revision; places = []; placed = ''; at = 0; aim = null; problem = ''; why = null }
     } catch (e) { if (me === turn) { problem = (e as Error).message; why = trouble(e); items = []; total = null } }
     finally { if (me === turn) busy = false }
     again()
@@ -54,7 +116,7 @@
   // New files show up by themselves, but never push away what someone is looking at: further down it waits until they are back at the top.
   async function again() {
     const now = app.revision
-    if (app.page !== 'scenes' || !now || now === shown || now === tried || scrollY > 300 || busy || !asked || document.hidden) return
+    if (app.page !== 'scenes' || !now || now === shown || now === tried || scrollY > 300 || base || busy || !asked || document.hidden) return
     const me = turn
     tried = now
     try {
@@ -136,9 +198,10 @@
 {:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}
 <div class="box">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="grid" {@attach steady} {@attach held} onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}{#if !items.length && total == null && !problem}{#each { length: 8 } as _, i (i)}<div class="ghost" aria-hidden="true"><span class="pic"></span><i></i><i></i></div>{/each}{/if}</div>
+  <div class="grid" bind:this={grid} {@attach steady} {@attach held} onclickcapture={pick}>{#each items as s (s.id)}<SceneCard scene={s} />{/each}{#if !items.length && total == null && !problem}{#each { length: 8 } as _, i (i)}<div class="ghost" aria-hidden="true"><span class="pic"></span><i></i><i></i></div>{/each}{/if}</div>
   <div class="end" bind:this={end}>{#if problem}Couldn't load this: {problem}{:else if empty}<Empty text="There are no videos here yet.">{#if app.me?.administrator}<a class="do main start" href="#/settings/libraries">Choose a folder</a>{/if}</Empty>{:else if total === 0}<Empty text="Nothing matches. Remove a filter to see more.">{#if chosen(app.scenes).length}<button class="do" onclick={() => app.explain(true)}>See why</button>{/if}</Empty>{/if}</div>
 </div>
+{#if (total ?? 0) > 60}<JumpStrip total={total!} {at} {places} sort={app.scenes.sort} {wanted} {go} />{/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : some ? `Some of ${num(total ?? 0)}` : 'Tap the scenes you want'}{#if none}<small class="wrong" role="alert">{none}</small>{:else if picked.length === 1 && !some}<small>{finger ? 'Hold' : 'Shift-click'} another for all between</small>{/if}</b>
   {#if some}<form onsubmit={take}><input type="number" inputmode="numeric" min="1" required aria-label="How many" bind:value={count} /><span>from number</span><input type="number" inputmode="numeric" min="1" required aria-label="From number" bind:value={from} /><button class="do main" disabled={taking}>Select</button></form>
   {:else}<div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button><button class="do" onclick={askSome}>Some…</button>{/if}{#if many}<button class="do" onclick={() => (collecting = true)}><Icon name="collection" />Collect</button>{#if scanner}<button class="do" aria-label="Run {scanner}" onclick={() => (scanning = true)}><Icon name="marker" />Run {scanner}</button>{/if}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>{/if}

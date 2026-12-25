@@ -38,6 +38,7 @@ See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic qu
 |---|---|
 | `POST /{items}/query` | Filter, search, sort, page. Changes nothing |
 | `POST /{items}/facets` | Counts for tags, performers and studios within a query |
+| `POST /scenes/places` | Where each month, letter, rating or ten minutes begins in the order of a query, to load the list from there |
 | `POST /scenes/folders`, `POST /moments/folders` | Folders within a query, each counted with what is below it. The `id` goes in the condition `folder`: the number of the library's folder and the path in it, such as `2/films/new`. Only folders with something the person may see, and never where they are on the server |
 | `GET /{items}/{id}` | Everything about one |
 | `POST /{items}`, `PATCH`, `DELETE` | Make, change, remove. Removing a scene never removes its files |

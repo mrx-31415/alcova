@@ -125,6 +125,18 @@ pub fn page(a: &App, who: &Who, q: &SceneQuery) -> Result<Page> {
         Ok(Page { total: all.len(), offset: q.offset, revision, items: cards(a, c, who, &some)? })
     })
 }
+#[derive(Serialize, ToSchema)]
+pub struct Places { pub total: usize, /** As with the list itself */ pub revision: u64, /** In the order of the list */ pub places: Vec<ListPlace> }
+#[derive(Serialize, ToSchema)]
+pub struct ListPlace { /** A month such as 2021-03, a letter or # for anything else, a rating, or the seconds that ten minutes begin at. Empty for those without */ #[schema(example = "2021-03")] pub name: String, /** Its first scene, counted from 0 */ pub first: usize }
+pub fn places(a: &App, who: &Who, q: &SceneQuery) -> Result<Places> {
+    a.db.read(|c| {
+        let revision = a.revision.load(Relaxed);
+        let all = ids(a, c, who, q)?;
+        let places = a.index.places(c, &who.viewer, &all, &q.sort)?.into_iter().map(|(name, first)| ListPlace { name, first }).collect();
+        Ok(Places { total: all.len(), revision, places })
+    })
+}
 pub fn facets(a: &App, who: &Who, q: &SceneQuery) -> Result<Facets> {
     a.db.read(|c| {
         Ok(Facets::new(a.index.facets(c, &who.viewer, q.filter.as_ref(), &words(&q.q), q.limit.unwrap_or(60).min(10_000))?))

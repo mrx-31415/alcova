@@ -46,7 +46,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(me, change_me)).routes(routes!(keys, make_key)).routes(routes!(remove_key))
         .routes(routes!(rate, unrate)).routes(routes!(favorite, unfavorite)).routes(routes!(watched)).routes(routes!(unfinished)).routes(routes!(history))
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
-        .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
+        .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
         .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::found::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
@@ -462,6 +462,12 @@ async fn remove_filter(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCo
 )), responses((status = 200, body = Page)))]
 async fn find_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Page>> { blocking(move || scenes::page(&a, &who, &q)).await.map(Json) }
 
+/// Where each month, letter or rating begins in the order of a query, to jump there
+///
+/// For `date`, `production_date`, `created_at`, `updated_at`, `my.last_played`, `title`, `duration` and `my.rating`. Other orders have
+/// no places. `offset` and `limit` don't count.
+#[utoipa::path(post, path = "/scenes/places", tag = "Scenes", request_body(content = SceneQuery, example = json!({"sort": "date", "desc": true})), responses((status = 200, body = scenes::Places)))]
+async fn places_of_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<scenes::Places>> { blocking(move || scenes::places(&a, &who, &q)).await.map(Json) }
 /// Count tags, performers and studios within a filter
 #[utoipa::path(post, path = "/scenes/facets", tag = "Scenes", request_body(content = SceneQuery, example = json!({"filter": {"field": "duration", "op": "gte", "value": 1800}, "limit": 20})), responses((status = 200, body = Facets)))]
 async fn count_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> { blocking(move || scenes::facets(&a, &who, &q)).await.map(Json) }

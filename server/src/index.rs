@@ -119,6 +119,16 @@ fn in_order(m: &mut [Moment]) { m.sort_by(|a, b| a.slot.cmp(&b.slot).then(a.seco
 #[derive(Default)]
 pub struct Index { data: RwLock<Data>, /** One change at a time, so an older reading never replaces a newer one. */ changing: Mutex<()> }
 
+/// The year and month of a moment in time, as 202103.
+fn month(at: i64) -> i64 {
+    // Days since March of the year 0, in turns of 400 years.
+    let z = at.div_euclid(86400) + 719_468;
+    let turn = z.rem_euclid(146_097);
+    let year = (turn - turn / 1460 + turn / 36_524 - turn / 146_096) / 365;
+    let m = (5 * (turn - (365 * year + year / 4 - year / 100)) + 2) / 153;
+    let m = if m < 10 { m + 3 } else { m - 9 };
+    (year + z.div_euclid(146_097) * 400 + (m <= 2) as i64) * 100 + m
+}
 /// "2024-05-01" as 20240501, so dates compare as numbers. What isn't known counts as 0, so 2019 comes before 2019-04.
 pub fn day(s: &str) -> f64 {
     let d: String = s.chars().take(10).filter(char::is_ascii_digit).collect();
@@ -666,6 +676,40 @@ impl Index {
         for part in [&o.sorted, &o.empty] {
             let mut add = |s: &u32| if b.has(*s) { out.push(d.ids[*s as usize]) };
             if desc { part.iter().rev().for_each(&mut add) } else { part.iter().for_each(&mut add) }
+        }
+        Ok(out)
+    }
+
+    /// Where each month, letter, rating or ten minutes begins in a list sorted by this, as its first place there. What has no
+    /// value comes as an empty name. Nothing for an order without such parts.
+    pub fn places(&self, c: &Connection, who: &Viewer, ids: &[i64], sort: &str) -> Result<Vec<(String, usize)>> {
+        let d = self.data();
+        let ask = Ask { d: &d, c, who };
+        // A name is only written where it changes, so a long list costs little.
+        let mut out: Vec<(String, usize)> = vec![];
+        if sort == "title" {
+            let mut last = None;
+            for (i, id) in ids.iter().enumerate() {
+                let Some(s) = d.slot(*id) else { continue };
+                let k = d.title[s as usize].chars().next().filter(|c| c.is_alphabetic());
+                if last != Some(k) { last = Some(k); out.push((k.map_or("#".into(), |c| c.to_uppercase().collect()), i)); }
+            }
+            return Ok(out);
+        }
+        // What each value belongs to, as a number, and how that is written.
+        let (part, name): (fn(f64) -> i64, fn(i64) -> String) = match sort {
+            "date" | "production_date" => (|v| v as i64 / 100, |k| if k % 100 == 0 { format!("{:04}", k / 100) } else { format!("{:04}-{:02}", k / 100, k % 100) }),
+            "" | "created_at" | "updated_at" | "my.last_played" => (|v| month(v as i64), |k| format!("{:04}-{:02}", k / 100, k % 100)),
+            "duration" => (|v| v as i64 / 600 * 600, |k| k.to_string()),
+            "my.rating" => (|v| v as i64, |k| k.to_string()),
+            _ => return Ok(out),
+        };
+        let v = ask.numbers(if sort.is_empty() { "created_at" } else { sort })?;
+        let mut last = None;
+        for (i, id) in ids.iter().enumerate() {
+            let Some(s) = d.slot(*id) else { continue };
+            let k = Some(v[s as usize]).filter(|v| !v.is_nan()).map(part);
+            if last != Some(k) { last = Some(k); out.push((k.map(name).unwrap_or_default(), i)); }
         }
         Ok(out)
     }

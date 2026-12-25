@@ -4093,6 +4093,51 @@
         }
       }
     },
+    "/api/v1/scenes/places": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Where each month, letter or rating begins in the order of a query, to jump there",
+        "description": "For `date`, `production_date`, `created_at`, `updated_at`, `my.last_played`, `title`, `duration` and `my.rating`. Other orders have\nno places. `offset` and `limit` don't count.",
+        "operationId": "places_of_scenes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneQuery"
+              },
+              "example": {
+                "desc": true,
+                "sort": "date"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Places"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/query": {
       "post": {
         "tags": [
@@ -9980,6 +10025,25 @@
           "names": true
         }
       },
+      "ListPlace": {
+        "type": "object",
+        "required": [
+          "name",
+          "first"
+        ],
+        "properties": {
+          "first": {
+            "type": "integer",
+            "description": "Its first scene, counted from 0",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "A month such as 2021-03, a letter or # for anything else, a rating, or the seconds that ten minutes begin at. Empty for those without",
+            "example": "2021-03"
+          }
+        }
+      },
       "Listed": {
         "type": "object",
         "description": "A service's list of tags, as read.",
@@ -12787,6 +12851,33 @@
           "away",
           "either"
         ]
+      },
+      "Places": {
+        "type": "object",
+        "required": [
+          "total",
+          "revision",
+          "places"
+        ],
+        "properties": {
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListPlace"
+            },
+            "description": "In the order of the list"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As with the list itself",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "Planned": {
         "type": "object",
