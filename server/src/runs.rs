@@ -60,7 +60,7 @@ pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Move in collection" => "Changed the order of a collection".into(), "Delete collection" => "Deleted a collection".into(), "Custom fields" => "Changed custom fields".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), crate::found::WHAT => "Added found moments".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::merge::WHAT => "Merged scenes".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Move in collection" => "Changed the order of a collection".into(), "Delete collection" => "Deleted a collection".into(), "Custom fields" => "Changed custom fields".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), crate::found::WHAT => "Added found moments".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -70,7 +70,7 @@ fn states(c: &Connection, run: i64) -> Result<BTreeMap<i64, &'static str>> {
     for (s, o) in c.prepare_cached("SELECT scene_id,outcome FROM run_scenes WHERE run_id=?1")?.query_map([run], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? {
         all.insert(s, match o.as_str() { "filled" => "undone", "suggested" => "suggested", _ => "nothing" });
     }
-    for s in c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene'")?.query_map([run], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { all.insert(s, "changed"); }
+    for s in c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene' AND item IN (SELECT id FROM scenes)")?.query_map([run], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { all.insert(s, "changed"); }
     for s in crate::found::scenes_of(c, run)? { all.insert(s, "changed"); }
     Ok(all)
 }
@@ -205,6 +205,12 @@ fn changes(a: &App, c: &Connection, who: &Who, run: i64, kind: &str, scene: i64)
     rows.sort_by_key(|r| ORDER.iter().position(|f| *f == r.0).unwrap_or(99));
     for (field, before, after) in rows {
         let (b, f): (Value, Value) = (serde_json::from_str(&before)?, serde_json::from_str(&after)?);
+        if field.starts_with(crate::merge::FIELD) {
+            // All of them in one line.
+            if !out.iter().any(|c: &FieldChange| c.field == "merged") { out.push(FieldChange { field: "merged".into(), before: None, after: None, added: vec![], removed: vec![], from: None }); }
+            if let Some(c) = out.iter_mut().find(|c| c.field == "merged") { c.added.extend(f.as_str().map(String::from)); }
+            continue;
+        }
         if field == "services" {
             let had: Vec<String> = b.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
             for s in f.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !had.iter().any(|h| h == s)) {

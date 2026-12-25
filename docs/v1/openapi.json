@@ -765,6 +765,37 @@
         }
       }
     },
+    "/api/v1/duplicates/extra": {
+      "get": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Files of scenes that have a better one, or the same one, and can be deleted",
+        "description": "Only scenes that are one already: duplicates that are still scenes of their own would leave one without a file. Alcova\ndeletes nothing itself. One that is gone from the disk leaves this list with the next scan.",
+        "operationId": "extra",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extra"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/duplicates/leave": {
       "post": {
         "tags": [
@@ -4404,6 +4435,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HowMany"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/merge": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Make one scene of several that are the same video",
+        "description": "Tags, performers, links, moments, plays, collections and what is empty in the one that stays come from the others,\nand it gets their files. No file is moved or removed. It can be undone.",
+        "operationId": "merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeScenes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenesMerged"
                 }
               }
             }
@@ -9080,6 +9152,59 @@
           }
         }
       },
+      "Extra": {
+        "type": "object",
+        "required": [
+          "files",
+          "size"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraFile"
+            },
+            "description": "Files that can go, the largest first"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many bytes that would free"
+          }
+        }
+      },
+      "ExtraFile": {
+        "type": "object",
+        "required": [
+          "file",
+          "scene",
+          "title",
+          "keep"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/DuplicateFile"
+          },
+          "keep": {
+            "type": "string",
+            "description": "The file of the same scene to keep instead"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it is on the server, for administrators"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Facet": {
         "type": "object",
         "required": [
@@ -9870,6 +9995,14 @@
             "type": "integer",
             "format": "int64",
             "description": "Bytes of all but the one to keep, or the largest if there is none"
+          },
+          "into": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene to keep if these become one, for `/scenes/merge`: the one with the most filled in. None if they are one already or can't be"
           },
           "keep": {
             "type": [
@@ -11227,6 +11360,43 @@
           "tags": [
             7,
             9
+          ]
+        }
+      },
+      "MergeScenes": {
+        "type": "object",
+        "required": [
+          "into",
+          "scenes"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The scene that stays"
+          },
+          "play": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The file it plays from now on, one of any of these scenes. The one it plays already if left out"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Those that go into it, at most twenty"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "into": 2,
+          "scenes": [
+            7
           ]
         }
       },
@@ -15184,6 +15354,19 @@
           "scenes": [
             1
           ]
+        }
+      },
+      "ScenesMerged": {
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`"
+          }
         }
       },
       "Scope": {

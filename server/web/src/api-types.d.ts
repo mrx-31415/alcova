@@ -200,6 +200,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/duplicates/extra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Files of scenes that have a better one, or the same one, and can be deleted
+         * @description Only scenes that are one already: duplicates that are still scenes of their own would leave one without a file. Alcova
+         *     deletes nothing itself. One that is gone from the disk leaves this list with the next scan.
+         */
+        get: operations["extra"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/duplicates/leave": {
         parameters: {
             query?: never;
@@ -1424,6 +1445,27 @@ export interface paths {
         put?: never;
         /** Make covers, previews and timeline pictures for every scene that lacks some. New files go first */
         post: operations["make_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make one scene of several that are the same video
+         * @description Tags, performers, links, moments, plays, collections and what is empty in the one that stays come from the others,
+         *     and it gets their files. No file is moved or removed. It can be undone.
+         */
+        post: operations["merge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3041,6 +3083,25 @@ export interface components {
             every_minutes: number;
             on: boolean;
         };
+        Extra: {
+            /** @description Files that can go, the largest first */
+            files: components["schemas"]["ExtraFile"][];
+            /**
+             * Format: int64
+             * @description How many bytes that would free
+             */
+            size: number;
+        };
+        ExtraFile: {
+            file: components["schemas"]["DuplicateFile"];
+            /** @description The file of the same scene to keep instead */
+            keep: string;
+            /** @description Where it is on the server, for administrators */
+            path?: string | null;
+            /** Format: int64 */
+            scene: number;
+            title: string;
+        };
         Facet: {
             /** Format: int64 */
             count: number;
@@ -3319,6 +3380,11 @@ export interface components {
              * @description Bytes of all but the one to keep, or the largest if there is none
              */
             extra: number;
+            /**
+             * Format: int64
+             * @description The scene to keep if these become one, for `/scenes/merge`: the one with the most filled in. None if they are one already or can't be
+             */
+            into?: number | null;
             /**
              * Format: int64
              * @description The file to keep. None for `other_length`, as those may be different videos
@@ -3847,6 +3913,28 @@ export interface components {
             link?: components["schemas"]["LinkTo"] | null;
             /** @description Those that go into it */
             tags: number[];
+        };
+        /**
+         * @example {
+         *       "into": 2,
+         *       "scenes": [
+         *         7
+         *       ]
+         *     }
+         */
+        MergeScenes: {
+            /**
+             * Format: int64
+             * @description The scene that stays
+             */
+            into: number;
+            /**
+             * Format: int64
+             * @description The file it plays from now on, one of any of these scenes. The one it plays already if left out
+             */
+            play?: number | null;
+            /** @description Those that go into it, at most twenty */
+            scenes: number[];
         };
         Merges: {
             merges: components["schemas"]["Merge"][];
@@ -5125,6 +5213,13 @@ export interface components {
          */
         Scenes: {
             scenes: number[];
+        };
+        ScenesMerged: {
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`
+             */
+            run: number;
         };
         /** @enum {string} */
         Scope: "read" | "edit" | "admin";
@@ -6513,6 +6608,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Duplicates"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    extra: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Extra"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -9338,6 +9461,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HowMany"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeScenes"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenesMerged"];
                 };
             };
             /** @description It didn't work. `code` says why */

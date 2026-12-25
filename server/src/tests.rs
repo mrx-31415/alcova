@@ -541,6 +541,8 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
     ("get", "/duplicates", "/duplicates?kind=same", ""), ("post", "/duplicates/leave", "", r#"{"files":[1,2],"leave":true}"#),
+    ("get", "/duplicates/extra", "", ""),
+    ("post", "/scenes/merge", "", r#"{"into":S,"scenes":[2],"play":0}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/moments/found", "", ""), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
@@ -1764,6 +1766,91 @@ async fn files_that_are_there_twice_are_found_among_what_is_seen() {
     for bad in ["kind=same&differ=9", "kind=same&limit=101", "kind=else"] { assert_eq!(one.ask("GET", &format!("/duplicates?{bad}"), None).await.status, StatusCode::BAD_REQUEST, "{bad}"); }
     a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
     assert_eq!(two.ask("GET", "/duplicates?kind=same", None).await.status, StatusCode::FORBIDDEN);
+}
+
+/// Every row there is, table by table, apart from what says that something was done.
+fn everything(a: &App) -> std::collections::BTreeMap<String, Vec<String>> {
+    a.db.read(|c| {
+        let tables: Vec<String> = c.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'scenes_fts%' AND name NOT IN ('runs','changes','jobs','sessions','api_keys')")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        tables.into_iter().map(|t| {
+            let mut q = c.prepare(&format!("SELECT * FROM {t}"))?;
+            let names: Vec<String> = q.column_names().into_iter().map(String::from).collect();
+            let mut l = q.query_map([], |r| names.iter().enumerate().filter(|(_, n)| *n != "updated_at" || t != "scenes").map(|(i, n)| Ok(format!("{n}={:?}", r.get_ref(i)?))).collect::<rusqlite::Result<Vec<_>>>())?.map(|r| Ok(r?.join(" "))).collect::<anyhow::Result<Vec<_>>>()?;
+            l.sort();
+            Ok((t, l))
+        }).collect()
+    }).unwrap()
+}
+#[tokio::test]
+async fn scenes_become_one_and_come_back_exactly_as_they_were() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 30);
+    let seen: Vec<i64> = a.db.read(|c| Ok(c.prepare("SELECT s.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE r.library_id=1 ORDER BY s.id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+    let [x, y, z, lone] = seen[..4] else { panic!() };
+    let file = |s: i64| a.db.read(|c| Ok(c.query_row("SELECT file_id FROM scenes WHERE id=?1", [s], |r| r.get::<_, i64>(0))?)).unwrap();
+    let (fx, fy) = (file(x), file(y));
+    a.db.write(|c| Ok(c.execute_batch(&format!("DELETE FROM progress; DELETE FROM history; DELETE FROM ratings; DELETE FROM favorites; DELETE FROM markers; DELETE FROM run_scenes; UPDATE people SET can_edit=1 WHERE id=2;
+        UPDATE files SET missing_since=NULL,duration=600; UPDATE files SET duration=60 WHERE id=(SELECT file_id FROM scenes WHERE id={lone});
+        INSERT OR IGNORE INTO scene_files SELECT f.id,s.id FROM scenes s JOIN files f ON f.id=s.file_id;
+        UPDATE scenes SET title='Kept',date=NULL,details=NULL,director='Me' WHERE id={x}; UPDATE scenes SET title='Other',date='2020-01-02',details='Long story',director='Them' WHERE id={y};
+        DELETE FROM scene_tags WHERE scene_id IN ({x},{y},{z}); INSERT INTO scene_tags VALUES({x},1),({y},1),({y},2),({z},3);
+        DELETE FROM fingerprints; INSERT INTO fingerprints SELECT file_id,'oshash','one' FROM scenes WHERE id IN ({x},{y},{z}); UPDATE files SET size=1000 WHERE id IN (SELECT file_id FROM scenes WHERE id IN ({x},{y},{z}));
+        INSERT INTO sources VALUES('scene',{y},'date','https://box.example/graphql',5); INSERT OR IGNORE INTO external_ids(kind,item,service,id) VALUES('scene',{y},'https://box.example/graphql','abc');
+        INSERT INTO ratings VALUES(1,'scene',{x},80),(1,'scene',{y},20),(2,'scene',{y},60); INSERT INTO favorites VALUES(2,'scene',{y});
+        INSERT INTO history(person_id,scene_id,what,at) VALUES(1,{x},'play',10),(1,{y},'play',20),(2,{y},'o',30); INSERT INTO progress VALUES(1,{x},5,100,10),(1,{y},50,30,20),(2,{y},7,9,30);
+        INSERT INTO markers(id,scene_id,seconds,title,tag_id,created_at) VALUES(901,{x},10,'Start',1,0),(902,{y},10.4,'Start',1,0),(903,{y},99,'Later',2,0); INSERT INTO marker_tags VALUES(902,3),(903,3);
+        INSERT INTO custom_fields VALUES('scene',{x},'shelf',1),('scene',{y},'shelf',2),('scene',{y},'weight',1.5); INSERT INTO collections(id,name,created_at,updated_at) VALUES(5,'Kites',0,0),(6,'Boats',0,0); INSERT INTO collection_scenes VALUES(5,{x},1),(5,{y},2),(6,{y},1);
+        INSERT INTO stash_links(stash,kind,stash_id,item) VALUES('s','scene','71',{y}),('s','moment','72',902),('s','moment','73',903); INSERT INTO stash_agreed(stash,kind,item,field,value) VALUES('s','scene',{y},'title','\"Other\"')"))?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let before = everything(&a);
+    let n = |sql: String| a.db.read(|c| Ok(c.query_row(&sql, [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let r = one.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [y, z], "play": fy}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let run = r.json()["run"].as_i64().unwrap();
+    // What it says itself stays, what was empty is filled, and lists take in both.
+    let s = one.ask("GET", &format!("/scenes/{x}"), None).await.json();
+    assert_eq!((&s["title"], &s["director"], &s["details"], &s["date"]), (&json!("Kept"), &json!("Me"), &json!("Long story"), &json!("2020-01-02")), "{s}");
+    assert_eq!((n(format!("SELECT count(*) FROM scene_tags WHERE scene_id={x}")), n(format!("SELECT count(*) FROM scene_files WHERE scene_id={x}")), file(x)), (3, 3, fy));
+    assert_eq!((one.ask("GET", &format!("/scenes/{y}"), None).await.status, n(format!("SELECT count(*) FROM markers WHERE scene_id={x}")), n(format!("SELECT count(*) FROM collection_scenes WHERE scene_id={x}"))), (StatusCode::NOT_FOUND, 2, 2));
+    // Each person keeps their own.
+    assert_eq!((n(format!("SELECT rating FROM ratings WHERE person_id=1 AND item={x}")), n(format!("SELECT rating FROM ratings WHERE person_id=2 AND item={x}")), n(format!("SELECT count(*) FROM history WHERE scene_id={x}"))), (80, 60, 3));
+    assert_eq!((n(format!("SELECT CAST(watched AS INTEGER) FROM progress WHERE person_id=1 AND scene_id={x}")), n(format!("SELECT CAST(resume_at AS INTEGER) FROM progress WHERE person_id=1 AND scene_id={x}"))), (130, 50));
+    // Nothing new is ever taken for what a connected Stash called it.
+    assert_eq!((n("SELECT count(*) FROM stash_links WHERE item<0".into()), n("SELECT item FROM stash_links WHERE stash_id='73'".into())), (2, 903));
+    // Of the three files of it now, those that are the same as the one to keep can go. Nobody else hears where they are.
+    let extra = one.ask("GET", "/duplicates/extra", None).await.json();
+    assert_eq!((extra["files"].as_array().unwrap().iter().filter(|f| f["scene"] == json!(x)).count(), &extra["files"][0]["path"].is_string()), (2, &true), "{extra}");
+    assert!(two.ask("GET", "/duplicates/extra", None).await.json()["files"].as_array().unwrap().iter().all(|f| f["path"].is_null()));
+    let said = one.ask("GET", &format!("/runs/{run}"), None).await.json();
+    assert_eq!((&said["run"]["name"], said["scenes"][0]["changes"].as_array().unwrap().iter().find(|c| c["field"] == "merged").unwrap()["added"].as_array().unwrap().len()), (&json!("Merged scenes"), 2), "{said}");
+    assert!(!said["scenes"][0]["changes"].to_string().contains("rating"), "nobody hears what someone else thinks of it");
+    // All of it comes back as it was.
+    assert_eq!(one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    let mut after = everything(&a);
+    after.insert("run_scenes".into(), before["run_scenes"].clone());
+    for (table, rows) in &before { assert_eq!(&after[table], rows, "{table}"); }
+    assert_eq!(one.ask("GET", &format!("/scenes/{y}"), None).await.json()["title"], "Other");
+    // An older change of a scene that is part of another one now still shows, and undoing it does the rest.
+    let run = a.db.write(|c| { let r = crate::lookup::Run { c, id: crate::lookup::new_run(c, Some(1), "Edit")?, from: "you" }; for s in [x, y] { r.set("scene", s, "code", json!("K-1"))?; } Ok(r.id) }).unwrap();
+    let merged = one.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [y]}))).await.json()["run"].as_i64().unwrap();
+    assert_eq!(one.ask("GET", &format!("/runs/{run}"), None).await.json()["total"], 1);
+    assert_eq!(one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    assert_eq!(n(format!("SELECT code IS NULL FROM scenes WHERE id={x}")), 1);
+    assert_eq!(one.ask("POST", &format!("/runs/{merged}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    // What was done to it since stays, also when its number was taken meanwhile.
+    let last = *seen.last().unwrap();
+    let run = one.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [last]}))).await.json()["run"].as_i64().unwrap();
+    a.db.write(|c| Ok(c.execute_batch(&format!("INSERT OR IGNORE INTO scenes(id,title,created_at,updated_at) VALUES({last},'New',0,0); UPDATE scenes SET details='Changed' WHERE id={x}; DELETE FROM tags WHERE id=3"))?)).unwrap();
+    assert_eq!((one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await.status, file(x)), (StatusCode::OK, fx));
+    assert_eq!((n(format!("SELECT count(*) FROM scenes WHERE id={last} AND title='New'")), n(format!("SELECT count(*) FROM scenes WHERE id={x} AND details='Changed'")), n(format!("SELECT count(*) FROM scene_files WHERE scene_id={x}"))), (1, 1, 1));
+    assert_eq!(n("SELECT count(*) FROM scenes".into()), before["scenes"].len() as i64 + 1);
+    // Refused: another length, another library, hidden, itself, a file of another scene.
+    let hidden = n(format!("SELECT min(id) FROM scenes WHERE id NOT IN ({})", seen.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(",")));
+    for (b, want) in [(json!({"into": x, "scenes": [lone]}), 400), (json!({"into": x, "scenes": [hidden]}), 400), (json!({"into": x, "scenes": [x]}), 400), (json!({"into": x, "scenes": []}), 400), (json!({"into": x, "scenes": [y], "play": file(z)}), 400)] { assert_eq!(one.ask("POST", "/scenes/merge", Some(b.clone())).await.status.as_u16(), want, "{b}"); }
+    assert_eq!(two.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [hidden]}))).await.status, StatusCode::NOT_FOUND);
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
+    assert_eq!(two.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [y]}))).await.status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
