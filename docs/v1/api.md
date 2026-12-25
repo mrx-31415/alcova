@@ -72,7 +72,8 @@ A query is a tree, and also what a saved filter stores:
   `path` supports `contains` and `eq` on the path relative to the library root. Use `file.is_null`
   (field `file`, operation `is_null`) to find missing or unattached files.
 - For `any`, send a list of integer database IDs for `id`, `tags`, `performers` and `studio`,
-  or a list of service addresses for `services`. Tag and studio conditions can include descendants
+  or a list of service addresses for `services`. `performers.tags` are the tags of the performers, not of
+  the scene. Tag and studio conditions can include descendants
   with `"children": true`. `is_null` takes no operand.
 - For comparisons, send JSON numbers for `number` and Unix seconds for `time`. For `date`, send a
   string such as `"2024-05-01"` or `"2024"`, or its numeric form `20240501` or `20240000`.
@@ -84,6 +85,9 @@ A query is a tree, and also what a saved filter stores:
 | | |
 |---|---|
 | `PUT /me/ratings/{kind}/{id}`, `PUT /me/favorites/{kind}/{id}` | A rating is 1 to 100, shown as out of 10 with one decimal, so 73 is 7.3. `DELETE` takes it away |
+| `GET /me/for-you` | Scenes you haven't watched, best first, at most 500, each with reasons as data: a favourite or well-rated performer, studio or tag. In parts with `offset` and `limit`; another `revision` means the order changed and earlier parts don't fit |
+| `PUT /me/for-you` | Say yes or no to a plugin making lists for you. No deletes them ([lists](plugin-recommendations.md)) |
+| `GET /me/pages/{plugin}/{page}` | A page a plugin made for you, as blocks to draw, with the cards of its scenes. `GET /me` lists them ([pages](plugin-pages.md)) |
 | `POST /me/plays` | Started, position every 10 seconds, ended. A play counts after a minute or 10% of the video |
 | `GET /me/history`, `GET /me/continue` | What I watched, and what I can resume |
 | `/me/filters` | Personal filters by page (Moments uses `markers`). POST with `create_only: true` to avoid replacing a name, or with `id` to update one. Omit the query with an ID to change only the name. Without either, the same name is replaced. Optional `editor` keeps the editable choices alongside the query. DELETE `/me/filters/{id}` removes one. |
@@ -95,6 +99,7 @@ A query is a tree, and also what a saved filter stores:
 | `GET /media/{ticket}` | The video. A ticket is for one file and one session, and ends after a day |
 | `GET /pictures/{hash}?w=` | Covers and photos; never change, so they may be kept forever |
 | `GET /scenes/{id}/preview`, `/sprites` | Hover preview and timeline pictures |
+| `GET /scenes/{id}/frame?at=` | A small picture of the video at that second, quick but maybe seconds off, closer with `near=true`, or with `exact=true` right there. Ask for one at a time |
 
 Tickets let players outside the browser work without giving them a key. Pictures also need a session, and
 the server checks that the person can see something that uses them.
@@ -138,6 +143,12 @@ Built. For whoever may edit; services for administrators only.
 | `POST /moments/query`, `POST /moments/facets` | Moments, filtered like scenes: `tags` means the moment's own, everything else the scene it is in. Sorted newest first, by the scene's date or title, by name or shuffled |
 | `GET /moments/{id}/picture`, `GET /moments/{id}/clip` | A moment's picture and a few silent seconds: Alcova's own, or for whole seconds Stash's in `generated/markers`. The missing ones are made with the scene's pictures, clips only when previews are made |
 | `GET /moments/{id}`, `POST /moments`, `PUT /moments/{id}`, `DELETE /moments/{id}` | One moment, as shown and as saved. Adding and changing send it whole: start, optional end, title, tags with the main one first. Its picture and clip are made again where it now is. Removing answers with what it was, which `POST /moments` puts back |
+| `GET /moments/found` | The scenes where moments a plugin found wait for an answer, with how many. For those who may edit |
+| `GET /scenes/{id}/found`, `POST /scenes/{id}/found/look`, `POST /scenes/{id}/found` | Moments a plugin found in a scene, for those who may edit: whether it is looking and how far it is, and what waits for an answer. `look` asks it to look. Answers are lists of numbers: `add`, `refuse`, and `reopen` to take a no back. What is added is a run, so it can be undone |
+| `GET /plugin-sources`, `POST /plugin-sources/look` | Where plugins come from and what is there, as read last; and reading it again ([sources](plugin-sources.md)) |
+| `POST /plugins/{id}/install`, `POST /plugins/{id}/back` | Install or update a plugin from a source, with a yes to what it newly asks for; and go back to the version before |
+| `GET /plugins/{id}/labels`, `PUT /plugins/{id}/labels` | The words a plugin has used for what it found, and the tag each one adds. The administrator changes them: `{"jump": 12, "run": null}` |
+| `GET /scenes/{id}/tracks` | What a plugin saw over the whole video, for everyone who sees the scene: rows with stretches, a score for every few seconds and where each first starts. `skip` is where the intro ends: the first of the labels in your own setting `skip_to`, or of those the plugin suggests |
 | Moment filters | `moment.seconds` (start in seconds), `moment.length` (end minus start in seconds, absent without an end) and `moment.created_at` (Unix seconds) take numeric comparisons or `is_null`. `moment.title` takes `contains` or `is_null`. |
 | `POST /performers/{id}/look-up` | Asks each database with a key about a performer: by the entry they are linked to, by their name, or by other words or a link to their page. Each answer is a match, whose photo `/matches/{id}/picture` loads; saving with `match` ties them to it and can take its photo (`photo_from_match`) |
 | `PATCH /performers/{id}`, `PUT /performers/{id}/picture` | Change a performer by hand (only what is sent), or give them a new photo sent as the picture itself. Each is a run that `/runs/{id}/undo` puts back |
