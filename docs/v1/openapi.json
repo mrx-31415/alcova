@@ -15185,6 +15185,14 @@
             "type": "boolean",
             "description": "Only say how many it would be"
           },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Only the first this many of those it would scan, passing over the ones that wait already",
+            "minimum": 1
+          },
           "query": {
             "oneOf": [
               {

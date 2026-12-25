@@ -1512,6 +1512,27 @@ test('several scenes can be chosen, and what to find for them', async ({ page })
   await cards.nth(0).locator('.cover').click(); await expect(page.locator('.facts2 h1')).toBeVisible()
 })
 
+test('some scenes are chosen from any number on, and all between two', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Select several' }).click()
+  const bar = page.getByRole('region', { name: 'Selected' }), cards = page.locator('main .card[data-id]'), on = page.locator('main .card.picked1'), all = Number((await total(page).textContent())!.replace(/\D/g, ''))
+  await bar.getByRole('button', { name: 'Some…' }).click(); await noSideScroll(page); if (process.env.SHOT) await bar.screenshot({ path: `${process.env.SHOT}/some-${test.info().project.name}.png` })
+  await bar.getByLabel('How many').fill('3'); await bar.getByLabel('From number').fill('5'); await bar.getByRole('button', { name: 'Select', exact: true }).click()
+  await expect(bar).toContainText('3 selected'); for (const i of [4, 5, 6]) await expect(cards.nth(i)).toHaveClass(/picked1/); await expect(on).toHaveCount(3)
+  // The next time it goes on after them, and adds to what is chosen.
+  await bar.getByRole('button', { name: 'Some…' }).click(); await expect(bar.getByLabel('From number')).toHaveValue('8'); await bar.getByLabel('How many').fill('2'); await page.keyboard.press('Enter'); await expect(bar).toContainText('5 selected')
+  // Past the end there is nothing, and near it only what is left.
+  await bar.getByRole('button', { name: 'Some…' }).click(); await bar.getByLabel('From number').fill(String(all + 1)); await bar.getByRole('button', { name: 'Select', exact: true }).click(); await expect(bar.getByRole('alert')).toHaveText(`There are only ${all}`)
+  await bar.getByRole('button', { name: 'Back' }).click(); await bar.getByRole('button', { name: 'Stop selecting' }).click(); await expect(on).toHaveCount(0)
+  // All between two: Shift on a computer, a finger that stays on a phone.
+  await page.getByRole('button', { name: 'Select several' }).click(); await cards.nth(0).click(); await expect(bar).toContainText('another for all between'); await noSideScroll(page)
+  if (test.info().project.use.hasTouch) {
+    await cards.nth(3).scrollIntoViewIfNeeded(); await cards.nth(3).dispatchEvent('pointerdown', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true }); await expect(bar).toContainText('4 selected')
+    await cards.nth(3).dispatchEvent('pointerup', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true }); await cards.nth(3).dispatchEvent('click'); await expect(bar).toContainText('4 selected')
+  } else await cards.nth(3).click({ modifiers: ['Shift'] })
+  await expect(on).toHaveCount(4); await expect(bar).toContainText('4 selected')
+})
+
 test('work of one kind shows as a bar that moves while it works, and waiting work as a line', async ({ page }) => {
   const snapshot = { running: [
     { id: 21, kind: 'pictures', only: 'cards', name: 'Paper kite.mp4', since: 1, done: null, files: null, pictures: { moments_made: 1, moments_total: 2 }, parts: [] },
@@ -2499,7 +2520,7 @@ test('each plugin is a card of its own that says whether it is on, and a setting
 
 test('chosen scenes, a studio and a collection can be scanned at once, after saying how many', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
-  let left = 0; const sent: Record<string, unknown>[] = []
+  let left = 0; const sent: Record<string, unknown>[] = [], counted: Record<string, unknown>[] = []
   await page.route('**/api/v1/me', async route => {
     if (route.request().method() !== 'GET') return route.continue()
     const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
@@ -2507,6 +2528,7 @@ test('chosen scenes, a studio and a collection can be scanned at once, after say
   await page.route('**/api/v1/moments/scan', route => {
     const m = route.request().method(), b = m === 'POST' ? route.request().postDataJSON() : null, queued = b ? (b.again ? 3 : 2) : 0
     if (m === 'DELETE') left = 0
+    if (b?.count) counted.push(b)
     if (b && !b.count) { sent.push(b); left = queued }
     return route.fulfill({ json: { plugin: 'Finder', left, keep: 'ask', queued, scanned: b ? 1 : 0, without: b ? 1 : 0 } })
   })
@@ -2515,6 +2537,7 @@ test('chosen scenes, a studio and a collection can be scanned at once, after say
   for (const i of [0, 1, 2]) await page.locator('.grid .card').nth(i).click()
   await page.locator('#bulk').getByRole('button', { name: 'Run Finder' }).click()
   await expect(box).toContainText('On 2 of 3 scenes'); await expect(box).toContainText('1 scene has no video it can go through'); await noSideScroll(page); expect(sent).toEqual([])
+  await box.getByLabel('At most this many scenes').fill('1'); await expect.poll(() => counted.at(-1)?.limit).toBe(1); await box.getByLabel('At most this many scenes').fill(''); await expect.poll(() => counted.at(-1)?.limit).toBeUndefined()
   await box.getByRole('checkbox').check(); await expect(box).toContainText('On 3 scenes'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/many-${test.info().project.name}.png` })
   expect((await box.boundingBox())!.height, 'no taller than what it says').toBeLessThan(420); await box.getByRole('button', { name: 'Run on 3 scenes' }).click(); await expect(box).toHaveCount(0); await expect(page.locator('#bulk')).toHaveCount(0)
   await expect(strip).toHaveText('Finder has 3 scenes left to go through'); expect([(sent[0].scenes as number[]).length, sent[0].again]).toEqual([3, true]); await noSideScroll(page)

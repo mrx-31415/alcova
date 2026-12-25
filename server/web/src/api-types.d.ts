@@ -5173,6 +5173,8 @@ export interface components {
             collection?: number | null;
             /** @description Only say how many it would be */
             count?: boolean;
+            /** @description Only the first this many of those it would scan, passing over the ones that wait already */
+            limit?: number | null;
             query?: components["schemas"]["SceneQuery"] | null;
             /** @description These, in this order */
             scenes?: number[];

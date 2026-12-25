@@ -93,7 +93,7 @@ how many scenes there are to go through. Those the plugin did before with the sa
 chosen. They wait behind everything else there is to do, a scene someone opens and runs it on goes first, and those still
 waiting can be stopped.
 
-`POST /moments/scan` takes `scenes`, a `query` or a `collection`, and with `count` only counts.
+`POST /moments/scan` takes `scenes`, a `query` or a `collection`, and with `count` only counts. With `limit` it takes only the first so many that it hasn't gone through and that aren't waiting.
 
 ## New scenes, and adding without asking
 

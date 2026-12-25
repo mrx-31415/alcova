@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { between, holds } from './lib/stretch'
   import { untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
   import { did, going } from './lib/collections.svelte'
@@ -46,16 +47,21 @@
   }
   $effect(() => { if (!end) return; void items; const o = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, { rootMargin: '1200px' }); o.observe(end); return () => o.disconnect() })
   // Choosing some, to take them out.
-  let choosing = $state(false), picked = $state<number[]>([])
+  let choosing = $state(false), picked = $state<number[]>([]), last: number | null = null
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
   $effect(() => { void items; for (const c of document.querySelectorAll<HTMLElement>('.kin .card[data-id]')) c.classList.toggle('picked1', choosing && picked.includes(+c.dataset.id!)) })
-  function stop() { choosing = false; picked = [] }
+  function stop() { choosing = false; picked = []; last = null }
+  /** All between the one tapped last and this one. */
+  function reach(id: number) { picked = [...new Set([...picked, ...between(items.map(s => s.id), last, id)])]; last = id }
+  const press = holds(() => choosing, c => { navigator.vibrate?.(10); reach(+c.dataset.id!) }), finger = !matchMedia('(hover:hover)').matches
   function pick(e: MouseEvent) {
     if (!choosing) return
     const c = (e.target as HTMLElement).closest<HTMLElement>('.card[data-id]')
     if (!c) return
     e.preventDefault(); e.stopPropagation()
     const i = +c.dataset.id!
+    if (e.shiftKey) return reach(i)
+    last = i
     picked = picked.includes(i) ? picked.filter(x => x !== i) : [...picked, i]
   }
   async function usePicture(hash: string) {
@@ -92,10 +98,10 @@
   <Scanning turn={scans} />
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   {#if ordering}<CollectionOrder collection={me} {items} total={total ?? items.length} put={l => (items = l)} {hold} done={() => { held = false; read() }} />
-  {:else}<div class="grid kin" {@attach steady} onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>{/if}
+  {:else}<div class="grid kin" {@attach steady} {@attach press} onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>{/if}
   <div class="end" bind:this={end}>{#if total === 0}<Empty text="No scenes in it yet. Add them from a scene’s own page, or choose several under Scenes with Select."><a class="do main start" href="#/scenes">Go to Scenes</a></Empty>{/if}</div>
 {/if}
-{#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{picked.length ? `${num(picked.length)} selected` : 'Tap the scenes you want'}</b>
+{#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{picked.length ? `${num(picked.length)} selected` : 'Tap the scenes you want'}{#if picked.length === 1}<small>{finger ? 'Hold' : 'Shift-click'} another for all between</small>{/if}</b>
   <div>{#if one?.cover}<button class="do" onclick={() => usePicture(one!.cover!)}>Use as picture</button>{/if}{#if picked.length}<button class="do main" onclick={takeOut}><Icon name="minus" />Take out</button>{/if}</div>
   <button class="ex" aria-label="Stop selecting" onclick={stop}><Icon name="close" /></button></div>{/if}
 {#if scanning && k}<ScanMany n={k.scenes} what={{ collection: k.id }} close={() => (scanning = false)} started={() => { scanning = false; scans++ }} />{/if}

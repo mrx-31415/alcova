@@ -281,6 +281,13 @@ async fn many_scenes_are_scanned_after_each_other_and_the_rest_can_be_taken_back
     assert_eq!(ask(json!({"scenes": [1, 2, 3, 4, 5], "count": true, "again": true})).await, [4, 1, 1, 0]);
     assert_eq!(ask(json!({"query": {}, "count": true})).await, [3, 1, 1, 0]);
     assert_eq!(ask(json!({"collection": 9})).await, [2, 0, 1, 2]);
+    // So many at a time goes on after the ones that wait already.
+    one.ask("DELETE", "/moments/scan", None).await;
+    assert_eq!(ask(json!({"scenes": [1, 2, 3, 4, 5], "limit": 2, "count": true})).await, [2, 1, 1, 0]);
+    assert_eq!(ask(json!({"scenes": [1, 2, 3, 4, 5], "limit": 2})).await, [2, 1, 1, 2]);
+    assert_eq!(ask(json!({"scenes": [1, 2, 3, 4, 5], "limit": 2})).await, [1, 1, 1, 3]);
+    assert_eq!(ask(json!({"scenes": [1, 2, 3, 4, 5], "limit": 2})).await, [0, 1, 1, 3]);
+    one.ask("DELETE", "/moments/scan", None).await; ask(json!({"collection": 9})).await;
     // In the order of the collection, and after what someone asks for on a scene's own page.
     let next = "SELECT item FROM jobs WHERE kind='plugin' AND state='waiting' ORDER BY priority DESC,id LIMIT 1";
     assert_eq!(count(&a, next), 4);
