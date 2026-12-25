@@ -368,7 +368,7 @@ async fn the_rest_of_the_library_is_linked() {
     assert_eq!((&v[0]["unlinked"], &v[0]["linked"]), (&json!(4), &json!(null)));
     // Someone who can't see a scene doesn't hear of it, and a key that is gone ends it quietly.
     let mut all = crate::services::all(&t.a).unwrap();
-    lookup::link_state(&t.a, &crate::index::Viewer { person: 2, libraries: Some(vec![2]) }, &mut all).unwrap();
+    lookup::link_state(&t.a, &crate::index::Viewer { person: 2, libraries: Some(vec![2]), edits: false }, &mut all).unwrap();
     assert_eq!(all[0].unlinked, 0);
     t.ok("POST", "/services/link", json!({"endpoint": t.at})).await;
     t.ok("DELETE", &format!("/services?endpoint={}", t.at), json!(null)).await;
@@ -422,7 +422,7 @@ async fn icons_of_linked_sites_only_when_allowed() {
     for _ in 0..2 { let r = icon(&host).await; assert_eq!(r.status, StatusCode::OK); assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 32); }
     assert_eq!(t.told.lock().unwrap().pictures, 1, "asked once");
     assert_eq!(icon("nowhere.example").await.status, StatusCode::NOT_FOUND, "no scene links there");
-    let hidden = crate::icons::of(&t.a, &crate::index::Viewer { person: 2, libraries: Some(vec![1]) }, "hidden.example").unwrap();
+    let hidden = crate::icons::of(&t.a, &crate::index::Viewer { person: 2, libraries: Some(vec![1]), edits: false }, "hidden.example").unwrap();
     assert!(hidden.is_none(), "someone who can't see the scene");
     // A site without favicon.ico: the icon its front page names; and one that names none has none.
     let mut png = std::io::Cursor::new(vec![]);
@@ -665,7 +665,7 @@ async fn performers_are_listed_and_shown() {
     assert_eq!(t.ask("PATCH", "/performers/99", json!({"name": "X"})).await.0, StatusCode::NOT_FOUND);
     assert_eq!(t.ask("GET", "/performers/99", json!(null)).await.0, StatusCode::NOT_FOUND);
     // Someone who only sees one library only hears of the people in it.
-    let few = crate::index::Viewer { person: 2, libraries: Some(vec![2]) };
+    let few = crate::index::Viewer { person: 2, libraries: Some(vec![2]), edits: false };
     let seen: Vec<i64> = t.a.db.read(|c| Ok(t.a.index.performers(c, &few, "").into_iter().map(|p| p.0).collect::<Vec<_>>())).unwrap();
     assert_eq!(seen, vec![3]);
 }
@@ -804,4 +804,73 @@ async fn tags_are_matched_with_a_services_own_and_linked() {
     t.ok("POST", "/tags/link", json!({"links": [to(5, "x3")], "names": true})).await;
     assert_eq!(t.n("SELECT count(*) FROM tags WHERE id=5 AND name='made-up 3'"), 1);
     assert!(!t.ok("GET", "/tags/tidy", json!(null)).await["found"].as_array().unwrap().iter().any(|x| x["tags"] == json!([5]) && x["kind"] == "also"), "linked once");
+}
+
+/// How far looking up got can be filtered on, per service, without asking anyone, and only by those who may edit.
+#[tokio::test(flavor = "multi_thread")]
+async fn how_far_looking_up_got_can_be_filtered_on() {
+    let t = setup().await;
+    t.key().await;
+    let here = format!("lookup:{}", t.at);
+    let found = async |field: &str, want: Value| { let mut l: Vec<i64> = t.ok("POST", "/scenes/query", json!({"filter": {"field": field, "op": "any", "value": want}})).await["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect(); l.sort(); l };
+    let states = async |field: &str| { let mut all = vec![]; for s in ["waiting", "linked", "nothing", "unknown"] { all.push(found(field, json!([s])).await); } all };
+    let everything = found(&here, json!(["waiting", "linked", "nothing", "unknown"])).await;
+    assert_eq!(states(&here).await, [vec![], vec![], vec![], everything.clone()], "nothing was looked up yet");
+    let v = t.look(json!(everything)).await;
+    let asked = t.told.lock().unwrap().questions.len();
+    let now = states(&here).await;
+    // Each scene is in one of them, and it is what its own page says.
+    let mut all = now.concat(); all.sort(); assert_eq!(all, everything);
+    for s in v["scenes"].as_array().unwrap() {
+        let id = s["scene"]["id"].as_i64().unwrap();
+        let want = match s["state"].as_str().unwrap() { "ready" | "choice" => 0, "done" => 1, "nothing" => 2, _ => 3 };
+        assert!(now[want].contains(&id), "{id} is {}: {now:?}", s["state"]);
+    }
+    assert!(!now[0].is_empty() && !now[2].is_empty(), "{now:?}");
+    assert_eq!(states("lookup").await, now);
+    // At a service that was never asked nothing is known.
+    assert_eq!(states("lookup:https://other.example/graphql").await, [vec![], vec![], vec![], everything.clone()]);
+    // Tied by hand it is linked, and without the link it is known again to wait.
+    let one = now[0][0];
+    t.sql(&format!("INSERT INTO external_ids(kind,item,service,id) VALUES('scene',{one},'{}','x')", t.at)); t.a.names_changed().unwrap();
+    assert!(found(&here, json!(["linked"])).await.contains(&one) && !found(&here, json!(["waiting"])).await.contains(&one));
+    assert!(found("lookup:https://other.example/graphql", json!(["unknown"])).await.contains(&one));
+    t.sql(&format!("DELETE FROM external_ids WHERE item={one}")); t.a.names_changed().unwrap();
+    assert_eq!(states(&here).await, now);
+    // Turned down, it is neither waiting nor not found.
+    t.ok("POST", "/new-scenes/leave", json!({"scenes": [one]})).await;
+    assert!(found(&here, json!(["unknown"])).await.contains(&one), "{one}: {:?} was {now:?}, open {}, not found {}", states(&here).await, t.n(&format!("SELECT count(*) FROM matches WHERE item={one} AND state='open'")), t.n(&format!("SELECT count(*) FROM not_found WHERE scene_id={one}")));
+    assert_eq!(t.told.lock().unwrap().questions.len(), asked, "filtering asks nobody");
+    // The fields say which there are, and what can't be asked is refused.
+    let names = |v: &Value| v.as_array().unwrap().iter().filter(|f| f["kind"] == "lookup").map(|f| f["field"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&t.ok("GET", "/fields", json!(null)).await), ["lookup".to_string(), here.clone()]);
+    for f in [json!({"field": here, "op": "any", "value": []}), json!({"field": here, "op": "any", "value": ["failed"]}), json!({"field": here, "op": "is_null"}), json!({"field": "lookups", "op": "any", "value": ["waiting"]})] { assert_eq!(t.ask("POST", "/scenes/query", json!({"filter": f})).await.0, 400, "{f}"); }
+    // Someone who only looks doesn't hear of it, in any way of asking.
+    t.a.db.write(|c| Ok(c.execute("UPDATE api_keys SET hash=?1", [crate::auth::hash("alc_two")])?)).unwrap();
+    let two = Client { key: Some("alc_two".into()), ..Client::new(&t.a) };
+    assert_eq!(two.ask("POST", "/scenes/query", Some(json!({"filter": {"field": here, "op": "any", "value": ["linked"]}}))).await.status, 200);
+    t.sql("UPDATE people SET can_edit=0 WHERE id=2");
+    let f = json!({"filter": {"not": {"field": here, "op": "any", "value": ["waiting"]}}});
+    for p in ["/scenes/query", "/scenes/facets", "/moments/query"] { assert_eq!(two.ask("POST", p, Some(f.clone())).await.status, 400, "{p}"); }
+    assert!(names(&two.ask("GET", "/fields", None).await.json()).is_empty());
+}
+
+/// Linking a library remembers what a service didn't know, and undoing it doesn't make that of what it did know.
+#[tokio::test(flavor = "multi_thread")]
+async fn linking_remembers_what_was_not_found() {
+    let t = setup().await;
+    t.key().await;
+    t.sql("DELETE FROM new_scenes");
+    t.ok("POST", "/services/link", json!({"endpoint": t.at})).await;
+    t.finish().await;
+    let linked = t.n("SELECT item FROM external_ids WHERE kind='scene'");
+    assert_eq!(t.n(&format!("SELECT count(*) FROM not_found WHERE scene_id={linked}")), 0);
+    let nothing = t.n("SELECT count(*) FROM not_found");
+    assert!(nothing > 0);
+    let run = t.ok("GET", "/services", json!(null)).await[0]["linked"]["run"].clone();
+    t.ok("POST", &format!("/runs/{run}/undo"), json!({})).await;
+    let q = |s: &str| json!({"filter": {"field": "lookup", "op": "any", "value": [s]}});
+    let v = t.ok("POST", "/scenes/query", q("unknown")).await;
+    assert!(v["items"].as_array().unwrap().iter().any(|i| i["id"] == linked));
+    assert_eq!(t.ok("POST", "/scenes/query", q("nothing")).await["total"], nothing);
 }

@@ -135,7 +135,7 @@ pub(crate) fn owner(a: &App, saved: &Saved) -> Result<i64> {
 }
 fn sync(a: &Arc<App>, job: i64, saved: &Saved) -> Result<Option<(i64, Brought, Synced)>> {
     let owner = owner(a, saved)?;
-    let who = Viewer { person: owner, libraries: saved.libraries.clone() };
+    let who = Viewer { person: owner, libraries: saved.libraries.clone(), edits: false };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
     let staged = stash_copy::read(a, job, saved, &a.data.join("stash-sync"), true, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
     let took = std::time::Instant::now();
