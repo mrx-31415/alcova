@@ -1,4 +1,4 @@
-import { CUPS, span, type Part } from './filter'
+import { CUPS, none, parts, span, type Choice, type Part } from './filter'
 import { GENDERS } from './people'
 import { keep as keepPeople, LACKS, people, type Details, type Range } from './people.svelte'
 import { byId, keep as keepTags, look } from './tags.svelte'
@@ -13,6 +13,8 @@ const YES: Record<string, [string, string]> = { tattoos: ['Tattoos', 'No tattoos
 export const tagNames = $state<Record<number, string>>({})
 const land = new Intl.DisplayNames(['en'], { type: 'region' })
 export const country = (c: string) => { try { return /^[A-Z]{2}$/.test(c) ? land.of(c) ?? c : c } catch { return c } }
+/** What a scene of theirs has to fit. */
+const ofScene = (scene: Choice, keep: () => void) => parts(scene).map((p): Part => ({ key: 'in.' + p.key, text: 'Scene: ' + p.text, not: p.not, edit: p.edit, drop: () => { p.drop(); keep() } }))
 /** The genders shown, or those left out if that is shorter. */
 function who(shown: string[]) {
   const names = (yes: boolean) => GENDERS.filter(([g]) => shown.includes(g) === yes).map(([, t], i) => (i ? t.toLowerCase() : t))
@@ -31,18 +33,18 @@ export function peopleParts(): Part[] {
       if (a !== '' || b !== '') add(k, span(...(RANGES[k] ?? [k, '']), a, b), without)
     } else if (v != null) add(k, YES[k]?.[v ? 0 : 1] ?? `${k}: ${v}`, without)
   }
-  return out
+  return [...out, ...ofScene(people.scene, keepPeople)]
 }
-export const clearPeople = () => { people.loved = false; people.who = null; people.f = {}; keepPeople() }
+export const clearPeople = () => { people.loved = false; people.who = null; people.f = {}; people.scene = none(); keepPeople() }
 export function tagParts(): Part[] {
   const out = (k: 'only' | 'cats', name: (v: string) => string): Part[] => look[k].map(v => ({ key: `${k}:${v}`, text: name(v), not: false, edit: true, drop: () => { look[k] = look[k].filter(x => x !== v); keepTags() } }))
   const names = look.under.length + look.above.length ? byId() : new Map<number, { name: string }>()
   const of = (k: 'under' | 'above', word: string): Part[] => look[k].map(id => ({ key: `${k}:${id}`, text: `${word} ${names.get(id)?.name ?? `tag ${id}`}`, not: false, edit: true, drop: () => { look[k] = look[k].filter(x => x !== id); keepTags() } }))
   const uses = (Object.keys(USES) as Uses[]).filter(k => !open(look.uses[k])).map((k): Part => ({ key: k, text: span(USES[k][0], '', look.uses[k]!.from ?? '', look.uses[k]!.to ?? ''), not: false, edit: true, drop: () => { const { [k]: _, ...rest } = look.uses; look.uses = rest; keepTags() } }))
-  return [...out('only', v => ONLY[v]?.[0] ?? v), ...of('under', 'Below'), ...of('above', 'Above'), ...uses, ...out('cats', v => (v ? `Category: ${v}` : 'Category: none'))]
+  return [...out('only', v => ONLY[v]?.[0] ?? v), ...of('under', 'Below'), ...of('above', 'Above'), ...uses, ...out('cats', v => (v ? `Category: ${v}` : 'Category: none')), ...ofScene(look.scene, keepTags)]
 }
 export function studioParts(): Part[] {
   const only = studios.only.map((v): Part => ({ key: 'only:' + v, text: studio.ONLY[v]?.[0] ?? v, not: false, edit: true, drop: () => { studios.only = studios.only.filter(x => x !== v); keepStudios() } }))
   const uses = (Object.keys(studio.USES) as studio.Uses[]).filter(k => !open(studios.uses[k])).map((k): Part => ({ key: k, text: span(studio.USES[k][0], '', studios.uses[k]!.from ?? '', studios.uses[k]!.to ?? ''), not: false, edit: true, drop: () => { const { [k]: _, ...rest } = studios.uses; studios.uses = rest; keepStudios() } }))
-  return [...only, ...uses]
+  return [...only, ...uses, ...ofScene(studios.scene, keepStudios)]
 }

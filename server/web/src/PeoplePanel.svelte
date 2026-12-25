@@ -9,6 +9,7 @@
   import { app } from './lib/state.svelte'
   import Chips, { onwards } from './Chips.svelte'
   import Fold from './Fold.svelte'
+  import TheirScenes from './TheirScenes.svelte'
   import Icon from './Icon.svelte'
   /** The filters of the list of performers, where the scenes have theirs: everything about them. */
   let { total }: { total: number | null } = $props()
@@ -50,10 +51,11 @@
   const parts = $derived<{ name: string; has: Control[] }[]>([
     { name: 'Who', has: [{ key: 'who', name: 'Who', as: 'gender sex', who: true }] },
     { name: 'Tags', has: [{ key: 'tags', name: 'Tags', picks: (facets?.tags ?? []).map(t => ({ value: String(t.id), name: t.name, count: t.count })) }] },
+    { name: 'Their scenes', has: [{ key: 'scenes', name: 'How many scenes', as: 'number of', range: [0, 99999] }] },
     { name: 'About them', has: [
       { key: 'age', name: 'Age', as: 'years old born birthday', range: [18, 99] }, { key: 'alive', name: 'Living', as: 'dead', three: ['Alive', 'Died'] },
       { key: 'country', name: 'Country', as: 'nationality from', picks: counted(facets?.country, country) }, { key: 'ethnicity', name: 'Ethnicity', picks: counted(facets?.ethnicity) },
-      { key: 'active', name: 'Active in', as: 'career year', range: [1950, 2100] }, { key: 'scenes', name: 'Scenes', as: 'how many number of', range: [0, 99999] }] },
+      { key: 'active', name: 'Active in', as: 'career year', range: [1950, 2100] }] },
     { name: 'Looks', has: [
       { key: 'height_cm', name: 'Height, cm', as: 'tall short', range: [120, 220] }, { key: 'build', name: 'Height group', picks: words('Tiny', 'Short', 'Average', 'Tall') }, { key: 'weight_kg', name: 'Weight, kg', range: [30, 200] },
       { key: 'hair', name: 'Hair', as: 'colour color', picks: counted(facets?.hair) }, { key: 'eyes', name: 'Eyes', as: 'colour color', picks: counted(facets?.eyes) },
@@ -66,7 +68,7 @@
     { name: 'Details missing', has: [{ key: 'missing', name: 'Details missing', picks: LACKS.map(([value, name]) => ({ value, name })) }, { key: 'photo', name: 'Photo', as: 'picture image', three: ['Has one', 'Has none'] }, { key: 'linked', name: 'At a database', as: 'stashdb link', three: ['Linked', 'Not linked'] }] },
   ])
   const n = (keys: string[]) => peopleParts().filter(p => keys.includes(p.key.split(':')[0])).length
-  let typed = $state('')
+  let typed = $state(''), hits = $state(0)
   const text = $derived(typed.trim().toLowerCase()), said = (...l: (string | undefined)[]) => l.some(x => x?.toLowerCase().includes(text))
   /** What fits what was typed: a filter by its name or its part's, else only the choices in it that fit. */
   const found = $derived(!text ? [] : parts.flatMap(p => p.has.flatMap((c): Control[] => {
@@ -79,7 +81,8 @@
   /** Enter goes to the first result, and presses it only if it was asked for by its name. */
   function first() {
     const to = document.querySelector<HTMLElement>('#side .finds :is(input, select, button)'); if (!to) return
-    if (to.closest('.pchips') && to.getAttribute('aria-pressed') === 'false' && to.dataset.name?.toLowerCase().includes(text)) to.click(); else to.focus()
+    const row = to.closest('li') && to.querySelector('.what')?.textContent
+    if (row ? row.toLowerCase().includes(text) && to.getAttribute('aria-pressed') === 'false' : to.closest('.pchips') && to.getAttribute('aria-pressed') === 'false' && to.dataset.name?.toLowerCase().includes(text)) to.click(); else to.focus()
   }
   // To change something the list of parts is needed, not what was searched for.
   $effect(() => { if (app.editing) typed = '' })
@@ -110,10 +113,10 @@
   {#if peopleParts().length}<div class="picked"><div class="set"><div class="chips"><Chips parts={peopleParts()} /></div></div></div>{/if}
 </div>
 <SavedFilters page="performers" />
-<input class="ffind" type="search" placeholder="Find a filter: age, a tag…" aria-label="Find a filter" bind:value={typed}
+<input class="ffind" type="search" placeholder="Find a filter: age, a studio…" aria-label="Find a filter" bind:value={typed}
   onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); first() } }} />
 {#if text}
-  <div class="finds">{#each found as c (c.key)}{@render control(c)}{:else}<p class="hint2" role="status">No filter, tag or choice fits that</p>{/each}</div>
+  <div class="finds">{#each found as c (c.key)}{@render control(c)}{/each}<TheirScenes set={people.scene} changed={keep} lists={['studio', 'tags']} {text} bind:hits />{#if !found.length && !hits}<p class="hint2" role="status">No filter, name or choice fits that</p>{/if}</div>
 {:else}
-  {#each parts as p (p.name)}{@const has = p.has.filter(c => !('picks' in c) || c.picks.length)}{#if has.length}<section><Fold name={p.name} n={n(p.has.map(c => c.key))}>{#each has as c (c.key)}{@render control(c, c.name !== p.name)}{/each}</Fold></section>{/if}{/each}
+  {#each parts as p (p.name)}{@const has = p.has.filter(c => !('picks' in c) || c.picks.length)}{#if p.name === 'Their scenes'}<TheirScenes set={people.scene} changed={keep} lists={['studio', 'tags']} also={n(['scenes'])}>{#each has as c (c.key)}{@render control(c)}{/each}</TheirScenes>{:else if has.length}<section><Fold name={p.name} n={n(p.has.map(c => c.key))}>{#each has as c (c.key)}{@render control(c, c.name !== p.name)}{/each}</Fold></section>{/if}{/each}
 {/if}

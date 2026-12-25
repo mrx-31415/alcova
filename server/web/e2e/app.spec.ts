@@ -1449,6 +1449,52 @@ test('the filters of performers are found by typing, show how much is chosen, an
   await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(part('Body').getByLabel('1 chosen')).toHaveCount(0); await closeFilters(page)
 })
 
+test('performers are found by the studio, tags and more of a scene they are in', async ({ page }, info) => {
+  await page.goto('/#/performers'); const people = page.locator('.person'); await expect(people.first()).toBeVisible(); await filters(page)
+  const side = page.locator('#side'), chip = side.locator('.picked .chip'), n = page.locator('#main .head:visible h1 .n'), headers = { origin: new URL(page.url()).origin }, everyone = (await n.textContent())!
+  const part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) }).last()
+  const facets = async (filter: object | null) => (await (await page.request.post('/api/v1/scenes/facets', { headers, data: { filter, limit: 500 } })).json()) as { studios: { id: number; name: string }[]; tags: { id: number; name: string }[] }
+  const found = async (in_scenes: object) => String(((await (await page.request.post('/api/v1/performers/query', { headers, data: { in_scenes, limit: 1 } })).json()) as { total: number }).total)
+  const studio = (await facets(null)).studios.at(-1)!, made = { field: 'studio', op: 'any', value: [studio.id], children: true }
+  // Found by typing, and chosen with Enter.
+  const find = side.getByLabel('Find a filter'); await find.fill(studio.name); await expect(side.locator('.finds li .what').first()).toHaveText(studio.name); await find.press('Enter')
+  await expect(chip).toHaveText(['Scene: ' + studio.name]); await expect(n).toHaveText(await found({ all: [made] })); await find.fill('')
+  // What else can be chosen is what scenes of that studio have, and one scene has to have all of it.
+  const tag = (await facets(made)).tags[0], row = part('Tags of the scene').locator('li').first(); await expect(row.locator('.what')).toHaveText(tag.name); await row.locator('.yes').click()
+  await expect(chip).toHaveText(['Scene: ' + studio.name, 'Scene: ' + tag.name]); await expect(n).toHaveText(await found({ all: [{ field: 'tags', op: 'any', value: [tag.id], children: true }, made] })); await expect(part('Their scenes').getByLabel('2 chosen')).toBeVisible(); await noSideScroll(page)
+  await side.getByLabel('Length, min from').fill('1'); await side.getByLabel('Length, min from').press('Tab'); await expect(chip).toHaveCount(3); await side.getByLabel('Not watched yet', { exact: true }).check(); await expect(chip).toHaveCount(4); const kept = await chip.allInnerTexts(), total = (await n.textContent())!
+  // A tap goes to where it was chosen, and changes nothing.
+  await chip.getByRole('button', { name: 'Scene: ' + studio.name, exact: true }).click(); await expect(part('Studios').locator('li').first().locator('.yes')).toBeFocused(); await expect(chip).toHaveCount(4)
+  // Saved, and the same after a reload.
+  const title = `In scenes ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(chip).toHaveCount(0); await expect(n).toHaveText(everyone); await button(title).click(); await expect(n).toHaveText(total)
+  await page.reload(); await filters(page); await expect(chip).toHaveText(kept); await expect(n).toHaveText(total)
+  for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
+})
+
+for (const at of ['studios', 'tags'] as const) test(`${at} are found by the scenes they have, and who is in them`, async ({ page }, info) => {
+  await page.goto('/#/' + at); const side = page.locator('#side'), n = page.locator('#main .head:visible h1 .n'), chip = side.locator('.picked .chip'), headers = { origin: new URL(page.url()).origin }
+  await expect(n).toHaveText(/\d/); await filters(page); const everything = (await n.textContent())!, part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) }).last()
+  const all = ((l: { id: number; parent: number | null }[] | { tags: { id: number; parent: null }[] }) => ('tags' in l ? l.tags : l))(await (await page.request.get('/api/v1/' + at)).json())
+  // What scenes that fit have. A studio is there too when only one below it has such a scene.
+  const want = async (filter: object) => {
+    const f = (await (await page.request.post('/api/v1/scenes/facets', { headers, data: { filter, limit: 5000 } })).json()) as Record<string, { id: number }[]>, ids = new Set<number>()
+    for (const x of f[at]) for (let i: number | null | undefined = x.id; i != null && !ids.has(i); i = at === 'studios' ? all.find(s => s.id === i)?.parent : null) ids.add(i)
+    return String(ids.size)
+  }
+  const row = part('Performers').locator('li').last(), name = (await part('Performers').locator('li .what').first().textContent())!, who = ((await (await page.request.post('/api/v1/scenes/facets', { headers, data: { limit: 5000 } })).json()) as { performers: { id: number; name: string }[] }).performers.find(p => p.name === name)!
+  await expect(row).toBeVisible(); await part('Performers').locator('li .yes').first().click(); await expect(chip).toHaveText(['Scene: ' + name]); const one = { field: 'performers', op: 'any', value: [who.id], children: false }; await expect(n).toHaveText(await want({ all: [one] }))
+  // One scene has to fit all of it.
+  await side.getByLabel('Year of the scene from').fill('2018'); await side.getByLabel('Year of the scene from').press('Tab'); await expect(chip).toHaveCount(2); await expect(n).toHaveText(await want({ all: [one, { field: 'date', op: 'gte', value: '2018' }] })); await expect(part('Their scenes').getByLabel('2 chosen')).toBeVisible(); await noSideScroll(page)
+  await part('With a performer who is…').getByLabel('Performer’s age from').fill('20'); await part('With a performer who is…').getByLabel('Performer’s age from').press('Tab'); await expect(chip).toHaveCount(3); await expect(n).toHaveText(await want({ all: [one, { field: 'date', op: 'gte', value: '2018' }, { performer: { age: [20, null] } }] })); const total = (await n.textContent())!, chips = await chip.allInnerTexts()
+  const title = `Scenes of ${at} ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(n).toHaveText(everything); await button(title).click(); await expect(n).toHaveText(total)
+  await page.reload(); await expect(n).toHaveText(total); await filters(page); await expect(chip).toHaveText(chips)
+  for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name === title)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
+})
+
 test('filters of studios are saved, and come back with the search and the order', async ({ page }, info) => {
   await page.goto('/#/studios'); const names = page.locator('.stl-card b:visible'), side = page.locator('#side'), chip = side.locator('.picked .chip'), sort = page.locator('#main .head:visible').getByRole('combobox', { name: 'Sort' }), box = page.locator('#q')
   await expect(names.first()).toBeVisible(); const title = `Studios ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })

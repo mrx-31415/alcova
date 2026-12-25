@@ -3503,6 +3503,8 @@ export interface components {
             hair?: string[] | null;
             height_cm?: components["schemas"]["Between"] | null;
             hips?: components["schemas"]["Between"] | null;
+            /** @description A filter as `/scenes/query` takes it: only those who are in a scene you can see that fits all of it */
+            in_scenes?: Record<string, never> | null;
             /** @description 60 if left out, at most 500 */
             limit?: number | null;
             /** @description Tied to an entry at a database */

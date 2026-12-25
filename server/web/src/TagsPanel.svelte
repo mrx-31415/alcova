@@ -8,6 +8,7 @@
   import { tagParts } from './lib/picked.svelte'
   import Chips, { onwards } from './Chips.svelte'
   import Fold from './Fold.svelte'
+  import TheirScenes from './TheirScenes.svelte'
   import Icon from './Icon.svelte'
   /** The filters of the tags: which kind of tag, where in the tree, how much used, and which categories. */
   let { total }: { total: number | null } = $props()
@@ -29,6 +30,7 @@
 </div>
 <SavedFilters page="tags" />
 <section><Fold name="Category" n={n('cats', ...only('nocat'))}>{#if cats.length}<section><div class="pchips" role="group" aria-label="Category" data-edit="cats">{#each cats.filter((c, i) => all || i < 16 || look.cats.includes(c.name)) as c (c.id)}<button data-edit="cats:{c.name}" aria-pressed={look.cats.includes(c.name)} onclick={() => flip('cats', c.name)}>{c.name}<i>{num(c.count)}</i></button>{/each}<button data-edit="cats:" aria-pressed={look.cats.includes('')} onclick={() => flip('cats', '')}>None</button>{#if cats.length > 16 && !all}<button class="every" onclick={() => (all = true)}>All {num(cats.length)}</button>{/if}</div></section>{/if}{@render ticks(['nocat'])}</Fold></section>
+<TheirScenes set={look.scene} changed={keep} lists={['performers', 'studio', 'tags']} />
 <section><Fold name="Place in the tree" n={n('under', 'above', ...only(...TREE))}>
   <section data-edit="under"><h4>Anywhere below</h4><TagPick label="Anywhere below a tag" not={look.under} pick={id => add('under', id)} /></section>
   <section data-edit="above"><h4>Anywhere above</h4><TagPick label="Anywhere above a tag" not={look.above} pick={id => add('above', id)} /></section>

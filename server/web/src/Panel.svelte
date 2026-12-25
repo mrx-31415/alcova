@@ -3,7 +3,7 @@
   import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
-  import { around, cleared, CUPS, isAny, LACKS, MOMENT_HAS, none, parts, RANGES, say, type RangeKey } from './lib/filter'
+  import { around, cleared, isAny, LACKS, MOMENT_HAS, none, parts, RANGES, say, type RangeKey } from './lib/filter'
   import { ADDED, called, inPart, partOf, search, type Field } from './lib/conditions'
   import { fold } from './lib/folds.svelte'
   import { num } from './lib/format'
@@ -17,6 +17,7 @@
   import type { Trouble } from './lib/trouble'
   import { named, type Folder } from './lib/folders'
   import Why from './Why.svelte'
+  import WithPerformer from './WithPerformer.svelte'
   let { total, trouble }: { total: number | null; trouble: Trouble | null } = $props()
   type Counts = Schemas['Facets']
   type Got = [Counts['tags'], Counts['performers'], Counts['studios'], ReturnType<typeof named>, Counts['tags']]
@@ -126,15 +127,7 @@
   {#snippet more()}{@const p = inPart(fields, 'People')}
     <Condition rows={p.rows} few={p.few} opens={() => fold('Performers', true)} />
     {#if theirs.length || count('performers.tags')}<Chooser kind="performers.tags" name="Tags of performers" folds {empty} items={theirs} />{/if}
-  <Fold name="With a performer who is…" n={count('w.') + ranges('wage', 'wcm', 'wcup', 'whips')}>
-      <p class="hint2">One and the same person fits all of this, with the age they had then.</p>
-      {@render ranged('wage', 18, 99)}{@render ranged('wcm', 120, 220)}
-      <section><h4>Cup</h4><div class="two" data-edit="wcup">{#each ['From', 'To'] as l, i (l)}<select aria-label="{RANGES.wcup[0]} {l.toLowerCase()}" value={set.r.wcup?.[i] ?? ''} onchange={e => put('wcup', i as 0 | 1, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
-      {@render ranged('whips', 20, 70)}
-      <Chooser kind="w.type" name="Breast type" items={['Natural', 'Fake'].map(x => ({ id: x, name: x }))} />
-      <Chooser kind="w.butt" name="Butt" items={['Small', 'Medium', 'Large', 'Very large'].map(x => ({ id: x, name: x }))} />
-      <Chooser kind="w.shape" name="Shape" items={['Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle'].map(x => ({ id: x, name: x }))} />
-    </Fold>
+  <WithPerformer into={{ set, changed: () => app.changed() }} />
   {/snippet}
 </Chooser>
 <Chooser kind="studio" name="Studios" folds {empty} items={studios} />

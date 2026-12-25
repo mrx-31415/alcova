@@ -1,5 +1,5 @@
 import { api, type Schemas } from './api'
-import { blank, question, whole, type Choice, type View } from './filter'
+import { blank, filled, node, none, question, whole, type Choice, type View } from './filter'
 import { app } from './state.svelte'
 import { body, keep as keepPeople, people, SORTS as peopleSorts, type Details } from './people.svelte'
 import { keep as keepTags, look, SORTS as tagSorts } from './tags.svelte'
@@ -10,14 +10,15 @@ import { keep as keepStudios, look as studios } from './studios.svelte'
 export type Page = 'scenes' | 'markers' | 'performers' | 'tags' | 'studios'
 export type Saved = Schemas['SavedFilter']
 
+const theirs = (scene: Choice) => (filled(scene) ? { in_scenes: node(scene) } : {}), editor = (scene: Choice) => (filled(scene) ? { editor: { scene } } : {})
 export function current(page: Page) {
-  if (page === 'performers') return { query: body() }
+  if (page === 'performers') return { query: body(), ...editor(people.scene) }
   if (page === 'tags') {
     const { q, sort, group, cats, only, under, above, view, bycat } = look, uses = Object.fromEntries(Object.entries(look.uses).filter(([, s]) => !open(s)))
     // What isn't chosen is left out, so filters saved before there was such a choice stay the same.
-    return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}) } }
+    return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}), ...theirs(look.scene) }, ...editor(look.scene) }
   }
-  if (page === 'studios') return { query: { q: app.studio, sort: studios.sort, only: studios.only, uses: Object.fromEntries(Object.entries(studios.uses).filter(([, s]) => !open(s))) } }
+  if (page === 'studios') return { query: { q: app.studio, sort: studios.sort, only: studios.only, uses: Object.fromEntries(Object.entries(studios.uses).filter(([, s]) => !open(s))), ...theirs(studios.scene) }, ...editor(studios.scene) }
   // What is only switched off to look around is saved as it is with it on.
   const all = whole(app.view)
   return { query: question(all), editor: all }
@@ -36,11 +37,24 @@ const choice = (s: unknown): s is Choice => {
     (c.groups == null || (Array.isArray(c.groups) && c.groups.every(g => choice(g) && Number.isInteger(g.id))))
 }
 
+const sorted = (_: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value
+const same = (a: unknown, b: unknown) => JSON.stringify(a, sorted) === JSON.stringify(b, sorted)
+
+/** What was chosen of their scenes. One made elsewhere, or by an older version, is kept as a whole. */
+function sceneOf(row: Saved, asked: unknown): Choice {
+  if (!asked) return none()
+  const kept = structuredClone((row.editor as { scene?: unknown } | null | undefined)?.scene)
+  return choice(kept) && same(node(kept), asked) ? kept : { ...none(), saved: { name: row.name, filter: asked as Record<string, unknown> } }
+}
+/** Refused by the server if it makes no sense. */
+const tried = async (in_scenes: unknown) => { if (in_scenes) await api.post('/scenes/query', { filter: in_scenes, limit: 1 }) }
+
 /** Prepare before changing the page. A saved query can also come from Stash or an API client. */
 export async function prepare(row: Saved) {
   const { page, name } = row
   const query: Record<string, unknown> = structuredClone(row.query)
-  const { q = '', sort = page === 'scenes' || page === 'markers' ? 'created_at' : page === 'performers' ? 'scenes' : 'name', filter, desc, seed, ...rest } = query
+  const { q = '', sort = page === 'scenes' || page === 'markers' ? 'created_at' : page === 'performers' ? 'scenes' : 'name', filter, desc, seed, in_scenes, ...rest } = query
   if (typeof q !== 'string' || typeof sort !== 'string') return unsupported()
   if (page === 'tags') {
     const { group = '', cats = [], only = [], under = [], above = [], uses = {}, view = 'groups', bycat = true } = rest
@@ -48,13 +62,15 @@ export async function prepare(row: Saved) {
     if (!strings(cats) || !strings(only) || !only.every(v => v in ONLY) || !ids(under) || !ids(above) || !spans(uses) || typeof group !== 'string' ||
       (view !== 'groups' && view !== 'tree') || typeof bycat !== 'boolean' || !tagSorts.some(([k]) => k === sort) ||
       (desc != null && desc !== (sort !== 'name')) || Object.keys(rest).some(k => !['group','cats','only','under','above','uses','view','bycat'].includes(k))) return unsupported()
-    return () => { Object.assign(look, { q, sort, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
+    await tried(in_scenes); const scene = sceneOf(row, in_scenes)
+    return () => { Object.assign(look, { scene, q, sort, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
   }
   if (page === 'studios') {
     const { only = [], uses = {} } = rest
     if ((filter && JSON.stringify(filter) !== '{"all":[]}') || (sort !== 'scenes' && sort !== 'name') || (desc != null && desc !== (sort !== 'name')) || !strings(only) || !only.every(v => v in studio.ONLY) || !spans(uses, studio.USES) ||
       Object.keys(rest).some(k => !['only', 'uses'].includes(k))) return unsupported()
-    return () => { app.studio = q; Object.assign(studios, { sort, only, uses }); keepStudios() }
+    await tried(in_scenes); const scene = sceneOf(row, in_scenes)
+    return () => { app.studio = q; Object.assign(studios, { scene, sort, only, uses }); keepStudios() }
   }
   if (page === 'performers') {
     const { favorites = false, gender, limit, offset, ...f } = rest
@@ -79,10 +95,11 @@ export async function prepare(row: Saved) {
     }
     if (typeof loved !== 'boolean' || (gender != null && !strings(gender))) return unsupported()
     const who = gender?.[0] === 'NONE' ? [] : gender ?? null
-    await api.post('/performers/query', { q, sort: order, desc, favorites: loved, gender, ...f, limit: 1 })
-    return () => { Object.assign(people, { q, sort: order, desc: desc ?? undefined, loved, who, f: f as Details }); keepPeople() }
+    await api.post('/performers/query', { q, sort: order, desc, favorites: loved, gender, in_scenes, ...f, limit: 1 })
+    const scene = sceneOf(row, in_scenes)
+    return () => { Object.assign(people, { q, sort: order, desc: desc ?? undefined, loved, who, scene, f: f as Details }); keepPeople() }
   }
-  if (Object.keys(rest).some(k => k !== 'limit' && k !== 'offset')) return unsupported()
+  if (in_scenes || Object.keys(rest).some(k => k !== 'limit' && k !== 'offset')) return unsupported()
   const v = blank(sort)
   v.q = q
   if (typeof desc === 'boolean') v.desc = desc
@@ -97,9 +114,7 @@ export async function prepare(row: Saved) {
     v.sets[0].saved = { name, filter: filter as Record<string, unknown> }
   }
   // Clients may have saved an older editor shape. Never silently broaden the saved query.
-  const sorted = (_: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value
-  if (row.editor && JSON.stringify(question(v).filter, sorted) !== JSON.stringify(filter, sorted)) return unsupported()
+  if (row.editor && !same(question(v).filter, filter)) return unsupported()
   await api.post(page === 'markers' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 1 })
   return () => app.applyFilter(v)
 }

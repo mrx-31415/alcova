@@ -7,6 +7,7 @@
   import { studioParts } from './lib/picked.svelte'
   import Chips, { onwards } from './Chips.svelte'
   import Fold from './Fold.svelte'
+  import TheirScenes from './TheirScenes.svelte'
   import Icon from './Icon.svelte'
   /** The filters of the studios: what they lack, where they are, and how many scenes they have. */
   let { total }: { total: number | null } = $props()
@@ -28,6 +29,7 @@
   {#each Object.entries(USES) as [k, [name]] (k)}<section><h4>{name}</h4><div class="two" data-edit={k}>{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<input type="number" min="0" step="1" inputmode="numeric" placeholder={l} aria-label="{name} {l.toLowerCase()}" value={look.uses[k as Uses]?.[end] ?? ''} oninput={e => put(k as Uses, end, e.currentTarget.value)} />{/each}</div></section>{/each}
   {@render ticks(['once'])}
 </Fold></section>
+<TheirScenes set={look.scene} changed={keep} lists={['performers', 'tags']} />
 <section><Fold name="Place in the tree" n={n(...only(TREE))}>{@render ticks(TREE)}</Fold></section>
 <section><Fold name="Other names" n={n(...only(NAMES))}>{@render ticks(NAMES)}</Fold></section>
 <section><Fold name="Details missing" n={n(...only(LACKS))}>{@render ticks(LACKS)}</Fold></section>
