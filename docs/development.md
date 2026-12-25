@@ -35,8 +35,7 @@ On GitHub the parts run side by side, and the browsers are spread over ten machi
 waits for all of them and adds up which lines of the server they reached. A device never runs two tests at once, but its
 tests can be on different machines, so none may count on an earlier one. Most machines make only what they need of a new
 server (`SHORT_START=1`); one runs every test of that. Add a kind of client both to `playwright.config.ts` and to the list
-in `.github/workflows/check.yml`. The tools and browsers come in an image of our own, made from `.github/ci.Dockerfile`
-when one of the files it uses has changed.
+in `.github/workflows/check.yml`.
 
 For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).
 

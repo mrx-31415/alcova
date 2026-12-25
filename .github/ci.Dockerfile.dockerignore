@@ -1,5 +1,0 @@
-*
-!rust-toolchain.toml
-!scripts/ci-setup.sh
-!server/web/package.json
-!server/web/package-lock.json
