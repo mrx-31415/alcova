@@ -20,6 +20,7 @@ scripts/check.sh quick        # types, unit tests, server tests: a few seconds o
 scripts/speed.py target/release/alcova DATA 20   # how fast, with a copy of a library of your own; about 20 minutes
 node scripts/feel.mjs target/release/alcova       # how fast it feels in a browser, on the made-up library; about 3 minutes
 scripts/check.sh              # full CI suite, for reproducing failures locally
+scripts/check.sh server       # one part of it: web, others, program, server, browsers or reach. `program` builds what the last three use
 (cd server/web && npm ci && npm run build) && cargo build --release -p alcova     # the web app is built into the program
 python3 server/fixtures/library.py target/release/alcova /tmp/lib                 # a library to play with
 target/release/alcova --data /tmp/lib/data serve                                  # prints the link to set it up
@@ -29,6 +30,12 @@ scripts/dev.py DATA            # shows changes as they are saved, on port 8601: 
 ```
 Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-dev.sh`), Python 3, and for the full check
 `cargo-llvm-cov` and `npx playwright install --with-deps`. `scripts/ci-setup.sh` installs all of it on an empty Ubuntu 26.04.
+
+On GitHub the parts run side by side, and the browsers are spread over fifteen machines, as they take longest. The job `check`
+waits for all of them and adds up which lines of the server they reached. A device never runs two tests at once, but its
+tests can be on different machines, so none may count on an earlier one. Most machines make only what they need of a new
+server (`SHORT_START=1`); one runs every test of that and nothing else. Add a kind of client both to `playwright.config.ts` and to the list
+in `.github/workflows/check.yml`.
 
 For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).
 
