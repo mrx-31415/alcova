@@ -94,6 +94,46 @@ pub fn keep(c: &rusqlite::Connection, plugin: &str, scene: i64, file: &str, trac
     Ok(())
 }
 
+/// One line for the whole video, as `lib/acts.ts` makes it for the scene's page: the row there is most of at each time.
+/// It stays with a row while that lasts, and goes to another once that one was surer for half a minute.
+pub fn mostly(t: &Said, length: f64) -> Vec<(usize, f64, f64)> {
+    let mut out: Vec<(usize, f64, f64)> = vec![];
+    let step = t.spacing;
+    if step <= 0.0 { return out }
+    let need = ((length / 20.0).min(30.0) / step).round().max(1.0) as usize;
+    // In the order they come, as on the scene's page: that decides between two that are as sure.
+    let mut order: Vec<usize> = (0..t.rows.len()).collect();
+    order.sort_by(|&x, &y| { let f = |k: usize| t.rows[k].first.or(t.rows[k].blocks.first().map(|b| b.0)).unwrap_or(f64::MAX); f(x).total_cmp(&f(y)) });
+    let on = |r: &Row, t: f64| r.blocks.iter().any(|&(a, b)| t >= a && t < b);
+    let score = |r: &Row, i: usize| r.scores.get(i.min(r.scores.len().saturating_sub(1))).copied().unwrap_or(-1);
+    let (mut now, mut rival, mut since, mut lead) = (None, None, 0.0, 0);
+    for i in 0.. {
+        let at = i as f64 * step;
+        if at >= length { break }
+        let mid = length.min(at + step / 2.0);
+        let mut best: Option<usize> = None;
+        for &k in &order { let r = &t.rows[k]; if on(r, mid) && best.is_none_or(|b| score(r, i) > score(&t.rows[b], i)) { best = Some(k); } }
+        let Some(b) = best else { now = None; rival = None; continue };
+        let mut from = at;
+        match now {
+            Some(n) if on(&t.rows[n], mid) => {
+                if b == n { rival = None } else {
+                    if rival != Some(b) { rival = Some(b); since = at; lead = 0; }
+                    lead += 1;
+                    if lead >= need {
+                        now = Some(b); rival = None; from = since;
+                        if let Some(l) = out.last_mut() { l.2 = l.2.min(from); if l.2 <= l.1 { out.pop(); } }
+                    }
+                }
+            }
+            _ => { now = Some(b); rival = None; }
+        }
+        let (row, to) = (now.unwrap_or(b), length.min(at + step));
+        match out.last_mut() { Some(l) if l.0 == row && l.2 >= from => l.2 = to, _ => out.push((row, from, to)) }
+    }
+    out
+}
+
 #[derive(Serialize, ToSchema)]
 struct Track {
     /** The plugin's own word for it */ label: String, /** The tag it stands for */ tag: Option<Ref>,

@@ -130,6 +130,14 @@ entry under Changes.
 `GET /moments/found` lists them, with the ids of all in order when asked for `ids`. An answer may name the `run` of the one
 before it, to stay in the same entry.
 
+## Results
+
+`GET /moments/results` lists every scene the plugin went through, also those where it found nothing or didn't work, with
+how many there are of each. For each scene there is a single line of what there is most of at each time, worked out by
+the server the same way as the scene's page does it, so that the scores of every scene don't have to be sent. The page is
+under More, and the message after a run and the top of Moments lead to it. What the plugin is sure of can be added there,
+or all of it refused, and both can be taken back. What it isn't sure of waits until someone has looked.
+
 ## Answers stay
 
 Looking again replaces only what is still waiting. It doesn't propose again what was added or refused, nor what you marked

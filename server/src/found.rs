@@ -236,6 +236,13 @@ fn take(c: &Connection, who: Option<i64>, plugin: &str, scene: i64, moments: &[i
     if t.moments > 0 { work::add(c, &work::pictures(scene, 20))?; }
     Ok(t)
 }
+/// The last run that added something to each scene, of those that weren't undone.
+pub fn runs_of(c: &Connection) -> Result<HashMap<i64, i64>> {
+    let mut all = HashMap::new();
+    let mut q = c.prepare_cached("SELECT CASE c.kind WHEN 'moment' THEN c.after->>'$.scene' ELSE c.item END,max(r.id) FROM runs r JOIN changes c ON c.run_id=r.id WHERE r.what=?1 AND r.undone_at IS NULL AND (c.kind='scene' OR c.kind='moment' AND c.field='found') GROUP BY 1")?;
+    for r in q.query_map([WHAT], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get(1)?)))? { if let (Some(s), run) = r? { all.insert(s, run); } }
+    Ok(all)
+}
 /// After an undo took tags off a scene: those a plugin proposed are proposed again.
 pub fn tags_back(c: &Connection, scene: i64) -> Result<()> {
     c.prepare_cached("UPDATE plugin_scene_tags SET state='open' WHERE scene_id=?1 AND state='added' AND NOT EXISTS(SELECT 1 FROM plugin_labels l JOIN scene_tags t ON t.tag_id=l.tag_id WHERE l.plugin=plugin_scene_tags.plugin AND l.label=plugin_scene_tags.label AND t.scene_id=?1)")?.execute([scene])?;
@@ -431,7 +438,7 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
     }
     Ok(f)
 }
-fn options(plugin: &str) -> Value { json!({"plugin": plugin, "kind": MOMENTS}) }
+pub fn options(plugin: &str) -> Value { json!({"plugin": plugin, "kind": MOMENTS}) }
 fn seen(a: &App, who: &Who, scene: i64) -> Result<()> { if a.index.can_see(&who.viewer, scene) { Ok(()) } else { Err(Problem::not_found().into()) } }
 
 /// The moments a plugin found in a scene, that wait for an answer

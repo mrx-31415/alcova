@@ -821,6 +821,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every scene the plugin that finds moments went through, those it looked at last first, with what came of it */
+        get: operations["results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/scan": {
         parameters: {
             query?: never;
@@ -4451,6 +4468,12 @@ export interface components {
             /** @description Addresses of services with a key, the first asked first */
             endpoints: string[];
         };
+        Outcome: {
+            added: number;
+            /** @description Waiting for an answer */
+            open: number;
+            refused: number;
+        };
         Page: {
             items: components["schemas"]["Card"][];
             offset: number;
@@ -5151,6 +5174,17 @@ export interface components {
         RequireSignIn: {
             required: boolean;
         };
+        Results: {
+            items: components["schemas"]["SceneResult"][];
+            moments: components["schemas"]["Outcome"];
+            plugin?: string | null;
+            scenes: components["schemas"]["ScenesBy"];
+            tags: components["schemas"]["Outcome"];
+            /** @description Scenes that fit what was asked for */
+            total: number;
+            /** @description The words there are, those in most scenes first */
+            words: components["schemas"]["WordCount"][];
+        };
         /** @description What a run did with one collection. */
         RunCollection: {
             /** @description Scenes it put in */
@@ -5450,6 +5484,35 @@ export interface components {
              */
             sort: string;
         };
+        SceneResult: {
+            /**
+             * Format: int64
+             * @description When it last looked
+             */
+            at?: number | null;
+            /** @description Why it didn't work the last time */
+            error?: string | null;
+            /** @description What there is most of at each time */
+            line: components["schemas"]["Stretch"][];
+            moments: components["schemas"]["Outcome"];
+            /**
+             * Format: int64
+             * @description The last run that added something here, for `/runs/{id}/undo`
+             */
+            run?: number | null;
+            scene: components["schemas"]["Card"];
+            /** @description The moments that wait and that it is sure of, to add all of them */
+            sure: number[];
+            /** @description The tags that wait and that it is sure of */
+            sure_tags: string[];
+            tags: components["schemas"]["Outcome"];
+            /** @description The others that wait */
+            unsure: number[];
+            /** @description The others that wait */
+            unsure_tags: string[];
+            /** @description What it found, most often first */
+            words: components["schemas"]["WordCount"][];
+        };
         SceneTag: {
             /** @description Its kind, from a service, such as "Hair color" */
             category?: string | null;
@@ -5472,6 +5535,14 @@ export interface components {
          */
         Scenes: {
             scenes: number[];
+        };
+        /** @description How many scenes each choice of `show` has. */
+        ScenesBy: {
+            added: number;
+            all: number;
+            failed: number;
+            nothing: number;
+            waiting: number;
         };
         ScenesMerged: {
             /**
@@ -5797,6 +5868,16 @@ export interface components {
             sign_in: boolean;
             signed_in: boolean;
             version: string;
+        };
+        /** @description A stretch of a scene's line. */
+        Stretch: {
+            color?: string | null;
+            /** Format: double */
+            from: number;
+            /** @description The tag's name, or the plugin's word */
+            name: string;
+            /** Format: double */
+            to: number;
         };
         Studio: {
             aliases: string[];
@@ -6299,6 +6380,12 @@ export interface components {
         Word: {
             /** @description The plugin's own word */
             label: string;
+            tag?: components["schemas"]["Ref"] | null;
+        };
+        /** @description A word of the plugin, and in how many scenes or how often it is. */
+        WordCount: {
+            label: string;
+            n: number;
             tag?: components["schemas"]["Ref"] | null;
         };
         /**
@@ -8248,6 +8335,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MomentPage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    results: {
+        parameters: {
+            query?: {
+                show?: "all" | "waiting" | "added" | "nothing" | "failed";
+                /** @description Only scenes with this word of the plugin, unless someone said no to it there */
+                label?: string | null;
+                offset?: number;
+                /** @description At most 60 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Results"];
                 };
             };
             /** @description It didn't work. `code` says why */

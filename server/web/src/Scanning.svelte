@@ -21,4 +21,4 @@
   async function stop() { s = await api.remove<Schemas['Scanning']>('/moments/scan') }
 </script>
 {#if s?.left}<div class="strip" role="status"><span>{s.plugin} has {num(s.left)} {s.left === 1 ? 'scene' : 'scenes'} left to go through</span>{#if s.left > 1}<button class="do" onclick={stop}>Stop</button>{/if}</div>
-{:else if found}<div class="strip" role="status"><span>{found.plugin} found {counted(found.moments, found.tags)} in {num(found.total)} {found.total === 1 ? 'scene' : 'scenes'}</span><button class="do" onclick={go}>{found.total === 1 ? 'Look at it' : 'Go through them'}</button><button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>{/if}
+{:else if found}<div class="strip" role="status"><span>{found.plugin} found {counted(found.moments, found.tags)} in {num(found.total)} {found.total === 1 ? 'scene' : 'scenes'}</span><button class="do" onclick={go}>{found.total === 1 ? 'Look at it' : 'Go through them'}</button>{#if found.total > 1}<a class="do" href="#/results">See all</a>{/if}<button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>{/if}
