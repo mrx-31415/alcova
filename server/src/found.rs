@@ -254,6 +254,7 @@ struct ScanMany {
     /** Or everything this finds, as for `/scenes/query`, in its order. `offset` and `limit` don't count */ #[serde(default)] query: Option<SceneQuery>,
     /** Or the scenes of a collection */ #[serde(default)] collection: Option<i64>,
     /** Also those it scanned before with the settings and version it has now */ #[serde(default)] again: bool,
+    /** Only the first this many of those it would scan, passing over the ones that wait already */ #[serde(default)] #[schema(minimum = 1)] limit: Option<usize>,
     /** Only say how many it would be */ #[serde(default)] count: bool,
 }
 #[derive(Serialize, ToSchema)]
@@ -289,9 +290,12 @@ async fn scan_many(State(a): S, who: Who, Json(b): Json<ScanMany>) -> R<Json<Sca
         let (mut go, mut scanned, mut without) = (vec![], 0, 0);
         a.db.read(|c| {
             let mut had = c.prepare_cached("SELECT 1 FROM plugin_looks WHERE scene_id=?1 AND plugin=?2 AND file=?3 AND base=?4")?;
+            let mut waits = c.prepare_cached("SELECT 1 FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state IN ('waiting','running')")?;
+            let mine = options(&plugin).to_string();
             for &s in &all {
                 let Some(v) = video(c, s)? else { without += 1; continue };
                 if had.exists(params![s, plugin, v.id, base])? { scanned += 1; if !b.again { continue } }
+                if let Some(l) = b.limit && (go.len() >= l || waits.exists(params![s, mine])?) { continue }
                 go.push(s);
             }
             Ok(())
