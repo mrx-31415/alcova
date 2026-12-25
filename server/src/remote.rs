@@ -322,9 +322,18 @@ fn lease(a: &App, worker: i64, token: &str) -> Result<Lease> {
 fn results(a: &App, l: &Lease) -> std::path::PathBuf { plugins::folder(a, &l.plugin).join("work").join(format!("remote-{}", l.job.id)) }
 /// Ends a job a worker held, as a job that ran here ends.
 fn finish(a: &App, l: Lease, done: Result<()>) -> Result<()> {
+    // Someone may have stopped it meanwhile: it ends once.
+    if a.db.write(|c| Ok(c.execute("DELETE FROM job_leases WHERE job_id=?1", [l.job.id])?))? == 0 { return Ok(()) }
     let _ = std::fs::remove_dir_all(results(a, &l));
-    a.db.write(|c| Ok(c.execute("DELETE FROM job_leases WHERE job_id=?1", [l.job.id])?))?;
     work::close_taken(a, l.job, (now() - l.since) as f64, done)
+}
+
+/// Ends a stopped job a worker holds without waiting for its next word, which can take a while during a copy.
+/// The worker is told the job isn't its any more, and drops it.
+pub fn stop(a: &App, job: i64) -> Result<()> {
+    let held: Option<(i64, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT worker_id,token FROM job_leases WHERE job_id=?1")?.query_row([job], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+    if let Some((worker, token)) = held && let Ok(l) = lease(a, worker, &token) { finish(a, l, Ok(()))?; }
+    Ok(())
 }
 
 /// Gives back the jobs of workers that stopped answering: they wait again, and fail after a few tries.
@@ -419,6 +428,8 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             // Until the plugin there says something: a large video takes longer to get there than one thinks.
             if !files.is_empty() { n.say(&format!("Copying {} to {name}", if kind == crate::found::MOMENTS { "the video" } else { "its files" })); }
             a.work.now.lock().unwrap().insert(id, n);
+            // Stopped just as it was taken.
+            if plugins::stopped(&a, id) { stop(&a, id)?; continue }
             let _ = a.work.events.send(work::Event::Work);
             let files = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), hash: f.hash, bytes: f.bytes })).collect();
             let job = WorkJob { plugin: plugins::kind_plugin(&options), most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };

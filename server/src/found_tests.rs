@@ -1,5 +1,5 @@
 //! Moments a plugin finds: the same fake plugin program as in `plugin_tests`, playing one that looks at videos.
-use crate::plugin_tests::{failures, install, run};
+use crate::plugin_tests::{claim, failures, install, new_worker, run};
 use crate::tests::{Client, library};
 use crate::{App, found, plugins};
 use axum::http::StatusCode;
@@ -491,4 +491,52 @@ async fn a_moment_gets_the_tags_of_its_further_words_and_keeps_them_through_a_me
     for (bad, why) in [(json!(["tag3"]), "twice"), (json!(["a", "a"]), "twice"), (json!([""]), "label"), (json!(["a", "b", "c", "d", "e", "f"]), "more than 5")] {
         let e = found::check(&json!({"moments": [{"label": "tag3", "start": 5, "more": bad}]}), 100.0).unwrap_err().to_string(); assert!(e.contains(why), "{e}");
     }
+}
+
+#[tokio::test]
+async fn a_look_on_a_worker_machine_stops_at_once() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    look(&a, &one, 1).await;
+    let key = new_worker(&one, "finder", "box").await;
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"place": "away"}))).await.status, StatusCode::OK);
+    let of = async || one.ask("GET", "/scenes/1/found", None).await.json();
+    let w = Client::new(&a);
+    let say = async |job: &Value, what: &str, b: Value| w.as_worker(&key, "POST", &format!("/work/{}/{what}", job["lease"].as_str().unwrap()), Some(b.to_string().into_bytes())).await.status;
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    let job = claim(&w, &key).await;
+    assert_eq!((say(&job, "progress", json!({"done": 0.4})).await, of().await["looking"].clone()), (StatusCode::OK, json!("working")));
+    // The page needn't wait for the machine's next word, and what was found before stays.
+    assert_eq!(one.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::NO_CONTENT);
+    let f = of().await; assert_eq!((&f["looking"], starts(&f), count(&a, "SELECT count(*) FROM jobs")), (&json!("no"), vec![10.0], 0));
+    // The machine hears that the job is gone, also if it was done just then: that result isn't kept.
+    assert_eq!(say(&job, "progress", json!({"done": 0.5})).await, StatusCode::GONE);
+    assert_eq!(say(&job, "result", json!({"moments": [{"label": "tag3", "start": 50}]})).await, StatusCode::GONE);
+    assert_eq!((starts(&of().await), failures(&a)), (vec![10.0], vec![]));
+    // Asked again, it runs again: the stop was for that one only.
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    let job = claim(&w, &key).await;
+    assert_eq!(say(&job, "result", json!({"moments": [{"label": "tag3", "start": 50}]})).await, StatusCode::NO_CONTENT);
+    assert_eq!((of().await["looking"].clone(), starts(&of().await)), (json!("done"), vec![50.0]));
+}
+
+#[tokio::test]
+async fn a_look_that_is_stopped_as_it_begins_does_not_run() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    // Taken from the queue, and not among what is being done yet.
+    let (id, options): (i64, String) = a.db.write(|c| Ok(c.query_row("UPDATE jobs SET state='running' RETURNING id,options", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
+    assert!(a.work.now.lock().unwrap().is_empty());
+    assert_eq!(one.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::NO_CONTENT);
+    let options: Value = serde_json::from_str(&options).unwrap();
+    plugins::make(&a, id, 1, &options).unwrap();
+    assert_eq!(count(&a, "SELECT count(*) FROM plugin_looks"), 0);
+    crate::work::close_taken(&a, crate::work::Taken { id, item: 1, options, attempts: 1 }, 0.0, Ok(())).unwrap();
+    assert!(!plugins::stopped(&a, id) && failures(&a).is_empty());
+    assert_eq!(starts(&look(&a, &one, 1).await), [10.0]);
 }

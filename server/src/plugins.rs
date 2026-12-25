@@ -154,7 +154,7 @@ fn base(m: &Manifest, settings: &Map<String, Value>) -> String {
 }
 
 /// Whether someone stopped this job.
-pub fn stopped(a: &App, job: i64) -> bool { a.work.now.lock().unwrap().get(&job).is_some_and(|n| n.stop) }
+pub fn stopped(a: &App, job: i64) -> bool { a.work.stops.lock().unwrap().contains(&job) || a.work.now.lock().unwrap().get(&job).is_some_and(|n| n.stop) }
 
 /// The settings a plugin runs with: its defaults, with what the administrator changed on top.
 fn settings_of(m: &Manifest, chosen: &Map<String, Value>) -> Map<String, Value> {
@@ -634,6 +634,8 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     // Turned off while it works: the job is cancelled at its next step.
     let on = |a: &App| !a.plugins.is_changing(&id) && a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false) && (!lists || recommend::agreed(a, &id, item));
     let mut shown: Option<std::time::Instant> = None;
+    // Stopped while it got ready, or while the plugin was busy with another.
+    if stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
     let status = w.run(input, &settings, &mut |s| {
         // A picture costs decoding: at most a few a second, and one that can't be used is only logged.
         let glimpse = s.picture.filter(|_| shown.is_none_or(|t| t.elapsed() >= GLIMPSE_EVERY)).and_then(|name| {
@@ -651,7 +653,8 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
         !stopped(a, job) && on(a)
     });
     drop(w);
-    if matches!(status, Status::Cancelled) && stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
+    // Also if it was done before it heard: what it found before stays.
+    if stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
     if matches!(status, Status::Cancelled) && a.plugins.is_changing(&id) { let _ = std::fs::remove_dir_all(&out); return make(a, job, item, options) }
     let kept = match status {
         Status::Done(v) => accept(a, &id, item, kind_of(options), &ctx, &v, &out),
