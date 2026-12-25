@@ -46,6 +46,8 @@ for i in range(1,151):
     if 143<=i<=146: add('files_fingerprints',file_id=i,type='phash',fingerprint=(0x0f0f0f0f0f0f0f0f if i<145 else 0x3333333333333333)^(i%2))
     if i%2: os.link(out+'/preview.mp4',f'{out}/generated/screenshots/{h}.mp4')
     if i%3: os.link(out+'/sprite.jpg',f'{out}/generated/vtt/{h}_sprite.jpg')
+    if i==8: # captions beside its file
+        for k,w in (('en','Hello from the harbour'),('de.forced','Hallo vom Hafen')): open(f'{out}/videos/new/{os.path.splitext(name)[0]}.{k}.srt','w').write(f'1\n00:00:00,000 --> 00:00:20,000\n{w}\n')
     if i==4: os.makedirs(f'{out}/generated/markers/{h}'); os.link(out+'/sprite.jpg',f'{out}/generated/markers/{h}/10.jpg') # one moment with Stash's picture
     add('scenes',id=i,title=None if i==7 else f'{A[i%10]} {B[i//10%10]} {i}',details='A made-up story about a day that went on for longer than anyone had planned. '*(9 if i==1 else 1),date=None if i==9 else f'20{10+i%14:02}-{i%12+1:02}-{i%27+1:02}',rating=80 if i%10==0 else None,studio_id=None if i==9 else i%4+1,organized=0,created_at=f'2024-{i%12+1:02}-01T00:00:00Z',updated_at=T,resume_time=0,play_duration=0,cover_blob=covers[i%12],date_precision=0)
     add('scenes_files',scene_id=i,file_id=i,primary=1)

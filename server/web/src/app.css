@@ -147,6 +147,7 @@ main{flex:1;padding:8px 24px 120px}.head{display:flex;align-items:center;gap:14p
   .hero{grid-template-columns:1fr;gap:18px;margin:12px 0 30px}.hero .photo{aspect-ratio:4/5}.id{padding:0 4px}.id h1{font-size:clamp(46px,15vw,72px)}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.pcc{position:absolute;z-index:3;top:calc(10px + env(safe-area-inset-top));right:62px;width:44px;height:44px;border-radius:calc(22px * var(--rs));display:grid;place-items:center;color:#fff;background:#0007;opacity:0;transition:opacity .2s}.player.show .pcc,.pcc:focus-visible{opacity:1}.jump.mid{top:66px;left:0;right:0;margin:auto;width:fit-content}
 /* Going through a video with a finger, see lib/jump.ts. The page doesn't scroll from the picture then. */
 .player :is(video,.shade,.big){touch-action:none;-webkit-touch-callout:none}html:has(.player){overscroll-behavior-y:contain}
 .player.jumping :is(.big,.goon,.wait,.btns,.pback,.psfw,.pcc){opacity:0;pointer-events:none}.player.jumping .ctl{transform:translateY(40px)}

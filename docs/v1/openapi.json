@@ -164,7 +164,7 @@
         "tags": [
           "Collections"
         ],
-        "summary": "Changes a collection's name or description. What is left out stays",
+        "summary": "Changes a collection's name, description or picture. What is left out stays",
         "operationId": "change",
         "parameters": [
           {
@@ -233,6 +233,57 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Which"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collections/{id}/move": {
+      "post": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Gives a scene another place in a collection. Numbers count the scenes you can see",
+        "operationId": "move_to",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Move"
               }
             }
           },
@@ -453,6 +504,170 @@
               "application/toml": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/custom/{kind}": {
+      "get": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "The names in use on scenes or performers you can see, most used first",
+        "operationId": "names",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomName"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/custom/{kind}/{id}": {
+      "get": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "The custom fields of a scene or performer, by name",
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomField"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "Sets custom fields of a scene or performer. All of it can be undone at once. It stays here: nothing is sent to Stash",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomChanged"
                 }
               }
             }
@@ -2046,7 +2261,7 @@
         "tags": [
           "Moments"
         ],
-        "summary": "Count tags (the moments' own), performers and studios within a filter of moments",
+        "summary": "Count tags (the moments' own), performers, studios and collections within a filter of moments",
         "operationId": "facets",
         "requestBody": {
           "content": {
@@ -4005,7 +4220,7 @@
         "tags": [
           "Scenes"
         ],
-        "summary": "Count tags, performers and studios within a filter",
+        "summary": "Count tags, performers, studios and collections within a filter",
         "operationId": "count_scenes",
         "requestBody": {
           "content": {
@@ -4473,6 +4688,97 @@
                   "$ref": "#/components/schemas/Edited"
                 }
               }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/captions": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "The captions beside a scene's file. Its folder is read, so ask when it is played",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Captions"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/captions/{file}": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "One of them, always as WebVTT",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "`file` from the list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The captions",
+            "content": {
+              "text/vtt": {}
             }
           },
           "default": {
@@ -7617,6 +7923,33 @@
           }
         }
       },
+      "Captions": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "example": "film.en.srt"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As in the file's name, if it says so",
+            "example": "en"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What else the name says, such as `forced`"
+          }
+        }
+      },
       "Card": {
         "type": "object",
         "required": [
@@ -8045,6 +8378,7 @@
         "required": [
           "id",
           "name",
+          "picture_chosen",
           "scenes",
           "duration"
         ],
@@ -8091,6 +8425,10 @@
               "string",
               "null"
             ]
+          },
+          "picture_chosen": {
+            "type": "boolean",
+            "description": "The picture was chosen, so it isn't simply its first scene's"
           },
           "scenes": {
             "type": "integer",
@@ -8178,6 +8516,13 @@
               "string",
               "null"
             ]
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cover of a scene in it, by its hash. Empty is that of its first scene again"
           }
         },
         "additionalProperties": false,
@@ -8372,6 +8717,167 @@
             "description": "Changed, then undone"
           }
         }
+      },
+      "CustomChanged": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomField"
+            }
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`. Nothing if nothing changed"
+          }
+        }
+      },
+      "CustomEdit": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "By name: a number or text, and `null` takes the field away. What is left out stays",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CustomValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "fields": {
+            "lent to": "Edda",
+            "old": null,
+            "shelf": 4
+          }
+        }
+      },
+      "CustomField": {
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "shelf"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomValue",
+                "description": "A number or text; nothing if it is empty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CustomName": {
+        "type": "object",
+        "required": [
+          "field",
+          "count",
+          "numbers"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many have it, of those you can see",
+            "minimum": 0
+          },
+          "field": {
+            "type": "string",
+            "example": "shelf"
+          },
+          "numbers": {
+            "type": "boolean",
+            "description": "It holds nothing but numbers there, so more and less can be asked"
+          }
+        }
+      },
+      "CustomTest": {
+        "type": "object",
+        "description": "Something asked of a custom field.",
+        "required": [
+          "field",
+          "op"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "agent"
+          },
+          "not": {
+            "type": "boolean",
+            "description": "Those it doesn't fit"
+          },
+          "op": {
+            "type": "string",
+            "description": "`contains`, `eq`, `gt`, `gte`, `lt`, `lte`, `between` or `is_null`",
+            "example": "contains"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomWant",
+                "description": "A number or text, or for `between` two numbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomValue": {
+        "oneOf": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "What a field holds."
+      },
+      "CustomWant": {
+        "oneOf": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "description": "What a field is compared with."
       },
       "Done": {
         "type": "object",
@@ -8748,6 +9254,7 @@
           "tags",
           "performers",
           "studios",
+          "collections",
           "performer_tags",
           "choices"
         ],
@@ -8765,6 +9272,13 @@
               "type": "string"
             }
           },
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "Only those with a scene the person may see"
+          },
           "performer_tags": {
             "type": "array",
             "items": {
@@ -8777,6 +9291,16 @@
             "items": {
               "$ref": "#/components/schemas/Facet"
             }
+          },
+          "scene_tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "For moments: the tags of the scenes they are in, where `tags` are their own"
           },
           "studios": {
             "type": "array",
@@ -9714,6 +10238,51 @@
           "tags": [
             1
           ]
+        }
+      },
+      "In": {
+        "type": "object",
+        "description": "A collection a scene is in, and its place there among the scenes this person sees.",
+        "required": [
+          "id",
+          "name",
+          "part",
+          "of"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene after it"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Scenes you can see in it",
+            "minimum": 0
+          },
+          "part": {
+            "type": "integer",
+            "description": "Its number in the collection, from 1",
+            "minimum": 0
+          },
+          "previous": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene before it"
+          }
         }
       },
       "InGroup": {
@@ -11153,6 +11722,29 @@
           }
         }
       },
+      "Move": {
+        "type": "object",
+        "required": [
+          "scene",
+          "to"
+        ],
+        "properties": {
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to": {
+            "type": "integer",
+            "description": "The number it gets, from 1. Past the last one is the end",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "scene": 3,
+          "to": 1
+        }
+      },
       "MyPage": {
         "type": "object",
         "description": "A page a plugin made for you",
@@ -12329,6 +12921,13 @@
                 "type": "null"
               }
             ]
+          },
+          "custom": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomTest"
+            },
+            "description": "All of these have to fit"
           },
           "desc": {
             "type": [
@@ -13913,6 +14512,7 @@
           "state",
           "added",
           "removed",
+          "moved",
           "changes"
         ],
         "properties": {
@@ -13931,6 +14531,10 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "moved": {
+            "type": "boolean",
+            "description": "The same scenes, in another order"
           },
           "name": {
             "type": "string"
@@ -14489,9 +15093,9 @@
               "collections": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Ref"
+                  "$ref": "#/components/schemas/In"
                 },
-                "description": "The collections it is in, by name"
+                "description": "The collections it is in, by name, and what comes before and after it there"
               },
               "created_at": {
                 "type": "integer",
@@ -14684,6 +15288,21 @@
               "null"
             ],
             "description": "A condition, or a tree of them. Leave it out for everything"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "At most 500; 60 if left out",
+            "example": 10,
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many to pass over",
+            "default": 0,
+            "minimum": 0
           },
           "q": {
             "type": "string",
