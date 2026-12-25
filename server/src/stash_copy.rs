@@ -597,7 +597,7 @@ pub fn undo(a: &App, run: i64) -> Result<usize> {
     }
     type Row = (String, i64, String, String, Option<String>);
     let filled: Vec<Row> = a.db.read(|c| Ok(c.prepare("SELECT kind,item,field,before,before_source FROM changes WHERE run_id=?1 AND kind<>'scene'")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?))?;
-    lookup::undo(a, run, None, None)?;
+    lookup::undo(a, run, None, None, false)?;
     // What was put back came from where it came from before.
     a.db.write(|c| {
         for (kind, item, field, before, source) in &filled {
