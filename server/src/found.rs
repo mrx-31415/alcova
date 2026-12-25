@@ -351,8 +351,9 @@ fn as_saved(c: &Connection, id: i64) -> Result<Option<Value>> {
         .query_row([id], |r| Ok(json!({"scene": r.get::<_, i64>(0)?, "seconds": r.get::<_, f64>(1)?, "end": r.get::<_, Option<f64>>(2)?, "title": r.get::<_, Option<String>>(3)?, "tag": r.get::<_, Option<i64>>(4)?, "more": more}))).optional()?;
     Ok(row)
 }
-/// Takes away the moments a run added, and proposes them again. One that someone changed since is theirs and stays.
-pub fn undo(c: &Connection, run: i64, only: Option<&[i64]>) -> Result<Vec<i64>> {
+/// Takes away the moments a run added, and proposes them again. One that someone changed since is theirs and stays,
+/// unless `changed` says to take that back too.
+pub fn undo(c: &Connection, run: i64, only: Option<&[i64]>, changed: bool) -> Result<Vec<i64>> {
     let all: Vec<(i64, String)> = c.prepare("SELECT item,after FROM changes WHERE run_id=?1 AND kind='moment' AND field='found'")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut touched = vec![];
     for (id, after) in all {
@@ -363,7 +364,10 @@ pub fn undo(c: &Connection, run: i64, only: Option<&[i64]>) -> Result<Vec<i64>> 
         if !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([scene])? { continue }
         // Its other tags in any order. Entries from before moments had some say nothing.
         let mut more: Vec<i64> = was["more"].as_array().map(|m| m.iter().filter_map(Value::as_i64).collect()).unwrap_or_default(); more.sort_unstable();
-        if as_saved(c, id)?.is_some_and(|is| is["more"] == json!(more) && ["scene", "seconds", "end", "title", "tag"].iter().all(|k| is[k] == was[k])) {
+        let is = as_saved(c, id)?;
+        // One removed since is proposed again as well then. One that went to another scene stays there.
+        let back = changed && is.as_ref().is_none_or(|is| is["scene"] == was["scene"]);
+        if back || is.is_some_and(|is| is["more"] == json!(more) && ["scene", "seconds", "end", "title", "tag"].iter().all(|k| is[k] == was[k])) {
             c.execute("DELETE FROM markers WHERE id=?1", [id])?;
             c.execute("UPDATE plugin_found SET state='open' WHERE id=?1 AND scene_id=?2 AND state='added'", params![was["found"].as_i64(), scene])?;
         }
