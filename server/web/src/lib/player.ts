@@ -41,9 +41,11 @@ export function player({title,poster,duration,ratio,markers,sprite,back,frame=nu
   const wake=()=>{box.classList.add('show');clearTimeout(idle);idle=setTimeout(()=>{if(!video.paused&&drag==null&&!bar.matches(':focus-within:has(:focus-visible)'))box.classList.remove('show')},2600)}
   const pos=e=>{const r=line.getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*len()}
   const peek=(e,t)=>{const r=line.getBoundingClientRect(),w=Math.min(190,r.width),x=Math.max(w/2,Math.min(r.width-w/2,e.clientX-r.left));tip.hidden=false;tip.style.left=x+'px';word.textContent=[time(t),name(t)].filter(Boolean).join('  ');if(sprite){const i=Math.min(80,Math.floor(81*t/len()));shot.style.backgroundPosition=`${12.5*(i%9)}% ${12.5*Math.floor(i/9)}%`}}
-  line.onpointerdown=e=>{e.preventDefault();line.setPointerCapture(e.pointerId);line.focus({preventScroll:true});drag=pos(e);peek(e,drag);paint();wake()}
-  line.onpointermove=e=>{const t=pos(e);if(drag!=null){drag=t;paint();peek(e,t);wake()}else if(e.pointerType==='mouse')peek(e,t)}
-  line.onpointerup=()=>{if(drag==null)return;const t=drag;drag=null;tip.hidden=true;video.currentTime=Math.min(t,Math.max(0,len()-.2));paint()};line.onpointercancel=()=>{drag=null;tip.hidden=true;paint()};line.onpointerleave=()=>{if(drag==null)tip.hidden=true}
+  // The frame fills the player here too. On a short video each step is small, so a frame that is some seconds off is no use.
+  const ahead=()=>jumps.look(drag,len()/line.clientWidth<1)
+  line.onpointerdown=e=>{e.preventDefault();line.setPointerCapture(e.pointerId);line.focus({preventScroll:true});drag=pos(e);ahead();peek(e,drag);paint();wake()}
+  line.onpointermove=e=>{const t=pos(e);if(drag!=null){drag=t;ahead();paint();peek(e,t);wake()}else if(e.pointerType==='mouse')peek(e,t)}
+  line.onpointerup=()=>{if(drag==null)return;const t=drag;drag=null;tip.hidden=true;jumps.settle(t)};line.onpointercancel=()=>{drag=null;tip.hidden=true;jumps.settle(null);paint()};line.onpointerleave=()=>{if(drag==null)tip.hidden=true}
   // A click or a tap plays or pauses. Two taps at a side of a touch screen skip, so there the first one waits to see whether another comes.
   // The wait ends with nothing done when it turns out to be something else: a scroll, a control, or leaving.
   const TWICE=320;let kind='mouse',side=0,sum=0,hide=0,late=0,twice=false,from=null;const surface=e=>e.target===video||e.target.classList.contains('shade')
