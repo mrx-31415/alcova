@@ -1955,7 +1955,7 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await page.goto('/#/scene/4/found')
   const box = page.locator('.found'); await expect(box).toBeInViewport()
   await box.getByRole('button', { name: 'Run Finder' }).click()
-  await expect(box.getByRole('status')).toContainText('Finder is going through the video, 40%'); await expect(box.getByRole('progressbar')).toBeVisible()
+  await expect(box.getByRole('status')).toHaveText('Finder is going through the video'); await expect(box.locator('.far')).toHaveText('40%'); await expect(box.getByRole('progressbar')).toBeVisible()
   await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments to look at'); await noSideScroll(page)
   // What it isn't sure of is there, but has to be chosen.
   await expect(box.getByRole('checkbox', { name: 'Add Somersault at 0:02' })).not.toBeChecked(); await expect(box).toContainText('31% sure'); await expect(box.getByRole('button', { name: 'Choose a tag' })).toHaveCount(1)
@@ -2089,7 +2089,7 @@ test('tags a plugin found for the whole scene are chosen beside its moments', as
   await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments and 3 tags to look at'); await expect.poll(() => page.evaluate(() => { const h = document.querySelector('.fnew')!.getBoundingClientRect(), s = document.querySelector('.stage')!, over = getComputedStyle(s).position === 'sticky' ? s.getBoundingClientRect().bottom : 0; return h.top >= over && h.bottom <= innerHeight }), 'not behind the player').toBe(true)
   await expect(tags.getByRole('button', { pressed: true })).toHaveText(['Harbour', 'Lantern roomnew tag']); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tags-${test.info().project.name}.png` })
-  await tags.getByRole('button', { name: 'Not Harbour' }).click(); await expect(box.getByRole('status')).toContainText("It won't be proposed again"); await box.getByRole('button', { name: 'Undo' }).click()
+  await tags.getByRole('button', { name: 'Not Harbour' }).click(); await expect(box.getByRole('status')).toContainText("It won't be proposed again"); await box.getByRole('button', { name: 'Undo' }).click(); await expect(tags.getByRole('button', { name: 'Harbour', exact: true })).toBeVisible()
   await tags.getByRole('button', { name: 'Night', exact: true }).click(); await box.getByRole('button', { name: 'Add 2 moments and 3 tags' }).click(); await expect(box.getByRole('status')).toContainText('Added 2 moments and 3 tags'); await expect(tags).toHaveCount(0)
   expect(sent).toEqual([{ refuse: [], refuse_tags: ['Harbour'] }, { reopen: [], reopen_tags: ['Harbour'] }, { add: [1, 3], add_tags: ['Harbour', 'Lantern room', 'Night'] }])
 })
