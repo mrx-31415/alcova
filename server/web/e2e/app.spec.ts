@@ -556,7 +556,7 @@ test('searching everything finds other names too, and Back closes it', async ({ 
   await expect(page.locator('#find')).toHaveCount(0)
   await find(); await page.locator('#fq').fill('birch')
   await page.locator('#found .fp').getByText('Ada Birch').click()
-  await expect(page.locator('.id h1')).toHaveText('Ada Birch'); await expect(page.locator('.hero + .head .n')).toHaveText('30')
+  await expect(page.locator('.id h1')).toHaveText('Ada Birch'); await expect(page.locator('.hero ~ .head .n')).toHaveText('30')
   await expect(page.locator('#find')).toHaveCount(0)
 })
 
@@ -1285,6 +1285,23 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await expect(mine).toContainText('Taken out of ' + name); await expect(mine.getByRole('link', { name })).toHaveCount(0)
 })
 
+for (const kind of ['scene', 'performer']) test(`custom fields of a ${kind} are shown, changed and put back`, async ({ page, baseURL }, { project }) => {
+  // Every kind of client has one of its own, as they all run at once.
+  const id = 1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name), at = `/api/v1/custom/${kind}/${id}`, headers = { origin: baseURL! }, page_text = 'Kept in the attic, behind the kites. '.repeat(20).trim()
+  const saved = async () => Object.fromEntries(((await (await page.request.get(at)).json()) as { field: string; value: unknown }[]).map(f => [f.field, f.value]))
+  await page.request.patch(at, { headers, data: { fields: { ...Object.fromEntries(Object.keys(await saved()).map(k => [k, null])), shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' } } })
+  await page.goto(`/#/${kind}/${id}`); const box = page.locator('section.custom'), value = (n: string) => box.locator('dl > div', { has: page.getByText(n, { exact: true }) }).locator('dd')
+  await expect(value('shelf')).toHaveText('4'); await expect(value('page').getByRole('link')).toHaveAttribute('href', 'https://example.org/kites'); await noSideScroll(page)
+  await expect(value('notes')).not.toHaveText(page_text); await box.getByRole('button', { name: 'Show all of notes' }).click(); await expect(value('notes')).toHaveText(page_text)
+  // A number stays a number and a text a text. A new one is typed at the end, and one is taken away.
+  const d = page.getByRole('dialog', { name: 'Edit custom fields' }); await box.getByRole('button', { name: 'Edit fields' }).click()
+  await d.getByLabel('Value of shelf').fill('6'); await d.getByLabel('Value of code').fill('7'); await d.getByRole('button', { name: 'Remove page' }).click(); await d.getByRole('button', { name: 'Another field' }).click()
+  const last = d.locator('.cname').last(); await expect(last).toBeFocused(); await d.getByLabel(/^Value of field/).fill('3.5'); await d.getByRole('button', { name: 'Save' }).click(); await expect(d.getByRole('alert')).toHaveText('Give every field a name')
+  await last.fill('weight'); await noSideScroll(page); await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0)
+  await expect(value('weight')).toHaveText('3.5'); expect(await saved()).toEqual({ shelf: 6, code: '7', notes: page_text, weight: 3.5 })
+  await box.getByRole('button', { name: 'Undo' }).click(); await expect(value('shelf')).toHaveText('4'); expect(await saved()).toEqual({ shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' })
+})
+
 test('a collection is put in another order, gets another picture, and plays on', async ({ page, baseURL }, { project }) => {
   const name = 'Waves ' + Math.random().toString(36).slice(2, 8), headers = { origin: baseURL! }; await open(page)
   const ids = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
@@ -1543,6 +1560,29 @@ test('performer sort reversal keeps the filter and can be reopened', async ({ pa
   await expect(names).toHaveText(reversed)
 })
 
+test('tags are turned around within what they are in, and what is above them stays there', async ({ page }) => {
+  await page.goto('/#/tags'); const head = page.locator('#main .head:visible'), direction = head.getByRole('button', { name: /^Sort direction/ }), sort = head.getByRole('combobox', { name: 'Sort' })
+  const tags = (await (await page.request.get('/api/v1/tags')).json()).tags as { id: number; name: string; scenes: number; parents: number[]; category: string | null }[]
+  await expect(direction).toHaveAccessibleName('Sort direction: descending'); await direction.click(); await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+  // Those with as many go by name, whichever way it goes.
+  const few = [...tags].sort((a, b) => a.scenes - b.scenes || a.name.localeCompare(b.name)), group = page.locator('.tgroup').first(), every = group.getByRole('button', { name: 'Show all' })
+  if (await every.count()) await every.click()
+  const seen = await group.locator('.tile b').allTextContents(); expect(seen.length).toBeGreaterThan(5); expect(seen).toEqual(few.map(t => t.name).filter(n => seen.includes(n)))
+  // The head holds a lot here: nothing in it lies over anything else.
+  expect(await head.evaluate(h => { const all = [...h.children].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height); return all.filter((a, i) => all.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)).length })).toBe(0)
+  // In the tree the open ones stay open, and children change places under their parent.
+  await head.getByRole('button', { name: 'Tree' }).click(); await sort.selectOption('name'); await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+  const tree = page.getByRole('tree', { name: 'Tags' }), bycat = page.getByLabel('Under their categories'); if (await bycat.count()) await bycat.uncheck()
+  const parent = tags.find(t => tags.filter(c => c.parents.includes(t.id)).length > 1)!, kids = tags.filter(c => c.parents.includes(parent.id)).map(c => c.name).sort((a, b) => a.localeCompare(b))
+  const rows = () => tree.locator('.tname b').allTextContents(), below = async () => { const l = await rows(), i = l.indexOf(parent.name); return l.slice(i + 1).filter(n => kids.includes(n)) }
+  // It may be below something itself.
+  for (let i = 0; i < 4 && !(await tree.getByRole('button', { name: 'Open ' + parent.name, exact: true }).count()); i++) await tree.getByRole('button', { name: /^Open / }).first().click()
+  await tree.getByRole('button', { name: 'Open ' + parent.name, exact: true }).click(); expect(await below()).toEqual(kids)
+  await direction.click(); await expect.poll(below).toEqual([...kids].reverse()); await expect(tree.getByRole('button', { name: 'Close ' + parent.name, exact: true })).toBeVisible()
+  await page.reload(); await expect(direction).toHaveAccessibleName('Sort direction: descending'); await expect.poll(below).toEqual([...kids].reverse()); await noSideScroll(page)
+  await sort.selectOption('moments'); await expect(direction).toHaveAccessibleName('Sort direction: descending'); await sort.selectOption('name'); await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+})
+
 test('the filters of performers are found by typing, show how much is chosen, and a tap on a choice goes to it', async ({ page }) => {
   await page.goto('/#/performers'); const people = page.locator('.person'); await expect(people.first()).toBeVisible(); await filters(page)
   const side = page.locator('#side'), find = side.getByLabel('Find a filter'), finds = side.locator('.finds'), chip = side.locator('.picked .chip'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) })
@@ -1769,9 +1809,9 @@ for (const [at, first, second, chips, sort, other] of [
   const saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   const direction = head.getByRole('button', { name: /^Sort direction/ }), title = `Two of ${at} ${info.project.name} ${info.retry}`
   await head.getByRole('combobox', { name: 'Sort' }).selectOption(sort)
-  if (at !== 'tags') { await direction.click(); await expect(direction).toHaveAccessibleName('Sort direction: descending') }
+  await direction.click(); await expect(direction).toHaveAccessibleName('Sort direction: descending')
   await page.locator('#q').fill('a')
-  const kept = async () => { await expect(page.locator('#q')).toHaveValue('a'); await expect(head.getByRole('combobox', { name: 'Sort' })).toHaveValue(sort); if (at !== 'tags') await expect(direction).toHaveAccessibleName('Sort direction: descending') }
+  const kept = async () => { await expect(page.locator('#q')).toHaveValue('a'); await expect(head.getByRole('combobox', { name: 'Sort' })).toHaveValue(sort); await expect(direction).toHaveAccessibleName('Sort direction: descending') }
   await filters(page)
   await side.getByLabel(first, { exact: true }).click(); await side.getByLabel(second, { exact: true }).click()
   await expect(chip).toHaveText([...chips]); await expect(head.locator('.chip')).toHaveCount(2); await expect(n).toHaveText('2'); await noSideScroll(page)

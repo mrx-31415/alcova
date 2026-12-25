@@ -144,6 +144,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/custom/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The names in use on scenes or performers you can see, most used first */
+        get: operations["names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/custom/{kind}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The custom fields of a scene or performer, by name */
+        get: operations["read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Sets custom fields of a scene or performer. All of it can be undone at once. It stays here: nothing is sent to Stash */
+        patch: operations["change"];
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -2767,6 +2802,45 @@ export interface components {
              */
             undone: number;
         };
+        CustomChanged: {
+            fields: components["schemas"]["CustomField"][];
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`. Nothing if nothing changed
+             */
+            run?: number | null;
+        };
+        /**
+         * @example {
+         *       "fields": {
+         *         "lent to": "Edda",
+         *         "old": null,
+         *         "shelf": 4
+         *       }
+         *     }
+         */
+        CustomEdit: {
+            /** @description By name: a number or text, and `null` takes the field away. What is left out stays */
+            fields: {
+                [key: string]: components["schemas"]["CustomValue"];
+            };
+        };
+        CustomField: {
+            /** @example shelf */
+            field: string;
+            value?: components["schemas"]["CustomValue"] | null;
+        };
+        CustomName: {
+            /**
+             * Format: int64
+             * @description How many have it, of those you can see
+             */
+            count: number;
+            /** @example shelf */
+            field: string;
+        };
+        /** @description What a field holds. */
+        CustomValue: number | string;
         /** @description A piece of background work that ended. */
         Done: {
             /**
@@ -6124,6 +6198,102 @@ export interface operations {
                 };
                 content: {
                     "application/toml": string;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    names: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomName"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomChanged"];
                 };
             };
             /** @description It didn't work. `code` says why */

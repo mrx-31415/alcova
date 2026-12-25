@@ -46,7 +46,7 @@
       <div class="chb">
         <div class="cht"><a href="#/scene/{x.scene.id}"><b>{x.scene.title}</b></a><span class="chst {x.state}">{label(x.state)}</span></div>
         <small class="chsub">{[x.scene.studio?.name, x.scene.date ? day(x.scene.date) : ''].filter(Boolean).join(' · ')}{#each x.matched as m (m.service)} · {#if m.page}<a href={m.page} target="_blank" rel="noreferrer">Matched at {m.service}</a>{:else}Matched at {m.service}{/if}{/each}</small>
-        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field}</dt><dd>
+        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field.replace(/^custom:/, '')}</dt><dd>
           {#if c.field === 'cover'}{c.before ? 'Replaced' : 'Added'}
           {:else if c.added.length || c.removed.length}{#each c.added as a (a)}<span class="chip1 add">+ {a}</span>{/each}{#each c.removed as a (a)}<span class="chip1 rem">− {a}</span>{/each}
           {:else}{@const show = (v: string | null | undefined) => (v && (c.field === 'date' || c.field === 'production_date') ? day(v) : v)}{#if c.before}<s>{show(c.before)}</s> → {/if}<span class="chnew">{show(c.after) ?? 'emptied'}</span>{/if}
@@ -65,7 +65,7 @@
       <div class="chb">
         <div class="cht"><a href="#/performer/{x.id}"><b>{x.name}</b></a><span class="chst {x.state}">{label(x.state)}</span></div>
         {#if x.matched.length}<small class="chsub">{#each x.matched as m, i (m.service)}{i ? ' · ' : ''}{#if m.page}<a href={m.page} target="_blank" rel="noreferrer">Matched at {m.service}</a>{:else}Matched at {m.service}{/if}{/each}</small>{/if}
-        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field}</dt><dd>
+        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field.replace(/^custom:/, '')}</dt><dd>
           {#if c.field === 'picture'}{c.before ? 'Replaced' : 'Added'}
           {:else if c.added.length || c.removed.length}{#each c.added as a (a)}<span class="chip1 add">+ {a}</span>{/each}{#each c.removed as a (a)}<span class="chip1 rem">− {a}</span>{/each}
           {:else}{#if c.before}<s>{c.before}</s> → {/if}<span class="chnew">{c.after ?? 'emptied'}</span>{/if}
@@ -83,7 +83,7 @@
         <div class="cht">{#if x.state === 'changed'}<a href="#/tag/{x.id}"><b>{x.name}</b></a>{:else}<b>{x.name}</b>{/if}<span class="chst {x.state === 'merged' || x.state === 'deleted' ? 'changed' : x.state}">{label(x.state)}</span></div>
         {#if x.into}<small class="chsub">Into {x.into}</small>{/if}
         {#if x.matched.length}<small class="chsub">{#each x.matched as m, i (m.service)}{i ? ' · ' : ''}{#if m.page}<a href={m.page} target="_blank" rel="noreferrer">Linked at {m.service}</a>{:else}Linked at {m.service}{/if}{/each}</small>{/if}
-        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field}</dt><dd>
+        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field.replace(/^custom:/, '')}</dt><dd>
           {#if c.added.length || c.removed.length}{#each c.added as a (a)}<span class="chip1 add">+ {a}</span>{/each}{#each c.removed as a (a)}<span class="chip1 rem">− {a}</span>{/each}
           {:else}{#if c.before}<s>{c.before}</s> → {/if}<span class="chnew">{c.after ?? 'emptied'}</span>{/if}</dd></div>{/each}</dl>{/if}
         {#if x.state === 'undone'}<p class="chnote">Put back as it was.</p>{/if}
@@ -93,7 +93,7 @@
     <article class="chc chtag" data-state={x.state}>
       <div class="chb">
         <div class="cht">{#if x.state === 'changed' || x.state === 'made'}<a href="#/collection/{x.id}"><b>{x.name}</b></a>{:else}<b>{x.name}</b>{/if}<span class="chst {x.state === 'undone' ? x.state : 'changed'}">{label(x.state)}</span></div>
-        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field}</dt><dd>
+        {#if x.changes.length}<dl class="chf">{#each x.changes as c (c.field)}<div><dt>{FIELDS[c.field] ?? c.field.replace(/^custom:/, '')}</dt><dd>
           {#if c.field === 'scenes'}{#if x.moved}<span class="chnew">In another order</span>{/if}{#each c.added as a, i (i)}<span class="chip1 add">+ {a}</span>{/each}{#if x.added > c.added.length}<small>and {num(x.added - c.added.length)} more</small>{/if}{#each c.removed as a, i (i)}<span class="chip1 rem">− {a}</span>{/each}{#if x.removed > c.removed.length}<small>and {num(x.removed - c.removed.length)} more</small>{/if}
           {:else}{#if c.before}<s>{c.before}</s> → {/if}<span class="chnew">{c.after ?? 'emptied'}</span>{/if}</dd></div>{/each}</dl>{/if}
         {#if x.state === 'undone'}<p class="chnote">Put back as it was.</p>{/if}

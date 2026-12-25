@@ -8,6 +8,7 @@
   import { play } from './lib/stream'
   import { day, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import Custom from './Custom.svelte'
   import Databases from './Databases.svelte'
   import Collect from './Collect.svelte'
   import { going } from './lib/collections.svelte'
@@ -176,6 +177,7 @@
         {#if s.collections.length}<div class="cat">{#each s.collections as k (k.id)}<a class="ft" href="#/collection/{k.id}">{k.name}</a>{/each}</div>{/if}</section>{/if}
       {#if links.length}<section class="weblinks"><h2>Links <span class="n">{links.length}</span></h2><p class="links">{#each links as [h, [u, host]] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if s.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host)}" alt="" loading="lazy" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p></section>{/if}
       <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
+      <Custom kind="scene" id={s.id} />
       <section class="file"><h2>File</h2><p>{#if s.file}{[s.file.width && `${s.file.width} × ${s.file.height}`, s.file.video_codec, s.file.audio_codec, s.file.frame_rate && `${Math.round(s.file.frame_rate * 100) / 100} frames/s`, `${num(Math.round(s.file.size / 1e7) / 100)} GB`].filter(Boolean).join(' · ')}{:else}This scene has no file.{/if}</p>
 </section>
       </div>{/if}
