@@ -6069,6 +6069,8 @@ export interface components {
         };
         /** @example {} */
         Undo: {
+            /** @description Also take back found moments that were changed after they were added, to answer them again */
+            changed?: boolean;
             /** @description Only for these performers */
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */

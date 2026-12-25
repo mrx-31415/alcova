@@ -2318,6 +2318,7 @@ test('what a plugin found in many scenes is gone through one after the other', a
   await page.reload(); await expect(bar.getByRole('status')).toHaveText('2 of 3')
   await bar.getByRole('button', { name: 'Undo' }).click(); await expect(page).toHaveURL(/#\/scene\/4\/found$/); await expect(head).toHaveText('2 moments to look at')
   await inView(); await expect(ticks.nth(0)).not.toBeChecked(); await expect(ticks.nth(1)).toBeChecked()
+  await expect(page.locator('.found')).toContainText('Taken back.')
   await page.keyboard.press('g'); await expect(page).toHaveURL(/#\/scene\/6\/found$/)
   await expect(head).toHaveText('1 tag to look at'); await bar.getByRole('button', { name: 'Later' }).click()
   await expect(page).toHaveURL(/#\/scene\/8\/found$/); await expect(head).toHaveText('2 moments to look at'); await bar.getByRole('button', { name: 'None of these' }).click()
@@ -2333,9 +2334,34 @@ test('what a plugin found in many scenes is gone through one after the other', a
   await expect(page).toHaveURL(/#\/moments$/); await expect(bar).toHaveCount(0)
   const add = { scene: 4, add: [42], add_tags: [], refuse: [41], refuse_tags: [] }, none = { scene: 8, add: [], add_tags: [], refuse: [81, 83], refuse_tags: [], run: 77 }
   expect(sent).toEqual([{ ...add, run: null }, { scene: 4, reopen: [41], reopen_tags: [] }, { ...add, run: 77 }, none, { scene: 8, reopen: [81, 83], reopen_tags: [] }, none, { scene: 6, add: [], add_tags: ['Harbour'], refuse: [], refuse_tags: [], run: 77 }])
-  expect(undone).toEqual([{ scenes: [4] }])
+  expect(undone).toEqual([{ scenes: [4], changed: true }])
   // One's way back isn't every scene, and what was seen isn't said again.
   await page.goBack(); await expect(page).toHaveURL(/#\/scenes$/); await expect(strip).toHaveCount(0)
+})
+
+test('coming back to a scene that was answered says so, and it can be taken back there', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  const all = [{ id: 1, label: 'run', tag: { id: 4, name: 'Running' }, seconds: 1, end: null, sure: 0.9 }], wait: Record<number, typeof all> = { 4: all, 6: all }, undone: unknown[] = []; let refuses = true
+  const found = (i: number) => ({ plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: wait[i], tags: [] })
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+  })
+  await page.route(/\/api\/v1\/scenes\/(4|6)\/found$/, route => {
+    const i = +route.request().url().split('/').at(-2)!, get = route.request().method() === 'GET'; if (!get) wait[i] = []
+    return route.fulfill({ json: get ? found(i) : { run: 77, added: 1, tags: 0, found: found(i) } })
+  })
+  await page.route('**/api/v1/runs/77/undo', route => { if (refuses) return route.fulfill({ status: 500, json: { error: { code: 'x', message: 'It broke', field: null } } }); undone.push(route.request().postDataJSON()); wait[4] = all; return route.fulfill({ json: { scenes: 1 } }) })
+  await page.addInitScript(() => { sessionStorage.walk ??= JSON.stringify({ ids: [4, 6], run: null, did: [] }) })
+  await page.goto('/#/scene/4/found')
+  const bar = page.getByRole('region', { name: 'Going through what Finder found' }), head = page.locator('.found h3'), here = page.locator('.found .strip')
+  await bar.getByRole('button', { name: 'Add 1 and go on' }).click(); await expect(page).toHaveURL(/#\/scene\/6\/found$/)
+  await bar.getByRole('button', { name: 'The scene before' }).click(); await expect(page).toHaveURL(/#\/scene\/4\/found$/)
+  await expect(here).toContainText('Added 1 moment here'); await noSideScroll(page)
+  // If it can't be taken back, the bar says why, as that is always on the screen.
+  await here.getByRole('button', { name: 'Undo' }).click(); await expect(bar.getByRole('alert')).toContainText('It broke'); await noSideScroll(page); refuses = false
+  await here.getByRole('button', { name: 'Undo' }).click(); await expect(head).toHaveText('1 moment to look at'); await expect(here).toHaveCount(0)
+  await expect(bar.getByRole('button', { name: 'Add 1 and go on' })).toBeVisible(); expect(undone).toEqual([{ scenes: [4], changed: true }])
 })
 
 test('tags a plugin found for the whole scene are chosen beside its moments', async ({ page }) => {
