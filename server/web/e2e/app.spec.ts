@@ -1571,7 +1571,7 @@ test('moments are listed and filtered by their own tags, and open their scene at
   if (await video.evaluate((v: HTMLVideoElement) => !!v.canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))) {
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(10)
     await expect(video).toHaveJSProperty('paused', true)
-    await page.locator('.mkgo').first().click()
+    await page.getByRole('tab', { name: 'Moments' }).click(); await page.locator('.mkgo').first().click()
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => [v.paused, v.currentTime < 10])).toEqual([false, true])
   }
   await page.goBack(); await expect(n).toHaveText('50')
@@ -1959,7 +1959,7 @@ test('a plugin makes lists for whoever asks, and stops when they say so', async 
 test('plugins are installed from a source, updated with a yes to what is new, taken back and uninstalled', async ({ page }) => {
   // The made-up library has no plugin and no source, so the server's answers are played here.
   const asks = (gpu = false) => ({ adds: ['moments'], reads: ['scene.video'], store: 2_000_000, sites: [] as string[], gpu }), address = 'https://plugins.example.org/alcova.toml', sent: string[] = []
-  const one = (version: string, state: string, before: string | null, gpu = false) => ({ id: 'finder', name: 'Finder', version, state, asks: asks(gpu), granted: state === 'on' ? asks(gpu) : null, media: 0, media_bytes: 0, store_bytes: 1000, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {} }, source: address, before, runtime: 'python-3.12' })
+  const one = (version: string, state: string, before: string | null, gpu = false) => ({ id: 'finder', name: 'Finder', version, state, asks: asks(gpu), granted: state === 'on' ? asks(gpu) : null, media: 0, media_bytes: 0, store_bytes: 1000, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {} }, scans: { new_scenes: false, keep: 'ask' }, source: address, before, runtime: 'python-3.12' })
   const offer = (x: object) => ({ id: 'finder', name: 'Finder', version: '1.0.0', about: 'Finds moments in a video.', changes: '', page: null, asks: asks(), offer: 'install', cant: null, withdrawn: null, ...x })
   let have: ReturnType<typeof one>[] = [], list = [offer({}), offer({ id: 'badge', name: 'A badge with a rather long name that has to fit on a phone', offer: 'no', cant: 'It needs a newer Alcova' })], read_at = 1000, looks = 0
   const sources = () => ({ file: '/data/a/rather/long/path/for/a/server/plugins.toml', problem: null, sources: [{ address, name: 'Example plugins', read_at, problem: null, plugins: list }] })
