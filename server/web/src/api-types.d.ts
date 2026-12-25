@@ -179,6 +179,27 @@ export interface paths {
         patch: operations["change"];
         trace?: never;
     };
+    "/api/v1/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Files that are there more than once
+         * @description Only files you can see count, and only those that are there. `same` compares fingerprints of the file itself,
+         *     the other two those of its pictures.
+         */
+        get: operations["duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -2886,6 +2907,42 @@ export interface components {
              */
             total: number;
         };
+        DuplicateFile: {
+            audio_codec?: string | null;
+            /** Format: int64 */
+            bit_rate?: number | null;
+            /** Format: double */
+            duration?: number | null;
+            /** @description The folder in the library it is in, empty for the library's own */
+            folder: string;
+            /** Format: double */
+            frame_rate?: number | null;
+            /** Format: int64 */
+            height?: number | null;
+            /** Format: int64 */
+            id: number;
+            library: string;
+            name: string;
+            /** @description Whether the scene plays this one */
+            plays: boolean;
+            /** @description Files with the same number are the very same */
+            same: number;
+            /** Format: int64 */
+            size: number;
+            video_codec?: string | null;
+            /** Format: int64 */
+            width?: number | null;
+        };
+        Duplicates: {
+            alike: number;
+            /** @description The groups asked for, those with most to save first */
+            groups: components["schemas"]["Group"][];
+            other_length: number;
+            /** @description Groups of each kind */
+            same: number;
+            /** @description Files whose pictures have no fingerprint yet, or one that says nothing, so only the very same file is found */
+            unknown: number;
+        };
         Edited: {
             /**
              * Format: int64
@@ -3172,6 +3229,14 @@ export interface components {
         };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
+        Group: {
+            /**
+             * Format: int64
+             * @description Bytes of all but the largest file
+             */
+            extra: number;
+            scenes: components["schemas"]["InGroup"][];
+        };
         Heard: {
             /** @description Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */
             cancel: boolean;
@@ -3250,6 +3315,11 @@ export interface components {
              * @description The scene before it
              */
             previous?: number | null;
+        };
+        InGroup: {
+            /** @description Its files that are in this group, the one that plays first */
+            files: components["schemas"]["DuplicateFile"][];
+            scene: components["schemas"]["Card"];
         };
         Inside: {
             /** @description Whole addresses */
@@ -6296,6 +6366,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    duplicates: {
+        parameters: {
+            query: {
+                /** @description Which groups */
+                kind: "same" | "alike" | "other_length";
+                /** @description How many of the 64 bits of the fingerprints of their pictures may differ, at most 8 */
+                differ?: number;
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Duplicates"];
                 };
             };
             /** @description It didn't work. `code` says why */

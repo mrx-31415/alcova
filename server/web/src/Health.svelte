@@ -16,6 +16,8 @@
   const onTags = (only: string) => () => { look.q = ''; look.only = [only]; keep(); location.hash = '#/tags' }
   let waiting: Promise<Schemas['NewScenes']> | null = null
   const news = () => (waiting ??= api.get<Schemas['NewScenes']>('/new-scenes'))
+  let twice: Promise<Schemas['Duplicates']> | null = null
+  const copies = () => (twice ??= api.get<Schemas['Duplicates']>('/duplicates?kind=same&limit=0'))
   const GROUPS: [string, Check[]][] = [
     ['Needs you', [
       { id: 'review', title: 'New scenes to review', about: 'More than one possible match, or none found.', fine: 'No new scenes wait for you', open: () => (location.hash = '#/new'), count: async () => (await news()).scenes.filter(s => s.state === 'choice' || s.state === 'nothing').length },
@@ -35,6 +37,8 @@
       { id: 'unused', title: 'Tags not used', about: 'On no scene, moment or performer.', fine: 'Every tag is used', open: onTags('unused'), count: async () => (await tags()).tags.filter(t => t.total === 0 && t.moments === 0 && t.performers === 0).length },
     ]],
     ['Files', [
+      { id: 'same', title: 'Files there more than once', about: 'Exactly the same file, in more than one place.', fine: 'No file is there twice', open: () => (location.hash = '#/health/duplicates/same'), count: async () => (await copies()).same },
+      { id: 'alike', title: 'Videos that look alike', about: 'Often one video in two qualities, or a cut version.', fine: 'No videos look alike', open: () => (location.hash = '#/health/duplicates/alike'), count: async () => { const c = await copies(); return c.alike + c.other_length } },
       { id: 'file', title: 'Files not found', about: 'Moved, or on a disk that is off. Nothing was removed.', fine: 'Every file is where it was', ...scenes(lack('file')) },
     ]],
   ]
