@@ -23,7 +23,7 @@
       <p class="big1">{s.queued ? s.queued === n ? `On ${scenes(n)}` : `On ${num(s.queued)} of ${scenes(n)}` : 'It went through all of these before'}</p>
       {#if s.without}<p class="hint2">{scenes(s.without)} {s.without === 1 ? 'has' : 'have'} no video it can go through.</p>{/if}
       {#if s.scanned}<label class="tick"><input type="checkbox" bind:checked={again} />Also the {scenes(s.scanned)} it did before</label>{/if}
-      {#if n > 1}<label class="tick">At most<input type="number" inputmode="numeric" min="1" max={n} placeholder="All" aria-label="At most this many scenes" bind:value={most} />at a time</label>{#if most}<p class="hint2">The first in the list’s order that it hasn’t done and that aren’t waiting.</p>{/if}{/if}
+      {#if n > 1}<label class="tick">At most<input type="number" inputmode="numeric" min="1" max={n} placeholder="All" aria-label="At most this many scenes" bind:value={most} />scenes this time</label>{#if most}<p class="hint2">The first in the list’s order that it hasn’t done and that aren’t waiting.</p>{/if}{/if}
       <p class="hint2">{KEEP[s.keep]}{#if app.me?.administrator}{' '}<a class="lnk" href="#/settings/plugins/{maker?.plugin}">Change this</a>{/if}</p>
       {#if s.left}<p class="hint2">{scenes(s.left)} {s.left === 1 ? 'is' : 'are'} waiting already. These come after.</p>{/if}
     {:else if !wrong}<p class="hint2">Counting</p>{/if}
@@ -35,6 +35,7 @@
   dialog#edit.scanm { height: fit-content; max-height: 92dvh; width: min(480px, calc(100vw - 24px)); max-width: none; margin: auto; border-radius: calc(18px * var(--rs)); }
   .big1 { margin: 4px 0 8px; font-size: 19px; font-weight: 650; }
   .tick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-  .tick input[type=number] { width: 84px; height: 40px; padding: 0 10px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); font-size: 16px; }
+  .tick input[type=number] { width: 84px; height: 40px; padding: 0 10px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); font-size: 16px; appearance: textfield; }
+  .tick input::-webkit-inner-spin-button { appearance: none; }
   .tick input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
 </style>
