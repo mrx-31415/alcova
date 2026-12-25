@@ -9107,6 +9107,14 @@
           }
         }
       },
+      "Held": {
+        "type": "string",
+        "enum": [
+          "off",
+          "no_machine",
+          "asleep"
+        ]
+      },
       "Hello": {
         "type": "object",
         "required": [
@@ -16069,6 +16077,17 @@
             "type": "integer",
             "format": "int64",
             "description": "Ended since there was none of it to do"
+          },
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Held",
+                "description": "Why none of it is done meanwhile"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "type": "string"

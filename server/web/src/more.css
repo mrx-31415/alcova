@@ -151,7 +151,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .batch .now.seen{height:auto;padding:4px 0}.batch .now .pic.glimpse{width:auto;height:120px;aspect-ratio:auto;background:none}.batch .now .pic.glimpse img{position:static;width:auto;height:100%;max-width:160px;object-fit:contain}
 /* A plugin's work: what it is about, what it says it does, and how far it is. */
 .batch .now.by:not(.seen){height:64px}.batch .now.by .pic:not(.glimpse){width:85px;height:48px}.batch .now.by .pic.tallp{width:36px;height:54px}.batch .now.by .note{font-weight:500}
-.done1>div>span{flex:1;min-width:0}.done1 .got{color:var(--ink)}.done1 .subj,.set1 .subj{display:block;min-height:0;overflow-wrap:anywhere}
+.batch .held{color:var(--ink)}.batch .held .lnk{display:inline;min-height:0}.done1>div>span{flex:1;min-width:0}.done1 .got{color:var(--ink)}.done1 .subj,.set1 .subj{display:block;min-height:0;overflow-wrap:anywhere}
 /* On a phone: the title, and how far it is under it. */
 @media (max-width:560px){.batch .now{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:12px;height:40px}.batch .now .pic{grid-row:1/3}.batch .now .what{grid-column:-2;justify-content:center}.batch .now .what b+.path{display:none}.batch .now .how{grid-column:-2;font-size:12px;overflow:hidden}.batch .now.flat{display:flex}}
 @media (prefers-reduced-motion:reduce){.meter>i{transition:none}.meter.busy>i{animation:none;width:100%;opacity:.4}}

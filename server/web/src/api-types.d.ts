@@ -3079,6 +3079,8 @@ export interface components {
             /** Format: int64 */
             until: number;
         };
+        /** @enum {string} */
+        Held: "off" | "no_machine" | "asleep";
         Hello: {
             /**
              * @description What it is doing, in a few words
@@ -5512,6 +5514,7 @@ export interface components {
              * @description Ended since there was none of it to do
              */
             done: number;
+            held?: components["schemas"]["Held"] | null;
             kind: string;
             /** @description As for running work. For a plugin: its id and task */
             only?: string | null;

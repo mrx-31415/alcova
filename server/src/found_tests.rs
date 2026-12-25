@@ -287,7 +287,14 @@ async fn background_work_says_which_plugin_did_what_and_what_came_of_it() {
     let j = one.ask("GET", "/jobs", None).await.json();
     let by = json!({"plugin": "finder", "name": "Fake finder", "task": "moments"});
     let w = j["waiting"].as_array().unwrap().iter().find(|w| w["kind"] == "plugin").unwrap();
-    assert_eq!((&w["only"], &w["count"], &w["by"]), (&json!("finder:moments"), &json!(2), &by));
+    assert_eq!((&w["only"], &w["count"], &w["by"], &w["held"]), (&json!("finder:moments"), &json!(2), &by, &Value::Null));
+    // Why it doesn't go on.
+    let why = |set: &'static str| { a.db.write(|c| Ok(c.execute_batch(set)?)).unwrap(); let one = &one; async move { one.ask("GET", "/jobs", None).await.json()["waiting"].as_array().unwrap().iter().find(|w| w["kind"] == "plugin").unwrap()["held"].clone() } };
+    assert_eq!(why("UPDATE plugins SET place='away'").await, "no_machine");
+    assert_eq!(why("INSERT INTO workers(id,name,created_at,seen_at) VALUES(1,'Attic',0,1); INSERT INTO plugin_workers VALUES('finder',1)").await, "asleep");
+    assert_eq!(why("UPDATE workers SET seen_at=unixepoch()").await, Value::Null);
+    assert_eq!(why("UPDATE plugins SET state='off'").await, "off");
+    assert_eq!(why("UPDATE plugins SET state='on',place='here'; DELETE FROM workers").await, Value::Null);
     run(&a);
     let j = one.ask("GET", "/jobs", None).await.json();
     // Other tests' work is in the same list, so look for what only this one has.
@@ -310,6 +317,7 @@ fn what_a_plugin_says_becomes_steps_and_counting_on_is_one_step() {
     for x in ["Loading", "Frame 1 of 90", "Frame 2 of 90", "Frame 90 of 90", "Saving"] { n.say(x); }
     assert_eq!((n.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), n.note.as_deref()), (vec!["Loading", "Frame 90 of 90"], Some("Saving")));
     assert_eq!(n.left(), None);
-    n.since -= 60; n.done = Some(0.25);
-    assert!((178..=186).contains(&n.left().unwrap()));
+    // Copying took a minute; since it began, a quarter took 20 seconds.
+    n.since -= 80; n.far(0.0); n.far(0.25); n.began.as_mut().unwrap().0 -= std::time::Duration::from_secs(20);
+    assert!((60..=62).contains(&n.left().unwrap()));
 }

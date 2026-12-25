@@ -638,7 +638,7 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
             glimpse(&out, name).inspect_err(|e| tracing::info!("plugin {id} showed a picture that wasn't used: {e:#}")).ok()
         });
         if let Some(n) = a.work.now.lock().unwrap().get_mut(&job) {
-            n.done = Some(s.done);
+            n.far(s.done);
             if let Some(note) = s.note { n.say(note); }
             if let Some(webp) = glimpse { n.glimpse = Some(Arc::new(work::Glimpse { webp, n: n.glimpse.as_ref().map_or(1, |g| g.n + 1) })) }
         }

@@ -104,9 +104,11 @@ struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i
 #[derive(Clone)]
 pub struct Now { pub kind: &'static str, /** A part of the kind's work only, such as `cards` */ pub only: Option<String>, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, pub pictures: Option<PictureProgress>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part>,
     /** What a plugin says it is doing */ pub note: Option<String>, /** The last picture a plugin showed of it */ pub glimpse: Option<std::sync::Arc<Glimpse>>, /** What a plugin saw of a video so far */ pub tracks: Option<std::sync::Arc<crate::tracks::Said>>,
-    /** The worker machine that does it */ pub machine: Option<String>, /** When a plugin's note began to say this */ pub noted: Option<Instant>, /** What came of it, for the log */ pub result: Option<String> }
+    /** The worker machine that does it */ pub machine: Option<String>, /** When a plugin's note began to say this */ pub noted: Option<Instant>, /** What came of it, for the log */ pub result: Option<String>, /** When it first said how far it was, and what: what came before, such as copying a video, says nothing about the rest */ pub began: Option<(Instant, f64)> }
 impl Now {
-    pub fn new(kind: &'static str, only: Option<String>, item: i64) -> Self { Now { kind, only, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: None, glimpse: None, tracks: None, machine: None, noted: None, result: None } }
+    pub fn new(kind: &'static str, only: Option<String>, item: i64) -> Self { Now { kind, only, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: None, glimpse: None, tracks: None, machine: None, noted: None, result: None, began: None } }
+    /// How far it is, from 0 to 1.
+    pub fn far(&mut self, done: f64) { if self.began.is_none() { self.began = Some((Instant::now(), done)); } self.done = Some(done); }
     /// What a plugin says it is doing. Each thing it says is a step for the log; one that only counts on is the same step.
     pub fn say(&mut self, note: &str) {
         let note: String = note.chars().filter(|c| !c.is_control()).take(120).collect();
@@ -118,7 +120,11 @@ impl Now {
         if let (Some(name), Some(t)) = (self.note.clone(), self.noted.take()) && self.parts.len() < 20 { self.parts.push(crate::log::Part { name, seconds: Some(t.elapsed().as_secs_f64()), note: None }); }
     }
     /// Seconds until it is done if it goes on like this, once that can be said.
-    pub fn left(&self) -> Option<i64> { let (took, d) = (now() - self.since, self.done?); (took >= 5 && (0.03..1.0).contains(&d)).then(|| (took as f64 * (1.0 - d) / d).ceil() as i64) }
+pub fn left(&self) -> Option<i64> {
+        let ((since, first), done) = (self.began?, self.done?);
+        let (took, came) = (since.elapsed().as_secs_f64(), done - first);
+        (took >= 3.0 && came >= 0.03 && done < 1.0).then(|| (took * (1.0 - done) / came).ceil() as i64)
+    }
 }
 /// The part of a kind's work a job belongs to, counted and shown together. For a plugin's: its id and what it makes.
 pub fn part_of(kind: &str, options: &Value) -> Option<String> {

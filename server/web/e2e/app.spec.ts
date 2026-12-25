@@ -1332,12 +1332,13 @@ test('work of a plugin says which one, what it does, to what, how far it is, whe
   let far = 0.4
   const job = () => ({ ...blank, id: 31, by, name: 'Paper kite.mp4', title: 'Paper kite', cover: null, scene: 4, performer: null, machine: 'Attic', since: 1, done: far, left: 130, note: 'Looking through the video', glimpse: null })
   const lists = { plugin: 'lister', name: 'Lister', task: 'recommendations' }
-  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { running: [job()], waiting: [{ kind: 'plugin', only: 'finder:moments', count: 6, done: 3, by }, { kind: 'plugin', only: 'lister:recommendations', count: 1, done: 0, by: lists }], paused: false, failed_total: 1,
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { running: [job()], waiting: [{ kind: 'plugin', only: 'finder:moments', count: 6, done: 3, by }, { kind: 'plugin', only: 'lister:recommendations', count: 1, done: 0, by: lists, held: 'no_machine' }], paused: false, failed_total: 1,
     failed: [{ id: 30, kind: 'plugin', by, name: 'Blue window.mp4', title: null, scene: 5, performer: null, error: 'The video ends early' }],
     recent: [{ id: 29, kind: 'plugin', by, name: 'Silver road.mp4', title: 'Silver road', scene: 6, performer: null, machine: null, result: 'found 6 moments and 2 tags', ok: true, at: Math.floor(Date.now() / 1000) - 120, seconds: 95, parts: [{ name: 'Looking through the video', seconds: 80, note: null }, { name: 'Looking at places and clothes', seconds: 14, note: null }] }] } }))
   await page.goto('/#/settings/work'); const active = page.locator('.lines[aria-live]')
   await expect(active).toContainText('Finder is scanning videos'); await expect(active).toContainText('3 of 10 scenes'); await expect(active).toContainText('Looking through the video'); await expect(active).toContainText('40% · about 2 min left · on Attic')
   await expect(active.getByRole('link', { name: 'Paper kite' })).toHaveAttribute('href', '#/scene/4'); await expect(active).toContainText('1 person to find recommendations for'); await noSideScroll(page)
+  await expect(active).toContainText('No machine is chosen to do this'); await expect(active.getByRole('link', { name: 'Choose one' })).toHaveAttribute('href', '#/settings/plugins/lister')
   // Every line has its own place, below the bar and inside its row, and the time stays in its card.
   expect(await active.locator('.batch').first().evaluate(e => { const r = (q: string) => e.querySelector(q)!.getBoundingClientRect(), row = r('.now'), text = r('.now .what'); return row.top >= r('.meter').bottom && text.top >= row.top - 1 && text.bottom <= row.bottom + 1 }), 'lines overlap').toBe(true)
   expect(await page.locator('.done1 time').evaluate(e => e.getBoundingClientRect().right <= e.closest('.set1')!.getBoundingClientRect().right)).toBe(true)

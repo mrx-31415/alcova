@@ -16,6 +16,7 @@
   const left = (s: number) => s < 60 ? 'under a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} h left`
   const length = (s: number) => s < 90 ? secs(s) : s < 5400 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${(s / 3600).toFixed(1)} h`
   const link = (x: { scene?: number | null; performer?: number | null }) => x.scene ? '#/scene/' + x.scene : x.performer ? '#/performer/' + x.performer : null
+  const HELD: Record<NonNullable<Schemas['Waiting']['held']>, string> = { off: 'The plugin is off, so they wait.', no_machine: 'No machine is chosen to do this, so they wait.', asleep: 'The machine that does this is asleep or off, so they wait.' }
   // How far a plugin is comes without a sign that something changed, so ask while one works.
   $effect(() => { if (!jobs?.running.some(r => r.by)) return; const t = setInterval(() => { if (!document.hidden) app.refreshJobs() }, 2000); return () => clearInterval(t) })
   const waits = (w: Schemas['Waiting']) => of(w.by) ? `${num(w.count)} ${of(w.by)!.unit[w.count === 1 ? 0 : 1]} ${of(w.by)!.waits}` : w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
@@ -41,12 +42,12 @@
   const ready = (r: Schemas['Running']) => [...new Set(r.parts.filter(p => p.seconds != null && p.name !== 'moments').map(p => p.name))]
   const steps = (d: Schemas['Done']) => (d.kind === 'pictures' && d.parts.some(p => p.seconds != null && p.name !== 'moments') ? 'Made together · ' : '') + d.parts.map(p => p.name === 'moments' && p.note ? `${p.note} moments ready` : p.seconds != null ? `${p.name} ${d.kind === 'pictures' ? 'ready after ' : ''}${secs(p.seconds)}` : `${p.name} ${p.note ?? 'skipped'}`).join(' · ')
   // Work of one kind is shown together: how far along it is as a bar, and what is being done now under it.
-  type Batch = { kind: string; only: string | null; by: ReturnType<typeof of>; raw?: Schemas['By'] | null; waiting: number; done: number; running: Schemas['Running'][]; shown: Schemas['Running'][] }
+  type Batch = { kind: string; only: string | null; by: ReturnType<typeof of>; raw?: Schemas['By'] | null; held?: Schemas['Waiting']['held']; waiting: number; done: number; running: Schemas['Running'][]; shown: Schemas['Running'][] }
   // Between two pieces nothing runs for a moment: the last one stays until the next takes its place, so nothing jumps.
   const lastSeen = new Map<string, Schemas['Running'][]>()
   const batches = $derived.by(() => {
     const m = new Map<string, Batch>(), at = (kind: string, only?: string | null) => { const k = kind + ':' + (only ?? ''); return m.get(k) ?? m.set(k, { kind, only: only ?? null, by: null, waiting: 0, done: 0, running: [], shown: [] }).get(k)! }
-    for (const w of jobs?.waiting ?? []) Object.assign(at(w.kind, w.only), { waiting: w.count, done: w.done, by: of(w.by), raw: w.by })
+    for (const w of jobs?.waiting ?? []) Object.assign(at(w.kind, w.only), { waiting: w.count, done: w.done, by: of(w.by), raw: w.by, held: w.held })
     for (const r of jobs?.running ?? []) { const b = at(r.kind, r.only); b.running.push(r); b.by ??= of(r.by) }
     for (const [k, b] of m) {
       if (b.running.length) lastSeen.set(k, b.shown = b.running)
@@ -59,7 +60,7 @@
   // A running one counts by how far it is, so the bar moves while it works.
   const part = (r: Schemas['Running']) => r.done ?? (r.pictures?.moments_total ? r.pictures.moments_made / r.pictures.moments_total : 0)
   const share = (b: Batch) => total(b) > 1 ? (b.done + b.running.reduce((n, r) => n + part(r), 0)) / total(b) : b.running[0]?.done ?? null
-  const title = (b: Batch) => b.by ? `${b.by.name} ${b.by.doing}` : b.only === 'cards' ? 'Making small moment pictures' : b.kind === 'pictures' ? (b.running.length && !b.running.some(r => r.pictures) ? 'Preparing pictures' : 'Making pictures') : DOING[b.kind] ?? b.kind
+  const title = (b: Batch) => b.by ? b.running.length || !b.held ? `${b.by.name} ${b.by.doing}` : `${b.by.name} is waiting` : b.only === 'cards' ? 'Making small moment pictures' : b.kind === 'pictures' ? (b.running.length && !b.running.some(r => r.pictures) ? 'Preparing pictures' : 'Making pictures') : DOING[b.kind] ?? b.kind
   const UNIT: Record<string, [string, string]> = { read: ['file', 'files'], pictures: ['scene', 'scenes'] }
   const counted = (b: Batch) => { const n = total(b), u = b.by?.unit ?? UNIT[b.kind]; return u ? `${num(b.done)} of ${num(n)} ${n === 1 ? u[0] : u[1]}` : `${num(b.done)} of ${num(n)}` }
   const make = () => save(async () => { const n = (await api.post<Schemas['HowMany']>('/scenes/make-pictures', {})).scenes; note = n ? `${num(n)} ${n === 1 ? 'scene gets its' : 'scenes get their'} pictures, after anything new` : 'Every scene has its pictures' })
@@ -76,6 +77,7 @@
           <b>{title(b)}{#if total(b) > 1 && (b.running.length || b.done)}<small class="count">{counted(b)}</small>{:else if b.running[0]?.done != null}<small class="count">{Math.round(b.running[0].done * 100)}%</small>{/if}</b>
           {#if b.running.length || b.done}<i class="meter" class:busy={f == null} role="progressbar" aria-label={title(b)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={f == null ? undefined : Math.round(f * 100)}><i style:width={f == null ? null : `${Math.max(f * 100, 1.5)}%`}></i></i>{/if}
           {#if !b.running.length}<small>{waits({ kind: b.kind, only: b.only, count: b.waiting, done: b.done, by: b.raw ?? undefined })}</small>{/if}
+          {#if b.held && !b.running.length && !set.paused}<small class="held">{HELD[b.held]} <a class="lnk" href="#/settings/plugins/{b.raw?.plugin}">{b.held === 'no_machine' ? 'Choose one' : 'Its settings'}</a></small>{/if}
           {#each b.shown as r (r.id)}<span class="now" class:flat={r.kind !== 'pictures' && !r.cover && !r.glimpse} class:seen={r.glimpse} class:by={!!r.by}>
             <!-- A plugin's own picture of what it is doing: the old one stays until the new one has loaded. -->
             {#if r.glimpse}<span class="pic glimpse"><img src={r.glimpse} alt={r.note ?? 'What it is working on'} /></span>
