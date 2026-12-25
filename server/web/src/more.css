@@ -289,3 +289,5 @@ html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min
 @media(max-width:760px){.settings.in.finding .snav{display:block}.settings.in.finding .sbody{display:none}}
 .ging{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13.5px;color:var(--dim)}.ging span{flex:1}.ging .do{flex:none}
 .chip.away{opacity:.55}.chip.away>:first-child{text-decoration:line-through}
+/* Parts of the filter panel that fold lie close together. */
+#side section:has(>.whobox){padding:4px 0}

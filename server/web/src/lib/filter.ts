@@ -1,5 +1,5 @@
 /** What is chosen in the filter panel, and the question to the server it becomes. */
-export type Kind = 'tags' | 'performers' | 'studio' | 'folder' | 'collections' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
+export type Kind = 'tags' | 'performers' | /** Tags of someone in the scene */ 'performers.tags' | 'studio' | 'folder' | 'collections' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
 /** `off` is switched off for a moment, to see what a filter does without it. It is never saved. */
 export type Chip = { kind: Kind; id: number | string; name: string; not: boolean; off?: boolean }
 export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips' | 'mlen' | 'mat'
@@ -42,7 +42,7 @@ export function parts(s: Choice): Part[] {
   const out: Part[] = s.chips.map(c => ({
     off: !!c.off, turn: () => { c.off = !c.off },
     key: c.kind + ':' + c.id,
-    text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'folder' ? 'Folder: ' : c.kind === 'collections' ? 'Collection: ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
+    text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'folder' ? 'Folder: ' : c.kind === 'collections' ? 'Collection: ' : c.kind === 'performers.tags' ? 'Performer with ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
     edit: true, of: s, drop: () => { s.chips = s.chips.filter(x => x !== c) },
   }))
   if (s.saved) out.unshift({ ...single('saved'), text: s.saved.name, not: false, drop: () => { gone('saved'); delete s.saved } })
@@ -111,7 +111,7 @@ export function node(all: Choice, skip?: Kind, but?: Choice): Node {
   const is = (field: string, op: string, value: unknown): Node => ({ field, op, value })
   if (s.saved) add(s.saved.filter)
   const ids = (field: Kind, value: unknown[]) => ({ field, op: 'any', value, children: field !== 'performers' && field !== 'collections' })
-  for (const kind of ['tags', 'performers', 'studio', 'folder', 'collections'] as const) {
+  for (const kind of ['tags', 'performers', 'performers.tags', 'studio', 'folder', 'collections'] as const) {
     const a = within(s, kind).map(c => c.id)
     if (a.length && kind !== skip) isAny(s, kind) ? add(ids(kind, a)) : a.forEach(i => add(ids(kind, [i])))
     without(s, kind).forEach(c => add({ not: ids(kind, [c.id]) }))

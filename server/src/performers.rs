@@ -103,6 +103,7 @@ pub struct PeopleQuery {
     /** Tied to an entry at a database */ #[serde(default)] pub linked: Option<bool>, #[serde(default)] pub photo: Option<bool>,
     /** Lacks at least one of these */ #[serde(default, skip_serializing_if = "Option::is_none")] pub missing: Option<Vec<Lack>>,
     /** Scenes with them that you can see */ #[serde(default)] pub scenes: Option<Between>, /** Mine, 1 to 100 */ #[serde(default)] pub rating: Option<Between>,
+    /** A filter as `/scenes/query` takes it: only those who are in a scene you can see that fits all of it */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(value_type = Option<Object>)] pub in_scenes: Option<serde_json::Value>,
     /** Active at some time in these years */ #[serde(default)] pub active: Option<Between>,
     #[serde(default)] pub offset: usize, /** 60 if left out, at most 500 */ #[serde(default)] pub limit: Option<usize>,
 }
@@ -135,6 +136,7 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
             Some(t) => Some(c.prepare(&format!("SELECT performer_id FROM performer_tags WHERE tag_id IN ({})", t.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?),
             None => None,
         };
+        let there = q.in_scenes.as_ref().map(|f| a.index.in_scenes(c, &who.viewer, f)).transpose()?;
         let lacks = q.missing.as_deref().unwrap_or_default();
         let linked: std::collections::HashSet<i64> = if q.linked.is_some() || lacks.contains(&Lack::Database) { c.prepare_cached("SELECT DISTINCT item FROM external_ids WHERE kind='performer'")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()? } else { Default::default() };
         let f = |v: Option<i64>| v.map(|v| v as f64);
@@ -151,7 +153,7 @@ fn find(a: &App, who: &Who, q: PeopleQuery, most: usize) -> Result<People> {
                 && Between::fits(&q.scenes, Some(scenes as f64)) && Between::fits(&q.rating, f(my.rating)) && active
                 && one_of(&q.breast_type, r.kind.as_deref()) && one_of(&q.breasts, r.body.breasts) && one_of(&q.butt, r.body.butt) && one_of(&q.shape, r.body.shape) && one_of(&q.build, r.body.height)
                 && one_of(&q.hair, r.hair.as_deref()) && one_of(&q.eyes, r.eyes.as_deref()) && one_of(&q.ethnicity, r.ethnicity.as_deref()) && one_of(&q.country, r.country.as_deref())
-                && tagged.as_ref().is_none_or(|t| t.contains(&id)) && yes(q.tattoos, r.tattoos) && yes(q.piercings, r.piercings) && yes(q.alive, r.died.is_none())
+                && there.as_ref().is_none_or(|t| t.contains(&id)) && tagged.as_ref().is_none_or(|t| t.contains(&id)) && yes(q.tattoos, r.tattoos) && yes(q.piercings, r.piercings) && yes(q.alive, r.died.is_none())
                 && q.linked.is_none_or(|l| l == linked.contains(&id)) && yes(q.photo, r.photo)
                 && (lacks.is_empty() || lacks.iter().any(|l| match l { Lack::Photo => !r.photo, Lack::Birthdate => r.born.is_none(), Lack::Database => !linked.contains(&id) }));
             fits.then(|| (PersonCard { id, name, picture, gender: r.gender.clone(), age, died: r.died.is_some(), scenes, also, my, clip: None }, r.height))
