@@ -66,7 +66,8 @@ async fn new_scenes(State(a): S, who: Who) -> R<Json<NewScenes>> {
 }
 /// The scenes a run changed. None if some of them are hidden from this person, who then can't undo it.
 fn all_of(a: &App, who: &Who, c: &rusqlite::Connection, run: i64) -> Result<Option<Vec<i64>>> {
-    let all: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene'")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut all: Vec<i64> = c.prepare("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene'")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    all.extend(crate::found::scenes_of(c, run)?);
     Ok(all.iter().all(|s| a.index.can_see(&who.viewer, *s)).then_some(all))
 }
 

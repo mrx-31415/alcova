@@ -53,6 +53,9 @@ What the tests and discussions settled, and why. Change them when there's a reas
   such as "good" or "bad", not colours, so themes keep working.
 - The server makes a plugin's changes, limited to the scene it was asked about.
 - No public index before there is a sandbox.
+- **Sources are named on the server, never in the app.** A plugin that is a program can do what the server can, so
+  whoever can add a source can run programs there. With signing in off that would be everyone on the network. The app
+  installs, updates and removes only what a source in `plugins.toml` lists, as with the commands in `workers.toml`.
 
 ## Metadata
 - **Our own scrapers are data made by clicking**, never code from someone else.

@@ -391,7 +391,7 @@ impl Client<'_> {
 /// One call for every operation in the description. `S` becomes a scene, `P` a picture, `X` the number of something.
 const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/status", "", ""), ("post", "/setup", "", r#"{"code":"no","name":"x"}"#), ("post", "/sessions", "", r#"{"name":"x","password":"y"}"#), ("get", "/sessions", "", ""), ("delete", "/sessions/{id}", "/sessions/none", ""),
-    ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
+    ("put", "/me/for-you", "", r#"{"on":false}"#), ("get", "/me/for-you", "", ""), ("get", "/me/pages/{plugin}/{page}", "/me/pages/lister/none", ""), ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
@@ -413,7 +413,8 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
-    ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
+    ("get", "/moments/found", "", ""), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
+    ("get", "/plugins", "", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
     ("get", "/workers", "", ""), ("post", "/workers", "", r#"{"name":"b"}"#), ("delete", "/workers/{id}", "/workers/0", ""), ("post", "/workers/{id}/join", "/workers/0/join", ""),
     ("get", "/work/join/{code}", "/work/join/none", ""), ("get", "/work/program", "", ""), ("post", "/work/join", "", r#"{"code":"none","system":{"os":"linux","arch":"x86_64","cpus":1}}"#),
@@ -618,10 +619,10 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
         (9301,'pictures',1,'failed',0,'visible reason'),(9305,'pictures',5,'failed',0,'hidden reason');
     ")?)).unwrap();
     for (id, item, library) in [(9101, 1, 1), (9105, 5, 2)] {
-        a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", only: None, item, since: 0, done: None, files: None,
-            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![], note: None, glimpse: None });
+        a.work.now.lock().unwrap().insert(id, work::Now {
+            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), ..work::Now::new("pictures", None, item) });
         crate::log::done(crate::log::Done { id: id + 300, library: Some(library), kind: "pictures".into(),
-            name: None, seconds: 1.0, parts: vec![], ok: library == 1, at: 0 });
+            item, seconds: 1.0, ok: library == 1, ..Default::default() });
     }
     let member = Client::signed_in(&a, "Two").await;
     assert_eq!(member.ask("GET", "/jobs", None).await.status, StatusCode::FORBIDDEN);
@@ -1509,4 +1510,51 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+#[tokio::test]
+async fn for_you_is_unwatched_scenes_in_the_order_of_ones_own_favourites_and_ratings() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 12);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM history; DELETE FROM ratings; DELETE FROM favorites; DELETE FROM scene_performers; DELETE FROM scene_tags; UPDATE scenes SET studio_id=NULL, created_at=id;
+        INSERT INTO scene_performers VALUES(1,1),(2,2),(3,1),(4,3),(5,1),(6,1),(7,1); INSERT INTO scene_tags VALUES(2,4),(8,4),(9,5); UPDATE scenes SET studio_id=2 WHERE id IN (3,9);
+        INSERT INTO favorites VALUES(1,'performer',1),(1,'studio',2),(2,'tag',4),(1,'scene',11),(2,'performer',11); INSERT INTO ratings VALUES(1,'performer',2,90),(1,'performer',3,10),(1,'tag',4,50),(1,'performer',1,100);
+        INSERT INTO history(person_id,scene_id,what,at) VALUES(1,6,'play',1),(2,12,'play',1),(1,11,'o',1); UPDATE files SET missing_since=1 WHERE id=7")?)).unwrap();
+    a.names_changed().unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let get = async |c: &Client<'_>, q: &str| { let r = c.ask("GET", &format!("/me/for-you{q}"), None).await; assert_eq!(r.status, StatusCode::OK); r.json() };
+    let ids = |v: &Value| v["items"].as_array().unwrap().iter().map(|x| x["scene"]["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    // A favourite in a favourite studio, favourites, a good rating, the studio alone, then the rest newest first, and what was rated low last.
+    let v = get(&one, "").await;
+    assert_eq!((ids(&v), &v["total"]), (vec![3, 5, 1, 2, 9, 12, 11, 10, 8, 4], &json!(10)), "without the watched 6 and the missing 7");
+    let why = |i: usize| v["items"][i]["reasons"].as_array().unwrap().iter().map(|r| format!("{} {} {}", r["why"].as_str().unwrap(), r["item"]["name"].as_str().unwrap(), r["rating"])).collect::<Vec<_>>();
+    assert_eq!((why(0), why(3), why(5), why(9)), (vec!["favorite_performer person1 100".to_string(), "favorite_studio studio2 null".into()], vec!["rated_performer person2 90".into()], vec![], vec![]));
+    // The other person has their own, without the scenes of a library that isn't theirs, nor a count of them.
+    let v = get(&two, "").await;
+    assert_eq!((ids(&v), &v["total"]), (vec![8, 2, 11, 9, 6, 4, 3, 1], &json!(8)));
+    assert!(!v.to_string().contains("hidden") && !v.to_string().contains("person11"));
+    // The same order has the same number, and another one another.
+    let was = get(&one, "").await["revision"].clone();
+    assert_eq!(get(&one, "?offset=4&limit=1").await["revision"], was);
+    one.ask("PUT", "/me/favorites/scene/1", None).await;
+    assert_eq!(get(&one, "").await["revision"], was);
+    one.ask("PUT", "/me/favorites/tag/5", None).await;
+    assert_ne!(get(&one, "").await["revision"], was);
+    one.ask("DELETE", "/me/favorites/tag/5", None).await;
+    // What is kept is never out of date: a new favourite, a play and a change of the library each show at once.
+    one.ask("PUT", "/me/favorites/tag/5", None).await;
+    assert_eq!(ids(&get(&one, "").await)[..5], [3, 5, 1, 9, 2]);
+    one.ask("DELETE", "/me/favorites/tag/5", None).await;
+    assert_eq!(ids(&get(&one, "").await)[..5], [3, 5, 1, 2, 9]);
+    one.ask("POST", "/me/plays", Some(json!({"scene": 3, "position": 90, "watched": 90, "started": true}))).await;
+    assert_eq!(ids(&get(&one, "").await)[..2], [5, 1]);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM history WHERE scene_id=3; UPDATE files SET missing_since=NULL WHERE id=7")?)).unwrap();
+    a.library_changed(&[3, 7]).unwrap();
+    assert_eq!(ids(&get(&one, "").await)[..4], [3, 7, 5, 1]);
+    a.db.write(|c| Ok(c.execute("UPDATE files SET missing_since=1 WHERE id=7", [])?)).unwrap();
+    a.library_changed(&[7]).unwrap();
+    // In parts.
+    let v = get(&one, "?offset=8&limit=5").await;
+    assert_eq!((ids(&v), &v["offset"], &v["total"]), (vec![8, 4], &json!(8), &json!(10)));
+    assert_eq!(ids(&get(&one, "?offset=50").await), Vec::<i64>::new());
 }

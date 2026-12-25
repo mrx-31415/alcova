@@ -8,10 +8,15 @@ mod db;
 mod edit;
 mod log;
 mod performers;
+mod pages;
 mod people_find;
 mod runs;
 mod filters;
+mod found;
+mod for_you;
 mod frames;
+mod recommend;
+mod tracks;
 mod icons;
 mod index;
 mod lookup;
@@ -30,6 +35,7 @@ mod scan;
 mod scenes;
 mod serve;
 mod services;
+mod sources;
 mod stash;
 mod stash_live;
 mod stash_api;
@@ -50,6 +56,14 @@ mod file_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod plugin_tests;
+#[cfg(test)]
+mod found_tests;
+#[cfg(test)]
+mod recommend_tests;
+#[cfg(test)]
+mod source_tests;
+#[cfg(test)]
+mod track_tests;
 #[cfg(test)]
 mod stash_copy_tests;
 #[cfg(test)]

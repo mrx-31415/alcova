@@ -48,7 +48,7 @@ test('what was watched is remembered', async ({ page, browserName }) => {
   await page.goBack()
   await expect.poll(async () => (await (await page.request.get('/api/v1/scenes/1')).json()).my).toMatchObject({ plays: 1 })
   await page.goto('/#/scene/1')
-  const on = page.getByRole('button', { name: /Go on from 0:1\d/ })
+  const on = page.getByRole('button', { name: /Resume at 0:1\d/ })
   await expect(on).toBeVisible()
   // A short look from the start doesn't lose the place.
   await play.click()
