@@ -124,6 +124,21 @@ for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there
   await expect(n).toHaveText((all - codecs[0].count).toLocaleString('en')); await expect(side.locator('.chip')).toHaveText('Video codec is not H.264')
 })
 
+test('what I stopped part-way without it counting is found, and how long I watched', async ({ page }) => {
+  await open(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
+  // A scene of its own for every kind of client, as they all run at once.
+  const id = 101 + ['desktop-chromium', 'desktop-firefox', 'tablet', 'iphone', 'android-phone', 'tv'].indexOf(test.info().project.name)
+  const watch = (position: number, watched: number) => page.request.post('/api/v1/me/plays', { headers, data: { scene: id, position, watched, started: true } })
+  const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total
+  expect((await watch(11, 0.6)).ok()).toBe(true); expect(await count({ all: [{ field: 'id', op: 'any', value: [id] }, { field: 'my.unfinished', op: 'eq', value: true }, { field: 'my.watched', op: 'gte', value: 0.6 }, { field: 'my.watched_part', op: 'gt', value: 0 }] })).toBe(1)
+  await filters(page); const field = async (typed: string, name: string, how: string, value?: string) => { await side.getByRole('searchbox', { name: 'Find a filter' }).fill(typed); await side.getByRole('button', { name: new RegExp('^(Other ways: )?' + name) }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: how }); if (value) await side.getByLabel('Value', { exact: true }).fill(value) }
+  const add = () => side.getByRole('button', { name: 'Add', exact: true }).click(), chips = side.locator('.chip')
+  await field('part-way', 'Stopped part-way', 'yes'); await add(); await field('times watched', 'Times watched', 'exactly', '0'); await add(); await expect(chips).toHaveText(['Stopped part-way: yes', 'Times watched exactly 0'])
+  await field('total time', 'How much I watched', 'at most', '50'); await expect(side.getByText(/^[1-9]\d* would match/)).toBeVisible(); await add(); await expect(chips.nth(2)).toHaveText('How much I watched at most 50 %')
+  await field('time watched', 'Time watched', 'never opened'); await expect(side.getByText('0 would match')).toBeVisible(); await add(); await expect(chips.nth(3)).toHaveText('Time watched: never opened'); await noSideScroll(page)
+  await watch(0, 0)
+})
+
 test('facts about the file are asked for in the units people use', async ({ page }) => {
   await open(page); await filters(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
   const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total
@@ -534,6 +549,85 @@ test('library health counts what may need work, and each check opens the list wi
   await card('Not linked to a database').click(); await expect(total(page)).toHaveText(linked)
 })
 
+test('duplicates are shown side by side: the same file, those that look alike, and those of another length', async ({ page }) => {
+  await open(page); await page.goto('/#/health'); await page.getByRole('button', { name: /Files there more than once/ }).click()
+  await expect(page).toHaveURL(/health\/duplicates\/same$/); await expect(page.locator('main h1:visible')).toHaveText('Duplicates')
+  const groups = page.locator('.dp-group'), kinds = page.getByRole('group', { name: 'Which duplicates' }), titles = (n: number) => groups.filter({ has: page.getByRole('link', { name: new RegExp(` ${n}$`) }) }).first()
+  await expect(titles(141)).toContainText('2 files'); await expect(titles(141).getByRole('article')).toHaveCount(2); await expect(titles(141)).toContainText('142 '); await expect(page.getByRole('group', { name: 'How alike' })).toHaveCount(0); await noSideScroll(page)
+  await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(titles(143).getByRole('article')).toHaveCount(2); await expect(titles(143)).toContainText('48:04'); await expect(titles(143)).toContainText('H.264'); await expect(page.getByText(/qualities\. \d+ files .* can’t be compared this way/)).toBeVisible()
+  // One bit differs: a small difference, neither the very same pictures nor a guess.
+  await expect(titles(143).locator('.dp-sure')).toHaveText('Normal'); await expect(titles(143).locator('.dp-how-far')).toHaveText('Pictures 98 % alike · Same length')
+  await page.getByRole('group', { name: 'How alike' }).getByRole('button', { name: 'Strict' }).click(); await expect(groups).toHaveCount(0); await expect(page.getByText('No two videos look alike.')).toBeVisible()
+  await page.getByRole('button', { name: 'Loose' }).click(); await expect(page.getByText('Only the least certain ones.')).toBeVisible(); await expect(titles(143)).toHaveCount(0); await noSideScroll(page)
+  await page.getByRole('button', { name: 'Normal' }).click(); await kinds.getByRole('button', { name: /^Cut or longer/ }).click(); await expect(titles(145).getByRole('article')).toHaveCount(2); await expect(titles(145).locator('.dp-how-far')).toHaveText(/^Pictures 98 % alike · 20 s shorter, next to the longest$|^Pictures 98 % alike · 0:20 shorter, next to the longest$/); await noSideScroll(page)
+  // As long or not may be another video, so nothing is suggested there.
+  await expect(titles(145)).not.toContainText('Keep this one'); await kinds.getByRole('button', { name: /^Look alike/ }).click()
+  await expect(titles(143).locator('.keep')).toContainText('Keep this one'); await expect(titles(143).getByRole('article').filter({ has: page.locator('.keep') })).toContainText('143'); await expect(titles(143).locator('.keep')).toContainText('the highest resolution'); await noSideScroll(page)
+  await kinds.getByRole('button', { name: /^Cut or longer/ }).click()
+  await titles(145).getByRole('link', { name: / 146$/ }).first().click(); await expect(page.locator('.facts2 h1')).toHaveText(/ 146$/); await page.goBack(); await expect(titles(145)).toBeVisible()
+  await page.getByRole('link', { name: 'Library health' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Library health')
+})
+
+test('files that are no duplicates are left alone, and brought back', async ({ page }) => {
+  // The others look at the same list meanwhile, so here the answers are made up.
+  const calls: unknown[] = []; let left = false
+  await page.route('**/api/v1/duplicates/leave', async r => { calls.push(r.request().postDataJSON()); left = (calls.at(-1) as { leave: boolean }).leave; await r.fulfill({ status: 204 }) })
+  await page.route('**/api/v1/duplicates?*', async r => { const a = await r.fetch(), v = await a.json(); await r.fulfill({ response: a, json: left ? { ...v, alike: 0, left: 1, groups: [] } : { ...v, left: 0 } }) })
+  await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), alone = page.getByRole('button', { name: 'Not duplicates' }).first()
+  await alone.click(); await expect(group).toHaveCount(0); await expect(page.getByRole('status').filter({ hasText: '2 files are left alone' })).toBeVisible(); await expect(page.getByText('1 pair is left alone.')).toBeVisible(); await noSideScroll(page)
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect(group).toBeVisible(); expect(calls).toEqual([{ files: [143, 144], leave: true }, { files: [143, 144], leave: false }])
+  await alone.click(); await page.getByRole('button', { name: 'Bring it back' }).click(); await expect(group).toBeVisible(); expect(calls.at(-1)).toEqual({ leave: false })
+})
+
+test('duplicates become one scene, what is too many can go, and it is undone', async ({ page }) => {
+  // The others look at the same scenes meanwhile, so here nothing is really merged. The server's own tests do that.
+  let one = false; const calls: unknown[] = []
+  await page.route('**/api/v1/scenes/merge', async r => { calls.push(r.request().postDataJSON()); one = true; await r.fulfill({ json: { run: 7 } }) })
+  await page.route('**/api/v1/runs/7/undo', async r => { calls.push('undo'); one = false; await r.fulfill({ json: { scenes: 2 } }) })
+  await page.route('**/api/v1/duplicates?*', async r => { const a = await r.fetch(), v = await a.json(); if (one) for (const g of v.groups) { g.into = null; g.scenes[0].files.push(...g.scenes.splice(1).flatMap((s: { files: unknown[] }) => s.files)) } await r.fulfill({ response: a, json: v }) })
+  await page.route('**/api/v1/duplicates/extra', async r => { const g = (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0]; await r.fulfill({ json: one ? { size: 5e8, files: [{ file: g.scenes[1].files[0], scene: 143, title: g.scenes[0].scene.title, path: '/videos/a/can go.mp4', keep: 'kept.mp4' }] } : { size: 0, files: [] } }) })
+  await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), kinds = page.getByRole('group', { name: 'Which duplicates' })
+  await expect(group).toContainText('stays. It gets the tags, performers, moments, plays and files of the other'); await group.getByRole('button', { name: 'Make one scene' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '2 scenes are one now' })).toBeVisible(); await expect(group.getByRole('article')).toHaveCount(1); await expect(kinds.getByRole('button', { name: /^Can go/ })).toHaveText('Can go1'); await noSideScroll(page)
+  await group.getByRole('link', { name: 'Can go' }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await expect(page.getByText('Keep kept.mp4')).toBeVisible(); await noSideScroll(page)
+  expect(decodeURIComponent((await page.getByRole('link', { name: 'Save the list' }).getAttribute('href'))!.split(',')[1])).toBe('/videos/a/can go.mp4\n')
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect(page.getByText('Nothing can go yet.')).toBeVisible(); expect(calls).toEqual([{ into: 144, scenes: [143], play: 143 }, 'undo'])
+  await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(group.getByRole('article')).toHaveCount(2)
+})
+
+test('files that can go are moved to the trash, put back, and deleted only when it is emptied', async ({ page }) => {
+  const sent: unknown[] = []; let bin = false, on = false
+  const g = async () => (await (await page.request.get('/api/v1/duplicates?kind=alike')).json()).groups[0]
+  await page.route('**/api/v1/duplicates/extra', async r => { const x = await g(); await r.fulfill({ json: bin ? { size: 0, files: [] } : { size: 5e8, files: [{ file: { ...x.scenes[1].files[0], id: 77, name: 'can go.mp4' }, scene: 143, title: 'Two of it', path: '/videos/a/can go.mp4', keep: 'kept.mp4' }] } }) })
+  await page.route('**/api/v1/trash', async r => {
+    if (r.request().method() === 'POST') { sent.push(['move', r.request().postDataJSON().files]); bin = true; return r.fulfill({ json: { files: [77], failed: [] } }) }
+    await r.fulfill({ json: { on, size: bin ? 5e8 : 0, files: bin ? [{ id: 77, name: 'can go.mp4', path: '/videos/a/can go.mp4', size: 5e8, at: Date.now() / 1000 - 60, scene: 143, title: 'Two of it' }] : [] } })
+  })
+  let stuck = true
+  await page.route('**/api/v1/trash/restore', async r => { sent.push(['back', r.request().postDataJSON().files]); bin = false; await r.fulfill({ json: { files: [77], failed: [] } }) })
+  await page.route('**/api/v1/trash/empty', async r => { sent.push(['empty', r.request().postDataJSON().files]); if (stuck) { stuck = false; return r.fulfill({ json: { files: [], failed: [{ file: 77, name: 'can go.mp4', why: 'the file that was kept instead isn’t there any more' }] } }) } bin = false; await r.fulfill({ json: { files: [77], failed: [] } }) })
+  // Off, there is only the way to turn it on.
+  await open(page); await page.goto('/#/health/duplicates/extra'); const kinds = page.getByRole('group', { name: 'Which duplicates' }), all = page.getByRole('button', { name: 'Move it to the trash' })
+  await expect(page.getByText('Alcova can move them to a trash folder for you')).toBeVisible(); await expect(all).toHaveCount(0); await expect(kinds.getByRole('button', { name: /^Trash/ })).toHaveCount(0)
+  // On, one press moves it and one brings it back.
+  on = true; await page.reload(); await all.click(); await expect(page.getByRole('status').filter({ hasText: '1 file moved to the trash' })).toBeVisible(); await expect(kinds.getByRole('button', { name: /^Trash/ })).toHaveText('Trash1')
+  await page.getByRole('button', { name: 'Undo' }).click(); await page.getByRole('button', { name: 'Move can go.mp4 to the trash' }).click(); await noSideScroll(page)
+  await kinds.getByRole('button', { name: /^Trash/ }).click(); await expect(page.getByText('/videos/a/can go.mp4')).toBeVisible(); await noSideScroll(page)
+  // Emptying asks first, and says what stayed.
+  await page.getByRole('button', { name: 'Empty the trash…' }).click(); await expect(page.getByText('This can’t be undone')).toBeVisible(); await page.getByRole('button', { name: 'Cancel' }).click(); expect(sent).toEqual([['move', [77]], ['back', [77]], ['move', [77]]])
+  const empty = async () => { await page.getByRole('button', { name: 'Empty the trash…' }).click(); await page.getByRole('button', { name: 'Delete 1 file for good' }).click() }
+  await empty(); await expect(page.getByRole('alert')).toContainText('“can go.mp4”: the file that was kept instead isn’t there any more.'); await empty(); await expect(page.getByText('The trash is empty.')).toBeVisible(); await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+})
+
+test('the trash folder is off until it is turned on in the settings', async ({ page }) => {
+  // The server is shared by all of these tests, so the switch is only pretended.
+  let trash = false; const sent: unknown[] = []
+  await page.route('**/api/v1/settings', async r => { if (r.request().method() === 'PATCH') { sent.push(r.request().postDataJSON()); trash = r.request().postDataJSON().trash } const a = await r.fetch({ method: 'GET', postData: undefined }); await r.fulfill({ response: a, json: { ...await a.json(), trash } }) })
+  await open(page); await page.goto('/#/settings/libraries/trash'); const flip = page.getByRole('switch', { name: 'Trash folder' })
+  await expect(flip).toHaveAttribute('aria-checked', 'false'); await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'true'); await noSideScroll(page); await flip.click(); await expect(flip).toHaveAttribute('aria-checked', 'false')
+  expect(sent).toEqual([{ trash: true }, { trash: false }])
+})
+
 test('the search in the bar looks through the list on the page, and each keeps its own words', async ({ page }) => {
   await open(page); const box = page.locator('#q'), n = page.locator('#main .head h1 .n:visible')
   await page.goto('/#/performers'); await expect(page.locator('.person').first()).toBeVisible(); await expect(page.locator('#main input[type=search]:visible')).toHaveCount(0)
@@ -557,7 +651,7 @@ test('searching everything finds other names too, and Back closes it', async ({ 
   await expect(page.locator('#find')).toHaveCount(0)
   await find(); await page.locator('#fq').fill('birch')
   await page.locator('#found .fp').getByText('Ada Birch').click()
-  await expect(page.locator('.id h1')).toHaveText('Ada Birch'); await expect(page.locator('.hero + .head .n')).toHaveText('30')
+  await expect(page.locator('.id h1')).toHaveText('Ada Birch'); await expect(page.locator('.hero ~ .head .n')).toHaveText('30')
   await expect(page.locator('#find')).toHaveCount(0)
 })
 
@@ -1227,6 +1321,36 @@ test('scenes are put in a collection, opened there in order, taken out and put b
   await page.goto('/#/changes'); await page.locator('.chr', { hasText: 'Took scenes out of a collection' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Took scenes out of a collection'); await noSideScroll(page)
 })
 
+for (const at of ['scenes', 'moments']) test(`a collection is a filter on ${at}`, async ({ page, baseURL }) => {
+  await page.goto('/#/' + at); const head = page.locator('#main .head:visible'), n = head.locator('h1 .n').first(), chips = head.locator('.chip'); await expect(n).toHaveText(/\d/)
+  const headers = { origin: baseURL! }, side = page.locator('#side'), name = 'Boats ' + Math.random().toString(36).slice(2, 8), all = +(await n.textContent())!.replace(/\D/g, '')
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name, scenes: [4, 2, 9] } })).json()
+  const found = async (filter: unknown) => (await (await page.request.post(`/api/v1/${at}/query`, { headers, data: { filter, limit: 1 } })).json()).total as number, inside = await found({ field: 'collections', op: 'any', value: [id] }); expect(inside).toBeGreaterThan(0)
+  await page.reload(); await filters(page)
+  // Other clients make collections too, so it is looked up where there are many.
+  const list = side.locator('section', { has: page.getByRole('heading', { name: 'Collections', exact: true }) }), row = list.locator('li', { hasText: name }); await expect(list.locator('li').first()).toBeVisible()
+  if (await list.getByRole('searchbox').count()) await list.getByRole('searchbox').fill(name)
+  await expect(row.locator('i')).toHaveText(String(inside)); await row.locator('.yes').click()
+  await expect(chips).toHaveText(['Collection: ' + name]); await expect(n).toHaveText(String(inside)); await noSideScroll(page)
+  await row.locator('.no').click(); await expect(chips).toHaveText(['Not Collection: ' + name]); await expect(n).toHaveText((all - inside).toLocaleString('en')); await noSideScroll(page)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click()
+  await side.locator('section', { has: page.getByRole('heading', { name: 'Details missing' }) }).getByRole('button', { name: 'Collection', exact: true }).click(); await expect(chips).toHaveText(['Missing: Collection'])
+  expect(await found({ field: 'collections', op: 'is_null' })).toBeLessThanOrEqual(all - inside); await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
+test('everything a filter finds goes in a collection at once', async ({ page, baseURL }) => {
+  const name = 'Long ones ' + Math.random().toString(36).slice(2, 8), side = page.locator('#side'), n = page.locator('#main .head:visible h1 .n').first()
+  await open(page); await filters(page); await expect(side.getByRole('button', { name: /in a collection…$/ })).toHaveCount(0)
+  await side.getByLabel('Length from').fill('30'); await side.getByLabel('Length from').press('Tab'); await expect(page.locator('#main .head .chip:visible, #side .chip:visible').first()).toHaveText('Length 30 min or more')
+  const put = side.getByRole('button', { name: /^Put all \d+ in a collection…$/ }); await expect(put).toBeVisible(); await noSideScroll(page)
+  const many = (await n.textContent())!; await expect(put).toHaveText(`Put all ${many} in a collection…`); await put.click()
+  const d = page.getByRole('dialog', { name: 'Add to a collection' }); await expect(d.getByRole('heading')).toHaveText(`Add ${many} scenes to a collection`)
+  await d.getByLabel('Find or name a collection').fill(name); await d.getByRole('button', { name: `Make “${name}”` }).click(); await expect(d).toHaveCount(0)
+  await expect(page.locator('main .strip:visible')).toContainText(`Made ${name} with ${many} scenes`)
+  const mine = ((await (await page.request.get('/api/v1/collections')).json()) as { id: number; name: string; scenes: number }[]).find(k => k.name === name)!; expect(mine.scenes).toBe(+many)
+  await page.request.delete('/api/v1/collections/' + mine.id, { headers: { origin: baseURL! } })
+})
+
 test('a scene shows its collections, and a collection plays from the start or where someone was', async ({ page, baseURL }) => {
   const name = 'Tides ' + Math.random().toString(36).slice(2, 8), two = name + ' two'
   await open(page); const headers = { origin: baseURL! }
@@ -1240,6 +1364,11 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await expect(page).toHaveURL(new RegExp(`#/scene/${ids[0]}/0/play$`)); await expect(page.locator('.facts2 h1')).toBeVisible()
   await page.unrouteAll(); await go({ scene: ids[1], part: 2, at: 65.4 }); await page.goto('/#/scenes'); await page.reload(); await page.goto('/#/collection/' + id)
   await expect(page.getByRole('link', { name: 'Continue with 2 from 1:05' })).toHaveAttribute('href', `#/scene/${ids[1]}/65/play`)
+  // Step by step through it, from the first to the last and back.
+  await page.goto('/#/scene/' + ids[0]); const turn = page.getByRole('navigation', { name, exact: true }), next = turn.getByRole('link', { name: 'Next in ' + name }), before = turn.getByRole('link', { name: 'Previous in ' + name })
+  await expect(turn).toContainText('1 of 3'); await expect(before).toHaveCount(0); await noSideScroll(page); await next.click()
+  await expect(page).toHaveURL(new RegExp(`#/scene/${ids[1]}$`)); await expect(turn).toContainText('2 of 3'); await next.click(); await expect(turn).toContainText('3 of 3'); await expect(next).toHaveCount(0)
+  await before.click(); await expect(page).toHaveURL(new RegExp(`#/scene/${ids[1]}$`)); await expect(turn.getByRole('link', { name: name + ', 2 of 3' })).toHaveAttribute('href', '#/collection/' + id)
   // From a scene: a link to it, another made in the same step, and out of it again.
   await page.goto('/#/scene/' + ids[2]); const mine = page.locator('.incol')
   await expect(mine.getByRole('link', { name, exact: true })).toHaveAttribute('href', '#/collection/' + id)
@@ -1249,6 +1378,122 @@ test('a scene shows its collections, and a collection plays from the start or wh
   await mine.getByRole('button', { name: 'Undo' }).click(); await expect(mine.getByRole('link', { name: two })).toHaveCount(0)
   await mine.getByRole('button', { name: 'Add to a collection' }).click(); await box.fill(name); await d.getByRole('button', { name: new RegExp(name) }).click()
   await expect(mine).toContainText('Taken out of ' + name); await expect(mine.getByRole('link', { name })).toHaveCount(0)
+})
+
+for (const kind of ['scene', 'performer']) test(`custom fields of a ${kind} are shown, changed and put back`, async ({ page, baseURL }, { project }) => {
+  // Every kind of client has one of its own, as they all run at once.
+  const id = 1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name), at = `/api/v1/custom/${kind}/${id}`, headers = { origin: baseURL! }, page_text = 'Kept in the attic, behind the kites. '.repeat(20).trim()
+  // Without those of the test below, which has them on the same few performers.
+  const saved = async () => Object.fromEntries(((await (await page.request.get(at)).json()) as { field: string; value: unknown }[]).filter(f => !/^(rack|owner) /.test(f.field)).map(f => [f.field, f.value]))
+  await page.request.patch(at, { headers, data: { fields: { ...Object.fromEntries(Object.keys(await saved()).map(k => [k, null])), shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' } } })
+  await page.goto(`/#/${kind}/${id}`); const box = page.locator('section.custom'), value = (n: string) => box.locator('dl > div', { has: page.getByText(n, { exact: true }) }).locator('dd')
+  await expect(value('shelf')).toHaveText('4'); await expect(value('page').getByRole('link')).toHaveAttribute('href', 'https://example.org/kites'); await noSideScroll(page)
+  await expect(value('notes')).not.toHaveText(page_text); await box.getByRole('button', { name: 'Show all of notes' }).click(); await expect(value('notes')).toHaveText(page_text)
+  // A number stays a number and a text a text. A new one is typed at the end, and one is taken away.
+  const d = page.getByRole('dialog', { name: 'Edit custom fields' }); await box.getByRole('button', { name: 'Edit fields' }).click()
+  await d.getByLabel('Value of shelf').fill('6'); await d.getByLabel('Value of code').fill('7'); await d.getByRole('button', { name: 'Remove page' }).click(); await d.getByRole('button', { name: 'Another field' }).click()
+  const last = d.locator('.cname').last(); await expect(last).toBeFocused(); await d.getByLabel(/^Value of field/).fill('3.5'); await d.getByRole('button', { name: 'Save' }).click(); await expect(d.getByRole('alert')).toHaveText('Give every field a name')
+  await last.fill('weight'); await noSideScroll(page); await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0)
+  await expect(value('weight')).toHaveText('3.5'); expect(await saved()).toEqual({ shelf: 6, code: '7', notes: page_text, weight: 3.5 })
+  await box.getByRole('button', { name: 'Undo' }).click(); await expect(value('shelf')).toHaveText('4'); expect(await saved()).toEqual({ shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' })
+})
+
+test('a collection is put in another order, gets another picture, and plays on', async ({ page, baseURL }, { project }) => {
+  const name = 'Waves ' + Math.random().toString(36).slice(2, 8), headers = { origin: baseURL! }; await open(page)
+  const ids = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name, scenes: ids } })).json(), [a, b, c, d] = ids
+  const saved = async () => ((await (await page.request.get(`/api/v1/collections/${id}/scenes`)).json()).items as { id: number }[]).map(s => s.id)
+  await page.goto('/#/collection/' + id); await page.getByRole('button', { name: 'Order', exact: true }).click()
+  const rows = page.locator('li[data-row]'), row = (i: number) => page.locator(`li[data-row="${i}"]`), shown = () => rows.evaluateAll(l => l.map(x => +(x as HTMLElement).dataset.row!)); await expect(rows).toHaveCount(4); await noSideScroll(page)
+  // With a number, with the keys, and by dragging. Each is saved, and the last can be undone.
+  const number = row(d).getByRole('spinbutton'); await number.fill('1'); await number.press('Enter'); await number.blur(); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c])
+  // What can be changed is one line, and so are what was done and Undo, on a phone too.
+  const tops = await page.getByRole('group', { name: 'Change this collection' }).getByRole('button').evaluateAll(l => l.map(b => Math.round(b.getBoundingClientRect().top))); expect(tops.length).toBeGreaterThan(2); expect(new Set(tops).size).toBe(1)
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to 1' })).toBeVisible(); expect((await page.getByRole('status').filter({ hasText: 'Moved to 1' }).boundingBox())!.height).toBeLessThan(75); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/coll-${project.name}.png` })
+  await row(d).locator('.grip').focus(); await page.keyboard.press('ArrowDown'); await expect.poll(saved).toEqual([a, d, b, c]); await expect(row(d).locator('.grip')).toBeFocused()
+  await row(c).scrollIntoViewIfNeeded(); await row(a).evaluate(e => e.scrollIntoView({ block: 'center' })); const from = (await row(a).locator('.grip').boundingBox())!, to = (await row(d).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(from.x + 20, to.y + to.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c]); await page.mouse.up()
+  await expect.poll(saved).toEqual([d, a, b, c]); const said = page.locator('main .strip:visible'); await expect(said).toContainText('Moved to 2'); await said.getByRole('button', { name: 'Undo' }).click(); await expect.poll(shown).toEqual([a, d, b, c])
+  await page.getByRole('button', { name: 'Done', exact: true }).click(); await expect(page.locator('.kin .card')).toHaveCount(4)
+  // The picture of another scene, and that of the first again.
+  const looks = async () => (await (await page.request.get('/api/v1/collections/' + id)).json()) as { picture: string; picture_chosen: boolean }
+  await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.locator(`.kin .card[data-id="${b}"]`).click(); await noSideScroll(page); await page.getByRole('button', { name: 'Use as picture' }).click(); await expect.poll(async () => (await looks()).picture_chosen).toBe(true)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.getByRole('button', { name: 'Use its first scene’s picture' }).click(); await expect.poll(async () => (await looks()).picture_chosen).toBe(false)
+  // At the end of a part the next is offered: stopped, chosen, or by itself.
+  const end = () => page.locator('.player video').dispatchEvent('ended'), on = page.getByRole('region', { name: 'Next part' })
+  await page.locator(`.kin .card[data-id="${a}"] .cover`).click(); await expect(page).toHaveURL(new RegExp(`#/scene/${a}$`)); await expect(page.locator('.player')).toBeVisible(); await end()
+  await expect(on).toContainText('2 of 4'); await expect(on.getByRole('button', { name: 'Play now' })).toBeFocused(); await noSideScroll(page); await on.getByRole('button', { name: 'Stop' }).click(); await expect(on).toHaveCount(0)
+  await end(); await on.getByRole('button', { name: 'Play now' }).click(); await expect(page).toHaveURL(new RegExp(`#/scene/${d}/0/play$`)); await expect(on).toHaveCount(0)
+  if (project.name === 'desktop-chromium') { await expect(page.locator('.turn').first()).toContainText('2 of 4'); await end(); await expect(page).toHaveURL(new RegExp(`#/scene/${b}/0/play$`), { timeout: 15_000 }) }
+  // Opened from elsewhere, a scene that ends has simply ended.
+  await page.goto('/#/scenes'); await page.goto('/#/scene/' + a); await expect(page.locator('.player')).toBeVisible(); await expect(page.locator('.turn').first()).toBeVisible(); await end(); await page.waitForTimeout(300); await expect(on).toHaveCount(0)
+  await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
+test('a row dragged while the list is read again stays where it was put', async ({ page, baseURL }) => {
+  const headers = { origin: baseURL! }; await open(page)
+  const [a, b, c, d] = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name: 'Tides ' + Math.random().toString(36).slice(2, 8), scenes: [d, a, b, c] } })).json()
+  const saved = async () => ((await (await page.request.get(`/api/v1/collections/${id}/scenes`)).json()).items as { id: number }[]).map(s => s.id)
+  await page.goto('/#/collection/' + id); await page.getByRole('button', { name: 'Order', exact: true }).click()
+  const rows = page.locator('li[data-row]'), row = (i: number) => page.locator(`li[data-row="${i}"]`), shown = () => rows.evaluateAll(l => l.map(x => +(x as HTMLElement).dataset.row!)); await expect(rows).toHaveCount(4)
+  // The list that is read again after one move comes while the next row is dragged already: the drag stays, and is saved.
+  const list = (u: URL) => u.pathname.endsWith(`/collections/${id}/scenes`); let slow = 0
+  await page.route(list, async r => { slow++; await new Promise(f => setTimeout(f, 700)); await r.continue() })
+  const held = page.waitForResponse(r => list(new URL(r.url()))); await row(d).locator('.grip').focus(); await page.keyboard.press('ArrowDown'); await expect.poll(() => slow).toBe(1); await expect.poll(shown).toEqual([a, d, b, c])
+  // The bar that says so pushes the rows down, so they are measured together once they stay where they are.
+  await expect(page.locator('main .strip:visible')).toContainText('Moved to 2'); let was = ''
+  const tops = () => rows.evaluateAll(l => l.map(x => { const r = x.getBoundingClientRect(), g = x.querySelector('.grip')!.getBoundingClientRect(); return { x: g.x, y: r.y, width: g.width, height: r.height } }))
+  await expect.poll(async () => { const now = JSON.stringify(await tops()), same = now === was; was = now; return same }, { intervals: [150] }).toBe(true)
+  const [f2, t2] = await tops(); await page.mouse.move(f2.x + f2.width / 2, f2.y + f2.height / 2); await page.mouse.down(); await page.mouse.move(f2.x + 20, t2.y + t2.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c])
+  await held; await page.waitForTimeout(200); expect(await shown()).toEqual([d, a, b, c]); await page.mouse.up(); await page.unroute(list, undefined); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c]);
+  await page.request.delete('/api/v1/collections/' + id, { headers })
+})
+
+for (const [kind, at, list, card] of [['scene', '/#/scenes', 'scenes', '#main .card[data-id]:visible'], ['performer', '/#/performers', 'performers', '.person[data-id]:visible']] as const) test(`${list} are filtered by their custom fields`, async ({ page, baseURL }, { project }) => {
+  // A field of its own for every kind of client, as they all run at once.
+  const shelf = 'rack ' + project.name, owner = 'owner ' + project.name, ids = kind === 'scene' ? [21, 22, 23] : [4, 5, 6], headers = { origin: baseURL! }
+  const put = (id: number, fields: object) => page.request.patch(`/api/v1/custom/${kind}/${id}`, { headers, data: { fields } })
+  await put(ids[0], { [shelf]: 3, [owner]: 'Edda' }); await put(ids[1], { [shelf]: 8, [owner]: 'Birch' }); await put(ids[2], { [shelf]: 12 })
+  await page.goto(at); await expect(page.locator(card).first()).toBeVisible(); await filters(page)
+  const side = page.locator('#side'), box = kind === 'scene' ? side.locator('.cnd-in') : side.getByRole('region', { name: /a condition$/ }), n = side.locator('h2 .n'), chip = (t: string) => side.locator('.chip', { hasText: t })
+  const ask = async (field: string) => { if (kind === 'performer') { await side.getByRole('button', { name: 'Add a condition' }).click(); await box.getByRole('searchbox', { name: 'Find a field' }).fill(field); await box.getByRole('button', { name: field, exact: true }).click(); return } await side.getByLabel('Find a filter').fill(field); await side.locator('.finds').getByRole('button', { name: field, exact: true }).click() }
+  await ask(shelf); await box.getByLabel('Value', { exact: true }).fill('7.5'); await expect(box.getByText('2 would match')).toBeVisible(); await noSideScroll(page)
+  await box.getByRole('button', { name: 'Add', exact: true }).click(); await expect(n).toHaveText('2')
+  await ask(owner); await box.getByLabel('How').selectOption('is empty'); await box.getByRole('button', { name: 'Add', exact: true }).click(); await expect(n).toHaveText('1')
+  // Tapped, it is changed, and never turned around.
+  await chip(`${shelf} at least 7.5`).getByTitle('Change').click(); await expect(box.getByLabel('Value', { exact: true })).toHaveValue('7.5'); await box.getByLabel('Value', { exact: true }).fill('2'); await box.getByRole('button', { name: 'Change', exact: true }).click(); await expect(chip(`${shelf} at least 2`)).toBeVisible()
+  await chip(`${owner} is empty`).getByRole('button', { name: /^Remove/ }).click(); await expect(n).toHaveText('3')
+  // Saved and opened again, it is the same and can still be changed.
+  const saved = side.getByRole('group', { name: 'Saved filters' }), title = `On a rack ${kind} ${project.name}`, button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+  await chip(`${shelf} at least 2`).getByRole('button', { name: /^Remove/ }).click(); await expect(n).not.toHaveText('3'); await button(title).click()
+  // On a small screen the panel makes way for what it found.
+  if (page.viewportSize()!.width < 1080) { await expect(side.locator('.x')).toBeHidden(); await filters(page) }
+  await expect(n).toHaveText('3')
+  await chip(`${shelf} at least 2`).getByTitle('Change').click(); await box.getByLabel('How').selectOption('between'); await box.getByLabel('From').fill('4'); await box.getByLabel('To').fill('9'); await box.getByRole('button', { name: 'Change', exact: true }).click(); await expect(n).toHaveText('1')
+  if (!await button('Manage ' + title).isVisible()) await saved.getByRole('button', { name: 'Saved filters' }).click()
+  await button('Manage ' + title).click(); await button('Delete').click()
+  for (const id of ids) await put(id, { [shelf]: null, [owner]: null })
+})
+
+test('captions beside a video are offered, shown one after another, and remembered', async ({ page }) => {
+  await open(page)
+  const of = async (n: string) => ((await (await page.request.post('/api/v1/scenes/query', { headers: { origin: new URL(page.url()).origin }, data: { q: n, limit: 50 } })).json()).items as { id: number; title: string }[]).find(s => s.title.endsWith(' ' + n))!.id
+  const id = await of('8'), showing = () => page.locator('.player video').evaluate((v: HTMLVideoElement) => [...v.textTracks].filter(t => t.mode === 'showing').map(t => t.label)), button = page.getByRole('button', { name: 'Captions (c)' })
+  // Not every test browser plays the video; asking it to play is enough.
+  const start = () => page.locator('.player video').dispatchEvent('play')
+  await page.goto('/#/scene/' + id); await expect(page.locator('.player')).toBeVisible(); await expect(button).toHaveCount(0); await start(); await expect(button).toBeVisible(); expect(await showing()).toEqual([]); await noSideScroll(page)
+  await button.click(); await expect.poll(showing).toEqual(['German, forced']); await expect(page.locator('.jump')).toHaveText('German, forced')
+  await page.keyboard.press('c'); await expect.poll(showing).toEqual(['English'])
+  await expect.poll(() => page.locator('.player video').evaluate((v: HTMLVideoElement) => [...v.textTracks].flatMap(t => (t.mode === 'showing' ? [...(t.cues ?? [])].map(c => (c as VTTCue).text) : [])))).toEqual(['Hello from the harbour'])
+  // The language chosen is on again the next time, until captions are turned off.
+  await page.reload(); await expect(page.locator('.player')).toBeVisible(); await start(); await expect.poll(showing).toEqual(['English'])
+  await button.click(); await expect.poll(showing).toEqual([]); await expect(page.locator('.jump')).toHaveText('Captions off')
+  await page.reload(); await expect(page.locator('.player')).toBeVisible(); await start(); await expect(button).toBeVisible(); expect(await showing()).toEqual([])
+  // A scan has noted which videos have some.
+  const some = await (await page.request.post('/api/v1/scenes/query', { headers: { origin: new URL(page.url()).origin }, data: { filter: { field: 'captions', op: 'eq', value: true } } })).json()
+  expect(some.items.map((s: { id: number }) => s.id)).toEqual([id])
 })
 
 test('several scenes can be chosen, and what to find for them', async ({ page }) => {
@@ -1457,6 +1702,29 @@ test('performer sort reversal keeps the filter and can be reopened', async ({ pa
   await expect(names).toHaveText(reversed)
 })
 
+test('tags are turned around within what they are in, and what is above them stays there', async ({ page }) => {
+  await page.goto('/#/tags'); const head = page.locator('#main .head:visible'), direction = head.getByRole('button', { name: /^Sort direction/ }), sort = head.getByRole('combobox', { name: 'Sort' })
+  const tags = (await (await page.request.get('/api/v1/tags')).json()).tags as { id: number; name: string; scenes: number; parents: number[]; category: string | null }[]
+  await expect(direction).toHaveAccessibleName('Sort direction: descending'); await direction.click(); await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+  // Those with as many go by name, whichever way it goes.
+  const few = [...tags].sort((a, b) => a.scenes - b.scenes || a.name.localeCompare(b.name)), group = page.locator('.tgroup').first(), every = group.getByRole('button', { name: 'Show all' })
+  if (await every.count()) await every.click()
+  const seen = await group.locator('.tile b').allTextContents(); expect(seen.length).toBeGreaterThan(5); expect(seen).toEqual(few.map(t => t.name).filter(n => seen.includes(n)))
+  // The head holds a lot here: nothing in it lies over anything else.
+  expect(await head.evaluate(h => { const all = [...h.children].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height); return all.filter((a, i) => all.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)).length })).toBe(0)
+  // In the tree the open ones stay open, and children change places under their parent.
+  await head.getByRole('button', { name: 'Tree' }).click(); await sort.selectOption('name'); await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+  const tree = page.getByRole('tree', { name: 'Tags' }), bycat = page.getByLabel('Under their categories'); if (await bycat.count()) await bycat.uncheck()
+  const parent = tags.find(t => tags.filter(c => c.parents.includes(t.id)).length > 1)!, kids = tags.filter(c => c.parents.includes(parent.id)).map(c => c.name).sort((a, b) => a.localeCompare(b))
+  const rows = () => tree.locator('.tname b').allTextContents(), below = async () => { const l = await rows(), i = l.indexOf(parent.name); return l.slice(i + 1).filter(n => kids.includes(n)) }
+  // It may be below something itself.
+  for (let i = 0; i < 4 && !(await tree.getByRole('button', { name: 'Open ' + parent.name, exact: true }).count()); i++) await tree.getByRole('button', { name: /^Open / }).first().click()
+  await tree.getByRole('button', { name: 'Open ' + parent.name, exact: true }).click(); expect(await below()).toEqual(kids)
+  await direction.click(); await expect.poll(below).toEqual([...kids].reverse()); await expect(tree.getByRole('button', { name: 'Close ' + parent.name, exact: true })).toBeVisible()
+  await page.reload(); await expect(direction).toHaveAccessibleName('Sort direction: descending'); await expect.poll(below).toEqual([...kids].reverse()); await noSideScroll(page)
+  await sort.selectOption('moments'); await expect(direction).toHaveAccessibleName('Sort direction: descending'); await sort.selectOption('name'); await expect(direction).toHaveAccessibleName('Sort direction: ascending')
+})
+
 test('the filters of performers are found by typing, show how much is chosen, and a tap on a choice goes to it', async ({ page }) => {
   await page.goto('/#/performers'); const people = page.locator('.person'); await expect(people.first()).toBeVisible(); await filters(page)
   const side = page.locator('#side'), find = side.getByLabel('Find a filter'), finds = side.locator('.finds'), chip = side.locator('.picked .chip'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) })
@@ -1647,6 +1915,29 @@ test('a moment pressed while its picture is asked for again still plays', async 
   expect(await page.evaluate(() => (window as unknown as { hits: number }).hits)).toBe(1)
 })
 
+test('files that are there more than once, and those without a fingerprint, can be asked for', async ({ page }) => {
+  const side = page.locator('#side'), box = side.locator('.cnd'), many = async (field: string, value: boolean) => String((await (await page.request.post('/api/v1/scenes/query', { data: { filter: { field, op: 'eq', value }, limit: 0 }, headers: { origin: new URL(page.url()).origin } })).json()).total)
+  await open(page); await filters(page)
+  for (const [typed, how, field] of [['duplicate', 'yes', 'duplicate'], ['perceptual', 'no', 'looks']]) {
+    await side.getByLabel('Find a filter').fill(typed); await side.locator('.finds .cnd-row').first().click()
+    await box.getByLabel('How', { exact: true }).selectOption({ label: how }); await expect(box.locator('.hint2')).toContainText('would match'); await box.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page.locator('#side h2 .n')).toHaveText(await many(field, how === 'yes')); await noSideScroll(page); await side.getByRole('button', { name: 'Clear' }).click()
+  }
+})
+
+test('a moment is found by the tags of its scene, apart from its own', async ({ page }) => {
+  const n = page.locator('#main .head h1 .n:visible'), side = page.locator('#side'), all = async (filter: unknown) => (await (await page.request.post('/api/v1/moments/query', { data: { filter, limit: 0 }, headers: { origin: new URL(page.url()).origin } })).json()).total as number
+  await page.goto('/#/moments'); await expect(n).toHaveText('150'); await filters(page)
+  const own = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Moment tags', exact: true }) }), its = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Tags of the scene', exact: true }) })
+  const first = its.locator('li .yes').first(), name = (await first.locator('.what').innerText()).trim(), count = Number(await first.locator('i').innerText())
+  await first.click(); await expect(page.locator('#side h2 .n')).toHaveText(String(count)); await expect(own.locator('li.in')).toHaveCount(0); await expect(its.locator('li.in')).toHaveCount(1); await noSideScroll(page)
+  await closeFilters(page); await expect(page.locator('#main .head:visible .chip')).toHaveText('Scene: ' + name); await expect(n).toHaveText(String(count))
+  await filters(page); await own.getByRole('button', { name: /^Bicycle/ }).click(); await expect(own.locator('li.in')).toHaveCount(1)
+  const names = (await (await page.request.post('/api/v1/moments/facets', { data: { limit: 500 }, headers: { origin: new URL(page.url()).origin } })).json()) as Record<string, { id: number; name: string }[]>
+  const id = (l: string, x: string) => ({ field: l === 'tags' ? 'tags' : 'scene.tags', op: 'any', value: [names[l].find(t => t.name === x)!.id], children: true })
+  await expect(page.locator('#side h2 .n')).toHaveText(String(await all({ all: [id('tags', 'Bicycle'), id('scene_tags', name)] })))
+})
+
 test('moments are listed and filtered by their own tags, and open their scene at that time', async ({ page }) => {
   const n = page.locator('#main .head h1 .n:visible')
   await page.goto('/#/moments'); await expect(page.locator('#main .card:visible').first()).toBeVisible()
@@ -1683,9 +1974,9 @@ for (const [at, first, second, chips, sort, other] of [
   const saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   const direction = head.getByRole('button', { name: /^Sort direction/ }), title = `Two of ${at} ${info.project.name} ${info.retry}`
   await head.getByRole('combobox', { name: 'Sort' }).selectOption(sort)
-  if (at !== 'tags') { await direction.click(); await expect(direction).toHaveAccessibleName('Sort direction: descending') }
+  await direction.click(); await expect(direction).toHaveAccessibleName('Sort direction: descending')
   await page.locator('#q').fill('a')
-  const kept = async () => { await expect(page.locator('#q')).toHaveValue('a'); await expect(head.getByRole('combobox', { name: 'Sort' })).toHaveValue(sort); if (at !== 'tags') await expect(direction).toHaveAccessibleName('Sort direction: descending') }
+  const kept = async () => { await expect(page.locator('#q')).toHaveValue('a'); await expect(head.getByRole('combobox', { name: 'Sort' })).toHaveValue(sort); await expect(direction).toHaveAccessibleName('Sort direction: descending') }
   await filters(page)
   await side.getByLabel(first, { exact: true }).click(); await side.getByLabel(second, { exact: true }).click()
   await expect(chip).toHaveText([...chips]); await expect(head.locator('.chip')).toHaveCount(2); await expect(n).toHaveText('2'); await noSideScroll(page)
