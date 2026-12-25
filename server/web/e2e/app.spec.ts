@@ -2458,23 +2458,23 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   await expect(rows.nth(1).locator('rect').first()).toHaveCSS('fill', 'rgb(91, 157, 255)'); await expect(box.locator('li').nth(2).locator('.fpick span')).toHaveCSS('background-color', 'rgb(91, 157, 255)')
   await expect(page.locator('.vline .tmost span')).toHaveCount(6); expect(await page.locator('.player .acts').evaluate(e => e.style.background)).toContain('91, 157, 255')
   // Going over it shows the place and what is there; the video goes there when one lets go.
-  const asked: string[] = []; page.on('request', q => { if (q.url().includes('/play') || q.url().includes('/frame?')) asked.push(q.url()) })
+  const peeks = page.locator('.tpeek'), asked: string[] = []; page.on('request', q => { if (q.url().includes('/play') || q.url().includes('/frame?')) asked.push(q.url()) })
   await pad.evaluate(e => { const r = e.getBoundingClientRect(); scrollBy({ top: r.top + r.height / 2 - innerHeight * 0.72, behavior: 'instant' }) }); const b = (await pad.boundingBox())!, y = b.y + b.height / 2, finger = { pointerId: 5, pointerType: 'touch', isPrimary: true, button: 0 }
   const place = (t: number) => ({ ...finger, clientX: b.x + (b.width * t) / length, clientY: y })
-  await pad.dispatchEvent('pointerdown', place(5)); await expect(box.locator('.tpeek')).toContainText('0:05'); await expect(box.locator('.tpeek')).toContainText('Walking')
-  // It isn't behind the player, which stays on top on a phone, nor off the screen.
-  const seen = await page.evaluate(() => { const r = document.querySelector('.tpeek')!.getBoundingClientRect(), p = document.querySelector('.player')!.getBoundingClientRect(); return { clear: r.top >= p.bottom - 1 || r.top >= p.top && getComputedStyle(document.querySelector('.stage')!).position !== 'sticky', inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth } })
+  await pad.dispatchEvent('pointerdown', place(5)); await expect(peeks).toContainText('0:05'); await expect(peeks).toContainText('Walking')
+  // It is neither under the finger nor off the screen.
+  const seen = await peeks.evaluate((p, y) => { const r = p.getBoundingClientRect(); return { clear: r.bottom <= y - 20 || r.top >= y + 20, inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth } }, y)
   expect(seen).toEqual({ clear: true, inside: true })
   // Another pointer meanwhile, such as a mouse that lies there, changes nothing.
-  await pad.dispatchEvent('pointermove', { ...place(50), pointerId: 1, pointerType: 'mouse' }); await expect(box.locator('.tpeek')).toContainText('0:05')
-  await pad.dispatchEvent('pointermove', place(30)); await expect(box.locator('.tpeek')).toContainText('0:30'); await expect(box.locator('.tpeek')).toContainText('Jumping'); await noSideScroll(page)
+  await pad.dispatchEvent('pointermove', { ...place(50), pointerId: 1, pointerType: 'mouse' }); await expect(peeks).toContainText('0:05')
+  await pad.dispatchEvent('pointermove', place(30)); await expect(peeks).toContainText('0:30'); if (phone(page)) { await expect(page.locator('.tpeek .pic')).toHaveCount(0); await expect(page.locator('.player .jreal')).toBeVisible(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/lanefinger-${test.info().project.name}.png` }) } await expect(peeks).toContainText('Jumping'); await noSideScroll(page)
   await expect.poll(() => asked.some(u => /frame\?at=(29\.9|30|30\.1)&exact=true$/.test(u))).toBe(true)
   // Small steps ask for frames close by.
   await expect(async () => { for (const t of [33, 30]) await pad.dispatchEvent('pointermove', place(t)); expect(asked.some(u => u.endsWith('&near=true'))).toBe(true) }).toPass()
-  await expect(box.locator('.tpeek')).toContainText('0:30')
-  await pad.dispatchEvent('pointerup', place(30)); await expect(box.locator('.tpeek')).toHaveCount(0); await expect(pad).toHaveAttribute('aria-valuetext', /0:/)
+  await expect(peeks).toContainText('0:30')
+  await pad.dispatchEvent('pointerup', place(30)); await expect(peeks).toHaveCount(0); await expect(pad).toHaveAttribute('aria-valuetext', /0:/)
   // Scrolling the page with a finger that starts on it goes nowhere.
-  await pad.dispatchEvent('pointerdown', place(50)); await pad.dispatchEvent('pointercancel', place(50)); await expect(box.locator('.tpeek')).toHaveCount(0)
+  await pad.dispatchEvent('pointerdown', place(50)); await pad.dispatchEvent('pointercancel', place(50)); await expect(peeks).toHaveCount(0)
   // On the line with the video the frame shows in the video, and a finger that is called back leaves it where it was.
   const top = page.getByRole('slider', { name: 'What is in the video', exact: true }), big = page.locator('.player .jreal'); await page.evaluate(() => scrollTo(0, 0)); const l = (await top.boundingBox())!, on = (t: number) => ({ ...finger, clientX: l.x + (l.width * t) / length, clientY: l.y + l.height / 2 })
   await top.dispatchEvent('pointerdown', on(30)); await expect(page.locator('.vline .tpeek')).toContainText('Jumping'); await expect(page.locator('.vline .tpeek .pic')).toHaveCount(0); await expect(big).toBeVisible(); await noSideScroll(page)

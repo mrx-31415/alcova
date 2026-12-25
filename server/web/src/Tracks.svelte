@@ -76,8 +76,9 @@
   }
 
   // Going over it. The frame follows; the video goes there when one lets go.
-  // On the line that is with the video the frame shows in the video itself, as on the player's own.
-  let peek = $state.raw<{ line: boolean; t: number; x: number; y: number; below: boolean; row: Row | null } | null>(null), held = $state<number | null>(null), real = $state('')
+  // On the line that is with the video the frame shows in the video itself, as on the player's own. So it does for a
+  // finger on the lanes while the player is in sight: a picture beside the finger would be small and half covered.
+  let peek = $state.raw<{ line: boolean; /** The player shows the frame */ there: boolean; t: number; x: number; y: number; below: boolean; row: Row | null } | null>(null), held = $state<number | null>(null), real = $state('')
   let ahead: ReturnType<typeof follow> | null = null
   const drop = () => { if (real) URL.revokeObjectURL(real); real = '' }
   function look(e: PointerEvent, line: boolean) {
@@ -85,10 +86,10 @@
     const i = [...pad.parentElement!.querySelectorAll('.alane')].findIndex(l => { const r = l.getBoundingClientRect(); return y >= r.top - 2 && y <= r.bottom + 2 })
     // Above the finger, unless the bar on top or the player, which stays in sight on a phone, is there.
     const p = player?.box.getBoundingClientRect(), roof = Math.max(76, p && p.top < 40 && p.bottom < y ? p.bottom : 0)
-    const was = peek?.t
+    const was = peek?.t, there = held != null && !!p && (line || e.pointerType !== 'mouse' && p.bottom > 120 && p.top < innerHeight - 120)
     // A finger hides what is below it, so on the line with the video what is there shows above, over the video.
-    peek = { line, t: (x / b.width) * length, x, y: y - b.top, below: line ? e.pointerType === 'mouse' : y - roof < 205, row: line ? null : shown[i] ?? null }
-    if (line && held != null) { player?.look(peek.t, was != null && Math.abs(peek.t - was) < 10); return }
+    peek = { line, there, t: (x / b.width) * length, x, y: y - b.top, below: line ? e.pointerType === 'mouse' : y - roof < 205, row: line ? null : shown[i] ?? null }
+    if (there) { player?.look(peek.t, was != null && Math.abs(peek.t - was) < 10); return }
     if (!exact) return
     ahead ??= follow(exact, f => { drop(); real = URL.createObjectURL(f) })
     // In small steps the closest frame counts; a sweep takes the quick one.
@@ -97,13 +98,15 @@
   function leave() { peek = null; held = null; ahead?.stop(); drop() }
   function down(e: PointerEvent, line: boolean) { if (e.button || held != null) return; e.preventDefault(); settle(); ahead?.stop(); drop(); held = e.pointerId; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); look(e, line) }
   const other = (e: PointerEvent) => held != null && held !== e.pointerId
-  function up(e: PointerEvent) { if (other(e)) return; if (held != null && peek) { const to = peek.t; at = to; if (peek.line) player?.settle(to); else seek(to) } leave() }
-  function lost(e: PointerEvent) { if (other(e)) return; if (held != null && peek?.line) player?.settle(null); leave() }
+  function up(e: PointerEvent) { if (other(e)) return; if (held != null && peek) { const to = peek.t; at = to; if (player) player.settle(to); else seek(to) } leave() }
+  function lost(e: PointerEvent) { if (other(e)) return; if (held != null && peek?.there) player?.settle(null); leave() }
   $effect(() => leave)
   function keys(e: KeyboardEvent) {
+    // The middle button of a remote.
+    if (e.key === 'Enter' && player) { e.preventDefault(); const v = player.video; if (v.paused) void v.play().catch(() => {}); else v.pause(); return }
     const by = { ArrowLeft: -10, ArrowRight: 10, PageDown: -60, PageUp: 60 }[e.key]
     if (!by) return
-    e.preventDefault(); e.stopPropagation(); seek(Math.max(0, Math.min(length - 1, at + by)))
+    e.preventDefault(); e.stopPropagation(); at = Math.max(0, Math.min(length - 1, at + by)); seek(at) // the next press counts from there, also before the video is there
   }
   const there = $derived.by(() => {
     if (!peek) return []
@@ -114,11 +117,12 @@
 
 </script>
 {#snippet pad(line: boolean)}
-  {@const w = line ? wide : width}{@const p = peek?.line === line ? peek : null}
+  {@const w = line ? wide : width}{@const p = peek && (peek.line === line || (line && peek.there)) ? peek : null}{@const x = p ? (p.line === line ? p.x : (w * pct(p.t)) / 100) : 0}{@const below = !!p?.below && p.line === line}
   {#if upto == null}<i class="tnow" style="transform:translateX({(w * pct(at)) / 100}px)"></i>
   {:else}<div class="tscan" style="transform:translateX({(w * pct(upto)) / 100}px)">{#if frame && line}<span class="pic" style="{frame(upto)};translate:{-pct(upto)}% 0"></span>{/if}</div>{/if}
-  {#if p}<i class="tcross" style="transform:translateX({p.x}px)"></i>
-    <div class="tpeek" class:below={p.below} aria-hidden="true" style="left:{Math.max(92, Math.min(w - 92, p.x))}px;top:{line && !p.below ? -24 : p.y + (p.below ? 34 : -26)}px">{#if !(line && held != null)}<span class="pic" style={frame?.(p.t)}>{#if real}<img src={real} alt="" />{/if}</span>{/if}<b>{time(p.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}
+  {#if p}<i class="tcross" style="transform:translateX({x}px)"></i>
+    <!-- With the frame in the player what is there shows over it, away from the finger. -->
+    {#if line || !p.there}<div class="tpeek" class:below aria-hidden="true" style="left:{Math.max(92, Math.min(w - 92, x))}px;top:{line && !below ? -24 : p.y + (below ? 34 : -26)}px">{#if !p.there}<span class="pic" style={frame?.(p.t)}>{#if real}<img src={real} alt="" />{/if}</span>{/if}<b>{time(p.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}{/if}
 {/snippet}
 {#snippet line()}{#if t && (every.length || upto != null)}
   <div class="tracks vline" class:live={upto != null} class:fresh style="--upto:{pct(upto ?? length)}%">
