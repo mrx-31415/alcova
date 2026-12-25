@@ -2989,6 +2989,8 @@ export interface components {
             looking: components["schemas"]["Looking"];
             /** @description What waits for an answer, in order */
             moments: components["schemas"]["FoundMoment"][];
+            /** @description What the plugin says it is doing */
+            note?: string | null;
             /** @description The plugin that looks for moments. Without one there is nothing to ask */
             plugin?: string | null;
         };
@@ -5286,6 +5288,8 @@ export interface components {
                 number,
                 number
             ][];
+            /** @description Its colour, as `#rrggbb` */
+            color?: string | null;
             /**
              * Format: double
              * @description When it is first clearly seen
@@ -5313,6 +5317,11 @@ export interface components {
              * @description Seconds between two scores
              */
             spacing: number;
+            /**
+             * Format: double
+             * @description How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none
+             */
+            upto?: number | null;
         };
         /** @example {} */
         Undo: {
@@ -5495,6 +5504,8 @@ export interface components {
             done: number;
             /** @description What it is doing, in a few words */
             note?: string | null;
+            /** @description The tracks it has so far, with `upto`, as in the plugin's progress line */
+            tracks?: Record<string, never> | null;
         };
         /** @description A worker machine. Plugins pick the ones their jobs may go to. */
         Worker: {

@@ -43,6 +43,12 @@ fn fake_portrait_plugin() {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
             if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
             let said: Value = serde_json::from_str(settings["moments"].as_str().unwrap_or("")).unwrap_or_default();
+            // Shows what it has so far, and takes its time, so a test can look.
+            if said["so_far"].is_array() {
+                for t in said["so_far"].as_array().unwrap() { say(&json!({"type": "progress", "job": job, "done": 0.5, "tracks": t}).to_string()); }
+                while !store.join("go-on").exists() { std::thread::sleep(std::time::Duration::from_millis(50)); say(&json!({"type": "progress", "job": job, "done": 0.6}).to_string()); }
+            }
+            let mut said = said; if let Some(o) = said.as_object_mut() { o.remove("so_far"); }
             let mut r = if said.is_object() { said } else { json!({"moments": said}) };
             r["type"] = json!("result"); r["job"] = json!(job);
             say(&r.to_string());
@@ -552,7 +558,7 @@ fn a_clip(t: &Path, extra: &[&str]) -> Vec<u8> {
     std::fs::read(out).unwrap()
 }
 /// Adds a worker machine, lets the plugin pick it, and joins with its setup code as the machine would. Its key.
-async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
+pub(crate) async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
     let r = c.ask("POST", "/workers", Some(json!({"name": name}))).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     let made = r.json();
@@ -954,7 +960,7 @@ async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_
 }
 
 /// The app on a port of its own, for the worker program, which speaks HTTP. Its address.
-async fn served(a: &Arc<App>) -> String {
+pub(crate) async fn served(a: &Arc<App>) -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     let r = crate::serve::router(a.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();

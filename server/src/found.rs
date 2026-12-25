@@ -29,7 +29,7 @@ pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!
 
 // The kind ----------------------------------------------------------------------------------------
 
-pub struct Video { path: std::path::PathBuf, pub id: String, bytes: u64, length: f64 }
+pub struct Video { path: std::path::PathBuf, pub id: String, bytes: u64, pub length: f64 }
 /// The scene's file as it is now. None without one that is there, or of unknown length.
 pub fn video(c: &Connection, scene: i64) -> Result<Option<Video>> {
     let row: Option<(String, i64, i64, i64, Option<f64>)> = c.prepare_cached(&format!("SELECT {},f.id,f.size,f.mtime_ns,f.duration FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE s.id=?1 AND f.missing_since IS NULL", crate::scenes::PATH))?
@@ -169,11 +169,11 @@ pub struct FoundMoment {
 #[derive(Serialize, ToSchema)]
 pub struct FoundMoments {
     /** The plugin that looks for moments. Without one there is nothing to ask */ pub plugin: Option<String>, pub looking: Looking,
-    /** How far it is, from 0 to 1 */ pub done: Option<f64>, /** Why it didn't work */ pub error: Option<String>, /** When it last looked */ pub at: Option<i64>,
+    /** How far it is, from 0 to 1 */ pub done: Option<f64>, /** What the plugin says it is doing */ pub note: Option<String>, /** Why it didn't work */ pub error: Option<String>, /** When it last looked */ pub at: Option<i64>,
     /** What waits for an answer, in order */ pub moments: Vec<FoundMoment>,
 }
 fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
-    let mut f = FoundMoments { plugin: None, looking: Looking::No, done: None, error: None, at: None, moments: vec![] };
+    let mut f = FoundMoments { plugin: None, looking: Looking::No, done: None, note: None, error: None, at: None, moments: vec![] };
     let Some((plugin, name, base)) = finder(a)? else { return Ok(f) };
     f.plugin = Some(name);
     let job: Option<(i64, String, Option<String>)> = a.db.read(|c| {
@@ -193,7 +193,7 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
     if let Some((id, state, error)) = job {
         match state.as_str() {
             "failed" => { f.looking = Looking::Failed; f.error = error }
-            "running" => { f.looking = Looking::Working; f.done = a.work.now.lock().unwrap().get(&id).and_then(|n| n.done) }
+            "running" => { f.looking = Looking::Working; if let Some(n) = a.work.now.lock().unwrap().get(&id) { f.done = n.done; f.note = n.note.clone(); } }
             _ => f.looking = Looking::Waiting,
         }
     }

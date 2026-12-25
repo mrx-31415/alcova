@@ -1783,19 +1783,19 @@ test('moments a plugin found wait below the scene until someone adds them or say
   const box = page.locator('.found'); await expect(box).toBeInViewport()
   await box.getByRole('button', { name: 'Find moments' }).click()
   await expect(box.getByRole('status')).toContainText('Finder is looking through the video, 40%'); await expect(box.getByRole('progressbar')).toBeVisible()
-  await expect(box.getByRole('heading')).toHaveText('Finder found 3 moments'); await noSideScroll(page)
+  await expect(box.getByRole('heading', { level: 3 })).toHaveText('Finder found 3 moments'); await noSideScroll(page)
   // What it isn't sure of is there, but has to be chosen.
   await expect(box.getByRole('checkbox', { name: 'Add Somersault at 0:02' })).not.toBeChecked(); await expect(box).toContainText('31% sure · no tag')
   // Playing one goes there and answers nothing.
   await box.getByRole('button', { name: 'Play Running at 0:04' }).click(); expect(sent).toEqual([])
   // A no can be taken back.
   await box.getByRole('button', { name: 'Not Somersault at 0:02' }).click()
-  await expect(box.getByRole('heading')).toHaveText('Finder found 2 moments'); await box.getByRole('button', { name: 'Undo' }).click()
-  await expect(box.getByRole('heading')).toHaveText('Finder found 3 moments')
+  await expect(box.getByRole('heading', { level: 3 })).toHaveText('Finder found 2 moments'); await box.getByRole('button', { name: 'Undo' }).click()
+  await expect(box.getByRole('heading', { level: 3 })).toHaveText('Finder found 3 moments')
   // Only those chosen are added, and undoing brings them back.
   await box.getByRole('button', { name: 'Add 2 moments' }).click()
-  await expect(box.getByRole('status')).toContainText('Added 2 moments'); await expect(box.getByRole('heading')).toHaveText('Finder found 1 moment'); await noSideScroll(page)
-  await box.getByRole('button', { name: 'Undo' }).click(); await expect(box.getByRole('heading')).toHaveText('Finder found 3 moments')
+  await expect(box.getByRole('status')).toContainText('Added 2 moments'); await expect(box.getByRole('heading', { level: 3 })).toHaveText('Finder found 1 moment'); await noSideScroll(page)
+  await box.getByRole('button', { name: 'Undo' }).click(); await expect(box.getByRole('heading', { level: 3 })).toHaveText('Finder found 3 moments')
   expect([sent, undone]).toEqual([[{ refuse: [2] }, { reopen: [2] }, { add: [1, 3] }], 1])
 
   // The administrator chooses which tag a word of the plugin's adds.
@@ -1819,7 +1819,7 @@ test('tracks a plugin made show below the player, and the intro is skipped to wh
   })
   let chosen: string[] | null = null
   const row = (label: string, first: number, start = false) => ({ label, tag: null, blocks: [[first, first + 2]], scores: [0, 40, 90, 95, -1, 20], first, start })
-  const rows = [row('Walking', 9), row('Jumping over a rather long and high fence', 12, true), ...['Three', 'Four', 'Five', 'Six', 'Seven'].map((l, i) => row(l, 14 + i))]
+  const rows = [row('Walking', 9), row('Jumping over a rather long and high fence', 12, true), ...['Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'].map((l, i) => row(l, 14 + i))]
   await page.route('**/api/v1/scenes/4/tracks', route => {
     const all = rows.map(({ start, ...r }) => ({ ...r, skip_to: chosen ? chosen.includes(r.label) : start })), first = all.filter(r => r.skip_to).map(r => r.first)
     return route.fulfill({ json: { plugin: 'Finder', spacing: 4, skip: first.length ? Math.min(...first) : null, rows: all } })
@@ -1827,8 +1827,8 @@ test('tracks a plugin made show below the player, and the intro is skipped to wh
   await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: { plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: [] } }))
   await page.goto('/#/scene/4')
   const box = page.locator('.tracks'), video = page.locator('.player video'), skip = page.locator('.player').getByRole('button', { name: 'Skip intro' }), at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
-  await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(6); await box.getByRole('button', { name: 'All 7' }).click()
-  await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(7); await noSideScroll(page)
+  await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(8); await box.getByRole('button', { name: 'All 9' }).click()
+  await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(9); await noSideScroll(page)
   // The button shows from the start until there, and goes there.
   // The WebKit used here has no H.264, so there the video stays at its start.
   const plays = await video.evaluate((v: HTMLVideoElement) => !!v.canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))
@@ -2007,10 +2007,69 @@ test('each plugin is a card of its own that says whether it is on, and a setting
   await expect(head('finder')).toContainText(/Finder.*On$/); await expect(head('lister')).toContainText(/Lister.*Off$/); await expect(head('newer')).toContainText(/Newer.*Needs your OK$/)
   await expect(card('newer').getByRole('button', { name: 'Allow the new version' })).toBeVisible(); await expect(card('finder').getByRole('switch')).toHaveCount(0); await noSideScroll(page)
   await head('finder').click()
-  await expect(card('finder')).toContainText('press Find moments under Moments')
+  await expect(card('finder')).toContainText('press Find moments below the player')
   const flip = card('finder').getByRole('switch', { name: 'Graphics card' }); await expect(flip).toBeVisible(); await noSideScroll(page)
   const [box, knob] = await flip.evaluate(e => [e.getBoundingClientRect(), e.querySelector('i')!.getBoundingClientRect()].map(r => ({ left: r.left, right: r.right, width: r.width })))
   expect(box.width).toBeCloseTo(50, 0); expect(knob.right).toBeLessThanOrEqual(box.right); expect(knob.left).toBeGreaterThanOrEqual(box.left)
   const model = card('finder').getByRole('combobox', { name: 'Model' }); await expect(model).toHaveValue('Fast'); expect((await model.boundingBox())!.width, 'room for its words').toBeGreaterThan(90)
   await model.selectOption('Large'); await expect.poll(() => put).toEqual([{ settings: { model: 'Large' } }]); await expect(model).toHaveValue('Large')
+})
+
+test('a scan shows what it finds as it goes, each thing has its colour, and going over it shows the place', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  const length = 60, step = 2, L = ['Walking', 'Running', 'Jumping', 'Swimming', 'Climbing'], C = ['#ffb81f', '#5b9dff', '#ff5fa2', '#2dd4bf', '#b98cff'], B = [[[4, 14], [40, 48]], [[12, 26]], [[24, 38]], [[36, 42]], [[46, 58]]]
+  const tracks = (upto: number | null) => ({ plugin: 'Finder', spacing: step, skip: null, upto, rows: L.map((label, i) => {
+    const blocks = B[i].filter(b => b[0] < (upto ?? 99)).map(([a, b]) => [a, Math.min(b, upto ?? 99)])
+    return { label, tag: null, color: C[i], blocks, scores: Array.from({ length: (upto ?? length) / step }, (_, k) => B[i].some(([a, b]) => k * step >= a && k * step < b) ? 88 + ((k * 7) % 12) : (k * 13 + i * 5) % 24), first: blocks[0]?.[0] ?? null, skip_to: false }
+  }).filter(r => r.blocks.length) })
+  let looking = 'no', at = 0
+  const moments = B.flatMap((all, i) => all.map(([a, b], k) => ({ id: i * 10 + k + 1, label: L[i], tag: k ? null : { id: 3 + i, name: L[i] }, seconds: a, end: b, sure: i === 3 ? 0.4 : 0.9 })))
+  const found = () => ({ plugin: 'Finder', looking, done: looking === 'working' ? at / length : null, note: looking === 'working' ? 'Looking through the video with the graphics card' : null, error: null, at: looking === 'done' ? 1 : null, moments: looking === 'done' ? moments : [] })
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+  })
+  await page.route('**/api/v1/scenes/4', async route => { const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, duration: length } }) })
+  await page.route('**/api/v1/scenes/4/found/look', route => { looking = 'working'; return route.fulfill({ json: found() }) })
+  await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: found() }))
+  await page.route('**/api/v1/scenes/4/tracks', route => route.fulfill({ json: looking === 'no' ? { ...tracks(null), rows: [] } : tracks(looking === 'working' ? at || null : null) }))
+  await page.goto('/#/scene/4')
+  const box = page.locator('.found'), rows = box.locator('.arow'), pad = box.getByRole('slider', { name: 'Go through what is in the video' })
+  await expect(box).toContainText('Finder can look through this video'); await expect(pad).toHaveCount(0); at = 16
+  await box.getByRole('button', { name: 'Find moments' }).click()
+  await expect(box.getByRole('status')).toHaveText('Looking through the video with the graphics card, 27%'); await expect(rows).toHaveCount(2); await expect(box.locator('.tscan')).toBeVisible()
+  await expect(box.getByRole('button', { name: 'Skip to…' })).toHaveCount(0); at = 40
+  await expect(rows).toHaveCount(4); await expect(box.locator('.ahead')).toHaveText('4 found so far'); await noSideScroll(page)
+  looking = 'done'
+  await expect(rows).toHaveCount(5); await expect(box.locator('.tscan')).toHaveCount(0); await expect(box.getByRole('heading', { level: 3 })).toHaveText('Finder found 6 moments'); await noSideScroll(page)
+  // Looking again is over before the page could ask how far it is: it is played back all the same, and a touch ends that.
+  // (The browser only holds on to real fingers.)
+  let quick = 0; await page.evaluate(() => { Element.prototype.setPointerCapture = () => {} })
+  await page.route('**/api/v1/scenes/4/found/look', route => { quick = 1; return route.fulfill({ json: { ...found(), looking: 'working', done: 0, moments: [] } }) })
+  await box.getByRole('button', { name: 'Look again' }).click(); await expect(box.locator('.tscan')).toBeVisible(); expect(quick).toBe(1)
+  await box.getByRole('slider', { name: 'Go through what is in the video' }).dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch', button: 0, clientX: 0, clientY: 0 })
+  await expect(box.locator('.tscan')).toHaveCount(0); await expect(rows).toHaveCount(5)
+  await pad.dispatchEvent('pointercancel', { pointerId: 9, pointerType: 'touch' })
+  // The row, the line for the whole video, the player and the found moments have the same colour.
+  await expect(rows.nth(1).locator('rect').first()).toHaveCSS('fill', 'rgb(91, 157, 255)'); await expect(box.locator('li').nth(2).locator('.fpick span')).toHaveCSS('background-color', 'rgb(91, 157, 255)')
+  await expect(box.locator('.tmost span')).toHaveCount(6); expect(await page.locator('.player .acts').evaluate(e => e.style.background)).toContain('91, 157, 255')
+  // Going over it shows the place and what is there; the video goes there when one lets go.
+  const asked: string[] = []; page.on('request', q => { if (q.url().includes('/play') || q.url().includes('/frame?')) asked.push(q.url()) })
+  await pad.evaluate(e => { const r = e.getBoundingClientRect(); scrollBy({ top: r.top + r.height / 2 - innerHeight * 0.72, behavior: 'instant' }) }); const b = (await pad.boundingBox())!, y = b.y + b.height / 2, finger = { pointerId: 5, pointerType: 'touch', isPrimary: true, button: 0 }
+  const place = (t: number) => ({ ...finger, clientX: b.x + (b.width * t) / length, clientY: y })
+  await pad.dispatchEvent('pointerdown', place(5)); await expect(box.locator('.tpeek')).toContainText('0:05'); await expect(box.locator('.tpeek')).toContainText('Walking')
+  // It isn't behind the player, which stays on top on a phone, nor off the screen.
+  const seen = await page.evaluate(() => { const r = document.querySelector('.tpeek')!.getBoundingClientRect(), p = document.querySelector('.player')!.getBoundingClientRect(); return { clear: r.top >= p.bottom - 1 || r.top >= p.top && getComputedStyle(document.querySelector('.stage')!).position !== 'sticky', inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth } })
+  expect(seen).toEqual({ clear: true, inside: true })
+  // Another pointer meanwhile, such as a mouse that lies there, changes nothing.
+  await pad.dispatchEvent('pointermove', { ...place(50), pointerId: 1, pointerType: 'mouse' }); await expect(box.locator('.tpeek')).toContainText('0:05')
+  await pad.dispatchEvent('pointermove', place(30)); await expect(box.locator('.tpeek')).toContainText('0:30'); await expect(box.locator('.tpeek')).toContainText('Jumping'); await noSideScroll(page)
+  await expect.poll(() => asked.some(u => /frame\?at=(29\.9|30|30\.1)&exact=true$/.test(u))).toBe(true)
+  // Small steps ask for frames close by.
+  await expect(async () => { for (const t of [33, 30]) await pad.dispatchEvent('pointermove', place(t)); expect(asked.some(u => u.endsWith('&near=true'))).toBe(true) }).toPass()
+  await expect(box.locator('.tpeek')).toContainText('0:30')
+  await pad.dispatchEvent('pointerup', place(30)); await expect(box.locator('.tpeek')).toHaveCount(0); await expect(pad).toHaveAttribute('aria-valuetext', /0:/)
+  // Scrolling the page with a finger that starts on it goes nowhere.
+  await pad.dispatchEvent('pointerdown', place(50)); await pad.dispatchEvent('pointercancel', place(50)); await expect(box.locator('.tpeek')).toHaveCount(0)
+  await box.getByRole('button', { name: /^Play Running at/ }).first().focus()
 })

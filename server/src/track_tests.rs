@@ -1,5 +1,5 @@
 //! Tracks below the player: what a plugin may say, who sees it, and where a person skips to.
-use crate::plugin_tests::{install, run};
+use crate::plugin_tests::{install, new_worker, run, served};
 use crate::tests::{Client, library};
 use crate::{App, tracks};
 use axum::http::StatusCode;
@@ -27,6 +27,7 @@ fn what_tracks_a_plugin_may_have() {
         (json!({"spacing": 0, "rows": []}), "between scores"), (json!({"rows": []}), "missing field"), (json!([]), "aren't tracks"),
         (json!({"spacing": 10, "rows": vec![json!({"label": "x"}); 2]}), "two tracks"), (json!({"spacing": 10, "rows": (0..61).map(|i| json!({"label": format!("x{i}")})).collect::<Vec<_>>()}), "more than 60"),
         (row(json!({"label": ""})), "label"), (row(json!({"label": "x", "colour": "red"})), "unknown field"), (row(json!({"label": "x", "first": 200})), "outside"),
+        (row(json!({"label": "x", "color": "red"})), "#ff8800"), (row(json!({"label": "x", "color": "#ff88é"})), "#ff8800"), (json!({"spacing": 10, "rows": [], "upto": 101}), "after the video"),
         (row(json!({"label": "x", "blocks": [[5, 5]]})), "blocks"), (row(json!({"label": "x", "blocks": [[10, 20], [15, 30]]})), "blocks"), (row(json!({"label": "x", "blocks": [[90, 120]]})), "blocks"),
         (row(json!({"label": "x", "blocks": vec![[1, 2]; 501]})), "more than 500"), (row(json!({"label": "x", "scores": [101]})), "from 0 to 100"), (row(json!({"label": "x", "scores": [-2]})), "from 0 to 100"),
         (row(json!({"label": "x", "scores": vec![1; 12]})), "after the video"),
@@ -43,7 +44,7 @@ async fn tracks_are_for_everyone_who_sees_the_scene_and_each_person_skips_to_the
     a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100; DELETE FROM markers; DELETE FROM jobs")?)).unwrap();
     install(&a, "finder", MANIFEST);
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
-    let none = json!({"plugin": null, "spacing": 0.0, "skip": null, "rows": []});
+    let none = json!({"plugin": null, "spacing": 0.0, "skip": null, "rows": [], "upto": null});
     assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json(), none);
     says(&a, &one, json!({"moments": [{"label": "tag3", "start": 30}], "tracks": {"spacing": 10, "rows": [
         {"label": "tag3", "blocks": [[30, 60]], "scores": [0, 5, 20, 95, 97, 90, 3, 0, 0, 0], "first": 27.5, "start": true}, {"label": "Walk", "blocks": [[8, 30]]}, {"label": "Unseen", "start": true}]}})).await;
@@ -71,4 +72,61 @@ async fn tracks_are_for_everyone_who_sees_the_scene_and_each_person_skips_to_the
     assert_eq!(labels(&one.ask("GET", "/scenes/1/tracks", None).await.json()), Vec::<&str>::new());
     one.ask("PUT", "/plugins/finder", Some(json!({"on": false}))).await;
     assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json(), none);
+}
+
+#[tokio::test]
+async fn what_a_scan_has_so_far_shows_while_it_looks_and_goes_when_it_ends() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100; DELETE FROM markers; DELETE FROM jobs")?)).unwrap();
+    install(&a, "finder", MANIFEST);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let row = |blocks: Value| json!({"label": "Walk", "color": "#ff8800", "blocks": blocks, "scores": [0, 90, 95], "first": 10, "start": true});
+    // The last one breaks the rules: it is left out, and the job goes on.
+    let said = json!({"moments": [], "tracks": {"spacing": 10, "rows": [row(json!([[10, 60]]))]},
+        "so_far": [{"spacing": 10, "rows": [row(json!([[10, 30]]))], "upto": 30}, {"spacing": 10, "rows": [row(json!([[10, 900]]))], "upto": 40}]});
+    one.ask("PUT", "/plugins/finder", Some(json!({"on": true, "settings": {"moments": said.to_string()}}))).await;
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    let b = a.clone();
+    let works = std::thread::spawn(move || run(&b));
+    let mut r = Value::Null;
+    for _ in 0..200 {
+        r = two.ask("GET", "/scenes/1/tracks", None).await.json();
+        if !r["upto"].is_null() { break }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!((&r["upto"], &r["skip"], &r["rows"][0]["blocks"], &r["rows"][0]["color"]), (&json!(30.0), &Value::Null, &json!([[10.0, 30.0]]), &json!("#ff8800")));
+    assert_eq!(labels(&two.ask("GET", "/scenes/2/tracks", None).await.json()), Vec::<&str>::new(), "only the scene it looks at");
+    std::fs::write(crate::plugins::folder(&a, "finder").join("store/go-on"), "").unwrap();
+    works.join().unwrap();
+    let r = two.ask("GET", "/scenes/1/tracks", None).await.json();
+    assert_eq!((&r["upto"], &r["skip"], &r["rows"][0]["blocks"], &r["rows"][0]["color"]), (&Value::Null, &json!(10.0), &json!([[10.0, 60.0]]), &json!("#ff8800")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_scan_on_a_worker_machine_has_so_far_shows_too() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100; DELETE FROM markers; DELETE FROM jobs")?)).unwrap();
+    install(&a, "finder", MANIFEST);
+    let one = Client::signed_in(&a, "One").await;
+    let tracks = |upto: Value| json!({"spacing": 10, "rows": [{"label": "Walk", "color": "#ff8800", "blocks": [[10, 30]]}], "upto": upto});
+    let said = json!({"moments": [], "tracks": tracks(Value::Null), "so_far": [tracks(json!(30))]});
+    one.ask("PUT", "/plugins/finder", Some(json!({"on": true, "place": "away", "settings": {"moments": said.to_string()}}))).await;
+    let key = new_worker(&one, "finder", "Upstairs").await;
+    let (base, home) = (served(&a).await, t.path().join("machine"));
+    assert_eq!(one.ask("POST", "/scenes/1/found/look", None).await.status, StatusCode::OK);
+    let h = home.clone();
+    let works = tokio::task::spawn_blocking(move || crate::machine::Machine::new(&h, crate::machine::Server::new(&base, &key)).round(Some(1)).unwrap());
+    let mut r = Value::Null;
+    for _ in 0..400 {
+        r = one.ask("GET", "/scenes/1/tracks", None).await.json();
+        if !r["upto"].is_null() { break }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!((&r["upto"], &r["rows"][0]["color"]), (&json!(30.0), &json!("#ff8800")));
+    std::fs::write(home.join("plugins/finder/store/go-on"), "").unwrap();
+    assert_eq!(works.await.unwrap(), 1);
+    let r = one.ask("GET", "/scenes/1/tracks", None).await.json();
+    assert_eq!((&r["upto"], labels(&r)), (&Value::Null, vec!["Walk"]));
 }

@@ -49,6 +49,15 @@ With its moments, a plugin may say what it saw over the whole video:
 | `scores` | 0–100 from the start of the video on, −1 where it couldn't tell. At most 108,000 in all rows |
 | `first` | Optional: when it is first clearly seen. Otherwise the first block counts |
 | `start` | Whether the plugin would call this the start of the video |
+| `color` | Optional, such as `"#ff8800"`. Its stretches, its found moments and the player's own line are drawn in it |
+
+**Showing what it has so far.** A progress line may carry `tracks` as well, with `upto`: how far into the video, in
+seconds, they go. The scene's page shows them fill in while the plugin looks. About once a second is enough. They are kept
+in memory only, and ones that break the rules are left out while the job goes on. The result has no `upto`.
+
+```json
+{"type":"progress","job":"job-7","done":0.4,"tracks":{"spacing":10,"upto":240,"rows":[{"label":"run","color":"#ff8800","blocks":[[30,60]],"scores":[0,5,20,95,97,90,-1]}]}}
+```
 
 They show below the player to everyone who sees the scene, and need no review: they change nothing in the library. Each
 look replaces them.
@@ -76,4 +85,4 @@ undone: the moments go and wait again, except those changed since.
 
 The scene page asks for tracks and found moments after it is shown, only while such a plugin is on, and for found
 moments only when you may edit. It reads by index
-and never waits for the plugin. The page asks again every 1.5 seconds only while the plugin looks through that scene.
+and never waits for the plugin. The page asks again about once a second, only while the plugin looks through that scene.
