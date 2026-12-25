@@ -300,3 +300,16 @@ async fn the_status_counts_what_stash_doesnt_have_yet() {
     ok(&one, "POST", &format!("/runs/{}/undo", last.run.unwrap()), json!({})).await;
     assert_eq!(waiting().await, 2, "undone after it was sent: the old name and rating go next");
 }
+
+/// What was deleted here isn't sent, and doesn't hold up the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn something_deleted_here_does_not_stop_the_rest_from_being_sent() {
+    let s = set_up().await;
+    let (scene, tag) = (s.item("scene", "1"), s.item("tag", "1"));
+    s.turn_on();
+    let there = s.there("SELECT count(*) FROM tags");
+    s.a.db.write(|c| Ok(c.execute_batch(&format!("DELETE FROM markers; DELETE FROM tags WHERE id={tag}; UPDATE scenes SET title='Sent anyway' WHERE id={scene}"))?)).unwrap();
+    let last = s.send();
+    assert_eq!((last.error, s.there("SELECT title FROM scenes WHERE id=1")), (None, json!("Sent anyway")));
+    assert_eq!(s.there("SELECT count(*) FROM tags"), there);
+}

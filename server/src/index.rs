@@ -922,6 +922,12 @@ impl Index {
         let n = d.names.get(kind)?.iter().find(|n| n.id == id)?;
         (who.libraries.is_none() || Self::uses(&d, &Ask { d: &d, c, who }.visible(), kind, id) > 0).then(|| n.name.clone())
     }
+    /// Those of these performers, studios or tags this person sees, asked at once.
+    pub fn known(&self, c: &Connection, who: &Viewer, kind: &str, ids: &std::collections::HashSet<i64>) -> std::collections::HashSet<i64> {
+        let d = self.data();
+        let seen = Ask { d: &d, c, who }.visible();
+        ids.iter().filter(|i| Self::uses(&d, &seen, kind, **i) > 0).copied().collect()
+    }
     /// For each tag: the name of the outermost tag above it, and how many scenes it has.
     pub fn uses_tags(&self, c: &Connection, who: &Viewer, tags: &[i64]) -> Vec<(Option<String>, u64)> {
         let d = self.data();

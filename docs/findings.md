@@ -261,6 +261,39 @@ against the release before, always on one computer with nothing else busy. A ste
 10 ms more, twice in a row; `--than` marks the first half of that. Not as a check on pull requests: GitHub's computers differ
 more from run to run than most changes do.
 
+### Where that time goes
+For [P6](https://github.com/mrx-31415/alcova/issues/106): the same steps, with the browser's own record of what it worked on.
+
+```sh
+node scripts/feel.mjs target/release/alcova 20 --where     # about 3 minutes
+```
+
+Every moment of a step counts once: what the page was working on, or else what it was waiting for. The biggest, in the median
+of 20 rounds, on the computer and with the browser of the table above:
+
+| | Step | Main, two runs | Pictures sent at once |
+|---|---|---|---|
+| Waiting for pictures | Jump down the list, cold | 88 and 75 ms | 14 ms |
+| Waiting for pictures | Choose a filter, cold | 63 and 63 ms | 13 ms |
+| Waiting for the screen | First picture of a video, warm | 56 and 58 ms | 46 ms |
+| Waiting for the screen | First picture of a video, cold | 44 and 60 ms | 49 ms |
+| The browser itself | Jump down the list, cold | 49 and 48 ms | 52 ms |
+| Script | Choose a filter, cold | 39 and 40 ms | 39 ms |
+
+1. **Pictures took 41 ms to send**, whatever their size: the system held the last part back until the browser had confirmed
+   the first. Sending at once makes that 6 ms. In a comparison without the record, a cold jump went from 266 to 161 ms and a cold
+   filter from 199 to 141.
+2. **The first picture of a video** is mostly waiting for the browser to decode and show it. The page itself does little then.
+   Left as it is.
+3. **A cold jump** is then the browser's own handling of about 40 pictures, drawing and layout, each around 30 to 50 ms. Fewer
+   or smaller cards at once would help; worth a try with #25 (loading ahead).
+
+- **The server is not what one waits for:** it answers each question in 2 to 5 ms with this library.
+- **How steady it is.** Between the two runs on main the same costs came out on top, most within 5 ms, and the first picture of a video,
+  cold, 16 ms apart.
+- **What it doesn't say.** "The browser itself" is work Chromium names no further. How the server's few milliseconds divide between
+  the database and the rest isn't measured. Keeping the record costs time, so compare with `--than`, not with these.
+
 ## 13. Plugins inside the server
 [The trial](../experiments/12-wasm-plugins/README.md): wasmtime 51 with the component model, plugins built with Rust 1.100
 for `wasm32-wasip2`, on the same computer as section 12. The quick-rate example plugin, written again in Rust, and one
