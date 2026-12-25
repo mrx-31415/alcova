@@ -84,6 +84,7 @@
       if (!watched && !last || started && !watched) return
       // A short look from the start doesn't lose where one was.
       if (started && x.my.resume_at > 0 && watched < 10) return
+      p.resume(null)
       const b = { scene: x.id, position: v.currentTime, watched: Math.round(watched * 10) / 10, started }
       watched = 0; started = false
       saved = api.post('/me/plays', b, last).then(() => {}, () => {})
@@ -98,6 +99,7 @@
     if (x.missing) p.fail('The file is missing from disk.')
     else {
       if (device.sfw) hush(v)
+      if (x.my.resume_at > 0) p.resume(x.my.resume_at, () => (x.my.resume_at = 0))
       p.start(Number(app.path[2]), device.autoplay || app.path[3] === 'play')
       stop = play(v, x.id, p.fail, h => (v.dataset.how = h))
     }
@@ -140,7 +142,6 @@
       <h1>{s.title}</h1>
       <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
       <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
-      {#if s.my.resume_at > 0}<button class="do resume" onclick={() => { view?.seek(s!.my.resume_at); s!.my.resume_at = 0 }}>Go on from {time(s.my.resume_at)}</button>{/if}
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">

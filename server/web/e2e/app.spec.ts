@@ -2271,3 +2271,21 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   await top.dispatchEvent('pointerdown', on(20)); await top.dispatchEvent('pointerup', on(20)); await expect(page.locator('.tpeek')).toHaveCount(0); await expect(top).toHaveAttribute('aria-valuetext', /^0:(20|19|21)/)
   await box.getByRole('button', { name: /^Play Running at/ }).first().focus()
 })
+
+test('what a scene is takes little room below the video on a phone', async ({ page, browserName }) => {
+  await open(page)
+  await page.route('**/api/v1/scenes/4', async route => { const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, my: { ...j.my, plays: 0, resume_at: 21 } } }) })
+  await page.goto('/#/scene/4'); const facts = page.locator('.facts2'), on = page.locator('.player').getByRole('button', { name: 'Resume at 0:21' }), who = facts.locator('.cast a')
+  await expect(on).toBeVisible(); await expect(who.first()).toContainText(/\d at the time$/); await expect(facts.getByRole('button', { name: 'Edit' })).toBeVisible(); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/head-${test.info().project.name}.png` })
+  if (!phone(page)) return
+  // Going on from where one stopped is on the video, and hides neither its line nor the button to play. This WebKit can't play the video, and then it isn't offered.
+  if (browserName !== 'webkit') {
+    const [b, p, l] = [(await on.boundingBox())!, (await page.locator('.player .big').boundingBox())!, (await page.locator('.player .line').boundingBox())!]
+    expect(b.x + b.width).toBeLessThanOrEqual(p.x); expect(b.y + b.height).toBeLessThanOrEqual(l.y + 4)
+  }
+  // The date and the length share a line, and so do two performers, with a portrait one can recognise.
+  const y = async (l: typeof on) => { const b = (await l.boundingBox())!; return Math.round(b.y + b.height / 2) }
+  expect(Math.abs((await y(facts.locator('.from'))) - (await y(facts.locator('.quick'))))).toBeLessThan(4); expect(await y(who.nth(1))).toBe(await y(who.first())); expect((await who.first().locator('.photo').boundingBox())!.height).toBeGreaterThan(64); expect((await facts.boundingBox())!.height).toBeLessThan(240)
+  if (browserName !== 'webkit') { await on.click(); await expect(on).toBeHidden() }
+})
