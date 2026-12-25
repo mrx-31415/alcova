@@ -1550,7 +1550,7 @@ test('moments are listed and filtered by their own tags, and open their scene at
   if (await video.evaluate((v: HTMLVideoElement) => !!v.canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))) {
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(10)
     await expect(video).toHaveJSProperty('paused', true)
-    await page.locator('.mkgo').first().click()
+    await page.getByRole('tab', { name: 'Moments' }).click(); await page.locator('.mkgo').first().click()
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => [v.paused, v.currentTime < 10])).toEqual([false, true])
   }
   await page.goBack(); await expect(n).toHaveText('50')
@@ -2025,7 +2025,7 @@ test('each plugin is a card of its own that says whether it is on, and a setting
   await expect(head('finder')).toContainText(/Finder.*On$/); await expect(head('lister')).toContainText(/Lister.*Off$/); await expect(head('newer')).toContainText(/Newer.*Needs your OK$/)
   await expect(card('newer').getByRole('button', { name: 'Allow the new version' })).toBeVisible(); await expect(card('finder').getByRole('switch')).toHaveCount(0); await noSideScroll(page)
   await head('finder').click()
-  await expect(card('finder')).toContainText('go to its Fake finder tab')
+  await expect(card('finder')).toContainText('go to its Finder tab')
   const flip = card('finder').getByRole('switch', { name: 'Graphics card' }); await expect(flip).toBeVisible(); await noSideScroll(page)
   const [box, knob] = await flip.evaluate(e => [e.getBoundingClientRect(), e.querySelector('i')!.getBoundingClientRect()].map(r => ({ left: r.left, right: r.right, width: r.width })))
   expect(box.width).toBeCloseTo(50, 0); expect(knob.right).toBeLessThanOrEqual(box.right); expect(knob.left).toBeGreaterThanOrEqual(box.left)
