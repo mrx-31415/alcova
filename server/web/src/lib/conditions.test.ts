@@ -102,6 +102,12 @@ describe('changing a condition', () => {
     expect(make(f, way('never opened'), [])).toEqual({ field: 'my.watched', op: 'is_null', text: 'Time watched: never opened' })
     expect(make(f, way('at least'), ['5'])).toEqual({ field: 'my.watched', op: 'gte', value: 300, text: 'Time watched at least 5 min' })
   })
+  it('asks how far looking up got at each site', () => {
+    const at = (field: string, label: string): Field => ({ field, label, kind: 'lookup', sortable: false, ops: ['any'] }), one = at('lookup:https://stashdb.org/graphql', 'StashDB'), any = at('lookup', 'Looked up')
+    expect(ways(one).map(w => w.label)).toEqual(['a match is waiting', 'nothing found', 'no lookup known', 'linked']); expect(ways(any).map(w => w.label)).toEqual(['a match is waiting', 'nothing found', 'no lookup known'])
+    const c = make(one, ways(one)[1], []); expect(c).toEqual({ field: one.field, op: 'any', value: ['nothing'], text: 'On StashDB: nothing found' })
+    expect(taken(one, c)).toEqual({ way: 1, values: [] }); expect(find([one, any], 'stashdb')).toEqual([['Links', [one, any]]])
+  })
   it('knows nothing of one that was put another way', () => {
     expect(taken(by('duration'), { field: 'duration', op: 'gte', value: 60, text: 'Long ones' })).toBeNull(); expect(taken(by('cover'), { field: 'cover', op: 'eq', text: 'Cover' })).toBeNull()
   })

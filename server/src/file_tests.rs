@@ -94,7 +94,7 @@ fn added_moved_rewritten_deleted_and_back() {
     assert_eq!(counts(&t.scan(Mode::Quick)), [1, 0, 1, 1, 0]);
     assert_eq!(t.n("SELECT f.id FROM files f JOIN folders d ON d.id=f.folder_id WHERE d.path='c' AND f.name='one.mp4'"), one, "it keeps everything known about it");
     assert_eq!(t.n("SELECT count(*) FROM scenes_fts WHERE scenes_fts MATCH 'one'"), 1, "and is found by its new name");
-    let who = crate::index::Viewer { person: 1, libraries: None };
+    let who = crate::index::Viewer { person: 1, libraries: None, edits: false };
     let gone = |t: &T| t.a.db.read(|c| t.a.index.query(c, &who, Some(&json!({"field": "file", "op": "is_null"})), "", "id", false)).unwrap();
     assert_eq!(gone(&t), [two]);
     // Back again, and another one rewritten in place, which only a full scan sees.

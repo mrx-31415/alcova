@@ -51,7 +51,7 @@
   const count = (kind: string) => set.chips.filter(c => c.kind.startsWith(kind)).length, ranges = (...of: RangeKey[]) => of.filter(k => set.r[k]?.some(v => v !== '')).length
   // Every field the server knows is in one of the parts, or found by name.
   let known = $state.raw<Field[]>([]), typed = $state('')
-  $effect(() => { void app.revision; const moments = app.page === 'moments'; Promise.all([load(), owned('scene').catch(() => [])]).then(l => (known = l.flat().filter(f => moments || f !== ADDED))).catch(() => {}) })
+  $effect(() => { void app.revision; const moments = app.page === 'moments'; Promise.all([load(true), owned('scene').catch(() => [])]).then(l => (known = l.flat().filter(f => moments || f !== ADDED))).catch(() => {}) })
   // A custom field nothing has any more is still there while something is asked about it.
   const fields = $derived([...known, ...(set.conds ?? []).flatMap(c => { const f = lost(c); return f && !known.some(k => k.field === f.field && taken(k, c)) ? [f] : [] }).filter((f, i, l) => l.findIndex(x => x.field === f.field && x.kind === f.kind) === i)])
   const words = $derived(typed.trim()), hits = $derived(words ? search(fields, words) : [])

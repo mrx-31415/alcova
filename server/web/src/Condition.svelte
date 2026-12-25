@@ -1,9 +1,9 @@
 <script module lang="ts">
   import { api, type Schemas } from './lib/api'
   import { ADDED, type Field } from './lib/conditions'
-  // The fields are the same for everyone and don't change while the page is open.
   let asked: Promise<Field[]> | null = null
-  export const load = () => (asked ??= api.get<Field[]>('/fields').then(l => [...l, ADDED]).catch(e => { asked = null; throw e }))
+  /** Asked again when the filters are opened, as a database can have been added. */
+  export const load = (again = false) => ((again ? (asked = null) : asked) ?? (asked = api.get<Field[]>('/fields').then(l => [...l, ADDED]).catch(e => { asked = null; throw e })))
   /** Custom fields come and go, so they are asked for each time. */
   export const owned = (kind: 'scene' | 'performer') => api.get<Schemas['CustomName'][]>('/custom/' + kind).then(l => l.map(n => custom(n.field, n.numbers)))
   /** Where the conditions are kept, for another page than the scenes and moments. */

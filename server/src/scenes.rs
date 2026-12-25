@@ -1,5 +1,5 @@
 //! What is told about scenes, in lists and one by one.
-use crate::{App, auth::Who, index, stash};
+use crate::{App, auth::Who, index, index::LOOKUP, services, stash};
 use anyhow::{Result, ensure};
 use rand::{SeedableRng, seq::SliceRandom};
 use rusqlite::{Connection, OptionalExtension};
@@ -88,7 +88,7 @@ pub struct Service { /** Its address */ pub service: String, pub id: String, #[s
 #[derive(Serialize, ToSchema)]
 pub struct File { pub path: String, pub size: i64, pub width: Option<i64>, pub height: Option<i64>, pub video_codec: Option<String>, pub audio_codec: Option<String>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64> }
 #[derive(Serialize, ToSchema)]
-pub struct Field { pub field: &'static str, pub label: &'static str, /** Operand kind: `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */ pub kind: &'static str, pub ops: Vec<&'static str>, pub sortable: bool }
+pub struct Field { pub field: String, pub label: String, /** Operand kind: `lookup` (how far looking up got: `waiting`, `linked`, `nothing`, `unknown`), `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */ pub kind: &'static str, pub ops: Vec<&'static str>, pub sortable: bool }
 
 pub fn fields() -> Vec<Field> {
     [("title", "Title", "text", true), ("date", "Release date", "date", true), ("production_date", "Production date", "date", true), ("code", "Code", "text", false), ("director", "Director", "text", false),
@@ -98,7 +98,7 @@ pub fn fields() -> Vec<Field> {
      ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("captions", "Captions beside the file, as of the last scan", "yesno", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("duplicate", "Exactly the same file is there more than once", "yesno", false), ("fingerprint", "The file has a fingerprint", "yesno", false), ("looks", "Its pictures have a fingerprint", "yesno", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.favorite_performer", "Someone who is a favourite of mine", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true), ("my.unfinished", "Stopped part-way, so there is somewhere to go on", "yesno", true),
      ("my.watched", "Seconds I watched it, all times together", "number", true), ("my.watched_part", "The same in percent of its length: 200 is twice", "number", true)]
-        .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
+        .into_iter().map(|(field, label, kind, sortable)| Field { field: field.into(), label: label.into(), kind, sortable, ops: match kind {
             _ if field == "details" => vec!["contains", "is_null"],
             _ if field == "path" => vec!["contains", "eq"],
             _ if field == "links" => vec!["contains", "is_null"],
@@ -106,19 +106,28 @@ pub fn fields() -> Vec<Field> {
             _ if field == "age_at_scene" => vec!["eq", "gt", "gte", "lt", "lte", "between"], _ => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null"],
         } }).collect()
 }
+/// The fields only those who may edit can ask about: how far looking up got, at any service and at each of these.
+pub fn lookups(at: &[String]) -> Vec<Field> {
+    let of = |field: String, label: String| Field { field, label, kind: "lookup", ops: vec!["any"], sortable: false };
+    std::iter::once(of(LOOKUP.into(), "Looked up".into())).chain(at.iter().map(|e| of(format!("{LOOKUP}:{e}"), services::name(e)))).collect()
+}
 
 /// Every word must be the start of some word in the title, names, studio, file or details.
 pub fn words(q: &str) -> String { q.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| format!("\"{w}\"*")).collect::<Vec<_>>().join(" ") }
 
+/// Whether an answer stays right until something is said to have changed. Looking up goes on in the background.
+pub fn keeps(filter: Option<&Value>) -> bool { !filter.is_some_and(|f| f.to_string().contains(&format!("\"{LOOKUP}"))) }
 pub type Cache = Mutex<Vec<(String, Arc<Vec<i64>>)>>;
 pub fn ids(a: &App, c: &Connection, who: &Who, q: &SceneQuery) -> Result<Arc<Vec<i64>>> {
     // Each person has their own, since ratings, plays and libraries differ.
     let key = format!("{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.id), serde_json::to_string(q)?);
-    { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
+    let keep = keeps(q.filter.as_ref());
+    if keep { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
     let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("id", false), s => (s, q.desc) };
     let mut v = a.index.query(c, &who.viewer, q.filter.as_ref(), &words(&q.q), sort, desc)?;
     if q.sort == "random" { v.shuffle(&mut rand::rngs::StdRng::seed_from_u64(q.seed)); }
     let v = Arc::new(v);
+    if !keep { return Ok(v); }
     let mut l = a.cache.lock().unwrap();
     if l.len() >= 32 { l.remove(0); }
     l.push((key, v.clone()));

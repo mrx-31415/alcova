@@ -31,7 +31,7 @@ struct ScenesMerged { /** For `/runs/{id}/undo` */ run: i64 }
 type Row = Map<String, Value>;
 /// Tables with rows of a scene, by `scene_id`. All of them are kept, so that undoing puts them back. What a plugin said
 /// is about the file it read, so it doesn't go to the scene that stays.
-const OF_SCENE: [&str; 12] = ["scene_tags", "scene_performers", "progress", "new_scenes", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags"];
+const OF_SCENE: [&str; 13] = ["scene_tags", "scene_performers", "progress", "new_scenes", "not_found", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags"];
 /// Tables with rows of anything, by `kind` and `item`.
 const OF_ITEM: [&str; 8] = ["sources", "links", "external_ids", "custom_fields", "matches", "ratings", "favorites", "aliases"];
 #[derive(Serialize, Deserialize, Default)]

@@ -69,11 +69,13 @@ pub struct MomentPage { pub total: usize, pub offset: usize, /** If this changes
 
 pub(crate) fn ids(a: &App, c: &Connection, who: &Who, q: &SceneQuery) -> Result<Arc<Vec<i64>>> {
     let key = format!("moments|{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.id), serde_json::to_string(q)?);
-    { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
+    let keep = crate::scenes::keeps(q.filter.as_ref());
+    if keep { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
     let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("created_at", false), s => (s, q.desc) };
     let mut v = a.index.moments(c, &who.viewer, q.filter.as_ref(), &q.q, sort, desc)?;
     if q.sort == "random" { use rand::{SeedableRng, seq::SliceRandom}; v.shuffle(&mut rand::rngs::StdRng::seed_from_u64(q.seed)); }
     let v = Arc::new(v);
+    if !keep { return Ok(v); }
     let mut l = a.cache.lock().unwrap();
     if l.len() >= 32 { l.remove(0); }
     l.push((key, v.clone()));

@@ -481,7 +481,14 @@ fn keep(c: &Connection, scene: i64, found: &[Judged]) -> Result<()> {
     for j in found {
         c.execute("INSERT INTO matches(kind,item,service,external_id,score,data,at,why,sure) VALUES('scene',?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT DO UPDATE SET score=excluded.score,data=excluded.data,why=excluded.why,sure=excluded.sure,state='open'",
             params![scene, j.service, j.scene.id, j.score, serde_json::to_string(&j.scene)?, now(), j.why, j.sure])?;
+        c.execute("DELETE FROM not_found WHERE scene_id=?1 AND service=?2", params![scene, j.service])?;
     }
+    Ok(())
+}
+/// Remembers which of the services that were asked about this file knew nothing of it.
+fn knew_nothing<'a>(c: &Connection, scene: i64, o: &Ours, asked: impl IntoIterator<Item = &'a str>, found: &[Judged]) -> Result<()> {
+    if o.oshash.is_none() && o.phash.is_none() { return Ok(()); }
+    for s in asked { if !found.iter().any(|j| j.service == s) { c.prepare_cached("INSERT OR REPLACE INTO not_found VALUES(?1,?2,?3)")?.execute(params![scene, s, now()])?; } }
     Ok(())
 }
 
@@ -524,6 +531,7 @@ fn look_up(a: &Arc<App>, clients: &[Client], run: &mut Option<i64>) -> Result<()
             if early && !f.iter().any(|j| j.sure) { a.db.write(|c| Ok(c.execute("UPDATE new_scenes SET early=1 WHERE scene_id=?1", [scene])?))?; continue; }
             let fill = a.db.write(|c| {
                 keep(c, scene, &f)?;
+                knew_nothing(c, scene, &o, clients.iter().map(|c| &c.endpoint[..]), &f)?;
                 // Someone may have said meanwhile that it's fine as it is.
                 Ok(c.query_row("UPDATE new_scenes SET state='looked',note=NULL,asked=?2 WHERE scene_id=?1 AND state='asked' RETURNING fill", params![scene, asked], |r| r.get::<_, bool>(0)).optional()?.unwrap_or(false))
             })?;
@@ -651,7 +659,7 @@ pub fn look_up_scene(a: &App, who: &Viewer, scene: i64, words: Option<&str>, app
         let w = search_words(&o.name);
         for s in &some { if !found.is_empty() || names == ByName::No || w.len() < 5 { break; } found.extend(judge(&s.endpoint, &o, s.by_words(&w)?, names)); }
     }
-    a.db.write(|c| keep(c, scene, &found))?;
+    a.db.write(|c| { keep(c, scene, &found)?; if words.is_none() { knew_nothing(c, scene, &o, some.iter().map(|c| &c.endpoint[..]), &found)?; } Ok(()) })?;
     let mut run = None;
     if apply && found.iter().any(|j| j.sure) { add_one(a, &clients, &mut run, Some(who.person), &Choice { scene, r#match: None, people: Answers::new() }, false, "Scene")?; }
     let asked: Vec<String> = linked.into_iter().chain(some.iter().map(|c| c.endpoint.clone())).chain(found.iter().map(|j| j.service.clone())).collect();
@@ -880,7 +888,7 @@ pub fn link_all(a: &App, who: &Viewer, endpoint: &str) -> Result<()> {
 pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
     let o: Link = serde_json::from_value(options)?;
     let Some(client) = services::clients(a)?.into_iter().find(|c| c.endpoint == o.endpoint) else { return Ok(()) };
-    let who = Viewer { person: o.who, libraries: o.libraries };
+    let who = Viewer { person: o.who, libraries: o.libraries, edits: false };
     let all = a.db.read(|c| unlinked(a, c, &who, &o.endpoint))?;
     let of = all.len() as i64;
     let progress = |done: i64| {
@@ -897,7 +905,9 @@ pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
             let prints: Vec<Vec<(String, String)>> = ours.iter().map(|o| o.oshash.iter().map(|h| ("OSHASH".into(), h.clone())).chain(o.phash.iter().map(|h| ("PHASH".into(), h.clone()))).collect()).collect();
             for ((scene, o), l) in batch.iter().zip(&ours).zip(client.by_prints(&prints)?) {
                 // Only fingerprints: a name says too little about a scene that is already filled in.
-                let Some(m) = judge(&client.endpoint, o, l, ByName::No).into_iter().find(|j| j.sure) else { continue };
+                let found = judge(&client.endpoint, o, l, ByName::No);
+                a.db.write(|c| knew_nothing(c, *scene, o, [&client.endpoint[..]], &found))?;
+                let Some(m) = found.into_iter().find(|j| j.sure) else { continue };
                 let cover = a.db.read(|c| Ok(empty(&get(c, "scene", *scene, "cover")?) || source(c, "scene", *scene, "cover")?.as_deref() == Some("file")))?;
                 let pics = load(a, Some(&client), &client.endpoint, &m.scene, &Answers::new(), cover)?;
                 a.db.write(|c| {
@@ -984,7 +994,8 @@ fn find_these(a: &Arc<App>, o: &Find, run: i64, state: &mut Finding) -> Result<(
             let prints: Vec<Vec<(String, String)>> = rest.iter().map(|i| { let o = &ours[*i]; o.oshash.iter().map(|h| ("OSHASH".into(), h.clone())).chain(o.phash.iter().map(|h| ("PHASH".into(), h.clone()))).collect() }).collect();
             if !prints.is_empty() { for (i, l) in rest.iter().zip(client.by_prints(&prints)?) { found[*i].extend(judge(&client.endpoint, &ours[*i], l, ByName::No)); } }
         }
-        for (scene, f) in batch.iter().zip(found) {
+        for ((scene, f), (file, known)) in batch.iter().zip(found).zip(ours.iter().zip(&known)) {
+            a.db.write(|c| knew_nothing(c, *scene, file, clients.iter().map(|c| &c.endpoint[..]).filter(|e| !known.iter().any(|k| k.0 == *e)), &f))?;
             let sure: Vec<&Judged> = f.iter().filter(|j| j.sure).collect();
             let outcome = |c: &Connection, o: &str| -> Result<()> { c.execute("INSERT OR REPLACE INTO run_scenes VALUES(?1,?2,?3)", params![run, scene, o])?; Ok(()) };
             if sure.is_empty() {

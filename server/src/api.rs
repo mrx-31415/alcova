@@ -1,7 +1,7 @@
 //! Every endpoint, with the description clients and the explorer are made from.
 use crate::auth::{self, Who};
 use crate::problem::{Json, Path, Problem, ProblemBody, Query, R};
-use crate::{App, db, pictures, play, scenes, scenes::*};
+use crate::{App, db, pictures, play, scenes, scenes::*, services};
 use anyhow::Result;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -478,7 +478,18 @@ async fn scene(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Scene>> { b
 /// Moments use the same fields, with `tags` referring to the moment's tags. The moments endpoints
 /// also accept `moment.seconds`, `moment.length`, `moment.created_at` and `moment.title`.
 #[utoipa::path(get, path = "/fields", tag = "Scenes", responses((status = 200, body = Vec<Field>)))]
-async fn fields(_: Who) -> Json<Vec<Field>> { Json(scenes::fields()) }
+async fn fields(State(a): S, who: Who) -> R<Json<Vec<Field>>> {
+    blocking(move || {
+        let mut all = scenes::fields();
+        if who.viewer.edits {
+            // Those with a key in their order, then any others scenes are linked to.
+            let mut l: Vec<String> = services::clients(&a)?.into_iter().map(|c| c.endpoint).collect();
+            for e in a.db.read(|c| Ok(a.index.services(c, &who.viewer)))? { if !l.contains(&e) { l.push(e); } }
+            all.extend(scenes::lookups(&l));
+        }
+        Ok(Json(all))
+    }).await
+}
 
 // Search ---------------------------------------------------------------------------------------
 

@@ -233,7 +233,7 @@ fn the_index_agrees_with_sql_for_two_people() {
     let (mut some, mut performers) = (0, 0);
     for round in 0..2000 {
         let person = 1 + round % 2;
-        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]) };
+        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false };
         if round % 25 == 5 {
             // Scenes that change and new ones, read again in place.
             let s = r.random_range(1..300);
@@ -305,7 +305,7 @@ async fn moments_and_pages_agree_with_sql_for_two_people() {
     let mut some = 0;
     for round in 0..1000 {
         let person = 1 + round % 2;
-        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]) };
+        let who = Viewer { person, libraries: (person == 2).then(|| vec![1]), edits: false };
         let f = filter(r, 0, true);
         a.db.read(|c| {
             let mut args = vec![];
@@ -347,7 +347,7 @@ fn how_long_filters_take() {
         INSERT INTO history(person_id,scene_id,what,at) SELECT person_id,scene_id+k,what,at FROM history,n WHERE scene_id<=300;
         INSERT INTO markers(scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT scene_id+k,seconds,end_seconds,title,tag_id,created_at FROM markers,n WHERE scene_id<=300")?)).unwrap();
     a.index.load(&a.db).unwrap();
-    let who = Viewer { person: 2, libraries: Some(vec![1]) };
+    let who = Viewer { person: 2, libraries: Some(vec![1]), edits: false };
     let is = |field: &str, op: &str, value: Value| json!({"field": field, "op": op, "value": value});
     let mut slow = json!([]); for i in 0..12 { slow.as_array_mut().unwrap().push(json!({"any": [is("duration", "gt", json!(i * 7)), {"not": is("tags", "any", json!([i + 1]))}, {"performer": {"age": [20 + i, null]}}]})); }
     println!("{:<34}{:>8}{:>10}{:>10}  (ms)", "", "found", "median", "slowest");
@@ -373,7 +373,7 @@ fn ages_and_orders() {
     assert_eq!((age("1990-05-10", "2020-05-09"), age("1990-05-10", "2020-05-10"), age("1990", "2020-02"), age("", "2020")), (Some(29.0), Some(30.0), Some(30.0), None));
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
-    let who = Viewer { person: 1, libraries: None };
+    let who = Viewer { person: 1, libraries: None, edits: false };
     a.db.read(|c| {
         for (sort, col) in [("date", "s.date"), ("my.rating", "(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id=1)"), ("title", "lower(coalesce(s.title,f.name))")] {
             for desc in [false, true] {
@@ -391,7 +391,7 @@ fn ages_and_orders() {
 fn stash_conditions_become_the_same_question() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 60);
-    let who = Viewer { person: 1, libraries: None };
+    let who = Viewer { person: 1, libraries: None, edits: false };
     let is = |f: &str, op: &str, v: Value| json!({"field": f, "op": op, "value": v});
     let none = |f: &str| json!({"field": f, "op": "is_null"});
     let not = |v: Value| json!({"not": v});
@@ -449,7 +449,7 @@ fn text_services_ages_and_what_is_missing() {
         INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,iif(id%2,'https://one.example','https://two.example'),'x'||id FROM scenes WHERE id%3=0;").unwrap();
     drop(c);
     let a = App::open(t.path(), serve::Config::default(), false).unwrap();
-    let who = Viewer { person: 1, libraries: None };
+    let who = Viewer { person: 1, libraries: None, edits: false };
     let year = "CAST(substr(s.date,1,4) AS INT)-CAST(substr(p.birthdate,1,4) AS INT)-(substr(iif(length(s.date)=4,s.date||'-01-01',s.date),6)<substr(p.birthdate,6))";
     let aged = |w: &str| format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id AND {year} {w})");
     let table = [

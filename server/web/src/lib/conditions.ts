@@ -47,6 +47,7 @@ const LOOK: Record<string, Look> = {
   'my.watched': { name: 'Time watched', group: 'Watched and rated', also: 'total duration minutes long played', unit: 'min', scale: 60, near: 0.5 },
   'my.watched_part': { name: 'How much I watched', group: 'Watched and rated', also: 'percent part twice whole times length total', unit: '%', near: 0.5 },
   age_at_scene: { name: 'Age of someone in it', group: 'People', also: 'performer old young years' },
+  lookup: { name: 'On any database', group: 'Links', also: 'site stashdb lookup looked up found missing unlinked match suggestion waiting review' },
   'my.favorite_performer': { name: 'A favourite performer in it', group: 'People', also: 'favourites favorite liked heart star' },
   'moment.created_at': { name: 'Moment added', group: 'The moment', also: 'new made created when' },
   orientation: { name: 'Orientation', group: 'The file', also: 'portrait landscape square vertical horizontal upright shape' },
@@ -57,7 +58,7 @@ const LOOK: Record<string, Look> = {
 }
 
 const OWN = 'custom:'
-export const look = (f: Field): Look => LOOK[f.field] ?? { name: f.label, group: f.field.startsWith(OWN) ? 'Custom fields' : 'Other' }
+export const look = (f: Field): Look => LOOK[f.field] ?? (f.kind === 'lookup' ? { name: `On ${f.label}`, group: 'Links', also: 'database site lookup found missing unlinked match suggestion waiting' } : null) ?? { name: f.label, group: f.field.startsWith(OWN) ? 'Custom fields' : 'Other' }
 /** A custom field as one to ask about: with numbers only, for more and less. */
 export const own = (name: string, numbers: boolean): Field => ({ field: OWN + name, label: name, kind: numbers ? 'number' : 'text', sortable: false, ops: numbers ? ['eq', 'gte', 'lte', 'between', 'is_null'] : ['contains', 'eq', 'is_null'] })
 /** The field of a condition that nothing has any more, by what was asked of it. */
@@ -83,6 +84,7 @@ export function find(fields: Field[], typed: string): [string, Field[]][] {
   return GROUPS.map(g => [g, shown.filter(f => look(f).group === g)] as [string, Field[]]).filter(([, l]) => l.length)
 }
 
+const LOOKED = [['a match is waiting', 'waiting'], ['nothing found', 'nothing'], ['no lookup known', 'unknown'], ['linked', 'linked']]
 /** The ways this field can be compared, only those the server can answer. */
 export function ways(f: Field): Way[] {
   const has = (op: string) => f.ops.includes(op), out: Way[] = []
@@ -90,6 +92,8 @@ export function ways(f: Field): Way[] {
   const when = f.kind === 'date' || f.kind === 'time'
   switch (f.kind) {
     case 'yesno': add({ op: 'eq', label: 'yes', value: true, needs: 0 }); add({ op: 'eq', label: 'no', value: false, needs: 0 }); break
+    // How far looking up a scene got. The first word is about the site, as that is the name of the field.
+    case 'lookup': for (const [label, state] of LOOKED) if (state !== 'linked' || f.field !== 'lookup') add({ op: 'any', label, value: [state], needs: 0 }); break
     case 'picture': add({ op: 'is_null', label: 'is there', not: true, needs: 0 }); add({ op: 'is_null', label: 'is missing', needs: 0 }); break
     // Which of them are chosen from a list.
     case 'choice':
@@ -145,7 +149,7 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
   let v: unknown, text: string
   if (f.kind === 'choice' && w.needs) { const some = typed.filter(Boolean); v = some; text = `${f.field === 'services' ? (w.not ? 'Not linked to' : 'Linked to') : `${name} ${w.label}`} ${some.map(word).join(' or ')}` }
-  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' || f.kind === 'lookup' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
   else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
   else {
     // "On" a day of a time is the whole of that day.
