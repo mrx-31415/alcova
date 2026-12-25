@@ -86,6 +86,9 @@ loses the job when the lease runs out: it waits again, and fails after three tri
 about it later is dropped. X12 tried this with plain requests and it held: a dead worker's job ran here 130 s
 later, and late and second results were refused.
 
+A worker keeps a plugin's program running between its jobs, so its models stay loaded. Before a job of another plugin
+it stops that program: two sets of models seldom fit on one graphics card.
+
 ### 3. Data: named files, by hash
 
 A job lists its files by name. The worker fetches each one by its hash, in parts and resumable, and keeps it in a

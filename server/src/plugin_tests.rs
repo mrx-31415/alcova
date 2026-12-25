@@ -986,6 +986,37 @@ async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_
     assert!(home.join(format!("cache/files/{photo}")).exists());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_runs_one_plugins_program_at_a_time() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    let id = admin.ask("GET", "/workers", None).await.json()[0]["id"].clone();
+    install(&a, "second", &manifest("second", "0.1.0", ""));
+    for p in ["fake", "second"] {
+        let r = admin.ask("PUT", &format!("/plugins/{p}"), Some(json!({"on": true, "place": "away", "workers": [id], "settings": {"ffmpeg": which("ffmpeg")}, "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        // Alcova has one plugin make portraits; here two of the same kind stand in for two different ones.
+        a.db.write(|c| Ok(c.execute("UPDATE plugins SET state='off'", [])?)).unwrap();
+    }
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET state='on'", [])?)).unwrap();
+    let base = served(&a).await;
+    let m = std::sync::Arc::new(std::sync::Mutex::new(crate::machine::Machine::new(&t.path().join("machine"), crate::machine::Server::new(&base, &key))));
+    // In turns, and more often than a program that crashes may start: resting isn't crashing.
+    for turn in 0..6 {
+        let plugin = ["fake", "second"][turn % 2];
+        for _ in 0..2 {
+            a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; DELETE FROM plugin_media")?)).unwrap();
+            plugins::passes(&a).unwrap();
+            a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE json_extract(options,'$.plugin')<>?1", [plugin])?)).unwrap();
+            let done = { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(1)).unwrap()).await.unwrap() };
+            assert_eq!((done, failures(&a)), (1, vec![]));
+            assert_eq!(m.lock().unwrap().running(), [plugin]);
+        }
+    }
+}
+
 /// The app on a port of its own, for the worker program, which speaks HTTP. Its address.
 pub(crate) async fn served(a: &Arc<App>) -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

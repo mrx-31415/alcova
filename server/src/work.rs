@@ -52,6 +52,8 @@ pub struct Settings {
     pub leave_out: Vec<Gender>,
     /// Load the icons of sites that scenes link to. The server asks each site once
     pub link_icons: bool,
+    /// Files that can go may be moved to a trash folder. While it is off, no video file is ever touched
+    pub trash: bool,
 }
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -68,7 +70,7 @@ pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** L
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true } } }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
 impl Settings {
     pub fn load(c: &Connection) -> Result<Self> {
         let known = serde_json::to_value(Self::default())?;
@@ -421,7 +423,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let start = Instant::now();
     let took = || Some(start.elapsed().as_secs_f64());
     let result = media::ask(&Question::Pictures(w), Duration::from_secs(600), |m| match m {
-        Made::Phash(v) => { a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) })?; step(a, j.id, "fingerprint", took(), None); Ok(()) }
+        Made::Phash(v) => { a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) })?; step(a, j.id, "fingerprint", took(), None); a.library_changed(&[]) }
         Made::Cover => { save_cover(a, j.item, &new_cover)?; step(a, j.id, "cover", took(), None); a.library_changed(&[j.item]) }
         Made::Sprites => { step(a, j.id, "timeline", took(), None); Ok(()) }
         Made::Preview => { step(a, j.id, "preview", took(), None); Ok(()) }
