@@ -20,6 +20,8 @@ const BLOCKS: usize = 500;
 const SCORES: usize = 108_000;
 /// An intro shorter than this isn't worth a button.
 const SHORT: f64 = 5.0;
+/// One arrives this long before it, which is a smoother way in.
+const LEAD: f64 = 3.0;
 
 /// One row, as a plugin says it and as it is kept.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -103,7 +105,7 @@ struct Track {
 #[derive(Serialize, ToSchema)]
 struct Tracks {
     /** The plugin they are from. None while no such plugin is on */ plugin: Option<String>, /** Seconds between two scores */ spacing: f64,
-    /** Where the intro ends, if it has one */ skip: Option<f64>, rows: Vec<Track>,
+    /** Where to skip the intro to, if it has one: a little before it ends */ skip: Option<f64>, /** Someone said where it ends, or that it has none */ by_hand: bool, rows: Vec<Track>,
     /** How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none */ upto: Option<f64>,
 }
 /// What a plugin saw over a scene's video, and where its intro ends
@@ -113,7 +115,7 @@ struct Tracks {
 async fn tracks(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Tracks>> {
     blocking(move || {
         if !a.index.can_see(&who.viewer, id) { return Err(Problem::not_found().into()); }
-        let mut t = Tracks { plugin: None, spacing: 0.0, skip: None, rows: vec![], upto: None };
+        let mut t = Tracks { plugin: None, spacing: 0.0, skip: None, by_hand: false, rows: vec![], upto: None };
         let Some((plugin, name, _)) = found::finder(&a)? else { return Ok(Json(t)) };
         t.plugin = Some(name);
         // What it sees right now goes before what it saw the last time.
@@ -130,16 +132,53 @@ async fn tracks(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Tracks>> {
                 let (label, tag) = r?;
                 if let Some(name) = a.index.name(c, &who.viewer, "tags", tag) { tags.insert(label, Ref { id: tag, name }); }
             }
-            Ok(Some((said, own, tags)))
+            let hand: Option<f64> = c.prepare_cached("SELECT intro FROM scenes WHERE id=?1")?.query_row([id], |r| r.get(0))?;
+            Ok(Some((said, own, tags, hand)))
         })?;
-        let Some((said, own, mut tags)) = read else { return Ok(Json(t)) };
+        let Some((said, own, mut tags, hand)) = read else { return Ok(Json(t)) };
         // Whatever a client wrote there: anything but a list of words is as if nothing was chosen.
         let own: Option<Vec<String>> = own.and_then(|o| serde_json::from_str(&o).ok());
         t.spacing = said.spacing; t.upto = said.upto;
         t.rows = said.rows.into_iter().map(|r| Track { skip_to: own.as_ref().map_or(r.start, |o| o.contains(&r.label)), tag: tags.remove(&r.label), first: r.first.or(r.blocks.first().map(|b| b.0)), label: r.label, color: r.color, blocks: r.blocks, scores: r.scores }).collect();
-        if t.upto.is_none() { t.skip = t.rows.iter().filter(|r| r.skip_to).filter_map(|r| r.first).min_by(f64::total_cmp).filter(|&s| s >= SHORT); }
+        t.by_hand = hand.is_some();
+        if t.upto.is_none() {
+            t.skip = match hand {
+                Some(h) => (h > 0.0).then_some(h),
+                None => t.rows.iter().filter(|r| r.skip_to).filter_map(|r| r.first).min_by(f64::total_cmp).filter(|&s| s >= SHORT).map(|s| s - LEAD),
+            };
+        }
         Ok(Json(t))
     }).await
 }
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(tracks)) }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct Intro { /** Where it ends, in seconds. 0 is no intro, and `null` leaves it to the plugin again */ seconds: Option<f64> }
+/// Say where a scene's intro ends, for everyone. That stays when a plugin looks again
+#[utoipa::path(put, path = "/scenes/{id}/intro", tag = "Moments", params(("id" = i64, Path)), request_body(content = Intro, example = json!({"seconds": 95.5})), responses((status = 204)))]
+async fn set_intro(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Intro>) -> R<axum::http::StatusCode> {
+    who.must_edit()?;
+    blocking(move || {
+        if !a.index.can_see(&who.viewer, id) { return Err(Problem::not_found().into()); }
+        let length: Option<f64> = a.db.read(|c| Ok(c.query_row("SELECT f.duration FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1", [id], |r| r.get(0)).optional()?.flatten()))?;
+        if b.seconds.is_some_and(|s| !s.is_finite() || s < 0.0 || length.is_some_and(|l| s >= l)) { return Err(Problem::field("seconds", "within the scene").into()); }
+        a.db.write(|c| Ok(c.execute("UPDATE scenes SET intro=?2 WHERE id=?1", params![id, b.seconds])?))?;
+        Ok(axum::http::StatusCode::NO_CONTENT)
+    }).await
+}
+#[derive(Serialize, ToSchema)]
+struct Word { /** The plugin's own word */ label: String, /** The tag it stands for */ tag: Option<Ref> }
+/// The words the plugin that finds moments has used so far, to choose which of them end the intro
+#[utoipa::path(get, path = "/moments/words", tag = "Moments", responses((status = 200, body = Vec<Word>)))]
+async fn words(State(a): S, who: Who) -> R<Json<Vec<Word>>> {
+    blocking(move || {
+        let Some((plugin, ..)) = found::finder(&a)? else { return Ok(Json(vec![])) };
+        Ok(Json(a.db.read(|c| {
+            let all: Vec<(String, Option<i64>)> = c.prepare_cached("SELECT label,tag_id FROM plugin_labels WHERE plugin=?1 ORDER BY label COLLATE NOCASE")?.query_map([&plugin], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            // One whose tag is only on what someone can't see isn't named.
+            all.into_iter().filter_map(|(label, t)| match t { None => Some(Ok(Word { label, tag: None })), Some(t) => a.index.name(c, &who.viewer, "tags", t).map(|name| Ok(Word { label, tag: Some(Ref { id: t, name }) })) }).collect()
+        })?))
+    }).await
+}
+
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(tracks)).routes(routes!(set_intro)).routes(routes!(words)) }

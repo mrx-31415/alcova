@@ -2219,6 +2219,39 @@
         }
       }
     },
+    "/api/v1/moments/words": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "The words the plugin that finds moments has used so far, to choose which of them end the intro",
+        "operationId": "words",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Word"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/{id}": {
       "get": {
         "tags": [
@@ -4570,6 +4603,52 @@
               "image/jpeg": {}
             }
           },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/intro": {
+      "put": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Say where a scene's intro ends, for everyone. That stays when a plugin looks again",
+        "operationId": "set_intro",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Intro"
+              },
+              "example": {
+                "seconds": 95.5
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
           "default": {
             "description": "It didn't work. `code` says why",
             "content": {
@@ -9529,6 +9608,20 @@
           "source": "https://plugins.example.org/alcova.toml",
           "version": "1.2.0"
         }
+      },
+      "Intro": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where it ends, in seconds. 0 is no intro, and `null` leaves it to the plugin again"
+          }
+        },
+        "additionalProperties": false
       },
       "Jobs": {
         "type": "object",
@@ -16175,9 +16268,14 @@
         "type": "object",
         "required": [
           "spacing",
+          "by_hand",
           "rows"
         ],
         "properties": {
+          "by_hand": {
+            "type": "boolean",
+            "description": "Someone said where it ends, or that it has none"
+          },
           "plugin": {
             "type": [
               "string",
@@ -16197,7 +16295,7 @@
               "null"
             ],
             "format": "double",
-            "description": "Where the intro ends, if it has one"
+            "description": "Where to skip the intro to, if it has one: a little before it ends"
           },
           "spacing": {
             "type": "number",
@@ -16519,6 +16617,29 @@
             1,
             2
           ]
+        }
+      },
+      "Word": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The plugin's own word"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref",
+                "description": "The tag it stands for"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         }
       },
       "Words": {

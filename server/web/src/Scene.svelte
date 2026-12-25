@@ -47,7 +47,7 @@
   // What a plugin sees in the video: whether it looks right now, what there is, and the stretch pointed at.
   let looking = $state(false), seen = $state.raw<Row[]>([]), lit = $state.raw<{ label: string; from: number; to: number } | null>(null)
   const still = (at: number, exact: boolean, near = false) => `/api/v1/scenes/${id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}`
-  $effect(() => { view?.skip(intro) })
+  $effect(() => { view?.skip(intro, (app.me?.settings as Record<string, unknown> | undefined)?.skip_intro === true) })
   // Below the video one part shows at a time: the one opened last, on this device. Someone sent here for what a plugin found gets that.
   let part = $state(app.path[2] === 'found' ? 'plugin' : localStorage.sceneTab ?? 'about'), waits = $state(0), far = $state<number | null>(null)
   $effect(() => { if (app.path[2] === 'found') part = 'plugin' })
