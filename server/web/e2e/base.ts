@@ -1,6 +1,6 @@
 import { test as plain, expect, type Page } from '@playwright/test'
 export { expect }
-const PARTS = ['Tags', 'Moment tags', 'Performers', 'Studios', 'Folders', 'With a performer who is…', 'Scene', 'Video', 'Watched and rated', 'The moment', 'Details missing',
+const PARTS = ['Tags', 'Moment tags', 'Performers', 'Studios', 'Folders', 'Collections', 'With a performer who is…', 'Scene', 'Video', 'Watched and rated', 'Custom fields', 'The moment', 'Details missing',
   'Who', 'Their scenes', 'Tags of the scene', 'Favourites and rating', 'Category', 'Place in the tree', 'How much it is used', 'How many scenes', 'Other names']
 /** Every test also fails on an error in the page, or if anything is asked from another site. */
 export const test = plain.extend<{ watched: void }>({

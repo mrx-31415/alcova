@@ -4,44 +4,54 @@
   // The fields are the same for everyone and don't change while the page is open.
   let asked: Promise<Field[]> | null = null
   export const load = () => (asked ??= api.get<Field[]>('/fields').then(l => [...l, ADDED]).catch(e => { asked = null; throw e }))
+  /** Custom fields come and go, so they are asked for each time. */
+  export const owned = (kind: 'scene' | 'performer') => api.get<Schemas['CustomName'][]>('/custom/' + kind).then(l => l.map(n => custom(n.field, n.numbers)))
+  /** Where the conditions are kept, for another page than the scenes and moments. */
+  export type Place = { load: () => Promise<Field[]>; list: () => Cond[]; put: (l: Cond[]) => void; count: (l: Cond[]) => Promise<number>; /** Before the number in `app.editing` */ key: string }
 </script>
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
-  import { find, input, look, make, ready, step, taken, unit, ways, word } from './lib/conditions'
+  import { find, input, look, lost, make, own as custom, ready, step, taken, unit, ways, word } from './lib/conditions'
   import { question, target, type Cond, type View } from './lib/filter'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
 
+  const scenes: Place = {
+    load: () => Promise.all([load(), owned('scene').catch(() => [])]).then(l => l.flat()), key: 'cond:',
+    list: () => app.set.conds ?? [], put: l => { app.set.conds = l; app.changed() },
+    count: l => { const v = $state.snapshot(app.view) as View; target(v).conds = l; return api.post<{ total: number }>(app.page === 'moments' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 0 }).then(r => r.total) },
+  }
   /** With `rows` it is a list of these fields, each opening where it stands, instead of one button for all of them. A field with
       a control of its own shows that, with the other ways to ask for it beside it. */
-  let { rows, own = [], quick, few = 99, opens, done }: { rows?: Field[]; /** Fields that have a control of their own */ own?: string[]; quick?: Snippet<[Field]>; /** How many show before More */ few?: number; /** One is about to be changed here */ opens?: () => void; /** One was added */ done?: () => void } = $props()
+  let { at: spot = scenes, rows, own = [], quick, few = 99, opens, done }: { at?: Place; rows?: Field[]; /** Fields that have a control of their own */ own?: string[]; quick?: Snippet<[Field]>; /** How many show before More */ few?: number; /** One is about to be changed here */ opens?: () => void; /** One was added */ done?: () => void } = $props()
   let all = $state(false)
   const shown = $derived(rows && (all ? rows : rows.slice(0, few)))
+  const same = (a: Field | null, b: Field) => a?.field === b.field && a.kind === b.kind
   let fields = $state<Field[]>([]), failed = $state(false), open = $state(false), typed = $state('')
   let field = $state.raw<Field | null>(null), w = $state(0), vals = $state<unknown[]>(['', '']), count = $state<number | null>(null)
   const way = $derived(field ? ways(field)[w] : null), ok = $derived(!!field && !!way && ready(field, way, vals))
   const found = $derived(find(fields, typed))
 
-  function start() { open = true; failed = false; load().then(f => (fields = f)).catch(() => (failed = true)) }
+  function start() { open = true; failed = false; spot.load().then(f => (fields = f)).catch(() => (failed = true)) }
   // The condition that is being changed, and whether what fits it is left out.
   let was = $state.raw<Cond | null>(null), not = $state(false)
   const made = () => ({ ...make(field!, way!, vals), ...(was && not ? { not: true } : {}), ...(was?.off ? { off: true } : {}) })
   /** The conditions with this one among them: in the place of the one being changed, else after the others. */
   const placed = (all: Cond[] = [], at: number, c?: Cond) => (at < 0 ? [...all, ...(c ? [c] : [])] : all.flatMap((x, i) => (i === at ? (c ? [c] : []) : [x])))
-  const place = () => (was ? (app.set.conds ?? []).indexOf(was) : -1)
+  const place = () => (was ? spot.list().indexOf(was) : -1)
   function change(at: number) {
-    const c = app.set.conds?.[at]; if (!c) return
-    if (rows) { const i = rows.findIndex(f => f.field === c.field); if (i < 0) return; if (i >= few) all = true; opens?.() }
+    const c = spot.list()[at]; if (!c) return
+    if (rows) { let i = rows.findIndex(f => f.field === c.field && taken(f, c)); if (i < 0) i = rows.findIndex(f => f.field === c.field); if (i < 0) return; if (i >= few) all = true; opens?.() }
     app.editing = ''; field = null; open = true; failed = false
-    load().then(l => {
-      fields = l; const f = l.find(x => x.field === c.field); if (!f || !app.set.conds?.includes(c)) return close()
+    spot.load().then(l => {
+      fields = l; const f = l.find(x => x.field === c.field && taken(x, c)) ?? lost(c) ?? l.find(x => x.field === c.field); if (!f || !spot.list().includes(c)) return close()
       was = c; not = !!c.not; pick(f); const t = taken(f, c); if (t) { w = t.way; if (t.values.length) vals = t.values }
     }).catch(() => (failed = true))
   }
-  $effect(() => { const k = app.editing; if (k.startsWith('cond:')) { void rows; untrack(() => change(+k.slice(5))) } })
+  $effect(() => { const k = app.editing; if (k.startsWith(spot.key)) { void rows; untrack(() => change(+k.slice(spot.key.length))) } })
   // Taken away meanwhile, or another filter was opened: there is nothing left to change.
-  $effect(() => { if (was && !app.set.conds?.includes(was)) untrack(close) })
+  $effect(() => { if (was && !spot.list().includes(was)) untrack(close) })
   function close() { was = null; not = false; open = false; field = null; typed = ''; vals = ['', '']; w = 0 }
   // The values of a field with a short list, with how many of what is shown have each.
   let choices = $state<{ value: string; count: number }[] | null>(null)
@@ -53,9 +63,7 @@
   }
   function add() {
     if (!field || !way || !ok) return
-    const s = app.set
-    const at = place(), c = made(); close(); s.conds = placed(s.conds, at, c)
-    app.changed(); done?.()
+    const at = place(), c = made(); close(); spot.put(placed(spot.list(), at, c)); done?.()
   }
 
   // How many would be left, asked a moment after the typing stops.
@@ -63,10 +71,9 @@
   $effect(() => {
     const me = ++turn
     if (!field || !way || !ok) { count = null; return }
-    const v = $state.snapshot(app.view) as View
-    const s = target(v); s.conds = placed(s.conds, untrack(place), made())
-    const t = setTimeout(() => api.post<{ total: number }>(app.page === 'moments' ? '/moments/query' : '/scenes/query', { ...question(v), limit: 0 })
-      .then(r => { if (me === turn) count = r.total }).catch(() => { if (me === turn) count = null }), 250)
+    const all = $state.snapshot(placed(spot.list(), untrack(place), made())) as Cond[]
+    const t = setTimeout(() => spot.count(all)
+      .then(n => { if (me === turn) count = n }).catch(() => { if (me === turn) count = null }), 250)
     return () => clearTimeout(t)
   })
   const focus = (el: HTMLElement) => { el.focus() }
@@ -90,20 +97,20 @@
     <p class="hint2" aria-live="polite">{!ok ? (field.kind === 'choice' ? 'Choose one or more' : way?.needs === 2 ? 'Type both ends' : 'Type a value') : count == null ? 'Counting…' : `${num(count)} would match`}</p>
     <div class="cnd-do"><button class="addor" onclick={close}>Cancel</button><button class="cnd-ok" disabled={!ok} onclick={add}>{was ? 'Change' : 'Add'}</button></div>
 {/if}{/snippet}
-{#snippet line(f: Field, name = look(f).name)}<button class="cnd-row" aria-label={name === look(f).name ? undefined : `${name}: ${look(f).name}`} aria-expanded={open && field?.field === f.field} onclick={() => { if (open && field?.field === f.field) return close(); close(); fields = rows!; open = true; pick(f) }}>{name}{#if name === look(f).name && unit(f)}<small>{unit(f)}</small>{/if}</button>{/snippet}
+{#snippet line(f: Field, name = look(f).name)}<button class="cnd-row" aria-label={name === look(f).name ? undefined : `${name}: ${look(f).name}`} aria-expanded={open && same(field, f)} onclick={() => { if (open && same(field, f)) return close(); close(); fields = rows!; open = true; pick(f) }}>{name}{#if name === look(f).name && unit(f)}<small>{unit(f)}</small>{/if}</button>{/snippet}
 <section class="cnd" class:rows={!!rows} aria-label={was ? 'Change a condition' : rows ? undefined : 'Add a condition'}>
   {#if rows}
     {#if failed && !field}<p class="none">Something couldn't be loaded. Try again.</p>{/if}
-    {#each shown! as f (f.field)}
+    {#each shown! as f (f.field + f.kind)}
       {#if quick && own.includes(f.field)}<div class="cnd-own">{@render quick(f)}{@render line(f, 'Other ways')}</div>{:else}{@render line(f)}{/if}
-      {#if open && field?.field === f.field}<div class="cnd-in">{@render editor()}</div>{/if}
+      {#if open && same(field, f)}<div class="cnd-in">{@render editor()}</div>{/if}
     {/each}
     {#if rows.length > few}<button class="addor" aria-expanded={all} onclick={() => (all = !all)}>{all ? 'Fewer filters' : 'More filters'}</button>{/if}
   {:else if !open}
     <button class="cnd-add" onclick={start}><Icon name="plus" />Add a condition</button>
   {:else if !field}
     <h4>Add a condition</h4>
-    <input type="search" placeholder="Find a field, like length or codec" aria-label="Find a field" bind:value={typed} use:focus
+    <input type="search" placeholder={spot === scenes ? 'Find a field, like length or codec' : 'Find a field'} aria-label="Find a field" bind:value={typed} use:focus
       onkeydown={e => { keys(e); if (e.key === 'Enter' && found.length) { e.preventDefault(); pick(found[0][1][0]) } }} />
     <div class="cnd-list">
       {#if failed}<p class="none">The fields couldn't be loaded. <button class="addor" onclick={start}>Try again</button></p>
