@@ -11,6 +11,7 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use rusqlite::OptionalExtension;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::{Path as File, PathBuf};
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -51,6 +52,15 @@ fn of(video: &str, names: &[String]) -> Vec<Captions> {
     }).collect();
     out.sort_by(|a, b| (&a.language, &a.note, &a.file).cmp(&(&b.language, &b.note, &b.file)));
     out
+}
+/// The names, without their ending and in lower case, of the videos in a folder that have captions: as `of` says, for all of them at once.
+pub fn captioned<'a>(names: impl Iterator<Item = &'a str>) -> HashSet<String> {
+    let (mut videos, mut captions) = (HashSet::new(), vec![]);
+    for (s, e) in names.filter_map(|n| n.rsplit_once('.')) {
+        if crate::media::VIDEO.iter().any(|v| e.eq_ignore_ascii_case(v)) { videos.insert(s.to_lowercase()); } else if KINDS.iter().any(|k| e.eq_ignore_ascii_case(k)) { captions.push(s.to_lowercase()); }
+    }
+    // The video with the longest name it can belong to.
+    captions.iter().filter_map(|c| { let mut s = &c[..]; loop { if videos.contains(s) { return Some(s.to_string()); } s = s.rsplit_once('.')?.0; } }).collect()
 }
 /// Bytes as text: what they say they are, else UTF-8, else the old Western one that such files often have.
 fn text(b: &[u8]) -> String {
@@ -117,6 +127,10 @@ mod tests {
         assert_eq!(got("Film.mp4"), [x("film.srt", "", ""), x("Film.commentary.srt", "", "commentary"), x("Film.en.srt", "en", ""), x("Film.pt_BR.forced.vtt", "pt-br", "forced")]);
         assert_eq!(got("Film.part.mkv"), [x("Film.part.srt", "", ""), x("Film.part.de.srt", "de", "")]);
         assert_eq!(of("none", &names), []);
+        // All of a folder at once says the same.
+        let mut more = names.clone(); more.extend(["Quiet.mp4", "FILMS.MOV", "a.b.c.mp4", "a.b.c.d.e.srt", "a.b.mp4"].map(String::from));
+        let some = captioned(more.iter().map(String::as_str));
+        for v in ["Film.mp4", "Film.part.mkv", "Quiet.mp4", "FILMS.MOV", "a.b.c.mp4", "a.b.mp4"] { assert_eq!(some.contains(&v.rsplit_once('.').unwrap().0.to_lowercase()), !of(v, &more).is_empty(), "{v}"); }
     }
     #[test]
     fn any_file_becomes_what_browsers_read() {

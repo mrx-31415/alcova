@@ -107,8 +107,8 @@ Three directions were tried with a real library; this is what was chosen from th
   The next part starts by itself only while someone goes through the collection, and says so first. A chosen picture is the
   cover of a scene in it, so nobody sees one of a scene that is hidden from them.
   They are filtered on like any other field: more and less for one that holds only numbers, words for the rest.
-- **Captions** are files beside the video with its name, looked for when it is played. Nothing is scanned or stored, so a
-  file put there later is simply there. Those inside a video file aren't shown yet.
+- **Captions** are files beside the video with its name, looked for when it is played, so a file put
+  there later is simply there. A scan only notes which videos have some, to filter by it. Those inside a video file aren't shown yet.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Themes** (Settings, Look) are chosen per device, apart from dark or light. Each has three accents: the main one, a
   second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the

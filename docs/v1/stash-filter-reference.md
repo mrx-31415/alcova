@@ -80,7 +80,8 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `performers` | UI | Partial. `scene_performers`; flat API and UI membership, all-of and exclusions via Boolean groups. | Emits `performers` membership. |
 | `stash_id_endpoint`, `stash_ids_endpoint`, `stash_id_count` | UI for singular and count; plural API | Partial. `external_ids`; API/UI `services` with chosen services or none, and `service_count`. Missing ID and updated-time predicates. | Singular endpoint-only presence emits `services`; plural/count none. |
 | `url` | UI | API/UI `links`: part of an address, or none at all. No regex. | none |
-| `interactive`, `interactive_speed`, `captions` | UI | Missing data and query/UI. | none |
+| `captions` | UI | Partial. `captions` says whether files are beside the played file, as of the last scan. Which language cannot be asked. | none |
+| `interactive`, `interactive_speed` | UI | Missing data and query/UI. | none |
 | `play_duration` | UI | Accumulated playback seconds per caller: `my.watched`, and `my.watched_part` in percent of the length. | none |
 | `date` | UI | Exact for valid date equality and inclusive bounds; UI year bins. Partial on negative/null behavior and blank values. | Emits `date`. |
 | `production_date` | UI | API/UI by day, apart from the release date. A year or month counts as its start. | Emits `production_date`. |
@@ -155,7 +156,8 @@ Stash exposes `findFiles` and `findFolders` with `FindFilterType`. Video-file cr
 | File | `duplicated`, `hashes` | API | `fingerprints` stored; no query/UI for fingerprint presence, equality groups or distance. |
 | File | `video_file_filter`, `scene_count`, `scenes_filter` | API | Video properties on files, scene association in `scene_files`. Each file can link to at most one scene in this schema. Missing nested query and count. |
 | Video file | `resolution`, `orientation`, `framerate`, `bitrate`, `format`, `video_codec`, `audio_codec`, `duration` | API nesting; several have scene-list equivalents | `files.width/height/frame_rate/bit_rate/container/video_codec/audio_codec/duration`. Played height/duration partial, others missing queries even where shown on scene detail. |
-| Video file | `captions`, `interactive`, `interactive_speed` | API nesting; scene-list equivalents | Missing data and query/UI. |
+| Video file | `captions` | API nesting; scene-list equivalent | Partial, for the played file only: with or without. |
+| Video file | `interactive`, `interactive_speed` | API nesting; scene-list equivalents | Missing data and query/UI. |
 | Folder | `AND`, `OR`, `NOT`, `path`, `basename`, `parent_folder` | API; picker browses folder paths | Path belongs to a root; ancestry and basename derived from path rather than parent FK. Settings picker is a directory browser. Missing stored-folder query. |
 | Folder | `zip_file`, `gallery_count`, `galleries_filter` | API | Out of scope. Archive and gallery entities absent. |
 | Folder | `missing_since`, `mod_time`, `created_at`, `updated_at` | API | `mtime_ns` stored; no folder missing/created/updated timestamps. Scan reachability has separate semantics. |

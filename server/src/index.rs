@@ -54,6 +54,8 @@ const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f
     CASE WHEN f.width>0 AND f.height>0 THEN CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' ELSE 'square' END END,r.id,d.path,f.id
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
+/// Whether captions are beside the file that plays, as a scan saw it. Read when it is asked for.
+const CAPTIONS: &str = "captions";
 /// Counted when it is asked for, as it is seldom: the files of a scene that someone can see, and the services it is linked to.
 const COUNTED: [&str; 2] = ["file_count", "service_count"];
 /// Whether someone who is a favourite of mine is in it.
@@ -566,6 +568,13 @@ impl Ask<'_> {
             let (seen, long) = (self.d.mine(self.c, self.who.person)?, self.numbers("duration")?);
             return Ok(seen[6].iter().zip(long.iter()).map(|(w, l)| if *l > 0.0 { w * 100.0 / l } else { f64::NAN }).collect::<Vec<_>>().into());
         }
+        if field == CAPTIONS {
+            let mut b = Bits::new(self.n(), false);
+            let mut q = self.c.prepare_cached("SELECT s.id FROM files f JOIN scenes s ON s.file_id=f.id WHERE f.captions=1")?;
+            let mut rows = q.query([])?;
+            while let Some(r) = rows.next()? { if let Some(s) = self.d.slot(r.get(0)?) { b.set(s); } }
+            return Ok((0..self.n() as u32).map(|i| b.has(i) as i64 as f64).collect::<Vec<_>>().into());
+        }
         if COUNTED.contains(&field) { return Ok(self.counted(field)?.into()); }
         if field == LIKED {
             let who: Vec<i64> = self.c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind='performer'")?.query_map([self.who.person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -603,7 +612,7 @@ impl Ask<'_> {
         Ok(b)
     }
     fn order(&self, field: &str) -> Result<Arc<Order>> {
-        let shared = !field.starts_with("my.") && !PRINTS.contains(&field) && !COUNTED.contains(&field);
+        let shared = !field.starts_with("my.") && !PRINTS.contains(&field) && !COUNTED.contains(&field) && field != CAPTIONS;
         if let (true, Some(o)) = (shared, self.d.orders.lock().unwrap().get(field)) { return Ok(o.clone()); }
         let all = 0..self.n() as u32;
         let o = Arc::new(if let "title" | "path" = field {
