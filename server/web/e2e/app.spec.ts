@@ -2184,7 +2184,7 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   const top = page.getByRole('slider', { name: 'What is in the video', exact: true }), big = page.locator('.player .jreal'); await page.evaluate(() => scrollTo(0, 0)); const l = (await top.boundingBox())!, on = (t: number) => ({ ...finger, clientX: l.x + (l.width * t) / length, clientY: l.y + l.height / 2 })
   await top.dispatchEvent('pointerdown', on(30)); await expect(page.locator('.vline .tpeek')).toContainText('Jumping'); await expect(page.locator('.vline .tpeek .pic')).toHaveCount(0); await expect(big).toBeVisible(); await noSideScroll(page)
   // The finger doesn't cover it: it is above the line, whole and on top.
-  const pop = (await page.locator('.vline .tpeek').boundingBox())!; expect(pop.y + pop.height).toBeLessThanOrEqual(l.y); expect(pop.y).toBeGreaterThanOrEqual(0); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/finger-${test.info().project.name}.png` })
+  const pop = (await page.locator('.vline .tpeek').boundingBox())!; expect(pop.y + pop.height).toBeLessThanOrEqual(l.y - 20); expect(pop.y).toBeGreaterThanOrEqual(0); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/finger-${test.info().project.name}.png` })
   await top.dispatchEvent('pointercancel', on(30)); await expect(big).toBeHidden(); await expect(page.locator('.tpeek')).toHaveCount(0)
   await top.dispatchEvent('pointerdown', on(20)); await top.dispatchEvent('pointerup', on(20)); await expect(page.locator('.tpeek')).toHaveCount(0); await expect(top).toHaveAttribute('aria-valuetext', /^0:(20|19|21)/)
   await box.getByRole('button', { name: /^Play Running at/ }).first().focus()

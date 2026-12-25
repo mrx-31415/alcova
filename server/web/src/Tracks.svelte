@@ -125,7 +125,7 @@
   {#if upto == null}<i class="tnow" style="transform:translateX({(w * pct(at)) / 100}px)"></i>
   {:else}<div class="tscan" style="transform:translateX({(w * pct(upto)) / 100}px)">{#if frame && line}<span class="pic" style="{frame(upto)};translate:{-pct(upto)}% 0"></span>{/if}</div>{/if}
   {#if p}<i class="tcross" style="transform:translateX({p.x}px)"></i>
-    <div class="tpeek" class:below={p.below} aria-hidden="true" style="left:{Math.max(92, Math.min(w - 92, p.x))}px;top:{line && !p.below ? -8 : p.y + (p.below ? 34 : -26)}px">{#if !(line && held != null)}<span class="pic" style={frame?.(p.t)}>{#if real}<img src={real} alt="" />{/if}</span>{/if}<b>{time(p.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}
+    <div class="tpeek" class:below={p.below} aria-hidden="true" style="left:{Math.max(92, Math.min(w - 92, p.x))}px;top:{line && !p.below ? -24 : p.y + (p.below ? 34 : -26)}px">{#if !(line && held != null)}<span class="pic" style={frame?.(p.t)}>{#if real}<img src={real} alt="" />{/if}</span>{/if}<b>{time(p.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}
 {/snippet}
 {#snippet line()}{#if t && (every.length || upto != null)}
   <div class="tracks vline" class:live={upto != null} class:fresh style="--upto:{pct(upto ?? length)}%">
