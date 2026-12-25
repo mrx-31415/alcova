@@ -43,6 +43,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'check', name: 'Look for new files', words: 'scan every 5 minutes hourly nightly never schedule automatic how often' },
       { id: 'skip', name: 'Skip files and folders named', words: 'ignore exclude pattern' },
       { id: 'look', name: 'Look now', words: 'scan new files refresh rescan update' },
+      { id: 'trash', name: 'Trash folder', words: 'delete remove duplicates move files that can go bin recycle' },
     ] },
     { id: 'stash', name: 'Connect to Stash', words: 'import copy migrate move address api key database file blobs folder', needs: 'administrator', settings: [
       { id: 'sync', name: 'Keep in sync', words: 'stash synchronise synchronize sync now how often', sometimes: true },

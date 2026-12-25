@@ -65,7 +65,7 @@ pub(crate) fn person(c: &Connection, id: i64, scope: Scope, session: Option<Vec<
     // Administrators too: a library that isn't for them stays out of sight until they are added to it.
     let seen: Vec<i64> = c.prepare_cached("SELECT id FROM libraries l WHERE everyone OR EXISTS(SELECT 1 FROM library_people WHERE library_id=l.id AND person_id=?1)")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let all: i64 = c.prepare_cached("SELECT count(*) FROM libraries")?.query_row([], |r| r.get(0))?;
-    Ok(Some(Who { id, admin, can_edit, viewer: Viewer { person: id, libraries: (seen.len() as i64 != all).then_some(seen) }, scope, session }))
+    Ok(Some(Who { id, admin, can_edit, viewer: Viewer { person: id, libraries: (seen.len() as i64 != all).then_some(seen), edits: (admin || can_edit) && scope >= Scope::Edit }, scope, session }))
 }
 
 fn identify(app: &App, h: &HeaderMap) -> Result<Option<Who>> {
