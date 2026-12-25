@@ -18,7 +18,14 @@ export const ONLY: Record<string, [string, (s: Studio) => boolean]> = {
 }
 /** What is typed is looked for in its name and its other names. */
 export const said = (s: Studio, q: string) => !q || [s.name, ...s.aliases].some(n => n.toLowerCase().includes(q))
-export function fitting<T extends Studio>(all: T[], c: StudioChoice, typed = ''): T[] {
-  const q = typed.trim().toLowerCase(), uses = (Object.keys(USES) as Uses[]).filter(k => !open(c.uses[k]))
-  return all.filter(s => said(s, q) && c.only.every(o => ONLY[o]?.[1](s)) && uses.every(k => { const n = USES[k][1](s), { from, to } = c.uses[k]!; return (from == null || n >= from) && (to == null || n <= to) }))
+/** These and all that are above them: what is in a studio is in those it belongs to. */
+function above(all: Studio[], ids: Set<number>) {
+  const up = new Map(all.map(s => [s.id, s.parent])), out = new Set<number>()
+  for (const id of ids) for (let i: number | null | undefined = id; i != null && !out.has(i); i = up.get(i)) out.add(i)
+  return out
+}
+/** `inside` are the studios of the scenes that fit, if any were asked for. */
+export function fitting<T extends Studio>(all: T[], c: StudioChoice, typed = '', inside: Set<number> | null = null): T[] {
+  const q = typed.trim().toLowerCase(), uses = (Object.keys(USES) as Uses[]).filter(k => !open(c.uses[k])), there = inside && above(all, inside)
+  return all.filter(s => said(s, q) && (!there || there.has(s.id)) && c.only.every(o => ONLY[o]?.[1](s)) && uses.every(k => { const n = USES[k][1](s), { from, to } = c.uses[k]!; return (from == null || n >= from) && (to == null || n <= to) }))
 }
