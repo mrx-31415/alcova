@@ -1759,6 +1759,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How busy this server is, over the last minute */
+        get: operations["here"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server/sign-in": {
         parameters: {
             query?: never;
@@ -2386,6 +2403,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how busy the machine is. It also counts as a sign of life */
+        post: operations["busy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/plugins/{id}": {
         parameters: {
             query?: never;
@@ -2755,6 +2789,17 @@ export interface components {
             studio?: components["schemas"]["Ref"] | null;
             /** @description The file name if it has no title */
             title: string;
+        };
+        CardLoad: {
+            /**
+             * Format: float
+             * @description From 0 to 1, over the last minute
+             */
+            busy: number;
+            /** Format: int64 */
+            memory_total: number;
+            /** Format: int64 */
+            memory_used: number;
         };
         Cast: {
             /**
@@ -3955,6 +4000,26 @@ export interface components {
         };
         /** @enum {string} */
         Looking: "no" | "waiting" | "working" | "failed" | "done";
+        MachineLoad: {
+            /**
+             * Format: int64
+             * @description When it was said, by the server's clock
+             */
+            at?: number;
+            /**
+             * Format: float
+             * @description The part of all its processors in use, from 0 to 1, over the last minute
+             */
+            cpu: number;
+            gpu?: components["schemas"]["CardLoad"] | null;
+            /** Format: int64 */
+            memory_total: number;
+            /**
+             * Format: int64
+             * @description Memory in use that can't be given to another program at once
+             */
+            memory_used: number;
+        };
         Made: {
             /** Format: int64 */
             id: number;
@@ -5439,6 +5504,10 @@ export interface components {
              */
             since?: number | null;
         };
+        /** @description How busy this server is */
+        ServerLoad: {
+            load?: components["schemas"]["MachineLoad"] | null;
+        };
         Service: {
             id: string;
             /** @example StashDB */
@@ -6281,6 +6350,7 @@ export interface components {
             job?: number | null;
             /** @description Whether it has joined with its setup line */
             joined: boolean;
+            load?: components["schemas"]["MachineLoad"] | null;
             /** @example Upstairs */
             name: string;
             /**
@@ -10299,6 +10369,34 @@ export interface operations {
             };
         };
     };
+    here: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLoad"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     require_sign_in: {
         parameters: {
             query?: never;
@@ -11737,6 +11835,37 @@ export interface operations {
             };
             /** @description Used or too old */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    busy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineLoad"];
+            };
+        };
+        responses: {
+            /** @description Shown until the next one */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

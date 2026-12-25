@@ -1029,6 +1029,37 @@ async fn a_worker_machine_reads_what_it_has_itself_and_copies_what_is_not_the_sa
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_says_how_busy_it_is_as_long_as_it_is_awake() {
+    use crate::{load::{CardLoad, MachineLoad}, machine::Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    let base = served(&a).await;
+    let say = |key: &str| { let s = Server::new(&base, key); tokio::task::spawn_blocking(move || s.busy(&MachineLoad { cpu: 0.25, memory_used: 1 << 30, memory_total: 4 << 30, gpu: Some(CardLoad { busy: 2.0, memory_used: 5, memory_total: 8 }), at: 1 })) };
+    let first = || async { admin.ask("GET", "/workers", None).await.json()[0]["load"].clone() };
+    assert!(first().await.is_null());
+    assert!(say(&key).await.unwrap());
+    let l = first().await;
+    // The time is the server's, and nothing is more than full.
+    assert_eq!((&l["cpu"], &l["memory_total"], &l["gpu"]["busy"], l["at"].as_i64().unwrap() > 1), (&json!(0.25), &json!(4i64 << 30), &json!(1.0), true));
+    // Asleep, or silent for a while, what it said last no longer counts.
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET seen_at=1", [])?)).unwrap();
+    assert!(first().await.is_null());
+    assert!(say(&key).await.unwrap() && first().await.is_object());
+    a.machines.lock().unwrap().values_mut().for_each(|s| s.load.as_mut().unwrap().at = 1);
+    assert!(first().await.is_null());
+    // A machine that was removed stops saying it; a server that is away is tried again.
+    assert!(!say("alcova-worker-wrong").await.unwrap());
+    let away = Server::new("http://127.0.0.1:1", "x");
+    assert!(tokio::task::spawn_blocking(move || away.busy(&MachineLoad::default())).await.unwrap());
+    // The server says the same of itself.
+    assert!(admin.ask("GET", "/server/load", None).await.json()["load"].is_null());
+    *a.load.lock().unwrap() = Some(MachineLoad { cpu: 0.5, ..MachineLoad::default() }.sane());
+    assert_eq!(admin.ask("GET", "/server/load", None).await.json()["load"]["cpu"], 0.5);
+}
+
 #[test]
 fn a_file_is_found_in_the_closest_folder_the_way_that_machine_writes_paths() {
     let f = |all: &[(&str, &str)], file: &str| crate::wake::there(&all.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(), std::path::Path::new(file));

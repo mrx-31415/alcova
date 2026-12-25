@@ -135,6 +135,8 @@ impl Server {
     fn post(&self, path: &str, body: impl Serialize) -> Result<ureq::http::Response<ureq::Body>> {
         Self::check(self.http.post(self.url(path)).header("authorization", &self.auth).send_json(body)?)
     }
+    /// Says how busy this machine is. One that doesn't get there is followed by another soon. False once it was removed.
+    pub(crate) fn busy(&self, l: &crate::load::MachineLoad) -> bool { self.post("/work/load", l).err().is_none_or(|e| !e.is::<Removed>()) }
     fn get(&self, path: &str, range: Option<String>) -> Result<ureq::http::Response<ureq::Body>> {
         let mut q = self.http.get(self.url(path)).header("authorization", &self.auth);
         if let Some(r) = range { q = q.header("range", r) }
@@ -151,6 +153,8 @@ struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker> }
 /// Works until stopped, or until the machine is removed in Alcova.
 pub fn run(home: &Path) -> Result<()> {
     let mut m = Machine::of(home)?;
+    let s = m.s.clone();
+    crate::load::watch(move |l| s.busy(&l));
     while m.keep_on() {}
     println!("Removed in Alcova: stopping.");
     Ok(())

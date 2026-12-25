@@ -53,6 +53,13 @@ wake = "wakeonlan 00:00:5e:00:53:01"
 - The file is edited on the server only. The app shows that there is a command, never the command, and can't change
   it: otherwise whoever reaches the app as an administrator could run programs on the server.
 
+### How busy they are
+
+Under Background work, **Machines** shows this server and each machine that is awake: how much of the processor, the
+memory and the graphics card is in use. They measure every five seconds and say it every ten; the processor and the
+graphics card are averaged over the last minute. It is kept in memory only. A graphics card is shown when
+`nvidia-smi` answers. A server in Docker shows the whole computer, not only its container.
+
 ### A machine that has the library itself
 
 A worker fetches a job's files from Alcova. A machine that has the library too, such as over a network share, can read

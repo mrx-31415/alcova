@@ -7,6 +7,7 @@
 use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::db::now;
+use crate::load::MachineLoad;
 use crate::plugins::{self, Prepared};
 use crate::problem::{Json, Path, Problem, R};
 use crate::{App, work};
@@ -29,7 +30,7 @@ pub const LEASE: i64 = 60;
 const AHEAD: usize = 2;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
+    OpenApiRouter::new().routes(routes!(here)).routes(routes!(busy)).routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
         .routes(routes!(script)).routes(routes!(program)).routes(routes!(join)).routes(routes!(hello)).routes(routes!(package))
         .routes(routes!(claim)).routes(routes!(file, put_file)).routes(routes!(progress)).routes(routes!(result)).routes(routes!(fail))
 }
@@ -63,6 +64,8 @@ pub struct Worker {
     #[schema(example = "Waking it")] pub waking: Option<String>,
     /// Folders of this server that the machine has too, from `workers.toml`: it reads files there instead of copying them
     pub folders: Vec<Shared>,
+    /// How busy it is, as it says every ten seconds. Null while it sleeps, or runs an older version
+    pub load: Option<MachineLoad>,
 }
 #[derive(Serialize, ToSchema, Clone, Debug)]
 pub struct Shared {
@@ -73,7 +76,16 @@ pub struct Shared {
 }
 /// What a machine said last, as long as this server runs.
 #[derive(Default, Clone)]
-pub struct Said { /** The folders it was told of and looked for, and whether it found each */ pub folders: BTreeMap<String, bool> }
+pub struct Said { /** The folders it was told of and looked for, and whether it found each */ pub folders: BTreeMap<String, bool>, pub load: Option<MachineLoad> }
+/// How busy this server is
+#[derive(Serialize, ToSchema)]
+struct ServerLoad { /** Null in the first second after a start */ load: Option<MachineLoad> }
+/// How busy this server is, over the last minute
+#[utoipa::path(get, path = "/server/load", tag = "Server", responses((status = 200, body = ServerLoad)))]
+async fn here(State(a): S, who: Who) -> R<Json<ServerLoad>> {
+    who.must_administer()?;
+    Ok(Json(ServerLoad { load: a.load.lock().unwrap().clone() }))
+}
 /// The worker machines
 #[utoipa::path(get, path = "/workers", tag = "Server", responses((status = 200, body = Vec<Worker>)))]
 async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
@@ -86,7 +98,8 @@ async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
                 let (id, name, seen_at): (i64, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(3)?);
                 let asleep = crate::wake::asleep(seen_at);
                 let folders = told.folders(&name).into_iter().map(|(here, there)| Shared { found: said.get(&id).and_then(|s| s.folders.get(&there).copied()), here, there }).collect();
-                Ok(Worker { folders, wakes: told.wakes(&name), waking: if asleep { told.say(id) } else { None }, asleep, id, name, seen_at, created_at: r.get(2)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() })
+                let load = said.get(&id).and_then(|s| s.load.clone()).filter(|l| !asleep && l.fresh());
+                Ok(Worker { folders, load, wakes: told.wakes(&name), waking: if asleep { told.say(id) } else { None }, asleep, id, name, seen_at, created_at: r.get(2)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() })
             })?.collect::<rusqlite::Result<_>>()?))?))
     }).await
 }
@@ -255,6 +268,16 @@ async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcom
         }
         let folders = crate::wake::folders(&a.data, &name).into_values().collect();
         Ok(Json(Welcome { plugins, folders, program: program_hash()?.to_string() }))
+    }).await
+}
+
+/// Say how busy the machine is. It also counts as a sign of life
+#[utoipa::path(post, path = "/work/load", tag = "Workers", security(("worker" = [])), request_body = MachineLoad, responses((status = 204, description = "Shown until the next one")))]
+async fn busy(State(a): S, h: HeaderMap, Json(b): Json<MachineLoad>) -> R<StatusCode> {
+    blocking(move || {
+        let (wid, _) = worker(&a, &h)?;
+        a.machines.lock().unwrap().entry(wid).or_default().load = Some(b.sane());
+        Ok(StatusCode::NO_CONTENT)
     }).await
 }
 
