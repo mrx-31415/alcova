@@ -1550,7 +1550,7 @@ test('moments are listed and filtered by their own tags, and open their scene at
   if (await video.evaluate((v: HTMLVideoElement) => !!v.canPlayType('video/mp4; codecs="avc1.640033,mp4a.40.2"'))) {
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(10)
     await expect(video).toHaveJSProperty('paused', true)
-    await page.locator('.mkgo').first().click()
+    await page.getByRole('tab', { name: 'Moments' }).click(); await page.locator('.mkgo').first().click()
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => [v.paused, v.currentTime < 10])).toEqual([false, true])
   }
   await page.goBack(); await expect(n).toHaveText('50')
