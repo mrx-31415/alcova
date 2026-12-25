@@ -7,7 +7,7 @@ use crate::worker::{self, Status, Step};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -103,6 +103,7 @@ fn agent() -> ureq::Agent {
 }
 
 /// The server, as this machine.
+#[derive(Clone)]
 pub(crate) struct Server { base: String, auth: String, http: ureq::Agent }
 /// The server gave the job to someone else, or the machine was removed.
 #[derive(Debug)]
@@ -155,9 +156,11 @@ pub(crate) struct Machine {
     /// Plugins that couldn't be set up: the package's hash, when, and why
     failed: BTreeMap<String, (String, Instant, String)>,
     state: String, system: System,
+    /// The job after this one, with its files already on their way
+    next: Option<Next>,
 }
 impl Machine {
-    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system() } }
+    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system(), next: None } }
     /// The machine as it joined: its server and key from its folder.
     pub(crate) fn of(home: &Path) -> Result<Machine> {
         let c = config(home)?;
@@ -184,6 +187,9 @@ impl Machine {
 
     pub(crate) fn round(&mut self, jobs: Option<usize>) -> Result<usize> {
         let w = self.hello(&self.state.clone())?;
+        // What it already took comes before a new program or a changed plugin.
+        let mut done = 0;
+        if (w.program != crate::remote::program_hash()? && !cfg!(test) || !self.next_fits(&w.plugins)) && let Some(n) = self.next.take() { self.one(n, false); done += 1; }
         if w.program != crate::remote::program_hash()? && !cfg!(test) {
             let r = self.update();
             // Said with the next hello: a machine that can't update takes no jobs, so it isn't ready.
@@ -197,17 +203,46 @@ impl Machine {
         } else if w.plugins.is_empty() { "Ready. No plugin picked it yet".into() } else { "Ready".into() };
         if state != self.state { self.hello(&state)?; }
         let start = Instant::now();
-        let mut done = 0;
         while start.elapsed() < HELLO && jobs.is_none_or(|n| done < n) {
             if ids.is_empty() { std::thread::sleep(WAIT); continue }
-            let mut r = self.s.post("/work/claim", json!({"plugins": ids}))?;
-            if r.status().as_u16() == 204 { std::thread::sleep(WAIT); continue }
-            let job: Value = r.body_mut().read_json()?;
-            let what = self.job(&job);
-            println!("job for {}: {what}", job["plugin"].as_str().unwrap_or("?"));
+            let now = match self.next.take() { Some(n) => Some(n), None => Next::take(&self.s, &ids, None, &self.home)? };
+            let Some(now) = now else { std::thread::sleep(WAIT); continue };
             done += 1;
+            self.one(now, jobs.is_none_or(|n| done < n));
         }
         Ok(done)
+    }
+
+    /// Whether the plugin of the job it took ahead is still the one it has ready.
+    fn next_fits(&self, wanted: &[Wanted]) -> bool {
+        let Some(id) = self.next.as_ref().and_then(|n| n.job["plugin"].as_str()) else { return true };
+        wanted.iter().any(|w| w.id == id && self.ready.get(id).is_some_and(|r| r.hash == w.hash))
+    }
+
+    /// Does a job whose files are here. Meanwhile, with `ahead`, it takes the next one and fetches its files: a video
+    /// often takes longer to get here than to look through, and the network has nothing else to do.
+    fn one(&mut self, mut now: Next, ahead: bool) {
+        let (over, stopped) = std::sync::mpsc::channel::<()>();
+        let taking = ahead.then(|| {
+            let (s, home, lease) = (self.s.clone(), self.home.clone(), now.lease());
+            let ids: Vec<String> = self.ready.keys().cloned().collect();
+            std::thread::spawn(move || loop {
+                match Next::take(&s, &ids, Some(&lease), &home) {
+                    Ok(Some(n)) => return Some(n),
+                    Ok(None) => {}
+                    Err(e) => eprintln!("taking the next job: {e:#}"),
+                }
+                // Nothing yet: something may come while this one is worked on.
+                if stopped.recv_timeout(WAIT) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) { return None }
+            })
+        });
+        let what = self.work(&mut now);
+        println!("job for {}: {what}", now.job["plugin"].as_str().unwrap_or("?"));
+        drop(over);
+        self.next = taking.and_then(|t| t.join().ok().flatten());
+        // Photos are small and asked for again; a video is large and looked at once.
+        let video = |n: &Next| n.job["files"]["video"]["hash"].as_str().map(String::from);
+        if let Some(v) = video(&now) && self.next.as_ref().and_then(video).as_ref() != Some(&v) { let _ = std::fs::remove_file(self.home.join("cache/files").join(v)); }
     }
 
     /// Fetches this server's program in place of its own and starts it. The service would start it again too.
@@ -285,8 +320,11 @@ impl Machine {
     }
 
     /// One job, from its files to the server's answer. What happened, for the log.
-    pub(crate) fn job(&mut self, job: &Value) -> String {
-        match self.try_job(job) {
+    #[cfg(test)]
+    pub(crate) fn job(&mut self, job: &Value) -> String { let mut n = Next::fetch(&self.s, job.clone(), &self.home, false); self.work(&mut n) }
+    fn work(&mut self, n: &mut Next) -> String {
+        let job = n.job.clone();
+        match self.try_job(&job, n) {
             Ok(what) => what,
             Err(e) if e.is::<Gone>() => "gone: the server gave it to someone else".into(),
             Err(e) => {
@@ -296,13 +334,15 @@ impl Machine {
             }
         }
     }
-    fn try_job(&mut self, job: &Value) -> Result<String> {
+    fn try_job(&mut self, job: &Value, n: &mut Next) -> Result<String> {
         let lease = job["lease"].as_str().ok_or_else(|| anyhow!("a job without a lease"))?.to_string();
         let plugin = job["plugin"].as_str().unwrap_or_default().to_string();
         let ready = self.ready.get_mut(&plugin).ok_or_else(|| anyhow!("{plugin} isn't set up here"))?;
         let dir = ready.dir.clone();
         let mut input: Map<String, Value> = job["input"].as_object().cloned().unwrap_or_default();
-        for (name, f) in job["files"].as_object().into_iter().flatten() { input.insert(name.clone(), json!(fetch(&self.s, f, &self.home.join("cache/files"), PART)?)); }
+        for (name, path) in std::mem::replace(&mut n.files, Ok(vec![]))? { input.insert(name, json!(path)); }
+        let beat = n.beat.take().ok_or_else(|| anyhow!("a job that was done already"))?;
+        beat.begin();
         let out = dir.join("work").join(format!("remote-{}", &lease[..lease.len().min(12)]));
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(&out)?;
@@ -312,10 +352,9 @@ impl Machine {
         if ready.supervisor.is_none() {
             let m = crate::plugins::parse_manifest(&std::fs::read_to_string(dir.join("plugin.toml"))?).map_err(|e| anyhow!(e))?;
             let (program, args) = crate::plugins::command(&dir, &m.command)?;
-            ready.supervisor = Some(worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits()));
+            ready.supervisor = Some(worker::Worker::new(&program, &args, &dir.join("work"), crate::plugins::limits_of(&m)));
         }
         let sup = ready.supervisor.as_mut().unwrap();
-        let beat = Beat::start(&self.s, &lease);
         let status = sup.run(Value::Object(input), &job["settings"], &mut |st: &Step| beat.step(st));
         let (cancel, gone) = beat.stop();
         let what = if gone { Err(Gone.into()) } else {
@@ -349,22 +388,42 @@ impl Machine {
     }
 }
 
+/// A job this machine took, with its files here or the reason they aren't. Its lease is kept from the moment it is taken.
+struct Next { job: Value, files: Result<Vec<(String, PathBuf)>>, beat: Option<Beat> }
+impl Next {
+    /// Asks for a job and fetches its files. `holding` is the one it works on meanwhile. None: there is nothing to do.
+    fn take(s: &Server, plugins: &[String], holding: Option<&str>, home: &Path) -> Result<Option<Next>> {
+        let mut r = s.post("/work/claim", json!({"plugins": plugins, "holding": holding.iter().collect::<Vec<_>>()}))?;
+        if r.status().as_u16() == 204 { return Ok(None) }
+        Ok(Some(Next::fetch(s, r.body_mut().read_json()?, home, holding.is_some())))
+    }
+    fn fetch(s: &Server, job: Value, home: &Path, ahead: bool) -> Next {
+        let beat = Beat::start(s, job["lease"].as_str().unwrap_or_default());
+        let files = job["files"].as_object().into_iter().flatten().map(|(name, f)| Ok((name.clone(), fetch(s, f, &home.join("cache/files"), PART)?))).collect();
+        if ahead { beat.waits(); }
+        Next { job, files, beat: Some(beat) }
+    }
+    fn lease(&self) -> String { self.job["lease"].as_str().unwrap_or_default().into() }
+}
+
 /// Says how far a job is while the plugin works, also when it is quiet, which keeps the lease.
 struct Beat { shared: Arc<Mutex<BeatState>>, thread: Option<std::thread::JoinHandle<()>> }
 #[derive(Default)]
-struct BeatState { done: f64, note: Option<String>, new: bool, stop: bool, cancel: bool, gone: bool }
+struct BeatState { done: f64, note: Option<String>, tracks: Option<Value>, new: bool, stop: bool, cancel: bool, gone: bool }
 impl Beat {
     fn start(s: &Server, lease: &str) -> Beat {
         let shared = Arc::new(Mutex::new(BeatState { new: true, ..Default::default() }));
-        let (sh, s, path) = (shared.clone(), Server { base: s.base.clone(), auth: s.auth.clone(), http: s.http.clone() }, format!("/work/{lease}/progress"));
+        let (sh, s, path) = (shared.clone(), s.clone(), format!("/work/{lease}/progress"));
         let thread = std::thread::spawn(move || {
             let mut sent = Instant::now() - HEARTBEAT;
             loop {
                 let (body, due) = {
-                    let st = sh.lock().unwrap();
+                    let mut st = sh.lock().unwrap();
                     if st.stop { return }
                     let due = (st.new && sent.elapsed() >= EVERY) || sent.elapsed() >= HEARTBEAT;
-                    (json!({"done": st.done}).as_object().cloned().map(|mut m| { if let Some(n) = &st.note { m.insert("note".into(), json!(n)); } m }), due)
+                    // What it saw so far is said once: a heartbeat needn't carry it again.
+                    let tracks = if due { st.tracks.take() } else { None };
+                    (json!({"done": st.done}).as_object().cloned().map(|mut m| { if let Some(n) = &st.note { m.insert("note".into(), json!(n)); } if let Some(t) = tracks { m.insert("tracks".into(), t); } m }), due)
                 };
                 if due {
                     sh.lock().unwrap().new = false;
@@ -380,11 +439,16 @@ impl Beat {
         });
         Beat { shared, thread: Some(thread) }
     }
+    /// Its files are here, and the job before it isn't done.
+    fn waits(&self) { let mut s = self.shared.lock().unwrap(); s.note = Some("Waiting for the one before it".into()); s.new = true; }
+    /// Its turn: the plugin says what it does from here.
+    fn begin(&self) { let mut s = self.shared.lock().unwrap(); if s.note.take().is_some() { s.note = Some("Starting".into()); s.new = true; } }
     /// Takes a progress line; false stops the job.
     fn step(&self, st: &Step) -> bool {
         let mut s = self.shared.lock().unwrap();
         s.done = s.done.max(st.done);
         if let Some(n) = st.note { s.note = Some(n.into()); }
+        if let Some(t) = st.tracks { s.tracks = Some(t.clone()); }
         s.new = true;
         !(s.cancel || s.gone)
     }
@@ -397,6 +461,11 @@ impl Beat {
     }
 }
 
+impl Drop for Beat { fn drop(&mut self) { self.shared.lock().unwrap().stop = true; } }
+
+/// How many parts of a file are asked for at once. The server reads one while it sends another: with one at a time,
+/// each waited for the other, which took twice as long.
+const AT_ONCE: usize = 3;
 /// A file a job reads, kept under its hash. A part fetched before is carried on from where it stopped.
 pub(crate) fn fetch(s: &Server, f: &Value, cache: &Path, part_size: u64) -> Result<PathBuf> {
     let hash: String = f["hash"].as_str().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(128).collect();
@@ -408,19 +477,34 @@ pub(crate) fn fetch(s: &Server, f: &Value, cache: &Path, part_size: u64) -> Resu
     let part = cache.join(format!("{hash}.part"));
     let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0).min(bytes);
     let url = f["url"].as_str().ok_or_else(|| anyhow!("a file without its address"))?;
-    while have < bytes {
-        let upto = (have + part_size).min(bytes) - 1;
-        let mut r = s.get(url, Some(format!("bytes={have}-{upto}")))?;
-        let whole = r.status().as_u16() == 200;
-        let body = r.body_mut().with_config().limit(part_size.max(bytes) + 1).read_to_vec()?;
-        if whole { have = 0 }
-        use std::io::{Seek, Write};
-        let mut out = std::fs::OpenOptions::new().create(true).write(true).truncate(whole || have == 0).open(&part)?;
-        out.seek(std::io::SeekFrom::Start(have))?;
-        out.write_all(&body)?;
-        have += body.len() as u64;
-        if body.is_empty() { bail!("the server sent nothing of a file") }
-    }
+    use std::io::{Seek, Write};
+    let mut out = std::fs::OpenOptions::new().create(true).write(true).truncate(have == 0).open(&part)?;
+    out.seek(std::io::SeekFrom::Start(have))?;
+    std::thread::scope(|threads| -> Result<()> {
+        let (mut asked, mut coming) = (have, VecDeque::new());
+        while have < bytes {
+            while asked < bytes && coming.len() < AT_ONCE {
+                let upto = (asked + part_size).min(bytes);
+                let from = asked;
+                coming.push_back(threads.spawn(move || -> Result<(bool, Vec<u8>)> {
+                    let mut r = s.get(url, Some(format!("bytes={from}-{}", upto - 1)))?;
+                    let whole = r.status().as_u16() == 200;
+                    // Such as a proxy that knows no ranges: only the first answer is of use then.
+                    if whole && from > 0 { return Ok((true, vec![])) }
+                    Ok((whole, r.body_mut().with_config().limit(part_size.max(bytes) + 1).read_to_vec()?))
+                }));
+                asked = upto;
+            }
+            // Written in order, so what is there can be carried on from.
+            let (whole, body) = coming.pop_front().unwrap().join().map_err(|_| anyhow!("fetching a file stopped"))??;
+            if body.is_empty() { if whole { drop(std::fs::remove_file(&part)); } bail!("the server sent nothing of a file") }
+            out.write_all(&body)?;
+            have += body.len() as u64;
+            if whole { break }
+        }
+        Ok(())
+    })?;
+    if have != bytes { let _ = std::fs::remove_file(&part); bail!("a file came with {have} of {bytes} bytes") }
     std::fs::rename(&part, &path)?;
     Ok(path)
 }
