@@ -72,7 +72,8 @@ A query is a tree, and also what a saved filter stores:
   `path` supports `contains` and `eq` on the path relative to the library root. Use `file.is_null`
   (field `file`, operation `is_null`) to find missing or unattached files.
 - For `any`, send a list of integer database IDs for `id`, `tags`, `performers` and `studio`,
-  or a list of service addresses for `services`. Tag and studio conditions can include descendants
+  or a list of service addresses for `services`. `performers.tags` are the tags of the performers, not of
+  the scene. Tag and studio conditions can include descendants
   with `"children": true`. `is_null` takes no operand.
 - For comparisons, send JSON numbers for `number` and Unix seconds for `time`. For `date`, send a
   string such as `"2024-05-01"` or `"2024"`, or its numeric form `20240501` or `20240000`.
@@ -95,6 +96,7 @@ A query is a tree, and also what a saved filter stores:
 | `GET /media/{ticket}` | The video. A ticket is for one file and one session, and ends after a day |
 | `GET /pictures/{hash}?w=` | Covers and photos; never change, so they may be kept forever |
 | `GET /scenes/{id}/preview`, `/sprites` | Hover preview and timeline pictures |
+| `GET /scenes/{id}/frame?at=` | A small picture of the video at that second, quick but maybe seconds off, closer with `near=true`, or with `exact=true` right there. Ask for one at a time |
 
 Tickets let players outside the browser work without giving them a key. Pictures also need a session, and
 the server checks that the person can see something that uses them.
