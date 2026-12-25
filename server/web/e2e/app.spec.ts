@@ -2046,6 +2046,9 @@ test('performers who lack something are found, picked all at once, and leave the
 
 test('saved filters keep editable choices across reloads', async ({ page }, info) => {
   await open(page)
+  // A first try that stopped halfway leaves its filters behind, and a name can be used only once.
+  const headers = { origin: new URL(page.url()).origin }, names = ['Watch later ', 'Old filter '].map(n => n + info.project.name)
+  for (const f of (await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string }[]) if (names.some(n => f.name === n || f.name === n + ' again')) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
   const head = page.locator('#main .head:visible')
   const direction = head.getByRole('button', { name: /^Sort direction/ })
   await head.getByRole('combobox', { name: 'Sort' }).selectOption('date')
