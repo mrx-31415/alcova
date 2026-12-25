@@ -1344,7 +1344,7 @@ test('work of a plugin says which one, what it does, to what, how far it is, whe
   expect(await page.locator('.done1 time').evaluate(e => e.getBoundingClientRect().right <= e.closest('.set1')!.getBoundingClientRect().right)).toBe(true)
   // It moves while the page is open, without anything else having changed.
   far = 0.8; await expect(active).toContainText('80%')
-  await page.getByText('Show which').click(); await expect(page.locator('details .lines')).toContainText("Finder couldn't scan a video"); await expect(page.locator('details .lines')).toContainText('The video ends early')
+  await page.getByText('Show which').click(); await expect(page.locator('details .lines')).toContainText("Finder couldn't go through a video"); await expect(page.locator('details .lines')).toContainText('The video ends early')
   const did = page.locator('.done1'); await expect(did).toContainText('Found 6 moments and 2 tags'); await expect(did).toContainText('Finder went through a video'); await expect(did).toContainText('Looking at places and clothes 14 s'); await expect(did).toContainText('1 min 35 s'); await expect(did.getByRole('link', { name: 'Silver road' })).toHaveAttribute('href', '#/scene/6'); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/work-${test.info().project.name}.png`, fullPage: true })
 })
@@ -1825,7 +1825,7 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', asks: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, granted: { adds: ['moments'], reads: ['scene.video'], store: 0, sites: [], gpu: false }, media: 0, media_bytes: 0, store_bytes: 0, problem: null, settings: {}, help: {}, place: 'here', workers: [], selection: { query: {}, limit: null }, scans: { new_scenes: false, keep: 'ask' } }] }))
   await page.route('**/api/v1/plugins/finder/labels', route => { if (route.request().method() === 'PUT') { put.push(route.request().postDataJSON()); tag = { id: 3, name: 'Chosen' } } return route.fulfill({ json: [{ label: 'Somersault', tag }] }) })
   await page.goto('/#/settings/plugins'); const row = page.locator('[data-plugin="finder"]')
-  await row.getByText('What it may do').click(); await expect(row).toContainText('Reads the video of the scenes it scans')
+  await row.getByText('What it may do').click(); await expect(row).toContainText('Reads the video of the scenes it goes through')
   await row.getByText('What its words mean').click(); await expect(row).toContainText('No tag')
   await row.getByRole('button', { name: 'Change the tag for Somersault' }).click(); await noSideScroll(page)
   await row.getByRole('textbox', { name: 'Tag for Somersault' }).fill('a'); await row.locator('.sug button').first().click()
