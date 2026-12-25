@@ -73,9 +73,14 @@ jobs:
           - { name: tablet-3, args: "--project=tablet --shard=3/3", needs: webkit }
           - { name: firefox-1, args: "--project=desktop-firefox --shard=1/2", needs: firefox }
           - { name: firefox-2, args: "--project=desktop-firefox --shard=2/2", needs: firefox }
-          - { name: desktop-tv, args: "--project=desktop-chromium --project=tv" }
-          # This one also runs every test of a new server. The others only make what they need of it.
-          - { name: phone, args: "--project=android-phone", whole_start: true }
+          - { name: desktop-1, args: "--project=desktop-chromium --shard=1/2" }
+          - { name: desktop-2, args: "--project=desktop-chromium --shard=2/2" }
+          - { name: phone-1, args: "--project=android-phone --shard=1/2" }
+          - { name: phone-2, args: "--project=android-phone --shard=2/2" }
+          - { name: tv-1, args: "--project=tv --shard=1/2" }
+          - { name: tv-2, args: "--project=tv --shard=2/2" }
+          # Every test of a new server. The others only make what they need of one.
+          - { name: start, args: "--project=fresh", whole_start: true }
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     steps:
