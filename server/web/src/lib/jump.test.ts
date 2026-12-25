@@ -1,11 +1,15 @@
 import { expect, test, vi } from 'vitest'
-import { EDGE, follow, lap, signed, turned } from './jump'
-test('a turn is fine near the middle and fast on the outer circle', () => {
-  expect([lap(1800, 5), lap(1800, 40), lap(1800, 110)]).toEqual([{ seconds: 0, name: '' }, { seconds: 45, name: 'Fine' }, { seconds: 450, name: 'Fast' }])
+import { RINGS, follow, lap, signed, turned } from './jump'
+test('a turn is finer the closer it is to the middle', () => {
+  expect([5, 30, 65, 110].map(r => lap(1800, r))).toEqual([{ seconds: 0, name: '' }, { seconds: 10, name: 'Fine' }, { seconds: 45, name: 'Medium' }, { seconds: 450, name: 'Fast' }])
   // A short video still moves, and a long one can still be aimed at.
   expect([lap(60, 110).seconds, lap(9000, 110).seconds]).toEqual([90, 900])
-  // Along the edge it stays what it was.
-  expect([lap(1800, EDGE + 5, 'Fine').name, lap(1800, EDGE + 11, 'Fine').name, lap(1800, EDGE - 5, 'Fast').name, lap(1800, EDGE - 11, 'Fast').name]).toEqual(['Fine', 'Fast', 'Fast', 'Fine'])
+  // Along an edge it stays what it was.
+  const [fine, medium] = RINGS.map(x => x.to)
+  expect([lap(1800, fine + 5, 'Fine').name, lap(1800, fine + 9, 'Fine').name, lap(1800, fine - 5, 'Medium').name, lap(1800, fine - 9, 'Medium').name]).toEqual(['Fine', 'Medium', 'Medium', 'Fine'])
+  expect([lap(1800, medium + 5, 'Medium').name, lap(1800, medium + 9, 'Medium').name, lap(1800, medium - 5, 'Fast').name, lap(1800, medium - 9, 'Fast').name]).toEqual(['Medium', 'Fast', 'Fast', 'Medium'])
+  // A quick finger can skip the circle between.
+  expect([lap(1800, 120, 'Fine').name, lap(1800, 20, 'Fast').name]).toEqual(['Fast', 'Fine'])
 })
 test('a turn goes the shorter way round', () => {
   expect(turned(0, Math.PI / 2)).toBeCloseTo(0.25); expect(turned(3, -3)).toBeCloseTo((2 * Math.PI - 6) / (2 * Math.PI)); expect(turned(-3, 3)).toBeLessThan(0)

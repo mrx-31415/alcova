@@ -121,18 +121,18 @@ test('a tap on the video plays or pauses once, two at a side skip, and nothing c
   expect(before).not.toContain('play')
 })
 
-test('a finger turns through the video: fine near the middle, fast on the outer circle, and it goes there on release', async ({ page }) => {
+test('a finger turns through the video: finer the closer to the middle, and it goes there on release', async ({ page }) => {
   await open(page); await page.goto('/#/scene/4'); const player = page.locator('.player'), hud = page.locator('.jhud'), video = player.locator('video'); await expect(player).toBeVisible()
   const b = (await player.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2
   await video.evaluate((v: HTMLVideoElement) => { let at = 50; Object.defineProperty(v, 'currentTime', { get: () => at, set: (t: number) => { at = t }, configurable: true }) })
   const at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime), send = (type: string, r: number, part: number) => video.dispatchEvent(type, { ...touch, pointerId: 9, clientX: x + r * Math.cos(part * 2 * Math.PI), clientY: y + r * Math.sin(part * 2 * Math.PI) })
   /** A quarter turn at this distance, and how many seconds that was. */
   const quarter = async (r: number, name: string, end = 'pointerup') => {
-    const from = await at(); await send('pointerdown', 0, 0); await send('pointermove', r, 0); await expect(page.locator('.jring i')).toHaveCount(2); for (let i = 1; i <= 5; i++) await send('pointermove', r, i / 20)
+    const from = await at(); await send('pointerdown', 0, 0); await send('pointermove', r, 0); await expect(page.locator('.jring i')).toHaveCount(3); for (let i = 1; i <= 5; i++) await send('pointermove', r, i / 20)
     await expect(hud).toContainText(name); await expect(page.locator('.jring i.on')).toHaveAttribute('data-said', name)
     await send(end, r, 0.25); await expect(page.locator('.jring')).toBeHidden(); await expect(hud).toBeHidden(); return (await at()) - from
   }
-  expect(await quarter(45, 'Fine')).toBeCloseTo(11.25, 0); expect(await quarter(115, 'Fast')).toBeCloseTo(22.5, 0)
+  expect(await quarter(30, 'Fine')).toBeCloseTo(2.5, 1); expect(await quarter(65, 'Medium')).toBeCloseTo(11.25, 0); expect(await quarter(115, 'Fast')).toBeCloseTo(22.5, 0)
   // Taken away by the browser it goes nowhere, and only resting neither.
   expect(await quarter(115, 'Fast', 'pointercancel')).toBe(0)
   const still = await at(); await send('pointerdown', 0, 0); await expect(hud).toContainText('Turn around here'); await send('pointerup', 0, 0); await expect(hud).toBeHidden(); expect(await at()).toBe(still)

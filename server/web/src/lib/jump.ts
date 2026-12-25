@@ -1,16 +1,17 @@
-/** Going through a video with a finger: it turns around where it was put down. Near the middle that is fine, on the outer circle fast. */
+/** Going through a video with a finger: it turns around where it was put down. The closer to the middle, the finer. */
 import { el } from './dom'
 import { time } from './format'
 const within = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x))
-/** Where the disc in the middle ends and the outer circle begins, and how far that is drawn. */
-export const EDGE = 70, OUTER = 130
-export type Speed = '' | 'Fine' | 'Fast'
+/** How far from the middle each circle reaches. A fingertip has to fit in the smallest. */
+export const RINGS = [{ name: 'Fine', to: 44 }, { name: 'Medium', to: 88 }, { name: 'Fast', to: 134 }] as const
+export type Speed = '' | (typeof RINGS)[number]['name']
 /** Seconds for one turn. Nothing right at the middle, where a finger only trembles.
-    `was` is how it turned until now: the edge has to be crossed clearly, so that a turn along it doesn't switch back and forth. */
+    `was` is how it turned until now: an edge has to be crossed clearly, so that a turn along it doesn't switch back and forth. */
 export function lap(len: number, r: number, was: Speed = ''): { seconds: number; name: Speed } {
-  if (r < 16) return { seconds: 0, name: '' }
-  const fast = r >= EDGE + (was === 'Fine' ? 10 : was === 'Fast' ? -10 : 0)
-  return fast ? { seconds: within(len / 4, 90, 900), name: 'Fast' } : { seconds: 45, name: 'Fine' }
+  if (r < 14) return { seconds: 0, name: '' }
+  const now = RINGS.findIndex(x => x.name === was), past = (i: number) => r >= RINGS[i].to + (now < 0 ? 0 : now <= i ? 8 : -8)
+  if (past(1)) return { seconds: within(len / 4, 90, 900), name: 'Fast' }
+  return past(0) ? { seconds: 45, name: 'Medium' } : { seconds: 10, name: 'Fine' }
 }
 /** The shorter way round between two angles, as a part of a turn. */
 export const turned = (a: number, b: number) => { const d = (b - a) / (2 * Math.PI); return d - Math.round(d) }
@@ -45,8 +46,9 @@ const TILES = 81, HOLD = 280
 export function jumping({ box, video, frame, len, aim, go, forget }: With) {
   let sheet: Sheet = null, at = 0, start = 0, on = false, id = -1, x0 = 0, y0 = 0, hold = 0, angle: number | null = null, speed: Speed = '', began = 0, ended = -Infinity, settling = 0, url = ''
   const small = el('span', { class: 'shot' }), real = el('img', { class: 'jreal', alt: '', hidden: true }) as HTMLImageElement, big = el('b'), word = el('span'), hud = el('div', { class: 'jhud', hidden: true }, small, big, word)
-  const outer = el('i', { 'data-said': 'Fast' }), inner = el('i', { 'data-said': 'Fine' }), dot = el('b'), ring = el('div', { class: 'jring', hidden: true, 'aria-hidden': 'true' }, outer, inner, dot)
-  outer.style.width = outer.style.height = 2 * OUTER + 'px'; inner.style.width = inner.style.height = 2 * EDGE + 'px'
+  // The largest first, so that the smaller ones lie on it.
+  const rings = [...RINGS].reverse().map(({ name, to }) => { const i = el('i', { 'data-said': name }); i.style.width = i.style.height = 2 * to + 'px'; return i })
+  const dot = el('b'), ring = el('div', { class: 'jring', hidden: true, 'aria-hidden': 'true' }, ...rings, dot)
   // The frame fills the player, as if the video itself moved along. It stays until the video is there too.
   const clear = () => { clearTimeout(settling); settling = 0; real.hidden = true; video.removeEventListener('seeked', clear) }
   const frames = frame && follow(frame, b => { const old = url; real.src = url = URL.createObjectURL(b); real.decode().catch(() => {}).then(() => { if (on) { real.hidden = false; small.hidden = true } if (old) URL.revokeObjectURL(old) }) })
@@ -77,7 +79,7 @@ export function jumping({ box, video, frame, len, aim, go, forget }: With) {
     speed = l.name
     if (!l.seconds) angle = null
     else { if (angle != null) at = within(at + turned(angle, now) * l.seconds, 0, Math.max(0, len() - 0.2)); angle = now }
-    inner.classList.toggle('on', speed === 'Fine'); outer.classList.toggle('on', speed === 'Fast')
+    for (const i of rings) i.classList.toggle('on', i.dataset.said === speed)
     dot.hidden = !speed; dot.style.transform = `translate(${dx}px,${dy}px)`; show()
   }
   box.addEventListener('pointerdown', e => {
