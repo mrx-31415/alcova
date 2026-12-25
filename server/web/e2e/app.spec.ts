@@ -2306,24 +2306,33 @@ test('what a plugin found in many scenes is gone through one after the other', a
   await expect(page).toHaveURL(/#\/scene\/4\/found$/); await expect(bar.getByRole('status')).toHaveText('1 of 3'); await expect(head).toHaveText('2 moments to look at'); await noSideScroll(page)
   if (process.env.SHOT) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOT}/walk1-${test.info().project.name}.png` }) }
   // There is room for the pictures between the player and the bar, and the menu is back afterwards.
-  await expect.poll(() => page.evaluate(() => { const top = Math.max(0, document.querySelector('.stage')!.getBoundingClientRect().bottom), p = document.querySelector('.found li .pic')!.getBoundingClientRect(), b = document.querySelector('.walk')!.getBoundingClientRect().top; return p.top >= top && p.bottom <= b })).toBe(true)
+  const inView = () => expect.poll(() => page.evaluate(() => { const top = Math.max(0, document.querySelector('.stage')!.getBoundingClientRect().bottom), p = document.querySelector('.found li .pic')?.getBoundingClientRect(), b = document.querySelector('.walk')!.getBoundingClientRect().top; return !!p && p.top >= top && p.bottom <= b })).toBe(true)
+  await inView()
+  // Other ticks than it came with.
+  const ticks = page.locator('.fpick input'); await page.locator('.fpick').nth(0).click(); await page.locator('.fpick').nth(1).click()
+  await expect(ticks.nth(0)).not.toBeChecked(); await expect(ticks.nth(1)).toBeChecked()
   // What has no tick is refused with it, and the next scene is there.
   await bar.getByRole('button', { name: 'Add 1 and go on' }).click()
   await expect(page).toHaveURL(/#\/scene\/6\/found$/); await expect(bar.getByRole('status')).toHaveText('2 of 3'); await expect(head).toHaveText('1 tag to look at')
   // It is still there after a reload, and Undo goes back to the scene before.
   await page.reload(); await expect(bar.getByRole('status')).toHaveText('2 of 3')
   await bar.getByRole('button', { name: 'Undo' }).click(); await expect(page).toHaveURL(/#\/scene\/4\/found$/); await expect(head).toHaveText('2 moments to look at')
+  await inView(); await expect(ticks.nth(0)).not.toBeChecked(); await expect(ticks.nth(1)).toBeChecked()
   await page.keyboard.press('g'); await expect(page).toHaveURL(/#\/scene\/6\/found$/)
   await expect(head).toHaveText('1 tag to look at'); await bar.getByRole('button', { name: 'Later' }).click()
   await expect(page).toHaveURL(/#\/scene\/8\/found$/); await expect(head).toHaveText('2 moments to look at'); await bar.getByRole('button', { name: 'None of these' }).click()
   // At the end it says what came of it, and goes back to what was left.
   await expect(bar.getByRole('status')).toHaveText('1 left for laterAdded 1 moment'); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/walk2-${test.info().project.name}.png` })
+  // Undo there shows them again too, though the page got shorter meanwhile.
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await bar.getByRole('button', { name: 'Undo' }).click()
+  await expect(head).toHaveText('2 moments to look at'); await inView(); await bar.getByRole('button', { name: 'None of these' }).click()
+  await expect(bar.getByRole('status')).toHaveText('1 left for laterAdded 1 moment')
   await bar.getByRole('button', { name: 'Go through it' }).click(); await expect(head).toHaveText('1 tag to look at'); await bar.getByRole('button', { name: 'Add 1 and go on' }).click()
   await expect(bar.getByRole('status')).toHaveText('That was allAdded 1 moment and 1 tag'); await bar.getByRole('button', { name: 'Done' }).click()
   await expect(page).toHaveURL(/#\/moments$/); await expect(bar).toHaveCount(0)
-  const add = { scene: 4, add: [41], add_tags: [], refuse: [42], refuse_tags: [] }
-  expect(sent).toEqual([{ ...add, run: null }, { scene: 4, reopen: [42], reopen_tags: [] }, { ...add, run: 77 }, { scene: 8, add: [], add_tags: [], refuse: [81, 83], refuse_tags: [], run: 77 }, { scene: 6, add: [], add_tags: ['Harbour'], refuse: [], refuse_tags: [], run: 77 }])
+  const add = { scene: 4, add: [42], add_tags: [], refuse: [41], refuse_tags: [] }, none = { scene: 8, add: [], add_tags: [], refuse: [81, 83], refuse_tags: [], run: 77 }
+  expect(sent).toEqual([{ ...add, run: null }, { scene: 4, reopen: [41], reopen_tags: [] }, { ...add, run: 77 }, none, { scene: 8, reopen: [81, 83], reopen_tags: [] }, none, { scene: 6, add: [], add_tags: ['Harbour'], refuse: [], refuse_tags: [], run: 77 }])
   expect(undone).toEqual([{ scenes: [4] }])
   // One's way back isn't every scene, and what was seen isn't said again.
   await page.goBack(); await expect(page).toHaveURL(/#\/scenes$/); await expect(strip).toHaveCount(0)

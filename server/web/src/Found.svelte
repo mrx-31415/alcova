@@ -4,7 +4,7 @@
   import { colour, type Row } from './lib/acts'
   import { ago, time } from './lib/format'
   import { app } from './lib/state.svelte'
-  import { after, answered, back, counted, finish, left, prepare, shot, sum, visit, walk } from './lib/walk.svelte'
+  import { after, answered, back, counted, finish, left, prepare, shot, sum, takenBack, visit, walk, type Did } from './lib/walk.svelte'
   import Icon from './Icon.svelte'
   /** Asks a plugin to look through this scene, and holds what it found until someone adds it or says no. */
   let { scene, gone: missing = false, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
@@ -22,22 +22,28 @@
   const at = `/scenes/${untrack(() => scene)}/found`
   // Opened from the list of what waits: that is what the page is about then.
   let box = $state<HTMLElement>()
-  const first = async (x: Found) => { show(x); if (app.path[2] !== 'found') return; for (const ms of [0, 400, 1200]) { await new Promise(r => setTimeout(r, ms)); await tick(); if (scrolled) return; toWaiting() } }
+  const first = (x: Found) => { show(x); if (app.path[2] !== 'found') return; again(takenBack(scene)); void settle() }
+  /** The ticks as they were before an answer that was taken back. */
+  const again = (d: Did | null) => { if (d && d.moments + d.tags) { off = d.refuse; offTags = d.refuse_tags } }
+  // What is above can still grow while the page loads. Whoever scrolls or presses something meanwhile stays where they are.
+  let held = 0
+  async function settle() { const n = ++held; for (const ms of [0, 200, 400, 800, 1600]) { await new Promise(r => setTimeout(r, ms)); await tick(); if (n !== held) return; toWaiting() } }
   /** Shows what waits from its heading on. On a phone the player stays on top, and would cover it. */
   function toWaiting() {
     const e = box?.querySelector('.fnew') ?? box, stage = document.querySelector('.stage'); if (!e) return
     const over = stage && getComputedStyle(stage).position === 'sticky' ? stage.getBoundingClientRect().height + 12 : innerHeight * 0.4
     scrollBy({ top: e.getBoundingClientRect().top - over, behavior: 'instant' })
   }
-  let scrolled = false
-  $effect(() => { const f = () => (scrolled = true); addEventListener('wheel', f, { once: true, passive: true }); addEventListener('touchmove', f, { once: true, passive: true }); addEventListener('keydown', f, { once: true }); return () => { scrolled = true; removeEventListener('wheel', f); removeEventListener('touchmove', f); removeEventListener('keydown', f) } })
+  $effect(() => { const on = ['wheel', 'touchmove', 'pointerdown', 'keydown'], f = () => { held++ }; for (const e of on) addEventListener(e, f, { passive: true }); return () => { held++; for (const e of on) removeEventListener(e, f) } })
+  /** What is proposed again may be below the screen: the page got shorter when it went. */
+  async function backInView() { await tick(); const e = box?.querySelector('.fnew')?.getBoundingClientRect(); if (e && (e.top > innerHeight * 0.6 || e.bottom < 0)) void settle() }
   $effect(() => { api.get<Found>(at).then(first, e => (wrong = (e as Error).message)) })
   $effect(() => { if (!looking) return; const t = setInterval(() => api.get<Found>(at).then(show, () => {}), 1000); return () => clearInterval(t) })
   const clear = () => { run = null; said = []; saidTags = [] }
   const look = () => ask(async () => { clear(); show(await api.post<Found>(at + '/look', {})) })
   const add = () => ask(async () => { const r = await api.post<Schemas['Answered']>(at, { add: chosen.map(m => m.id), add_tags: tags }); clear(); run = r.run ? { id: r.run, what: some(r.added, r.tags) } : null; show(r.found); changed() })
   const no = (ids: number[], labels: string[] = []) => ask(async () => { const r = await api.post<Schemas['Answered']>(at, { refuse: ids, refuse_tags: labels }); clear(); said = ids; saidTags = labels; show(r.found) })
-  const undo = () => ask(async () => { if (run) { await api.post(`/runs/${run.id}/undo`, {}); clear(); show(await api.get<Found>(at)); changed() } else { const r = await api.post<Schemas['Answered']>(at, { reopen: said, reopen_tags: saidTags }); clear(); show(r.found) } })
+  const undo = () => ask(async () => { if (run) { await api.post(`/runs/${run.id}/undo`, {}); clear(); show(await api.get<Found>(at)); void backInView(); changed() } else { const r = await api.post<Schemas['Answered']>(at, { reopen: said, reopen_tags: saidTags }); clear(); show(r.found); void backInView() } })
   // The exact frame of each, one after the other: until then the closest small picture stands in.
   let shots = $state<Record<number, string>>({}), gone = false
   $effect(() => {
@@ -65,7 +71,7 @@
     const n = after(walk.now!, scene)
     if (n != null) visit(n); else { clear(); if (r) { show(r.found); changed() } }
   })
-  const takeBack = () => ask(async () => { const s = await back(); if (s == null) return; if (s !== scene) return visit(s); clear(); show(await api.get<Found>(at)); changed() })
+  const takeBack = () => ask(async () => { const s = await back(); if (s == null) return; if (s !== scene) return visit(s); clear(); show(await api.get<Found>(at)); again(takenBack(scene)); void settle(); changed() })
   const stopWalk = () => { finish(); location.replace('#/moments') }
   const key = (e: KeyboardEvent) => { if (!w || !open || e.key !== 'g' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('dialog[open]') || (e.target as Element).matches?.('input:not([type=checkbox]),select,textarea')) return; e.preventDefault(); void goOn(true) }
   const paint = (label: string) => colour(rows.find(r => r.label === label))
