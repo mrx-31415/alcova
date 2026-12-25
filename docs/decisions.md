@@ -53,6 +53,9 @@ What the tests and discussions settled, and why. Change them when there's a reas
   such as "good" or "bad", not colours, so themes keep working.
 - The server makes a plugin's changes, limited to the scene it was asked about.
 - No public index before there is a sandbox.
+- **Sources are named on the server, never in the app.** A plugin that is a program can do what the server can, so
+  whoever can add a source can run programs there. With signing in off that would be everyone on the network. The app
+  installs, updates and removes only what a source in `plugins.toml` lists, as with the commands in `workers.toml`.
 
 ## Metadata
 - **Our own scrapers are data made by clicking**, never code from someone else.
@@ -118,6 +121,12 @@ Three directions were tried with a real library; this is what was chosen from th
 - Filters stay open at the side on wide screens and are a sheet on phones, which have a bar at the bottom.
 - **Two kinds of search.** The one at the top of a page searches that page. "Search everything", at the bottom on
   phones and Ctrl K on a computer, covers scenes, performers, tags and studios. Names rank above aliases.
+- **Going through a video with a finger** has two ways. The line below the video is for far, and a wheel around where the
+  finger was put down for near: ten seconds a turn in the middle, 45 around it. Both show the frame as large as the
+  video. A third, faster circle was larger than the video on a phone. Sliding with several speeds and a grid of pictures
+  were less exact or slower. The page doesn't scroll from the picture. Frames come from a helper that keeps the file open.
+  A fine turn asks for frames `near` a place: the helper decodes on from where it is and keeps some it passed, for turning
+  back. The nearest keyframe alone was up to ten seconds off.
 - **Every filter list can include and exclude.** Tap a name to include it, the minus to exclude it. Tags and
   scene performers can mean all or any of the chosen ones. Studio, cup, hair and country always mean any.
 - **A scene's page** is the player first, with title, rating and performers (and their age then) beside it, or

@@ -120,7 +120,7 @@ async fn scenes_in(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<P
 #[derive(Deserialize, ToSchema, Default)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"scenes": [3, 1, 2]}))]
-struct Which { /** These, in this order */ #[serde(default)] scenes: Vec<i64>, /** Or everything this finds, as for `/scenes/query`, in its order. `offset` and `limit` don't count */ #[serde(default)] query: Option<SceneQuery> }
+pub(crate) struct Which { /** These, in this order */ #[serde(default)] pub scenes: Vec<i64>, /** Or everything this finds, as for `/scenes/query`, in its order. `offset` and `limit` don't count */ #[serde(default)] pub query: Option<SceneQuery> }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"name": "Harbour nights", "scenes": [3, 1, 2]}))]
@@ -128,7 +128,7 @@ struct NewCollection { name: String, #[serde(default)] scenes: Vec<i64>, /** Ins
 #[derive(Serialize, ToSchema)]
 struct CollectionChanged { /** The collection, unless it was deleted */ id: Option<i64>, /** For `/runs/{id}/undo`. Nothing if nothing changed */ run: Option<i64>, /** Scenes added or taken out. Those that were in it already don't count */ scenes: usize }
 
-fn chosen(a: &App, who: &Who, w: Which) -> Result<Vec<i64>> {
+pub(crate) fn chosen(a: &App, who: &Who, w: Which) -> Result<Vec<i64>> {
     let l = match w.query {
         Some(q) => a.db.read(|c| scenes::ids(a, c, who, &q))?.to_vec(),
         None => { let n = w.scenes.len(); let l = a.index.seen(&who.viewer, w.scenes); found((l.len() == n).then_some(()))?; l }

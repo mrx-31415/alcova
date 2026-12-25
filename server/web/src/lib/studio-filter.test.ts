@@ -15,3 +15,7 @@ it('its own scenes and those with the studios below are counted apart', () => {
   expect(ids({ uses: { own: { to: 0 } } })).toEqual([1]); expect(ids({ uses: { all: { from: 5 } } })).toEqual([1, 2]); expect(ids({ uses: { own: { from: 1 }, all: { to: 4 } } })).toEqual([3])
 })
 it('other names are searched too', () => { expect(ids({}, ' QUAY ')).toEqual([2]); expect(ids({}, 'studio 3')).toEqual([3]); expect(ids({ only: ['top'] }, 'quay')).toEqual([]) })
+it('those of the scenes that fit, and the studios above them', () => {
+  const inside = (...l: number[]) => fitting(all, none(), '', new Set(l)).map(s => s.id)
+  expect([inside(2), inside(3), inside(), inside(2, 1)]).toEqual([[1, 2], [3], [], [1, 2]]); expect(fitting(all, { ...none(), only: ['alias'] }, '', new Set([2])).map(s => s.id)).toEqual([2])
+})

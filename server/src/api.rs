@@ -48,9 +48,9 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::captions::routes()).merge(crate::performers::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::found::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::captions::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
-    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::plugins::media()).merge(crate::admin::events_route());
+    let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::frames::routes()).merge(crate::plugins::media()).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();
     finish(&mut api);
     (router, api)
@@ -188,13 +188,14 @@ async fn sign_out(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode
 // Me -------------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker> }
+struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage> }
 /// Who am I, and what may I do?
 #[utoipa::path(get, path = "/me", tag = "Me", responses((status = 200, body = Me)))]
 async fn me(State(a): S, who: Who) -> R<Json<Me>> {
     blocking(move || {
         let made_by = crate::plugins::makers(&a)?;
-        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by: made_by.clone() }))?))
+        let pages = a.db.read(|c| crate::pages::mine(c, &who.viewer))?;
+        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages }))?))
     }).await.map(Json)
 }
 #[derive(Deserialize, ToSchema)]
@@ -293,7 +294,8 @@ async fn own(a: Arc<App>, who: Who, kind: Kind, id: i64, sql: &'static str, valu
     blocking(move || {
         kind.seen(&a, &who, id)?;
         a.db.write(|c| { let mut q = c.prepare_cached(sql)?; Ok(match value { Some(v) => q.execute(params![who.id, kind.word(), id, v])?, None => q.execute(params![who.id, kind.word(), id])? }) })?;
-        if kind == Kind::Scene { a.changed_mine(who.id, id)?; }
+        // Scenes can be filtered by who in them is a favourite.
+        match kind { Kind::Scene => a.changed_mine(who.id, id)?, Kind::Performer => a.mine_moved(who.id), _ => {} }
         Ok(StatusCode::NO_CONTENT)
     }).await
 }
@@ -415,7 +417,8 @@ async fn save_filter(State(a): S, who: Who, Json(b): Json<SaveFilter>) -> R<(Sta
                 let ids = if b.page == "markers" { crate::moments::ids } else { scenes::ids };
                 a.db.read(|c| ids(&a, c, &who, &q))?;
             } else if b.page == "performers" {
-                serde_json::from_value::<crate::performers::PeopleQuery>(query.clone()).map_err(|e| Problem::field("query", e.to_string()))?;
+                let q: crate::performers::PeopleQuery = serde_json::from_value(query.clone()).map_err(|e| Problem::field("query", e.to_string()))?;
+                if let Some(f) = &q.in_scenes { a.db.read(|c| a.index.in_scenes(c, &who.viewer, f))?; }
             }
         } else if b.id.is_none() || b.editor.is_some() {
             return Err(Problem::field("query", "A filter needs a query").into());

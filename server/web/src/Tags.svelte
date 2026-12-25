@@ -5,6 +5,7 @@
   import { api } from './lib/api'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { inside } from './lib/inside.svelte'
   import { byId, chosen, GROUPS, keep, load, look, order, said, SORTS, store } from './lib/tags.svelte'
   import type { Schemas } from './lib/api'
   type Tag = Schemas['TagCard']
@@ -16,8 +17,9 @@
   let { total = $bindable(null), visible = true }: { total?: number | null; visible?: boolean } = $props()
   let wrong = $state(''), choosing = $state(false), sel = $state<number[]>([]), act = $state<'merge' | 'move' | 'category' | 'delete' | null>(null), all12 = $state<string[]>([])
   $effect(() => untrack(() => { load(true).catch(e => (wrong = (e as Error).message)) }))
-  const list = $derived(store.all ? chosen().sort(order) : [])
-  $effect(() => { total = store.all ? list.length : null })
+  const there = inside('tags', () => look.scene, () => visible), ready = $derived(!!store.all && !there.waiting)
+  const list = $derived(ready ? chosen(there.ids).sort(order) : [])
+  $effect(() => { total = ready ? list.length : null })
   $effect(() => { if (!visible) choosing = false })
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
   // Kept behind the other pages: back in view, it is asked again only if something changed meanwhile.
@@ -78,15 +80,15 @@
   const also = (t: Tag) => (q && !t.name.toLowerCase().includes(q) ? t.aliases.find(a => a.toLowerCase().includes(q)) : undefined)
 </script>
 {#snippet name(t: Tag)}<a class="tname" href="#/tag/{t.id}" onclick={e => tap(e, t.id)}><b>{t.name}</b><small>{also(t) ? `also ${also(t)}` : `${num(t.scenes)} ${t.scenes === 1 ? 'scene' : 'scenes'}`}</small></a>{/snippet}
-<div class="head"><h1>Tags {#if store.all}<span class="n">{num(list.length)}</span>{/if}</h1>
+<div class="head"><h1>Tags {#if store.all && ready}<span class="n">{num(list.length)}</span>{/if}</h1>
   <div class="seg views" role="group" aria-label="View">{#each [['groups', 'Groups'], ['tree', 'Tree']] as const as [k, t] (k)}<button aria-pressed={look.view === k} onclick={() => { look.view = k; keep() }}>{t}</button>{/each}</div>
   <div class="chips"><Chips parts={tagParts()} /></div>
   {#if app.me?.can_edit}<a class="headb" href="#/tags/tidy"><Icon name="gear" /><span>Tidy up</span></a><button class="headb" class:on={choosing} title="Select several" aria-label="Select several" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" /><span>Select</span></button>{/if}
   <label class="sel"><span>Sort</span><Icon name="sort" /><select aria-label="Sort" value={look.sort} onchange={e => { look.sort = e.currentTarget.value; keep() }}>{#each SORTS as [v, t] (v)}<option value={v}>{t}</option>{/each}</select></label>
 </div>
 {#if store.done}<div class="strip" role="status"><span>{store.done.said}</span>{#if store.done.run}<a class="do" href="#/changes/{store.done.run}">See what changed</a><button class="do" onclick={undo}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (store.done = null)}><Icon name="close" /></button></div>{/if}
-{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
-{#if store.all}
+{#if wrong || there.wrong}<p class="wrong" role="alert">{wrong || there.wrong}</p>{/if}
+{#if store.all && ready}
   {#if look.view === 'groups'}
     {#if groups.length > 1}<div class="gbar" role="group" aria-label="Category">{#each [['', list.length], ...groups.map(([g, l]) => [g, l.length])] as [g, n] (g)}<button aria-pressed={look.group === g} onclick={() => { look.group = String(g); keep(); scrollTo(0, 0) }}>{g || 'All'}<i>{num(Number(n))}</i></button>{/each}</div>{/if}
     {#each groups.filter(([g]) => !look.group || look.group === g || !groups.some(x => x[0] === look.group)) as [g, l] (g)}{@const n = look.group || all12.includes(g) ? l.length : 12}
