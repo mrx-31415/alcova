@@ -10,7 +10,7 @@
   import Icon from './Icon.svelte'
   import MomentEditor from './MomentEditor.svelte'
   /** Asks a plugin to look through this scene, and holds what it found until someone adds it or says no. */
-  let { scene, gone: missing = false, length = null, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; length?: number | null; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
+  let { scene, gone: missing = false, length = null, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; length?: number | null; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin stopped looking, and whether it got to the end */ ended?: (done: boolean) => void } = $props()
   type Found = Schemas['FoundMoments']
   let f = $state<Found | null>(null), wrong = $state(''), busy = $state(false), off = $state<number[]>([]), run = $state<{ id: number; what: string } | null>(null), said = $state<number[]>([]), saidTags = $state<string[]>([]), offTags = $state<string[]>([])
   $effect(() => { looking = f?.looking === 'waiting' || f?.looking === 'working' })
@@ -28,7 +28,7 @@
   const tags = $derived((f?.tags ?? []).filter(x => !offTags.includes(x.label)).map(x => x.label)), any = $derived(chosen.length + tags.length)
   const some = counted
   /** What the plugin isn't sure of is there, but not chosen. */
-  function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); const old = new Set(untrack(() => f)?.tags.map(x => x.label)); offTags = [...untrack(() => offTags), ...x.tags.filter(m => !old.has(m.label) && m.sure != null && m.sure < 0.5).map(m => m.label)]; off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => f); f = x; if ((was?.looking === 'waiting' || was?.looking === 'working') && x.looking !== 'waiting' && x.looking !== 'working') ended?.() }
+  function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); const old = new Set(untrack(() => f)?.tags.map(x => x.label)); offTags = [...untrack(() => offTags), ...x.tags.filter(m => !old.has(m.label) && m.sure != null && m.sure < 0.5).map(m => m.label)]; off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => f); f = x; if ((was?.looking === 'waiting' || was?.looking === 'working') && x.looking !== 'waiting' && x.looking !== 'working') { halted = x.looking === 'no'; ended?.(x.looking === 'done') } }
   async function ask(g: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await g() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const id = app.me?.made_by.find(m => m.kind === 'moments')?.plugin
   const at = `/scenes/${untrack(() => scene)}/found`
@@ -72,7 +72,7 @@
   // What it waits for, so someone knows whether to stay or to do something.
   const HELD = { off: () => `${f!.plugin} is off, so this waits`, no_machine: () => `No machine is chosen to run ${f!.plugin}, so this waits`, asleep: () => `The machine that runs ${f!.plugin} is asleep or off, so this waits` }
   const waitsFor = $derived(!f ? '' : f.held ? HELD[f.held]() : f.paused ? 'Work in the background is paused, so this waits' : f.ahead ? `Waiting for ${f.ahead} other ${f.ahead === 1 ? 'scene' : 'scenes'}` : `Waiting for ${f.plugin} to start`)
-  let stopping = $state(false)
+  let stopping = $state(false), halted = $state(false)
   $effect(() => { if (!looking) stopping = false })
   // One that is running ends at its next step, so the page keeps asking until then.
   const halt = () => ask(async () => { stopping = true; try { await api.delete(at + '/look'); show(await api.get<Found>(at)) } catch (e) { stopping = false; throw e } })
@@ -129,7 +129,7 @@
     {#if wrong && !w}<p class="wrong" role="alert">{wrong}</p>{/if}
     {#if fixing}<MomentEditor {scene} {length} draft={draft(fixing)} {keep} close={() => (fixing = null)} />{/if}
     {#if naming}<FoundTag plugin={f.plugin} words={naming} close={() => (naming = null)} done={() => { naming = null; api.get<Found>(at).then(show, () => {}); changed() }} />{/if}
-    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>{f.plugin} went through this {ago(f.at)}{f.changed ? ', and has changed since' : ''}</span>{/if}{#if !missing}<button class="lnk" disabled={busy} onclick={look}>Run again</button>{/if}{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
+    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>{halted && !f.changed ? 'Stopped. This is from before: ' : halted ? 'Stopped. ' : ''}{f.plugin} went through this {ago(f.at)}{f.changed ? ', and has changed since' : ''}</span>{/if}{#if !missing}<button class="lnk" disabled={busy} onclick={look}>Run again</button>{/if}{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
     {#if w}<div class="walk" role="region" aria-label="Going through what {f.plugin} found">
       {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
       <b role="status">{#if over}{later ? `${later} left for later` : 'That was all'}<small>{total.moments + total.tags ? `Added ${some(total.moments, total.tags)}` : 'Nothing was added'}</small>{:else}{place + 1} of {w.ids.length}{/if}</b>

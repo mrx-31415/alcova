@@ -2529,6 +2529,31 @@ test('results show every scene a plugin went through, what came of it, and what 
   await page.goBack(); await expect(rows).toHaveCount(1); await expect(page.getByLabel('Only scenes with')).toHaveValue('walk')
 })
 
+test('a look that is stopped leaves the timeline from before, and only one that is done draws it anew', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  let looking = 'done', upto: number | null = null
+  const found = () => ({ plugin: 'Finder', looking, changed: false, paused: false, ahead: 0, done: looking === 'working' ? 0.4 : null, note: null, error: null, at: 1, moments: [], tags: [] })
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } }) })
+  await page.route('**/api/v1/scenes/4/tracks', route => route.fulfill({ json: { plugin: 'Finder', spacing: 1, skip: null, by_hand: false, upto, rows: ['Run', 'Jump'].map((label, i) => ({ label, scores: null, blocks: [[i, i + 1]], first: i, most: 9, color: null, lane: true, tag: null })) } }))
+  await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: found() }))
+  await page.route('**/api/v1/scenes/4/found/look', route => { if (route.request().method() === 'DELETE') { looking = 'no'; upto = null; return route.fulfill({ status: 204 }) } looking = 'waiting'; return route.fulfill({ json: found() }) })
+  await page.goto('/#/scene/4'); await page.getByRole('tab', { name: 'Finder' }).click()
+  const box = page.locator('.found'), stop = box.getByRole('button', { name: 'Stop' }), again = box.getByRole('button', { name: 'Run again' }), line = page.locator('.vline')
+  await expect(line).toBeVisible()
+  // Every way it was drawn, from here on.
+  await page.evaluate(() => { const w = window as unknown as { drawn: string[] }; w.drawn = []; new MutationObserver(() => { const l = document.querySelector('.vline'); if (l) for (const c of ['live', 'fresh']) if (l.classList.contains(c)) w.drawn.push(c) }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }) })
+  const drawn = () => page.evaluate(() => (window as unknown as { drawn: string[] }).drawn)
+  // Stopped while it waited: nothing moves.
+  await again.click(); await stop.click(); await expect(box.locator('.fend')).toContainText('Stopped. This is from before')
+  await page.waitForTimeout(1500); expect(await drawn()).toEqual([]); await noSideScroll(page)
+  // Stopped halfway: what was there before is back at once.
+  await again.click(); looking = 'working'; upto = 1; await expect(line).toHaveClass(/live/)
+  await stop.click(); await expect(line).not.toHaveClass(/live/); await page.waitForTimeout(1500); expect(await drawn()).not.toContain('fresh')
+  // One that gets to the end is drawn.
+  await again.click(); looking = 'working'; upto = 1; await expect(line).toHaveClass(/live/); looking = 'done'; upto = null
+  await expect.poll(drawn).toContain('fresh'); await expect(box.locator('.fend')).not.toContainText('Stopped')
+})
+
 test('For you lists what one hasn’t watched, says why, and follows a new favourite', async ({ page }) => {
   await open(page)
   // Whoever is in the most scenes that weren't watched, asked of the server itself.
