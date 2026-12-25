@@ -116,7 +116,7 @@ fn cards_of(a: &App, c: &Connection, who: &Who, some: &[i64]) -> Result<Vec<Mome
 #[utoipa::path(post, path = "/moments/query", tag = "Moments", request_body(content = SceneQuery, example = json!({"filter": {"field": "tags", "op": "any", "value": [3], "children": true}, "sort": "date", "desc": true, "limit": 10})), responses((status = 200, body = MomentPage)))]
 async fn query(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<MomentPage>> { blocking(move || page(&a, &who, &q)).await.map(Json) }
 
-/// Count tags (the moments' own), performers and studios within a filter of moments
+/// Count tags (the moments' own), performers, studios and collections within a filter of moments
 #[utoipa::path(post, path = "/moments/facets", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Facets)))]
 async fn facets(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> {
     blocking(move || a.db.read(|c| {

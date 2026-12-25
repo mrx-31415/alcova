@@ -5,7 +5,7 @@ use crate::auth::Who;
 use crate::db::now;
 use crate::lookup::{Run, new_run};
 use crate::problem::{Json, Path, Problem, Query, R};
-use crate::scenes::{self, Page, Ref, SceneQuery};
+use crate::scenes::{self, Page, SceneQuery};
 use crate::App;
 use anyhow::Result;
 use axum::extract::State;
@@ -37,9 +37,19 @@ fn seen_in(a: &App, c: &Connection, who: &Who, id: i64) -> Result<Option<Vec<i64
     let seen = a.index.seen(&who.viewer, all);
     Ok((!seen.is_empty() || none && who.must_edit().is_ok()).then_some(seen))
 }
+/// A collection a scene is in, and its place there among the scenes this person sees.
+#[derive(Serialize, ToSchema)]
+pub struct In { pub id: i64, pub name: String, /** Its number in the collection, from 1 */ pub part: usize, /** Scenes you can see in it */ pub of: usize, /** The scene before it */ pub previous: Option<i64>, /** The scene after it */ pub next: Option<i64> }
 /// The collections a scene is in, by name. Whoever sees the scene sees these.
-pub(crate) fn of_scene(c: &Connection, scene: i64) -> Result<Vec<Ref>> {
-    Ok(c.prepare_cached("SELECT k.id,k.name FROM collection_scenes x JOIN collections k ON k.id=x.collection_id WHERE x.scene_id=?1 ORDER BY k.name")?.query_map([scene], |r| Ok(Ref { id: r.get(0)?, name: r.get(1)? }))?.collect::<rusqlite::Result<_>>()?)
+pub(crate) fn of_scene(a: &App, c: &Connection, who: &Who, scene: i64) -> Result<Vec<In>> {
+    let ks: Vec<(i64, String)> = c.prepare_cached("SELECT k.id,k.name FROM collection_scenes x JOIN collections k ON k.id=x.collection_id WHERE x.scene_id=?1 ORDER BY k.name")?.query_map([scene], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut out = vec![];
+    for (id, name) in ks {
+        let seen = a.index.seen(&who.viewer, all_in(c, id)?);
+        let Some(i) = seen.iter().position(|s| *s == scene) else { continue };
+        out.push(In { id, name, part: i + 1, of: seen.len(), previous: i.checked_sub(1).map(|i| seen[i]), next: seen.get(i + 1).copied() });
+    }
+    Ok(out)
 }
 /// The picture chosen for it, else the cover of the first scene that has one.
 fn picture(c: &Connection, id: i64, seen: &[i64]) -> Result<Option<String>> {

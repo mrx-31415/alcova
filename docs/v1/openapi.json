@@ -470,6 +470,170 @@
         }
       }
     },
+    "/api/v1/custom/{kind}": {
+      "get": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "The names in use on scenes or performers you can see, most used first",
+        "operationId": "names",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomName"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/custom/{kind}/{id}": {
+      "get": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "The custom fields of a scene or performer, by name",
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomField"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "Sets custom fields of a scene or performer. All of it can be undone at once. It stays here: nothing is sent to Stash",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/duplicates": {
       "get": {
         "tags": [
@@ -1971,7 +2135,7 @@
         "tags": [
           "Moments"
         ],
-        "summary": "Count tags (the moments' own), performers and studios within a filter of moments",
+        "summary": "Count tags (the moments' own), performers, studios and collections within a filter of moments",
         "operationId": "facets",
         "requestBody": {
           "content": {
@@ -3930,7 +4094,7 @@
         "tags": [
           "Scenes"
         ],
-        "summary": "Count tags, performers and studios within a filter",
+        "summary": "Count tags, performers, studios and collections within a filter",
         "operationId": "count_scenes",
         "requestBody": {
           "content": {
@@ -8257,6 +8421,108 @@
           }
         }
       },
+      "CustomChanged": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomField"
+            }
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`. Nothing if nothing changed"
+          }
+        }
+      },
+      "CustomEdit": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "By name: a number or text, and `null` takes the field away. What is left out stays",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CustomValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "fields": {
+            "lent to": "Edda",
+            "old": null,
+            "shelf": 4
+          }
+        }
+      },
+      "CustomField": {
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "shelf"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomValue",
+                "description": "A number or text; nothing if it is empty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CustomName": {
+        "type": "object",
+        "required": [
+          "field",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many have it, of those you can see",
+            "minimum": 0
+          },
+          "field": {
+            "type": "string",
+            "example": "shelf"
+          }
+        }
+      },
+      "CustomValue": {
+        "oneOf": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "What a field holds."
+      },
       "Done": {
         "type": "object",
         "description": "A piece of background work that ended.",
@@ -8564,6 +8830,7 @@
           "tags",
           "performers",
           "studios",
+          "collections",
           "performer_tags",
           "choices"
         ],
@@ -8580,6 +8847,13 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "Only those with a scene the person may see"
           },
           "performer_tags": {
             "type": "array",
@@ -9493,6 +9767,51 @@
           "tags": [
             1
           ]
+        }
+      },
+      "In": {
+        "type": "object",
+        "description": "A collection a scene is in, and its place there among the scenes this person sees.",
+        "required": [
+          "id",
+          "name",
+          "part",
+          "of"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene after it"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Scenes you can see in it",
+            "minimum": 0
+          },
+          "part": {
+            "type": "integer",
+            "description": "Its number in the collection, from 1",
+            "minimum": 0
+          },
+          "previous": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene before it"
+          }
         }
       },
       "InGroup": {
@@ -14207,9 +14526,9 @@
               "collections": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Ref"
+                  "$ref": "#/components/schemas/In"
                 },
-                "description": "The collections it is in, by name"
+                "description": "The collections it is in, by name, and what comes before and after it there"
               },
               "created_at": {
                 "type": "integer",
