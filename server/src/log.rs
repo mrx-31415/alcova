@@ -20,12 +20,14 @@ const DONE: usize = 50;
 #[derive(Serialize, ToSchema, Clone)]
 pub struct Line { /** Counts up, to ask only for what is newer */ pub n: u64, /** Milliseconds since 1970 */ pub at: i64, /** `error`, `warn` or `info` */ pub level: String, pub text: String }
 /// A piece of background work that ended.
-#[derive(Serialize, ToSchema, Clone)]
+#[derive(Serialize, ToSchema, Clone, Default)]
 pub struct Done {
     pub id: i64,
-    #[serde(skip)] pub library: Option<i64>,
+    #[serde(skip)] pub library: Option<i64>, #[serde(skip)] pub item: i64, #[serde(skip)] pub only: Option<String>,
     /** `scan`, `read`, `pictures`, `lookup`… */ pub kind: String, /** The file it was about, if any */ pub name: Option<String>,
     pub seconds: f64, /** Steps and how long each took, in seconds, or what was there already */ pub parts: Vec<Part>, pub ok: bool, /** Seconds since 1970 */ pub at: i64,
+    /** The plugin that did it, and what */ pub by: Option<crate::admin::By>, /** Its scene's own title, if it was given one */ pub title: Option<String>, /** The scene it was about */ pub scene: Option<i64>, /** The performer it was about */ pub performer: Option<i64>,
+    /** The worker machine that did it */ pub machine: Option<String>, /** What came of it, in words */ pub result: Option<String>,
 }
 #[derive(Serialize, ToSchema, Clone)]
 pub struct Part { pub name: String, /** None when it wasn't made, with `note` saying why. For pictures, which are made together, when it was ready */ pub seconds: Option<f64>, pub note: Option<String> }

@@ -93,12 +93,14 @@ fn sql(v: &Value, person: i64, args: &mut Vec<Sql>) -> String {
         return format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id{t})");
     }
     let (f, op, x) = (v["field"].as_str().unwrap(), v["op"].as_str().unwrap(), &v["value"]);
-    if let "tags" | "performers" | "studio" = f {
-        let (own, tree) = match f { "tags" => ("SELECT tag_id FROM scene_tags WHERE scene_id=s.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "performers" => ("SELECT performer_id FROM scene_performers WHERE scene_id=s.id", "SELECT i FROM t WHERE 0"), _ => ("SELECT s.studio_id WHERE s.studio_id IS NOT NULL", "SELECT id FROM studios JOIN t ON parent_id=i") };
+    if let "tags" | "performers" | "studio" | "performers.tags" = f {
+        let (own, tree) = match f { "tags" => ("SELECT tag_id FROM scene_tags WHERE scene_id=s.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), "performers" => ("SELECT performer_id FROM scene_performers WHERE scene_id=s.id", "SELECT i FROM t WHERE 0"), "performers.tags" => ("SELECT t.tag_id FROM scene_performers x JOIN performer_tags t USING(performer_id) WHERE x.scene_id=s.id", "SELECT child_id FROM tag_parents JOIN t ON parent_id=i"), _ => ("SELECT s.studio_id WHERE s.studio_id IS NOT NULL", "SELECT id FROM studios JOIN t ON parent_id=i") };
         if op == "is_null" { return format!("NOT EXISTS({own})"); }
         let set = format!("SELECT value FROM json_each({})", arg(x.to_string().into()));
         return if v["children"] == true { format!("EXISTS({own} INTERSECT SELECT i FROM (WITH RECURSIVE t(i) AS ({set} UNION {tree}) SELECT i FROM t))") } else { format!("EXISTS({own} INTERSECT {set})") };
     }
+    if f == "services" { let own = "SELECT service FROM external_ids WHERE kind='scene' AND item=s.id"; return if op == "is_null" { format!("NOT EXISTS({own})") } else { format!("EXISTS({own} INTERSECT SELECT value FROM json_each({}))", arg(x.to_string().into())) }; }
+    if f == "links" { return if op == "is_null" { "NOT EXISTS(SELECT 1 FROM links WHERE kind='scene' AND item=s.id AND trim(url)<>'')".into() } else { format!("EXISTS(SELECT 1 FROM links WHERE kind='scene' AND item=s.id AND instr(lower(url),lower({}))>0)", arg(x.as_str().unwrap().to_string().into())) }; }
     if CHOICES.contains(&f) {
         let col = choice(f);
         return if op == "is_null" { format!("{col} IS NULL") } else { format!("coalesce({col} IN (SELECT lower(value) FROM json_each({})),0)", arg(x.to_string().into())) };
@@ -111,6 +113,9 @@ fn sql(v: &Value, person: i64, args: &mut Vec<Sql>) -> String {
     let col = match f {
         "date" => "CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)".into(), "production_date" => "CAST(substr(replace(nullif(s.production_date,''),'-','')||'0000',1,8) AS INT)".into(),
         "tag_count" => "(SELECT count(DISTINCT tag_id) FROM scene_tags WHERE scene_id=s.id)".into(), "performer_count" => "(SELECT count(DISTINCT performer_id) FROM scene_performers WHERE scene_id=s.id)".into(), "duration" | "height" | "size" | "width" | "frame_rate" | "bit_rate" => format!("f.{f}"), "moments" => "(SELECT count(*) FROM markers WHERE scene_id=s.id)".into(),
+        "my.favorite_performer" => format!("EXISTS(SELECT 1 FROM scene_performers x JOIN favorites v ON v.kind='performer' AND v.item=x.performer_id AND v.person_id={person} WHERE x.scene_id=s.id)"),
+        "service_count" => "(SELECT count(DISTINCT service) FROM external_ids WHERE kind='scene' AND item=s.id)".into(),
+        "file_count" => format!("(SELECT count(*) FROM scene_files x JOIN files g ON g.id=x.file_id JOIN folders gd ON gd.id=g.folder_id WHERE x.scene_id=s.id{})", if person == 2 { " AND gd.root_id=1" } else { "" }),
         "my.rating" => format!("(SELECT rating FROM ratings WHERE kind='scene' AND item=s.id AND person_id={person})"),
         "my.plays" => format!("(SELECT count(*) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
         "my.last_played" => format!("(SELECT max(at) FROM history WHERE what='play' AND scene_id=s.id AND person_id={person})"),
@@ -119,10 +124,11 @@ fn sql(v: &Value, person: i64, args: &mut Vec<Sql>) -> String {
     let one = |x: &Value| x.as_str().map_or_else(|| x.as_f64().unwrap(), day);
     match op { "is_null" => format!("{col} IS NULL"), "between" => format!("{col} BETWEEN {} AND {}", one(&x[0]), one(&x[1])), _ => format!("{col}{}{}", match op { "eq" => "=", "gt" => ">", "gte" => ">=", "lt" => "<", _ => "<=" }, one(x)) }
 }
-const CODECS: [&str; 7] = ["h264", "HEVC", "av1", "never seen", "aac", "none", "mp4"];
-const CHOICES: [&str; 3] = ["video_codec", "audio_codec", "container"];
+const CODECS: [&str; 9] = ["h264", "HEVC", "av1", "never seen", "aac", "none", "mp4", "portrait", "square"];
+const CHOICES: [&str; 4] = ["video_codec", "audio_codec", "container", "orientation"];
 /// Such a field in SQL: lower case, null if it isn't known. A file that was read and has no sound says so.
 fn choice(f: &str) -> String {
+    if f == "orientation" { return "(CASE sign(nullif(f.width,0)-nullif(f.height,0)) WHEN 1 THEN 'landscape' WHEN 0 THEN 'square' WHEN -1 THEN 'portrait' END)".into(); }
     let own = format!("nullif(lower(trim(coalesce(f.{f},''))),'')");
     if f == "audio_codec" { format!("coalesce({own},iif({},'none',NULL))", choice("video_codec") + " IS NOT NULL") } else { own }
 }
@@ -135,7 +141,13 @@ fn filter(r: &mut StdRng, depth: usize) -> Value {
     let pick = |r: &mut StdRng, v: &[&'static str]| v[r.random_range(0..v.len())];
     let op = pick(r, &["eq", "gt", "gte", "lt", "lte", "is_null"]);
     let some = pick(r, &["any", "any", "is_null"]);
-    match r.random_range(0..11) {
+    match r.random_range(0..13) {
+        11 => { let f = pick(r, &["services", "links", "performers.tags"]); match f {
+            "services" => json!({"field": f, "op": some, "value": [pick(r, &["https://a.example", "https://b.example", "https://none.example"])]}),
+            "links" => json!({"field": f, "op": pick(r, &["contains", "contains", "is_null"]), "value": pick(r, &["A.Example", "/1", "nowhere"])}),
+            _ => json!({"field": f, "op": some, "value": ids, "children": r.random_bool(0.5)}),
+        } }
+        12 => json!({"field": pick(r, &["file_count", "service_count", "my.favorite_performer"]), "op": op, "value": r.random_range(0..3)}),
         9 => json!({"field": pick(r, &["code", "director"]), "op": pick(r, &["contains", "eq", "is_null"]), "value": pick(r, &["Ab", "ab 1", "zz"])}),
         10 => json!({"field": "production_date", "op": op, "value": pick(r, &["2011", "2012-03-01", "2013-05"])}),
         8 => { let some: Vec<&str> = (0..r.random_range(1..3)).map(|_| pick(r, &CODECS)).collect(); json!({"field": pick(r, &CHOICES), "op": pick(r, &["any", "any", "is_null"]), "value": some}) }
@@ -155,7 +167,12 @@ fn the_index_agrees_with_sql_for_two_people() {
     let a = library(t.path(), 300);
     a.db.write(|c| Ok(c.execute_batch("UPDATE files SET video_codec=CASE id%6 WHEN 0 THEN 'HEVC' WHEN 1 THEN 'hevc ' WHEN 2 THEN NULL WHEN 3 THEN '' WHEN 4 THEN 'av1' ELSE 'h264' END,
         audio_codec=CASE id%4 WHEN 0 THEN NULL WHEN 1 THEN ' ' WHEN 2 THEN 'AAC' ELSE 'opus' END,container=iif(id%3,'mp4',NULL),width=nullif(id%60,7),frame_rate=nullif(id%50,3)+0.5*(id%2),bit_rate=nullif(id%40,5);
-        UPDATE scenes SET code=CASE id%5 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN ' AB 1 ' WHEN 3 THEN 'xab' ELSE 'c' END,director=iif(id%3,NULL,'Ab '||id%4),production_date=CASE id%6 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN '2011' WHEN 3 THEN '2012-03' ELSE '2013-05-0'||(id%9+1) END")?)).unwrap();
+        UPDATE scenes SET code=CASE id%5 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN ' AB 1 ' WHEN 3 THEN 'xab' ELSE 'c' END,director=iif(id%3,NULL,'Ab '||id%4),production_date=CASE id%6 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN '2011' WHEN 3 THEN '2012-03' ELSE '2013-05-0'||(id%9+1) END;
+        INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes WHERE file_id IS NOT NULL; INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at) SELECT 900000+id,1+id%2,'other '||id,1,0,0 FROM scenes WHERE id%3=0;
+        INSERT INTO scene_files SELECT 900000+id,id FROM scenes WHERE id%3=0; DELETE FROM external_ids WHERE kind='scene'; DELETE FROM links WHERE kind='scene';
+        INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,'https://a.example','x'||id FROM scenes WHERE id%3 UNION ALL SELECT 'scene',id,'https://b.example','y'||id FROM scenes WHERE id%4=0 UNION ALL SELECT 'scene',id,'https://b.example','z'||id FROM scenes WHERE id%8=0;
+        INSERT INTO links(kind,item,position,url) SELECT 'scene',id,0,iif(id%5,'https://A.example/'||id,' ') FROM scenes WHERE id%2 UNION ALL SELECT 'scene',id,1,'https://c.example/' FROM scenes WHERE id%7=0;
+        DELETE FROM performer_tags; INSERT INTO performer_tags SELECT id,1+id%5 FROM performers WHERE id%4 UNION SELECT id,9 FROM performers WHERE id%3=0; INSERT INTO favorites SELECT 1+id%2,'performer',id FROM performers WHERE id%3")?)).unwrap();
     a.index.load(&a.db).unwrap();
     let r = &mut StdRng::seed_from_u64(2);
     let (mut some, mut performers) = (0, 0);
@@ -193,13 +210,24 @@ fn the_index_agrees_with_sql_for_two_people() {
             let want: Vec<i64> = c.prepare(&text)?.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let got = a.index.query(c, &who, Some(&f), "", "id", false)?;
             assert_eq!(got, want, "round {round}, {f}\n{text}");
+            // Performers are found by the scenes they are in with the same filters.
+            let mut cast: Vec<i64> = a.index.in_scenes(c, &who, &f)?.into_iter().collect(); cast.sort();
+            let there: Vec<i64> = c.prepare_cached("SELECT DISTINCT performer_id FROM scene_performers WHERE scene_id IN (SELECT value FROM json_each(?1)) ORDER BY 1")?.query_map([serde_json::to_string(&want)?], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            assert_eq!(cast, there, "round {round}, {f}");
             let sort = ["date", "my.rating", "my.plays", "title", "duration"][round as usize % 5];
             let mut sorted = a.index.query(c, &who, Some(&f), "", sort, round % 3 == 0)?;
             sorted.sort();
             assert_eq!(sorted, want);
-            let (n, [tags, ..], choices) = a.index.facets(c, &who, Some(&f), "", 99)?;
+            let (n, [tags, .., theirs], choices) = a.index.facets(c, &who, Some(&f), "", 99)?;
+            let of_people: Vec<(i64, u64)> = c.prepare("SELECT t.tag_id,count(DISTINCT x.scene_id) FROM scene_performers x JOIN performer_tags t USING(performer_id) WHERE x.scene_id IN (SELECT value FROM json_each(?1)) GROUP BY 1 ORDER BY 1")?.query_map([serde_json::to_string(&want)?], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect::<rusqlite::Result<_>>()?;
+            let mut theirs: Vec<(i64, u64)> = theirs.iter().map(|t| (t.id, t.count)).collect(); theirs.sort();
+            assert_eq!(theirs, of_people);
             assert_eq!(n, want.len());
             for (field, got) in choices {
+                if field == "services" {
+                    let want: Vec<(String, u64)> = c.prepare("SELECT service,count(DISTINCT item) FROM external_ids WHERE kind='scene' AND item IN (SELECT value FROM json_each(?1)) GROUP BY 1 ORDER BY 2 DESC,1")?.query_map([serde_json::to_string(&want)?], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect::<rusqlite::Result<_>>()?;
+                    assert_eq!(got, want); continue;
+                }
                 let want: Vec<(String, u64)> = c.prepare(&format!("SELECT {0} w,count(*) FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id IN (SELECT value FROM json_each(?1)) AND {0} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC,1", choice(field)))?.query_map([serde_json::to_string(&want)?], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?.collect::<rusqlite::Result<_>>()?;
                 assert_eq!(got, want, "{field}");
             }
@@ -363,7 +391,7 @@ impl Client<'_> {
 /// One call for every operation in the description. `S` becomes a scene, `P` a picture, `X` the number of something.
 const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/status", "", ""), ("post", "/setup", "", r#"{"code":"no","name":"x"}"#), ("post", "/sessions", "", r#"{"name":"x","password":"y"}"#), ("get", "/sessions", "", ""), ("delete", "/sessions/{id}", "/sessions/none", ""),
-    ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
+    ("put", "/me/for-you", "", r#"{"on":false}"#), ("get", "/me/for-you", "", ""), ("get", "/me/pages/{plugin}/{page}", "/me/pages/lister/none", ""), ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
@@ -371,6 +399,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("delete", "/collections/{id}", "/collections/X", ""),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
+    ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
     ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"),
@@ -384,7 +413,8 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
-    ("get", "/plugins", "", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
+    ("get", "/moments/found", "", ""), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
+    ("get", "/plugins", "", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
     ("get", "/workers", "", ""), ("post", "/workers", "", r#"{"name":"b"}"#), ("delete", "/workers/{id}", "/workers/0", ""), ("post", "/workers/{id}/join", "/workers/0/join", ""),
     ("get", "/work/join/{code}", "/work/join/none", ""), ("get", "/work/program", "", ""), ("post", "/work/join", "", r#"{"code":"none","system":{"os":"linux","arch":"x86_64","cpus":1}}"#),
@@ -413,6 +443,8 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
         INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
         INSERT INTO external_ids(kind,item,service,id) VALUES('scene',2,'https://one.example','x'),('scene',5,'https://one.example','y');
+        INSERT INTO links(kind,item,position,url) VALUES('scene',2,0,'https://one.example/2'),('scene',5,0,'https://two.example/5');
+        INSERT OR IGNORE INTO performer_tags SELECT performer_id,7 FROM scene_performers WHERE scene_id=2; INSERT INTO favorites SELECT 2,'performer',performer_id FROM scene_performers WHERE scene_id=5;
         INSERT INTO markers(id,scene_id,seconds,end_seconds,title,tag_id,created_at)
         VALUES(900,2,12,24,'Kite flies',7,12),(901,5,12,24,'Kite flies',7,12),(902,2,5,NULL,NULL,NULL,8);
     ")?)).unwrap();
@@ -467,6 +499,12 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "performers" => ("(SELECT performer_id FROM scene_performers WHERE scene_id=s.id)", json!([1])),
                 "studio" => ("s.studio_id", json!([1,11])),
                 "services" => ("(SELECT service FROM external_ids WHERE kind='scene' AND item=s.id)", json!(["https://one.example"])),
+                "service_count" => ("(SELECT count(*) FROM external_ids WHERE kind='scene' AND item=s.id)", json!(1)),
+                "links" => ("(SELECT url FROM links WHERE kind='scene' AND item=s.id)", json!("ONE.example")),
+                "performers.tags" => ("(SELECT t.tag_id FROM performer_tags t JOIN scene_performers x USING(performer_id) WHERE x.scene_id=s.id ORDER BY t.tag_id=7 DESC LIMIT 1)", json!([7])),
+                "orientation" => ("CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' WHEN f.width=f.height THEN 'square' END", json!(["landscape"])),
+                "file_count" => ("(SELECT count(*) FROM scene_files WHERE scene_id=s.id)", json!(1)),
+                "my.favorite_performer" => ("EXISTS(SELECT 1 FROM scene_performers x JOIN favorites v ON v.kind='performer' AND v.item=x.performer_id WHERE v.person_id=2 AND x.scene_id=s.id)", json!(true)),
                 "age_at_scene" => ("(SELECT CAST(substr(s.date,1,4) AS INT)-1981-1 FROM scene_performers WHERE scene_id=s.id)", json!(38)),
                 "my.rating" => ("(SELECT rating FROM ratings WHERE person_id=2 AND kind='scene' AND item=s.id)", json!(50)),
                 "my.favorite" => ("EXISTS(SELECT 1 FROM favorites WHERE person_id=2 AND kind='scene' AND item=s.id)", json!(true)),
@@ -487,7 +525,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 let scalar = match field {
                     "date" => json!(20200000),
                     "production_date" => json!(20190500),
-                    "organized" | "my.favorite" => json!(1),
+                    "organized" | "my.favorite" | "my.favorite_performer" => json!(1),
                     _ => value.clone(),
                 };
                 let cmp = match op {
@@ -581,10 +619,10 @@ async fn work_snapshot_hides_jobs_in_other_libraries() {
         (9301,'pictures',1,'failed',0,'visible reason'),(9305,'pictures',5,'failed',0,'hidden reason');
     ")?)).unwrap();
     for (id, item, library) in [(9101, 1, 1), (9105, 5, 2)] {
-        a.work.now.lock().unwrap().insert(id, work::Now { kind: "pictures", only: None, item, since: 0, done: None, files: None,
-            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), parts: vec![], note: None, glimpse: None });
+        a.work.now.lock().unwrap().insert(id, work::Now {
+            pictures: Some(work::PictureProgress { moments_made: 1, moments_total: 3 }), ..work::Now::new("pictures", None, item) });
         crate::log::done(crate::log::Done { id: id + 300, library: Some(library), kind: "pictures".into(),
-            name: None, seconds: 1.0, parts: vec![], ok: library == 1, at: 0 });
+            item, seconds: 1.0, ok: library == 1, ..Default::default() });
     }
     let member = Client::signed_in(&a, "Two").await;
     assert_eq!(member.ask("GET", "/jobs", None).await.status, StatusCode::FORBIDDEN);
@@ -1274,6 +1312,33 @@ fn stash_files_it_may_not_read_are_missing() {
     assert!(crate::scenes::preview_file(&a, "0123456789abcdef").is_some());
 }
 
+/// Performers by the scenes they are in: one scene has to fit all of it, and only scenes the person sees count.
+#[tokio::test(flavor = "multi_thread")]
+async fn performers_in_scenes_that_fit() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 60);
+    // Person 1 is in a scene of studio 2 and in another with tag 9, person 2 in one with both. Person 3 is only in a hidden one.
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM scene_performers; DELETE FROM scene_tags; UPDATE scenes SET studio_id=NULL; UPDATE scenes SET studio_id=2 WHERE id IN (1,3,5); UPDATE scenes SET studio_id=7 WHERE id=4;
+        INSERT INTO scene_tags VALUES(2,9),(3,9),(5,9); INSERT INTO scene_performers VALUES(1,1),(2,1),(3,2),(5,3),(4,4)")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let studio = json!({"field": "studio", "op": "any", "value": [2]}); let tag = json!({"field": "tags", "op": "any", "value": [9]});
+    let of = |v: Value| { let mut i: Vec<i64> = v["items"].as_array().unwrap().iter().map(|p| p["id"].as_i64().unwrap()).collect(); i.sort(); assert_eq!(v["total"], i.len()); i };
+    for (filter, first, second) in [(studio.clone(), vec![1, 2, 3], vec![1, 2]), (tag.clone(), vec![1, 2, 3], vec![1, 2]), (json!({"all": [studio, tag]}), vec![2, 3], vec![2]),
+        // A studio below it counts if asked, as among scenes.
+        (json!({"field": "studio", "op": "any", "value": [2], "children": true}), vec![1, 2, 3, 4], vec![1, 2, 4])] {
+        let ask = json!({"in_scenes": filter, "limit": 500});
+        assert_eq!((of(one.ask("POST", "/performers/query", Some(ask.clone())).await.json()), of(two.ask("POST", "/performers/query", Some(ask)).await.json())), (first, second), "{filter}");
+    }
+    // Together with the rest, and in a saved filter. One that makes no sense is refused in both.
+    assert_eq!(of(one.ask("POST", "/performers/query", Some(json!({"in_scenes": {"field": "tags", "op": "any", "value": [9]}, "q": "person2"}))).await.json()), vec![2]);
+    let bad = json!({"in_scenes": {"field": "shoes", "op": "eq", "value": 1}});
+    assert_eq!(one.ask("POST", "/performers/query", Some(bad.clone())).await.status, 400);
+    let save = |q: &Value| json!({"page": "performers", "name": "By scenes", "query": q});
+    assert_eq!(one.ask("POST", "/me/filters", Some(save(&bad))).await.status, 400);
+    assert_eq!(one.ask("POST", "/me/filters", Some(save(&json!({"in_scenes": {"field": "studio", "op": "any", "value": [2]}})))).await.status, 201);
+}
+
 /// Performers who lack something, compared with plain SQL, for someone who sees everything and someone who doesn't.
 #[tokio::test(flavor = "multi_thread")]
 async fn performers_who_lack_something() {
@@ -1445,4 +1510,51 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+#[tokio::test]
+async fn for_you_is_unwatched_scenes_in_the_order_of_ones_own_favourites_and_ratings() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 12);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM history; DELETE FROM ratings; DELETE FROM favorites; DELETE FROM scene_performers; DELETE FROM scene_tags; UPDATE scenes SET studio_id=NULL, created_at=id;
+        INSERT INTO scene_performers VALUES(1,1),(2,2),(3,1),(4,3),(5,1),(6,1),(7,1); INSERT INTO scene_tags VALUES(2,4),(8,4),(9,5); UPDATE scenes SET studio_id=2 WHERE id IN (3,9);
+        INSERT INTO favorites VALUES(1,'performer',1),(1,'studio',2),(2,'tag',4),(1,'scene',11),(2,'performer',11); INSERT INTO ratings VALUES(1,'performer',2,90),(1,'performer',3,10),(1,'tag',4,50),(1,'performer',1,100);
+        INSERT INTO history(person_id,scene_id,what,at) VALUES(1,6,'play',1),(2,12,'play',1),(1,11,'o',1); UPDATE files SET missing_since=1 WHERE id=7")?)).unwrap();
+    a.names_changed().unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let get = async |c: &Client<'_>, q: &str| { let r = c.ask("GET", &format!("/me/for-you{q}"), None).await; assert_eq!(r.status, StatusCode::OK); r.json() };
+    let ids = |v: &Value| v["items"].as_array().unwrap().iter().map(|x| x["scene"]["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    // A favourite in a favourite studio, favourites, a good rating, the studio alone, then the rest newest first, and what was rated low last.
+    let v = get(&one, "").await;
+    assert_eq!((ids(&v), &v["total"]), (vec![3, 5, 1, 2, 9, 12, 11, 10, 8, 4], &json!(10)), "without the watched 6 and the missing 7");
+    let why = |i: usize| v["items"][i]["reasons"].as_array().unwrap().iter().map(|r| format!("{} {} {}", r["why"].as_str().unwrap(), r["item"]["name"].as_str().unwrap(), r["rating"])).collect::<Vec<_>>();
+    assert_eq!((why(0), why(3), why(5), why(9)), (vec!["favorite_performer person1 100".to_string(), "favorite_studio studio2 null".into()], vec!["rated_performer person2 90".into()], vec![], vec![]));
+    // The other person has their own, without the scenes of a library that isn't theirs, nor a count of them.
+    let v = get(&two, "").await;
+    assert_eq!((ids(&v), &v["total"]), (vec![8, 2, 11, 9, 6, 4, 3, 1], &json!(8)));
+    assert!(!v.to_string().contains("hidden") && !v.to_string().contains("person11"));
+    // The same order has the same number, and another one another.
+    let was = get(&one, "").await["revision"].clone();
+    assert_eq!(get(&one, "?offset=4&limit=1").await["revision"], was);
+    one.ask("PUT", "/me/favorites/scene/1", None).await;
+    assert_eq!(get(&one, "").await["revision"], was);
+    one.ask("PUT", "/me/favorites/tag/5", None).await;
+    assert_ne!(get(&one, "").await["revision"], was);
+    one.ask("DELETE", "/me/favorites/tag/5", None).await;
+    // What is kept is never out of date: a new favourite, a play and a change of the library each show at once.
+    one.ask("PUT", "/me/favorites/tag/5", None).await;
+    assert_eq!(ids(&get(&one, "").await)[..5], [3, 5, 1, 9, 2]);
+    one.ask("DELETE", "/me/favorites/tag/5", None).await;
+    assert_eq!(ids(&get(&one, "").await)[..5], [3, 5, 1, 2, 9]);
+    one.ask("POST", "/me/plays", Some(json!({"scene": 3, "position": 90, "watched": 90, "started": true}))).await;
+    assert_eq!(ids(&get(&one, "").await)[..2], [5, 1]);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM history WHERE scene_id=3; UPDATE files SET missing_since=NULL WHERE id=7")?)).unwrap();
+    a.library_changed(&[3, 7]).unwrap();
+    assert_eq!(ids(&get(&one, "").await)[..4], [3, 7, 5, 1]);
+    a.db.write(|c| Ok(c.execute("UPDATE files SET missing_since=1 WHERE id=7", [])?)).unwrap();
+    a.library_changed(&[7]).unwrap();
+    // In parts.
+    let v = get(&one, "?offset=8&limit=5").await;
+    assert_eq!((ids(&v), &v["offset"], &v["total"]), (vec![8, 4], &json!(8), &json!(10)));
+    assert_eq!(ids(&get(&one, "?offset=50").await), Vec::<i64>::new());
 }

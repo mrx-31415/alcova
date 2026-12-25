@@ -314,7 +314,7 @@ test('tags are changed, merged and tidied, and all of it is undone', async ({ br
 
 test('a moment is added on its scene, edited, found by its length, removed, put back and removed', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/scene/11'); const marks = page.locator('section.marks')
+  await page.goto('/#/scene/11'); await page.getByRole('tab', { name: 'Moments' }).click(); const marks = page.locator('section.marks')
   await marks.getByRole('button', { name: 'Add a moment' }).click()
   const d = page.getByRole('dialog', { name: 'Add a moment' })
   await expect(d.getByLabel('Start, time')).toHaveValue(/^0:0\d\.\d$/)
@@ -360,7 +360,7 @@ test('saved filters open imported scenes and keep each page separate', async ({ 
   await page.goto('/')
   await button('Saved filters').click(); await button('At the beach').click()
   await expect(side.getByRole('button', { name: 'Remove At the beach' })).toBeVisible()
-  for (const [path, label] of [['performers', 'Only favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
+  for (const [path, label] of [['performers', 'Favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
     await page.goto('/#/' + path)
     const choice = side.getByLabel(label, { exact: true })
     await choice.check()
@@ -480,7 +480,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await page.goto('/#/scene/11'); await press('Favourite'); await expect(page.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'true'); await press('Favourite')
 
     // Filter
-    await page.goto('/#/scenes'); await press(/^Beach/, side); await expect(total(page)).not.toHaveText(all!); await press('Exclude Boat', side)
+    await page.goto('/#/scenes'); const tags = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }); if ((await tags.getAttribute('open')) == null) await tags.locator('summary').click(); await press(/^Beach/, side); await expect(total(page)).not.toHaveText(all!); await press('Exclude Boat', side)
     await press('Or something else…', side); await press(/^Forest/, side); await expect(page.locator('#main .head .or').first()).toHaveText('or')
 
     // Save a filter. The list stays open after saving, and closes when one is used.
@@ -488,6 +488,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await press('Save current filter', side); await side.getByLabel('Filter name').fill('From the guide'); await press('Save', side)
     await press('Clear', side); await expect(total(page)).toHaveText(all!)
     await listed(); await press('From the guide', side); await expect(total(page)).not.toHaveText(all!)
+    const seen = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Watched/ }) }); if ((await seen.getAttribute('open')) == null) await seen.locator('summary').click()
     await side.getByLabel('Not watched yet', { exact: true }).check(); await expect(side.getByText('Edited')).toBeVisible()
     const list = side.getByRole('button', { name: 'Manage From the guide' }); await listed(); await list.click(); await press('Update', side); await press('Update', side); await expect(side.getByText('Edited')).toHaveCount(0)
     await listed(); await list.click(); await press('Delete', side); await press('Delete', side); await expect(side.getByText('From the guide')).toHaveCount(0); await press('Clear', side)
@@ -510,6 +511,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     }
 
     // Add a moment
+    await page.getByRole('tab', { name: 'Moments' }).click()
     const marks = page.locator('section.marks'), had = await marks.locator('.mk').count()
     await player.hover(); await press('Add a moment (a)', player); const quick = page.getByRole('dialog', { name: 'Quick moment' })
     await quick.getByLabel('Tag', { exact: true }).fill('beach'); await press('Save', quick); await expect(marks.locator('.mk')).toHaveCount(had + 1)

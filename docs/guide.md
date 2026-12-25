@@ -42,10 +42,12 @@ You should see the number beside the title change as you search. **Back** brings
 
 Start at **Scenes**, and press **Filter** if the filters aren't at the side already.
 
+Press **Tags**, **Performers** or another line to open it. A number on it says how much is chosen there.
+
 1. Press a tag, performer or studio to see only scenes with it. The minus beside it leaves those scenes out instead.
 2. Choose more. Everything has to fit, and the numbers show how many scenes each choice would leave.
 3. To say "or", press **Or something else…** and choose again: a scene now has to fit the first choices or the second.
-4. For anything that isn't listed, such as the codec of the file, press **Add a condition**.
+4. To find anything by name, such as the codec of the file or a tag, type it in **Find a filter** at the top.
 
 What you chose is shown above the list. Press one to change it. If nothing is left, **See why** shows which choice keeps the most away.
 
@@ -72,7 +74,7 @@ Start by opening a scene.
    line to go anywhere; small pictures show where you are, once Alcova has made them.
 3. With a keyboard: space plays, the arrows skip, `m` is the sound, `f` is full screen, and `n` and `p` go to the next and previous moment.
 
-You should see **Go on from** with a time when you come back to a scene you didn't finish. It counts as watched after a minute, or 10% of
+You should see **Resume** with a time when you come back to a scene you didn't finish. It counts as watched after a minute, or 10% of
 a short video.
 
 **Undo:** that you watched something can't be taken back yet.
@@ -89,7 +91,7 @@ If it says **Couldn't play this**, the reason is behind it. A disk that is off i
 
 You should see the moment under **Moments** on the scene's page, and as a mark on the line of the player.
 
-For an end, a title or more tags, press **More…** there, or **Add a moment** below the video. **Here** takes the time the video is at. The
+For an end, a title or more tags, press **More…** there, or **Add a moment** under **Moments** below the video. **Here** takes the time the video is at. The
 pen on a moment changes it later.
 
 **Undo:** press the pen, then **Remove**. **Undo** right after puts it back.
