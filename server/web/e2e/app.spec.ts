@@ -1533,6 +1533,44 @@ test('some scenes are chosen from any number on, and all between two', async ({ 
   await expect(on).toHaveCount(4); await expect(bar).toContainText('4 selected')
 })
 
+test('a handle beside a long list goes anywhere in it, and what is in sight stays put', async ({ page }) => {
+  await open(page); const asked: { offset?: number; limit?: number }[] = []; page.on('request', r => { if (r.url().endsWith('/scenes/query')) asked.push(r.postDataJSON()) })
+  await page.getByLabel('Sort', { exact: true }).selectOption('date'); const q = { sort: 'date', desc: true }
+  const origin = new URL(page.url()).origin, post = async (path: string, data: object) => (await page.request.post('/api/v1' + path, { data, headers: { origin } })).json()
+  const all: { id: number }[] = (await post('/scenes/query', { ...q, limit: 500 })).items, places: { name: string; first: number }[] = (await post('/scenes/places', q)).places
+  const cards = page.locator('main .grid:visible .card[data-id]'), handle = page.getByRole('slider', { name: 'Place in the list' }), ids = () => cards.evaluateAll(l => l.map(c => +(c as HTMLElement).dataset.id!))
+  await expect.poll(async () => (await ids())[0]).toBe(all[0].id)
+  // It shows once someone goes down the list, and says where that is.
+  await page.evaluate(() => scrollTo(0, 900)); await expect(handle).toHaveAttribute('aria-valuetext', / of 150$/); await expect(page.locator('.jumps')).toHaveCSS('opacity', '1'); await noSideScroll(page)
+  const label = page.locator('.jumps .where'); await expect(label).toBeHidden()
+  await expect.poll(() => handle.getAttribute('aria-valuetext')).toMatch(/^([A-Z][a-z]{2} )?\d{4}, \d+ of 150$/)
+  // Dragged near the end: only that part is loaded.
+  asked.length = 0; await page.evaluate(() => scrollBy(0, 60)); await expect(page.locator('.jumps')).toHaveCSS('opacity', '1'); const b = (await handle.boundingBox())!, line = (await page.locator('.jumps').boundingBox())!, x = b.x + b.width / 2
+  await page.mouse.move(x, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(x, line.y + line.height * 0.5, { steps: 4 }); await page.mouse.move(x, line.y + line.height * 0.8, { steps: 4 })
+  await expect(page.locator('.jumps .year').first()).toBeVisible(); await expect(label).toContainText(' of 150'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/jump-${test.info().project.name}.png` })
+  await page.mouse.up(); await expect.poll(() => asked.some(a => (a.offset ?? 0) > 90)).toBe(true)
+  await expect.poll(async () => Number((await handle.getAttribute('aria-valuenow')))).toBeGreaterThan(90)
+  // Whatever is loaded is one piece of the list, in its order.
+  const piece = async () => { const l = await ids(), i = all.findIndex(s => s.id === l[0]); expect(l).toEqual(all.slice(i, i + l.length).map(s => s.id)); return i }
+  await expect.poll(piece).toBeGreaterThanOrEqual(0)
+  // Upwards the rest comes back, without moving what is in sight.
+  await page.evaluate(() => { const w = window as unknown as { jump: number }; w.jump = 0; const top = () => { const c = [...document.querySelectorAll<HTMLElement>('main .grid .card[data-id]')].find(c => c.getBoundingClientRect().top > 100 && c.offsetParent); return c ? [c.dataset.id!, c.getBoundingClientRect().top + 0] as const : null }; let was = top(), y = scrollY; const tick = () => { if (was) { const c = document.querySelector<HTMLElement>(`main .grid .card[data-id="${was[0]}"]`); const by = scrollY - y; if (c && Math.abs(by) < 1) w.jump = Math.max(w.jump, Math.abs(c.getBoundingClientRect().top - was[1])) } was = top(); y = scrollY; requestAnimationFrame(tick) }; tick() })
+  for (let i = 0; i < 60 && (await piece()) > 0; i++) { await page.evaluate(() => scrollBy(0, -500)); await page.waitForTimeout(60) }
+  expect(await piece()).toBe(0); expect(await page.evaluate(() => (window as unknown as { jump: number }).jump), 'moved by itself').toBeLessThan(40)
+  // With keys it goes from one part to the next, and to the ends.
+  await handle.focus(); await page.keyboard.press('Home'); await expect(handle).toHaveAttribute('aria-valuenow', '1'); await page.keyboard.press('ArrowDown')
+  await expect(handle).toHaveAttribute('aria-valuenow', String(places[1].first + 1)); await page.keyboard.press('End'); await expect.poll(async () => (await ids()).at(-1)).toBe(all.at(-1)!.id)
+  // A long name fits in its label.
+  await handle.blur(); await page.evaluate(() => scrollTo(0, 0)); await expect(page.locator('.jumps')).toHaveCSS('opacity', '0')
+  await page.getByLabel('Sort', { exact: true }).selectOption('duration'); await expect.poll(() => page.evaluate(() => scrollY)).toBe(0); await page.evaluate(() => scrollTo(0, 900)); await handle.focus(); await page.keyboard.press('ArrowDown')
+  await expect(label).toContainText(' min'); expect(await label.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  const h = (await handle.boundingBox())!, had = await handle.getAttribute('aria-valuenow'); await page.mouse.move(h.x + 30, h.y + h.height / 2); await page.mouse.down(); await page.mouse.move(h.x + 30, h.y + h.height / 2 + 60, { steps: 3 }); await expect(handle).not.toHaveAttribute('aria-valuenow', had!)
+  if (process.env.SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOT}/long-${test.info().project.name}.png` }) } await page.mouse.up()
+  // Another order starts at its top.
+  await handle.blur()
+  await page.evaluate(() => scrollTo(0, 0)); await page.getByLabel('Sort', { exact: true }).selectOption('title'); await expect.poll(() => page.evaluate(() => scrollY)).toBe(0); await expect(handle).toHaveAttribute('aria-valuenow', '1')
+})
+
 test('work of one kind shows as a bar that moves while it works, and waiting work as a line', async ({ page }) => {
   const snapshot = { running: [
     { id: 21, kind: 'pictures', only: 'cards', name: 'Paper kite.mp4', since: 1, done: null, files: null, pictures: { moments_made: 1, moments_total: 2 }, parts: [] },
