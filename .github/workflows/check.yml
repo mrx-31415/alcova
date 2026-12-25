@@ -15,7 +15,7 @@ jobs:
       - env: { TITLE: "${{ github.event.pull_request.title }}" }
         run: |
           [[ "$TITLE" =~ ^(feat|fix|perf|refactor|docs|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?:\ .+ ]] || { echo "Start the title with feat:, fix:, docs: and so on. See AGENTS.md"; exit 1; }
-  # The parts of scripts/check.sh, side by side. The browsers take longest, so every kind of client has a machine of its own.
+  # The parts of scripts/check.sh, side by side. The browsers take longest, so the slow ones have machines of their own.
   others:
     if: inputs.only == '' || inputs.only == 'check' || github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -80,8 +80,8 @@ jobs:
           - { name: iphone-2, args: "--project=iphone --shard=2/2", needs: webkit }
           - { name: tablet-1, args: "--project=tablet --shard=1/2", needs: webkit }
           - { name: tablet-2, args: "--project=tablet --shard=2/2", needs: webkit }
-          - { name: desktop, args: "--project=desktop-chromium --project=desktop-firefox", needs: firefox }
-          - { name: phone-tv, args: "--project=android-phone --project=tv", needs: "" }
+          - { name: firefox, args: "--project=desktop-firefox", needs: firefox }
+          - { name: chromium, args: "--project=desktop-chromium --project=android-phone --project=tv --workers=3", needs: "" }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     container: { image: "ubuntu:26.04", options: --ipc=host }

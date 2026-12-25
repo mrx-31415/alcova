@@ -31,10 +31,11 @@ scripts/dev.py DATA            # shows changes as they are saved, on port 8601: 
 Needs Rust, Node 22, ffmpeg with the `libav*-dev` packages (or `scripts/ffmpeg-dev.sh`), Python 3, and for the full check
 `cargo-llvm-cov` and `npx playwright install --with-deps`. `scripts/ci-setup.sh` installs all of it on an empty Ubuntu 26.04.
 
-On GitHub the parts run side by side, and each kind of client has a machine of its own, as the browsers take longest. The
-iPhone and the tablet have two. The job `check` waits for all of them and adds up which lines of the server they reached.
-A device never runs two tests at once, so a test can count on what it saved. Add a kind of client both to
-`playwright.config.ts` and to the list in `.github/workflows/check.yml`.
+On GitHub the parts run side by side. The browsers have six machines, as they take longest: two for the iPhone, two for
+the tablet, one for Firefox and one for the three kinds that use Chromium. The job `check` waits for all of them and adds
+up which lines of the server they reached. A device never runs two tests at once, but its tests can be spread over two
+machines, so none may count on an earlier one. Add a kind of client both to `playwright.config.ts` and to the list in
+`.github/workflows/check.yml`.
 
 For a stopped-server restore rehearsal with synthetic data, see the [backup and restore guide](backup-restore.md).
 
