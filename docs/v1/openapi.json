@@ -5133,7 +5133,7 @@
         "tags": [
           "Moments"
         ],
-        "summary": "Stop the plugin from looking at a scene: at once if it still waits, or at its next step. What it found before stays",
+        "summary": "Stop the plugin from looking at a scene: at once if it still waits or a worker machine has it, or at its next step. What it found before stays",
         "operationId": "stop_look",
         "parameters": [
           {
