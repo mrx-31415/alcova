@@ -212,3 +212,11 @@ fn the_line_of_a_scene_is_the_one_its_page_shows() {
     assert_eq!(line(vec![b], 60.0), [(0, 30.0, 60.0)]);
     assert_eq!(line(vec![], 60.0), []);
 }
+
+#[test]
+fn details_are_not_part_of_the_one_line() {
+    let t: tracks::Said = serde_json::from_value(json!({"spacing": 10, "rows": [{"label": "Hat", "blocks": [[0, 60]], "detail": true}, {"label": "Run", "blocks": [[20, 40]], "scores": [0, 0, 90, 90]}]})).unwrap();
+    assert_eq!(tracks::mostly(&t, 60.0), [(1, 20.0, 40.0)]);
+    let kept = serde_json::to_value(&t).unwrap();
+    assert_eq!((&kept["rows"][0]["detail"], kept["rows"][1].get("detail")), (&json!(true), None));
+}

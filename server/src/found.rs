@@ -24,6 +24,8 @@ pub const WHAT: &str = "Add found moments";
 const MOST: usize = 1000;
 /// Two looks rarely agree on the second: a start this close with the same label is the same moment.
 const NEAR: f64 = 15.0;
+/// The most further words for one moment.
+const MORE: usize = 5;
 /// The most tags one look may propose for a scene.
 const TAGS: usize = 100;
 /// What it says less than this of isn't chosen, unless someone does.
@@ -75,7 +77,8 @@ pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
     let Some(v) = a.db.read(|c| video(c, scene))? else { bail!("The scene has no video to look at") };
     let same = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_looks WHERE scene_id=?1 AND plugin=?2 AND file=?3 AND base=?4")?.exists(params![scene, id, v.id, base])?))?;
     if same { return Ok(None) }
-    let fields = json!({"kind": MOMENTS, "length": v.length}).as_object().cloned().unwrap_or_default();
+    // What it may say beyond the first version of this, as an older Alcova refuses what it doesn't know.
+    let fields = json!({"kind": MOMENTS, "length": v.length, "understands": ["more", "detail"]}).as_object().cloned().unwrap_or_default();
     let ctx = json!({"file": v.id, "base": base, "length": v.length});
     Ok(Some(Prepared { plugin: id, m, fields, files: vec![Input { name: "video".into(), path: v.path, hash: v.id, bytes: v.bytes }], settings, ctx }))
 }
@@ -83,7 +86,7 @@ pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
 /// One moment, as a plugin says it.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct Said { pub label: String, pub start: f64, #[serde(default)] pub end: Option<f64>, #[serde(default)] pub sure: Option<f64> }
+pub struct Said { pub label: String, pub start: f64, #[serde(default)] pub end: Option<f64>, #[serde(default)] pub sure: Option<f64>, /** More words for it, such as of which kind it is */ #[serde(default)] pub more: Vec<String> }
 /// A plugin's word for something, without the space around it.
 pub fn label(s: &str) -> Result<String> {
     let s = s.trim();
@@ -98,6 +101,8 @@ pub fn check(result: &Value, length: f64) -> Result<Vec<Said>> {
     all.iter().map(|v| {
         let mut s: Said = serde_json::from_value(v.clone()).map_err(|e| anyhow!("One of its moments isn't one: {e}"))?;
         s.label = label(&s.label)?;
+        ensure!(s.more.len() <= MORE, "A moment has more than {MORE} further words");
+        for i in 0..s.more.len() { s.more[i] = label(&s.more[i])?; ensure!(s.more[i] != s.label && !s.more[..i].contains(&s.more[i]), "It says {} twice for one moment", s.more[i]); }
         ensure!(within(s.start), "It found a moment at {} seconds, outside the video", s.start);
         ensure!(s.end.is_none_or(|e| within(e) && e > s.start), "It found a moment that ends before it starts, or after the video");
         ensure!(s.sure.is_none_or(|x| (0.0..=1.0).contains(&x)), "How sure it is must be between 0 and 1");
@@ -148,10 +153,11 @@ pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value) ->
         let mut n = 0;
         for s in &said {
             let tag = tag_of(c, plugin, &s.label)?;
+            for m in &s.more { tag_of(c, plugin, m)?; }
             let answered = c.prepare_cached("SELECT 1 FROM plugin_found WHERE scene_id=?1 AND plugin=?2 AND label=?3 AND abs(seconds-?4)<=?5")?.exists(params![scene, plugin, s.label, s.start, NEAR])?;
             let there = c.prepare_cached("SELECT 1 FROM markers m WHERE m.scene_id=?1 AND abs(m.seconds-?3)<=?4 AND (m.tag_id=?2 OR EXISTS(SELECT 1 FROM marker_tags t WHERE t.marker_id=m.id AND t.tag_id=?2))")?.exists(params![scene, tag, s.start, NEAR])?;
             if answered || there { continue }
-            c.prepare_cached("INSERT INTO plugin_found(scene_id,plugin,label,seconds,end_seconds,sure,at) VALUES(?1,?2,?3,?4,?5,?6,?7)")?.execute(params![scene, plugin, s.label, s.start, s.end, s.sure, now()])?;
+            c.prepare_cached("INSERT INTO plugin_found(scene_id,plugin,label,seconds,end_seconds,sure,at,more) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)")?.execute(params![scene, plugin, s.label, s.start, s.end, s.sure, now(), serde_json::to_string(&s.more)?])?;
             n += 1;
         }
         tracks::keep(c, plugin, scene, ctx["file"].as_str().unwrap_or_default(), seen.as_ref())?;
@@ -198,12 +204,18 @@ fn take(c: &Connection, who: Option<i64>, plugin: &str, scene: i64, moments: &[i
     let begin = |t: &mut Taken| -> Result<i64> { Ok(match t.run { Some(r) => r, None => *t.run.insert(match run { Some(r) => r, None => lookup::new_run(c, who, WHAT)? }) }) };
     for f in moments.iter().collect::<std::collections::BTreeSet<_>>() {
         // Answered meanwhile, by someone else or in another window: nothing is added twice.
-        let row: Option<(String, f64, Option<f64>)> = c.prepare_cached("UPDATE plugin_found SET state='added' WHERE id=?1 AND scene_id=?2 AND plugin=?3 AND state='open' RETURNING label,seconds,end_seconds")?
-            .query_row(params![f, scene, plugin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-        let Some((label, seconds, end)) = row else { return Err(Problem::field("add", "It isn't waiting for an answer any more").into()) };
+        let row: Option<(String, f64, Option<f64>, String)> = c.prepare_cached("UPDATE plugin_found SET state='added' WHERE id=?1 AND scene_id=?2 AND plugin=?3 AND state='open' RETURNING label,seconds,end_seconds,more")?
+            .query_row(params![f, scene, plugin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+        let Some((label, seconds, end, further)) = row else { return Err(Problem::field("add", "It isn't waiting for an answer any more").into()) };
         let (seconds, end, title, tags) = match better.get(f) {
             Some(b) => (b.seconds, b.end, b.title.clone(), b.tags.clone()),
-            None => (seconds, end, None, tag_of(c, plugin, &label)?.into_iter().collect()),
+            None => {
+                // Without a tag of its own the word is the title, and the further ones are its tags. Those without one are left out.
+                let own = tag_of(c, plugin, &label)?;
+                let mut tags: Vec<i64> = own.into_iter().collect();
+                for m in serde_json::from_str::<Vec<String>>(&further)? { if let Some(t) = tag_of(c, plugin, &m)? && !tags.contains(&t) { tags.push(t); } }
+                (seconds, end, own.is_none().then(|| label.clone()), tags)
+            }
         };
         let (tag, more) = (tags.first().copied(), tags.get(1..).unwrap_or_default());
         let title = title.or_else(|| tag.is_none().then(|| label.clone()));
@@ -390,7 +402,10 @@ pub enum Looking { /** Nobody asked yet, or the video or the plugin changed sinc
 pub struct FoundMoment {
     pub id: i64, pub seconds: f64, pub end: Option<f64>, /** The plugin's own word for it */ pub label: String,
     /** The tag it will get. Without one, the label becomes its title */ pub tag: Option<Ref>, /** From 0 to 1, if the plugin says */ pub sure: Option<f64>,
+    /** More words for it, such as of which kind it is. Those that are tags are added with it */ pub more: Vec<MoreWord>,
 }
+#[derive(Serialize, ToSchema)]
+pub struct MoreWord { /** The plugin's own word */ pub label: String, /** The tag it stands for */ pub tag: Option<Ref> }
 #[derive(Serialize, ToSchema)]
 pub struct FoundMoments {
     /** The plugin that looks for moments. Without one there is nothing to ask */ pub plugin: Option<String>, pub looking: Looking,
@@ -415,10 +430,15 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
             if b == base { f.looking = Looking::Done }
             // Empty while it is to look again, and after someone stopped that.
             f.changed = !b.is_empty() && b != base;
-            let rows: Vec<(FoundMoment, Option<i64>)> = c.prepare_cached("SELECT f.id,f.seconds,f.end_seconds,f.label,f.sure,l.tag_id FROM plugin_found f LEFT JOIN plugin_labels l ON l.plugin=f.plugin AND l.label=f.label WHERE f.scene_id=?1 AND f.plugin=?2 AND f.state='open' ORDER BY f.seconds,f.id")?
-                .query_map(params![scene, plugin], |r| Ok((FoundMoment { id: r.get(0)?, seconds: r.get(1)?, end: r.get(2)?, label: r.get(3)?, sure: r.get(4)?, tag: None }, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+            let rows: Vec<(FoundMoment, Option<i64>, String)> = c.prepare_cached("SELECT f.id,f.seconds,f.end_seconds,f.label,f.sure,l.tag_id,f.more FROM plugin_found f LEFT JOIN plugin_labels l ON l.plugin=f.plugin AND l.label=f.label WHERE f.scene_id=?1 AND f.plugin=?2 AND f.state='open' ORDER BY f.seconds,f.id")?
+                .query_map(params![scene, plugin], |r| Ok((FoundMoment { id: r.get(0)?, seconds: r.get(1)?, end: r.get(2)?, label: r.get(3)?, sure: r.get(4)?, tag: None, more: vec![] }, r.get(5)?, r.get(6)?)))?.collect::<rusqlite::Result<_>>()?;
             // A tag only found on what someone can't see isn't named.
-            f.moments = rows.into_iter().map(|(m, t)| FoundMoment { tag: t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? })), ..m }).collect();
+            let named = |t: Option<i64>| t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? }));
+            for (m, t, more) in rows {
+                let mut all = vec![];
+                for label in serde_json::from_str::<Vec<String>>(&more)? { let tag = named(c.prepare_cached("SELECT tag_id FROM plugin_labels WHERE plugin=?1 AND label=?2")?.query_row([&plugin, &label], |r| r.get(0)).optional()?.flatten()); all.push(MoreWord { label, tag }); }
+                f.moments.push(FoundMoment { tag: named(t), more: all, ..m });
+            }
             let rows: Vec<(String, Option<f64>, Option<i64>)> = c.prepare_cached("SELECT f.label,f.sure,l.tag_id FROM plugin_scene_tags f LEFT JOIN plugin_labels l ON l.plugin=f.plugin AND l.label=f.label WHERE f.scene_id=?1 AND f.plugin=?2 AND f.state='open' ORDER BY f.label COLLATE NOCASE")?
                 .query_map(params![scene, plugin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
             f.tags = rows.into_iter().map(|(label, sure, t)| FoundTag { label, sure, tag: t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? })) }).collect();

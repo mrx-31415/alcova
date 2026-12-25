@@ -52,11 +52,13 @@
   $effect(() => { void again; void has; untrack(read) })
   $effect(() => { if (!live) return; const i = setInterval(read, EVERY); return () => clearInterval(i) })
   // Those with something to see, in the order they come.
-  const every = $derived((t?.rows ?? []).filter(r => r.blocks.length || r.first != null).sort((a, b) => (a.first ?? 1e9) - (b.first ?? 1e9)))
+  const some = $derived((t?.rows ?? []).filter(r => r.blocks.length || r.first != null).sort((a, b) => (a.first ?? 1e9) - (b.first ?? 1e9)))
+  // What happens makes the line. What is seen beside it, such as clothes, has lanes and names of its own below.
+  const every = $derived(some.filter(r => !r.detail)), details = $derived(some.filter(r => r.detail))
   $effect(() => { rows = every })
   const upto = $derived(edge), seen = $derived(edge == null ? every : every.filter(r => (r.blocks[0]?.[0] ?? r.first ?? 0) <= edge!))
   // One line for the whole video, or a lane for each thing in it.
-  const lanes = $derived(all), shown = $derived(lanes ? seen : [])
+  const lanes = $derived(all), shown = $derived(lanes ? [...seen, ...details] : [])
   const spread = () => { all = !all; localStorage.lanes = all ? 'on' : 'off' }
   const parts = $derived(mostly(every, t?.spacing ?? 0, t?.upto ?? length))
   $effect(() => { player?.acts(parts.map(p => ({ from: p.from, to: p.to, color: every[p.row]?.color ?? '#cdb8ff' }))) })
@@ -111,7 +113,7 @@
   const there = $derived.by(() => {
     if (!peek) return []
     const step = t?.spacing ?? 0, p = peek
-    return seen.filter(r => r === p.row || on(r, p.t)).map(r => ({ r, s: score(r, p.t, step), on: on(r, p.t) })).filter(x => x.on || x.s >= 0).sort((a, b) => +(b.r === p.row) - +(a.r === p.row) || b.s - a.s).slice(0, 3)
+    return [...seen, ...details].filter(r => r === p.row || on(r, p.t)).map(r => ({ r, s: score(r, p.t, step), on: on(r, p.t) })).filter(x => x.on || x.s >= 0).sort((a, b) => +(b.r === p.row) - +(a.r === p.row) || b.s - a.s).slice(0, 3)
   })
   const film = $derived(frame ? Math.max(3, Math.floor(wide / 64)) : 0)
 
@@ -124,6 +126,8 @@
     <!-- With the frame in the player what is there shows over it, away from the finger. -->
     {#if line || !p.there}<div class="tpeek" class:below aria-hidden="true" style="left:{Math.max(92, Math.min(w - 92, x))}px;top:{line && !below ? -24 : p.y + (below ? 34 : -26)}px">{#if !p.there}<span class="pic" style={frame?.(p.t)}>{#if real}<img src={real} alt="" />{/if}</span>{/if}<b>{time(p.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}{/if}
 {/snippet}
+{#snippet key(r: Row)}<button class={{ is: upto == null && on(r, at), lit: lit?.label === r.label }} style="--c:{colour(r)}" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span>{#if r.blocks.length > 1}<small>{r.blocks.length}×</small>{/if}</button>{/snippet}
+{#snippet also()}<p class="talso">Also seen<small>It may be there at other times too</small></p>{/snippet}
 {#snippet line()}{#if t && (every.length || upto != null)}
   <div class="tracks vline" class:live={upto != null} class:fresh style="--upto:{pct(upto ?? length)}%">
     <div class="tband">{#if film}<div class="tfilm" aria-hidden="true">{#each { length: film } as _, i (i)}{@const mid = ((i + 0.5) / film) * length}<span class="pic" class:later={upto != null && mid > upto} style={frame!(mid)}></span>{/each}</div>{/if}
@@ -142,10 +146,11 @@
     {#if lanes}<div class="tgrid">
       <div class="trows">
         {#each shown as r (r.label)}
-          <div class="arow" class:is={upto == null && on(r, at)} class:lit={lit?.label === r.label} style="--c:{colour(r)}" animate:flip={{ duration: 260 }}>
+          <div class="tone" animate:flip={{ duration: 260 }}>{#if r === details[0]}{@render also()}{/if}
+          <div class="arow" class:is={upto == null && on(r, at)} class:lit={lit?.label === r.label} style="--c:{colour(r)}">
             <button class="aname" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span><small>{time(r.first ?? r.blocks[0][0])}</small></button>
             <div class="alane"><svg viewBox="0 0 {length} 100" preserveAspectRatio="none" aria-hidden="true">{#if r.scores.length}<path class="low" d={shape(r, t.spacing)} />{/if}{#each r.blocks as [a, b] (a)}<rect x={a} width={b - a} height="100" />{#if r.scores.length}<path d={shape(r, t.spacing, a, b)} />{/if}{/each}</svg>{#if lit?.label === r.label}<i class="tlit" style="left:{pct(lit.from)}%;width:{Math.max(1.2, pct(lit.to - lit.from))}%"></i>{/if}</div>
-          </div>
+          </div></div>
         {/each}
       </div>
       <div class="tside"></div>
@@ -153,7 +158,8 @@
       <div class="tpad" class:held={held != null} bind:clientWidth={width} role="slider" tabindex="0" aria-label="Go through what is in the video" aria-valuemin="0" aria-valuemax={Math.round(length)} aria-valuenow={Math.round(at)} aria-valuetext={time(at) + (now ? `, ${name(now)}` : '')}
         onpointermove={e => { if (!other(e) && (held != null || e.pointerType === 'mouse')) look(e, false) }} onpointerdown={e => down(e, false)} onpointerup={up} onpointercancel={lost} onpointerleave={() => { if (held == null) leave() }} onkeydown={keys}>{@render pad(false)}</div>
     </div>{/if}
-    {#if !lanes && seen.length}<div class="tkeys" role="group" aria-label="What is in it">{#each seen as r (r.label)}<button class={{ is: upto == null && on(r, at), lit: lit?.label === r.label }} style="--c:{colour(r)}" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span>{#if r.blocks.length > 1}<small>{r.blocks.length}×</small>{/if}</button>{/each}</div>{/if}
+    {#if !lanes && seen.length}<div class="tkeys" role="group" aria-label="What is in it">{#each seen as r (r.label)}{@render key(r)}{/each}</div>{/if}
+    {#if !lanes && details.length}{@render also()}<div class="tkeys" role="group" aria-label="Also seen">{#each details as r (r.label)}{@render key(r)}{/each}</div>{/if}
     {#if choosing}<Intro {scene} plugin={t.plugin ?? ''} {at} skip={t.skip ?? null} hand={t.by_hand} mine={t.rows.filter(r => r.skip_to).map(r => r.label)} changed={read} close={() => (choosing = false)} />{/if}
   </div>
 {/if}{/snippet}
@@ -167,6 +173,7 @@
   .tnowis i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
   .vline { position: relative; margin-top: 8px; }
   .tgrid { position: relative; display: grid; align-items: center; margin-top: 4px; --names: clamp(112px, 24%, 190px); --gap: 12px; grid-template-columns: var(--names) minmax(0, 1fr); gap: 4px var(--gap); }
+  .talso { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 10px 0 2px; font-size: 14px; font-weight: 620; } .talso small { color: var(--dim); font-size: 12.5px; font-weight: 450; }
   .trows { grid-column: 1 / -1; display: grid; gap: 2px; } .arow { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: var(--gap); align-items: center; }
   .tside { overflow: hidden; color: var(--dim); font-size: 12.5px; white-space: nowrap; }
   /* The pictures and what there is most of are one band. */
