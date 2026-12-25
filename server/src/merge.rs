@@ -29,8 +29,9 @@ struct MergeScenes { /** The scene that stays */ into: i64, /** Those that go in
 struct ScenesMerged { /** For `/runs/{id}/undo` */ run: i64 }
 
 type Row = Map<String, Value>;
-/// Tables with rows of a scene, by `scene_id`. All of them are kept, so that undoing puts them back.
-const OF_SCENE: [&str; 8] = ["scene_tags", "scene_performers", "progress", "new_scenes", "run_scenes", "collection_scenes", "scene_files", "history"];
+/// Tables with rows of a scene, by `scene_id`. All of them are kept, so that undoing puts them back. What a plugin said
+/// is about the file it read, so it doesn't go to the scene that stays.
+const OF_SCENE: [&str; 12] = ["scene_tags", "scene_performers", "progress", "new_scenes", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags"];
 /// Tables with rows of anything, by `kind` and `item`.
 const OF_ITEM: [&str; 8] = ["sources", "links", "external_ids", "custom_fields", "matches", "ratings", "favorites", "aliases"];
 #[derive(Serialize, Deserialize, Default)]
@@ -152,6 +153,11 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64>
             match t.as_str() {
                 "scene_files" => { c.execute("UPDATE scene_files SET scene_id=?3 WHERE file_id=?1 AND scene_id=?2", params![int(&row, "file_id"), into, id])?; }
                 "history" => { c.execute("UPDATE history SET scene_id=?3 WHERE id=?1 AND scene_id=?2", params![int(&row, "id"), into, id])?; }
+                "plugin_found" => {
+                    // Another one may have its number by now.
+                    row.insert("scene_id".into(), json!(id));
+                    if !insert(c, t, &row)? { row.remove("id"); insert(c, t, &row)?; }
+                }
                 t => { row.insert(if OF_ITEM.contains(&t) { "item" } else { "scene_id" }.into(), json!(id)); insert(c, t, &row)?; }
             }
         }

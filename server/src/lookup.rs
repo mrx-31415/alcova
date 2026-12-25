@@ -369,7 +369,7 @@ pub(crate) fn new_run(c: &Connection, who: Option<i64>, what: &str) -> Result<i6
 pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> Result<usize> {
     let touched = a.db.write(|c| {
         type Row = (String, i64, String, String, Option<String>, String);
-        let all: Vec<Row> = c.prepare("SELECT kind,item,field,before,before_source,after FROM changes WHERE run_id=?1 ORDER BY kind<>'scene',item DESC")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+        let all: Vec<Row> = c.prepare("SELECT kind,item,field,before,before_source,after FROM changes WHERE run_id=?1 AND NOT (kind='moment' AND field='found') ORDER BY kind<>'scene',item DESC")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
         let (mut touched, mut merged) = (BTreeSet::new(), false);
         // A scene that itself went into another since can't give anything back.
         for (_, item, field, ..) in &all { if field.starts_with(crate::merge::FIELD) && !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([*item])? { anyhow::bail!("these scenes went into another one since: undo that first"); } }
@@ -395,9 +395,11 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
             // So its page of results still lists it, as undone.
             c.execute("INSERT OR IGNORE INTO run_scenes(run_id,scene_id,outcome) VALUES(?1,?2,'filled')", [run, *item])?;
+            if field == "tags" { crate::found::tags_back(c, *item)?; }
             touched.insert(*item);
         }
-        let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='scene'")?.exists([run])?;
+        let moments = crate::found::undo(c, run, only)?;
+        let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND (kind='scene' OR kind='moment' AND field='found')")?.exists([run])?;
         let names = merged || whole && all.iter().any(|r| r.0 != "scene" && r.0 != "collection");
         // Someone who was here already was only tied to the service.
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
@@ -429,6 +431,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             c.execute("UPDATE matches SET state='open' WHERE kind='scene' AND item=?1 AND state='applied'", [s])?;
         }
         if whole { c.execute("UPDATE runs SET undone_at=?2 WHERE id=?1", [run, now()])?; }
+        touched.extend(moments);
         Ok((touched, names))
     })?;
     let (touched, names) = touched;

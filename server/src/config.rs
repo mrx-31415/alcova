@@ -86,7 +86,7 @@ pub fn with(text: &str, s: &Settings) -> Result<String> {
     Ok(doc.to_string())
 }
 /// Writes the file so that it is never half there.
-fn write(path: &Path, text: &str) -> Result<()> {
+pub fn write(path: &Path, text: &str) -> Result<()> {
     let part = path.with_extension("toml.part");
     std::fs::write(&part, text).with_context(|| format!("writing {}", part.display()))?;
     std::fs::rename(&part, path)?;

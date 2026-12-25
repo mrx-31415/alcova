@@ -508,6 +508,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/for-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scenes you haven't watched, best first, with reasons
+         * @description The order comes from your own favourites and ratings of performers, studios and tags. Scenes nothing is known about
+         *     follow, the newest first. Nobody else sees your list.
+         *
+         *     While a plugin that makes lists is on, `by` says so. Once you turned it on for yourself and it made some, `lanes` has
+         *     its lists and `items` are from one of them. They can also have scenes you watched, such as those worth another look.
+         */
+        get: operations["for_you"];
+        /**
+         * Let the plugin make lists for you, or stop it
+         * @description On, it reads what you watched, rated and marked as a favourite, and the scenes you can see. That stays on this server.
+         *     Off deletes its lists and what it kept about you. It is yours alone to say: an administrator can't turn it on for you.
+         */
+        put: operations["agree"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/history": {
         parameters: {
             query?: never;
@@ -555,6 +584,27 @@ export interface paths {
         post?: never;
         /** Remove a key. Whatever uses it stops working */
         delete: operations["remove_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/pages/{plugin}/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A page a plugin made for you
+         * @description It is a list of sections, each with blocks to draw: text, numbers, bars, lines, changes, names and scenes. What you can't
+         *     see is left out, and the names are the library's. Only you get your pages. `GET /me` lists them.
+         */
+        get: operations["page"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -663,6 +713,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The scenes where moments a plugin found wait for an answer, those looked at last first */
+        get: operations["waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/query": {
         parameters: {
             query?: never;
@@ -680,6 +747,25 @@ export interface paths {
          */
         post: operations["query"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many scenes wait for the plugin that finds moments */
+        get: operations["scans"];
+        put?: never;
+        /** Let the plugin look for moments in many scenes, after everything else there is to do */
+        post: operations["scan_many"];
+        /** Take back the scenes that still wait. One that is being scanned is finished */
+        delete: operations["stop"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1019,6 +1105,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugin-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where plugins come from, and what is there. Nothing is asked for: this is what was read last */
+        get: operations["sources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugin-sources/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the lists again, to see what is new */
+        post: operations["look"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plugins": {
         parameters: {
             query?: never;
@@ -1049,6 +1169,58 @@ export interface paths {
         post?: never;
         /** Remove a plugin that is off: its folder, with its program, store and what it made */
         delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go back to the version before the last update. The newer one goes */
+        post: operations["back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install a plugin from a source, or update it. A new one is off until it is turned on; one that is on stays on */
+        post: operations["install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{id}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The labels a plugin has used for moments, and the tag each stands for */
+        get: operations["labels"];
+        /** Choose which tag a plugin's label stands for. Moments added before keep theirs */
+        put: operations["set_labels"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1289,6 +1461,58 @@ export interface paths {
         patch: operations["edit_scene"];
         trace?: never;
     };
+    "/api/v1/scenes/{id}/found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The moments a plugin found in a scene, that wait for an answer */
+        get: operations["found"];
+        put?: never;
+        /** Add found moments to the scene, or say no to them */
+        post: operations["answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/found/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered */
+        post: operations["look"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time */
+        get: operations["frame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/{id}/look-up": {
         parameters: {
             query?: never;
@@ -1349,6 +1573,26 @@ export interface paths {
         };
         /** 81 pictures from the whole video on one sheet, 9 by 9, if there is one */
         get: operations["sprites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a plugin saw over a scene's video, and where its intro ends
+         * @description Which tracks count as the start is the person's own setting `skip_to`, a list of labels. Without it, the plugin's own choice counts.
+         */
+        get: operations["tracks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2107,7 +2351,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue */
+        /** Remove a worker machine: its key opens nothing, and the jobs it holds go back to the queue */
         delete: operations["remove"];
         options?: never;
         head?: never;
@@ -2148,6 +2392,44 @@ export interface components {
         AddFolder: {
             /** @description Its whole address, on the computer Alcova runs on */
             path: string;
+        };
+        Agree: {
+            /** @description False also deletes what it kept about you */
+            on: boolean;
+        };
+        /**
+         * @example {
+         *       "add": [
+         *         4,
+         *         5
+         *       ],
+         *       "refuse": [
+         *         6
+         *       ]
+         *     }
+         */
+        Answer: {
+            /** @description Make these moments */
+            add?: number[];
+            /** @description The same for tags of the whole scene, by their labels */
+            add_tags?: string[];
+            /** @description Not these: they aren't proposed again */
+            refuse?: number[];
+            refuse_tags?: string[];
+            /** @description Take back a no */
+            reopen?: number[];
+            reopen_tags?: string[];
+        };
+        Answered: {
+            /** @description Moments */
+            added: number;
+            found: components["schemas"]["FoundMoments"];
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`, if any were added
+             */
+            run?: number | null;
+            tags: number;
         };
         /** @description What one service did for a new scene. */
         Asked: {
@@ -2191,6 +2473,13 @@ export interface components {
             scenes: components["schemas"]["Tally"];
             studios: components["schemas"]["Tally"];
             tags: components["schemas"]["Tally"];
+        };
+        /** @description Whose work it is, when a plugin does it. */
+        By: {
+            name: string;
+            plugin: string;
+            /** @description `moments`, `portrait-clip` or `recommendations` */
+            task: string;
         };
         /** @enum {string} */
         ByName: "add" | "ask" | "no";
@@ -2310,6 +2599,7 @@ export interface components {
             /** @description Turning it on grants everything its manifest asks for, also for a new version that asks for more */
             on?: boolean | null;
             place?: components["schemas"]["Place"] | null;
+            scans?: components["schemas"]["Scans"] | null;
             selection?: components["schemas"]["Selection"] | null;
             /** @description Only keys its manifest has. Those left out stay as they are; `null` brings back its default */
             settings?: Record<string, never> | null;
@@ -2546,17 +2836,34 @@ export interface components {
              * @description Seconds since 1970
              */
             at: number;
+            by?: components["schemas"]["By"] | null;
             /** Format: int64 */
             id: number;
             /** @description `scan`, `read`, `pictures`, `lookup`… */
             kind: string;
+            /** @description The worker machine that did it */
+            machine?: string | null;
             /** @description The file it was about, if any */
             name?: string | null;
             ok: boolean;
             /** @description Steps and how long each took, in seconds, or what was there already */
             parts: components["schemas"]["Part"][];
+            /**
+             * Format: int64
+             * @description The performer it was about
+             */
+            performer?: number | null;
+            /** @description What came of it, in words */
+            result?: string | null;
+            /**
+             * Format: int64
+             * @description The scene it was about
+             */
+            scene?: number | null;
             /** Format: double */
             seconds: number;
+            /** @description Its scene's own title, if it was given one */
+            title?: string | null;
         };
         /** @description What sending would do now, without writing anything. The first `most` changes are checked with Stash. */
         DryRun: {
@@ -2650,21 +2957,30 @@ export interface components {
             choices: {
                 [key: string]: components["schemas"]["ChoiceCount"][];
             };
+            /** @description Tags of the performers in them */
+            performer_tags: components["schemas"]["Facet"][];
             performers: components["schemas"]["Facet"][];
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];
             total: number;
         };
         Failed: {
+            by?: components["schemas"]["By"] | null;
             error: string;
             /** Format: int64 */
             id: number;
             kind: string;
             name?: string | null;
+            /** Format: int64 */
+            performer?: number | null;
+            /** Format: int64 */
+            scene?: number | null;
+            /** @description Its scene's own title, if it was given one */
+            title?: string | null;
         };
         Field: {
             field: string;
-            /** @description Operand kind: `number`, `date`, `time`, `text`, `text list`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */
+            /** @description Operand kind: `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of */
             kind: string;
             label: string;
             ops: string[];
@@ -2833,6 +3149,68 @@ export interface components {
              */
             waiting: number;
         };
+        FoundInScene: {
+            /** @description How many moments wait there */
+            found: number;
+            scene: components["schemas"]["Card"];
+        };
+        FoundMoment: {
+            /** Format: double */
+            end?: number | null;
+            /** Format: int64 */
+            id: number;
+            /** @description The plugin's own word for it */
+            label: string;
+            /** Format: double */
+            seconds: number;
+            /**
+             * Format: double
+             * @description From 0 to 1, if the plugin says
+             */
+            sure?: number | null;
+            tag?: components["schemas"]["Ref"] | null;
+        };
+        FoundMoments: {
+            /**
+             * Format: int64
+             * @description When it last looked
+             */
+            at?: number | null;
+            /**
+             * Format: double
+             * @description How far it is, from 0 to 1
+             */
+            done?: number | null;
+            /** @description Why it didn't work */
+            error?: string | null;
+            looking: components["schemas"]["Looking"];
+            /** @description What waits for an answer, in order */
+            moments: components["schemas"]["FoundMoment"][];
+            /** @description What the plugin says it is doing */
+            note?: string | null;
+            /** @description The plugin that looks for moments. Without one there is nothing to ask */
+            plugin?: string | null;
+            /** @description Tags for the whole scene that wait for one */
+            tags: components["schemas"]["FoundTag"][];
+        };
+        FoundTag: {
+            /** @description The plugin's own word for it */
+            label: string;
+            /**
+             * Format: double
+             * @description From 0 to 1, if the plugin says
+             */
+            sure?: number | null;
+            tag?: components["schemas"]["Ref"] | null;
+        };
+        FoundWaiting: {
+            moments: number;
+            /** @description The plugin that found them */
+            plugin?: string | null;
+            scenes: components["schemas"]["FoundInScene"][];
+            /** @description Scenes with some */
+            total: number;
+        };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
         Group: {
@@ -2861,6 +3239,8 @@ export interface components {
             /** Format: int64 */
             until: number;
         };
+        /** @enum {string} */
+        Held: "off" | "no_machine" | "asleep";
         Hello: {
             /**
              * @description What it is doing, in a few words
@@ -2926,6 +3306,23 @@ export interface components {
             /** @description Videos directly in it */
             videos: number;
         };
+        /**
+         * @example {
+         *       "source": "https://plugins.example.org/alcova.toml",
+         *       "version": "1.2.0"
+         *     }
+         */
+        Install: {
+            /**
+             * @description Agree to what this version asks for beyond what was allowed. Without it, such an update of a plugin that is on is
+             *     refused, and the one that runs stays
+             */
+            allow?: boolean;
+            /** @description The source's address, as in the list of sources */
+            source: string;
+            /** @description The version that was shown, so that nothing else is installed than what was agreed to */
+            version: string;
+        };
         Jobs: {
             /** @description At most 100 */
             failed: components["schemas"]["Failed"][];
@@ -2964,6 +3361,8 @@ export interface components {
             /** Format: int64 */
             until: number;
         };
+        /** @enum {string} */
+        Keep: "ask" | "sure" | "all";
         Key: {
             /** Format: int64 */
             created_at: number;
@@ -2993,6 +3392,10 @@ export interface components {
              * @description Scenes you can see that aren't linked to it yet, in libraries that look things up
              */
             unlinked: number;
+        };
+        Label: {
+            label: string;
+            tag?: components["schemas"]["Ref"] | null;
         };
         /**
          * @description What can be missing about a performer.
@@ -3201,6 +3604,8 @@ export interface components {
              */
             tags: number;
         };
+        /** @enum {string} */
+        Lists: "off" | "building" | "ready" | "failed";
         Log: {
             /**
              * Format: int64
@@ -3229,6 +3634,8 @@ export interface components {
             /** @description The services asked, and what each said */
             services: components["schemas"]["Asked"][];
         };
+        /** @enum {string} */
+        Looking: "no" | "waiting" | "working" | "failed" | "done";
         Made: {
             /** Format: int64 */
             id: number;
@@ -3301,6 +3708,8 @@ export interface components {
             /** @description Plugins that are on and make what people see, such as moving portraits */
             made_by: components["schemas"]["Maker"][];
             name: string;
+            /** @description Pages plugins made for you */
+            pages: components["schemas"]["MyPage"][];
             scope: components["schemas"]["Scope"];
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
@@ -3452,6 +3861,15 @@ export interface components {
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
         };
+        /** @description A page a plugin made for you */
+        MyPage: {
+            /** @example insights */
+            id: string;
+            /** @example Insights */
+            name: string;
+            /** @example curator */
+            plugin: string;
+        };
         MyPerson: {
             favorite: boolean;
             /**
@@ -3567,6 +3985,27 @@ export interface components {
             /** @description `refused`, `missing`, `unsure` or `waiting` */
             state: string;
         };
+        /** @enum {string} */
+        Offer: "install" | "update" | "same" | "no";
+        /** @description A plugin in a source's list */
+        Offered: {
+            /** @description What it does, in the words of the source */
+            about: string;
+            /** @description What this version may do once it is on */
+            asks: components["schemas"]["Permissions"];
+            /** @description Why it can't be installed here */
+            cant?: string | null;
+            /** @description What is new in this version */
+            changes: string;
+            id: string;
+            name: string;
+            offer: components["schemas"]["Offer"];
+            /** @description Where to read more */
+            page?: string | null;
+            version: string;
+            /** @description The version that is installed was withdrawn by the source, for this reason. It keeps running until someone decides */
+            withdrawn?: string | null;
+        };
         /** @description Forgets the key for a service, which is then no longer asked */
         Order: {
             /** @description Addresses of services with a key, the first asked first */
@@ -3582,6 +4021,111 @@ export interface components {
             revision: number;
             total: number;
         };
+        /** @description A row is about a `thing` or has a `label`, never both */
+        PageBarRow: {
+            label?: string;
+            note?: string;
+            thing?: components["schemas"]["PageThing"] | null;
+            /** @description One for each of the series */
+            values: number[];
+        };
+        /** @description One part of a page */
+        PageBlock: {
+            /** @enum {string} */
+            block: "text";
+            text: string;
+        } | {
+            /** @enum {string} */
+            block: "numbers";
+            numbers: components["schemas"]["PageNumber"][];
+        } | {
+            /** @enum {string} */
+            block: "bars";
+            rows: components["schemas"]["PageBarRow"][];
+            /** @description What the bars are, one or two */
+            series: string[];
+            unit: components["schemas"]["PageUnit"];
+        } | {
+            /** @enum {string} */
+            block: "lines";
+            /** @description What each point is, such as a quarter */
+            points: string[];
+            rows: components["schemas"]["PageLineRow"][];
+            unit: components["schemas"]["PageUnit"];
+        } | {
+            /** @enum {string} */
+            block: "changes";
+            rows: components["schemas"]["PageChangeRow"][];
+            unit: components["schemas"]["PageUnit"];
+        } | {
+            /** @enum {string} */
+            block: "things";
+            things: components["schemas"]["PageThingRow"][];
+            title?: string;
+            tone?: components["schemas"]["PageTone"] | null;
+        } | {
+            /** @enum {string} */
+            block: "scenes";
+            scenes: components["schemas"]["PageSceneRow"][];
+        };
+        PageChangeRow: {
+            /** Format: double */
+            from: number;
+            label?: string;
+            thing?: components["schemas"]["PageThing"] | null;
+            /** Format: double */
+            to: number;
+        };
+        PageLineRow: {
+            label?: string;
+            note?: string;
+            thing?: components["schemas"]["PageThing"] | null;
+            /**
+             * Format: double
+             * @description The number beside the line
+             */
+            value?: number | null;
+            /** @description One for each of the points. Null where it can't tell */
+            values: (number | null)[];
+        };
+        PageNumber: {
+            /** @example Plays */
+            label: string;
+            unit: components["schemas"]["PageUnit"];
+            /** Format: double */
+            value: number;
+        };
+        PageSceneRow: {
+            /** Format: int64 */
+            id: number;
+            note?: string;
+        };
+        PageSection: {
+            about?: string;
+            blocks: components["schemas"]["PageBlock"][];
+            title?: string;
+        };
+        /** @description Something in the library. Its name is Alcova's */
+        PageThing: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["PageThingKind"];
+            /** @description Never the plugin's to say */
+            name?: string;
+        };
+        /** @enum {string} */
+        PageThingKind: "performer" | "studio" | "tag";
+        PageThingRow: {
+            note?: string;
+            thing: components["schemas"]["PageThing"];
+        };
+        /** @enum {string} */
+        PageTone: "good" | "bad";
+        /**
+         * @description How a number is written
+         * @enum {string}
+         */
+        PageUnit: "count" | "share" | "date";
         Part: {
             name: string;
             note?: string | null;
@@ -3677,6 +4221,8 @@ export interface components {
             hair?: string[] | null;
             height_cm?: components["schemas"]["Between"] | null;
             hips?: components["schemas"]["Between"] | null;
+            /** @description A filter as `/scenes/query` takes it: only those who are in a scene you can see that fits all of it */
+            in_scenes?: Record<string, never> | null;
             /** @description 60 if left out, at most 500 */
             limit?: number | null;
             /** @description Tied to an entry at a database */
@@ -3963,6 +4509,20 @@ export interface components {
         };
         Plugin: {
             asks?: components["schemas"]["Permissions"] | null;
+            /** @description The version before the last update, which it can go back to */
+            before?: string | null;
+            /**
+             * @description The values a setting can have, for those that are one of a few
+             * @example {
+             *       "model": [
+             *         "Fast",
+             *         "Accurate"
+             *       ]
+             *     }
+             */
+            choices: {
+                [key: string]: string[];
+            };
             granted?: components["schemas"]["Permissions"] | null;
             /** @description What a setting does, from its manifest, for some or all of them */
             help: Record<string, never>;
@@ -3978,9 +4538,18 @@ export interface components {
             place: components["schemas"]["Place"];
             /** @description What is wrong with its manifest, if anything. Such a plugin can't be turned on */
             problem?: string | null;
+            /**
+             * @description What it runs on when it doesn't bring that itself. A worker machine sets it up; on this server it has to be there
+             * @example python-3.12
+             */
+            runtime?: string | null;
+            /** @description How it goes about scenes, for one that finds moments */
+            scans: components["schemas"]["Scans"];
             selection: components["schemas"]["Selection"];
             /** @description Its defaults, with what was changed on top */
             settings: Record<string, never>;
+            /** @description The source it was installed from: see `/plugin-sources`. None if someone put it there by hand */
+            source?: string | null;
             /**
              * @description Off until it is turned on. `waiting` is a new version that asks for more than was granted
              * @example off
@@ -3991,6 +4560,38 @@ export interface components {
             version?: string | null;
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
+        };
+        /** @description A page of a plugin's */
+        PluginPage: {
+            about?: string;
+            /** @example insights */
+            id: string;
+            /** @example Insights */
+            name: string;
+            sections: components["schemas"]["PageSection"][];
+        };
+        PluginSource: {
+            /**
+             * @description Its address, or a file on the server
+             * @example https://plugins.example.org/alcova.toml
+             */
+            address: string;
+            name?: string | null;
+            plugins: components["schemas"]["Offered"][];
+            /** @description What went wrong the last time. The list read before still counts */
+            problem?: string | null;
+            /**
+             * Format: int64
+             * @description When its list was read last, in Unix time
+             */
+            read_at?: number | null;
+        };
+        PluginSources: {
+            /** @description The file on the server that names them */
+            file: string;
+            /** @description What is wrong with that file */
+            problem?: string | null;
+            sources: components["schemas"]["PluginSource"][];
         };
         PluginTags: {
             plugin: string;
@@ -4049,6 +4650,24 @@ export interface components {
              * @description 1 to 100; a star is 20
              */
             rating: number;
+        };
+        Recommender: {
+            /**
+             * Format: int64
+             * @description When what they are made from was read
+             */
+            at?: number | null;
+            /**
+             * Format: double
+             * @description How far it is, 0 to 1, while it makes lists
+             */
+            done?: number | null;
+            /** @description What went wrong the last time */
+            error?: string | null;
+            /** @example Curator */
+            name: string;
+            plugin: string;
+            state: components["schemas"]["Lists"];
         };
         Ref: {
             /** Format: int64 */
@@ -4144,6 +4763,7 @@ export interface components {
             state: string;
         };
         Running: {
+            by?: components["schemas"]["By"] | null;
             /** @description Its scene's cover */
             cover?: string | null;
             /**
@@ -4165,6 +4785,13 @@ export interface components {
             id: number;
             /** @description `scan`, `read` or `pictures` */
             kind: string;
+            /**
+             * Format: int64
+             * @description About how many seconds are left, once that can be said
+             */
+            left?: number | null;
+            /** @description The worker machine that does it */
+            machine?: string | null;
             /** @description The file it is about */
             name?: string | null;
             /** @description What a plugin says it is doing */
@@ -4172,7 +4799,17 @@ export interface components {
             /** @description A part of the kind's work only: `cards` makes moment pictures small for cards */
             only?: string | null;
             parts: components["schemas"]["Part"][];
+            /**
+             * Format: int64
+             * @description The performer it is about
+             */
+            performer?: number | null;
             pictures?: components["schemas"]["PictureProgress"] | null;
+            /**
+             * Format: int64
+             * @description The scene it is about
+             */
+            scene?: number | null;
             /** Format: int64 */
             since: number;
             /** @description Its scene's own title, if it was given one */
@@ -4218,6 +4855,56 @@ export interface components {
             page: string;
             /** @description What `/{page}/query` takes */
             query: Record<string, never>;
+        };
+        /**
+         * @example {
+         *       "count": true,
+         *       "scenes": [
+         *         4,
+         *         5
+         *       ]
+         *     }
+         */
+        ScanMany: {
+            /** @description Also those it scanned before with the settings and version it has now */
+            again?: boolean;
+            /**
+             * Format: int64
+             * @description Or the scenes of a collection
+             */
+            collection?: number | null;
+            /** @description Only say how many it would be */
+            count?: boolean;
+            query?: components["schemas"]["SceneQuery"] | null;
+            /** @description These, in this order */
+            scenes?: number[];
+        };
+        Scanning: {
+            /** @description What happens to what it finds */
+            keep: components["schemas"]["Keep"];
+            /**
+             * Format: int64
+             * @description Scenes that wait or are being scanned
+             */
+            left: number;
+            /** @description The plugin that scans. Without one there is nothing to start */
+            plugin?: string | null;
+            /** @description How many of the scenes asked for are, or would be, added to those */
+            queued: number;
+            /** @description How many of them it scanned already, and are left out unless `again` */
+            scanned: number;
+            /** @description How many of them have no video to scan */
+            without: number;
+        };
+        /** @description How a plugin that looks through videos goes about it. */
+        Scans: {
+            /** @default ask */
+            keep: components["schemas"]["Keep"];
+            /**
+             * @description Look through new scenes by itself, after everything else there is to do
+             * @default false
+             */
+            new_scenes: boolean;
         };
         Scene: components["schemas"]["Card"] & {
             cast: components["schemas"]["Cast"][];
@@ -4485,6 +5172,21 @@ export interface components {
             id: string;
             name: string;
         };
+        ShownPage: {
+            /**
+             * Format: int64
+             * @description When what it is made from was read
+             */
+            at: number;
+            /**
+             * @description The plugin's name
+             * @example Curator
+             */
+            by: string;
+            page: components["schemas"]["PluginPage"];
+            /** @description The cards its blocks name by ID */
+            scenes: components["schemas"]["Card"][];
+        };
         SignIn: {
             /** @example Alex */
             name: string;
@@ -4689,6 +5391,50 @@ export interface components {
              */
             scenes: number;
         };
+        /**
+         * @description Why a scene is in the list. Clients write the sentence, so it is in their language and links to the item.
+         * @enum {string}
+         */
+        SuggestedFor: "favorite_performer" | "rated_performer" | "favorite_studio" | "rated_studio" | "favorite_tag" | "rated_tag" | "performer" | "like_performer" | "studio" | "tag" | "like_scene" | "liked_before";
+        Suggestion: {
+            /** @description The strongest first. None for a scene that is only here because it is new to you */
+            reasons: components["schemas"]["SuggestionReason"][];
+            scene: components["schemas"]["Card"];
+        };
+        /** @description One of a plugin's lists. */
+        SuggestionLane: {
+            about: string;
+            /** @example best-bets */
+            id: string;
+            /** @example Best bets */
+            name: string;
+            total: number;
+        };
+        SuggestionReason: {
+            /** @description The performer, studio, tag or scene it is about */
+            item: components["schemas"]["Ref"];
+            /**
+             * Format: int64
+             * @description Your rating of it
+             */
+            rating?: number | null;
+            why: components["schemas"]["SuggestedFor"];
+        };
+        Suggestions: {
+            by?: components["schemas"]["Recommender"] | null;
+            items: components["schemas"]["Suggestion"][];
+            /** @description The list these are from */
+            lane?: string | null;
+            /** @description The plugin's lists, once it made some. Empty means this is the simple order */
+            lanes: components["schemas"]["SuggestionLane"][];
+            offset: number;
+            /**
+             * Format: int32
+             * @description Another one means another order: parts read before don't fit this one
+             */
+            revision: number;
+            total: number;
+        };
         /** @description Keeping in step: whether, how often, how it goes and what waits. */
         SyncState: components["schemas"]["Every"] & {
             /**
@@ -4881,6 +5627,47 @@ export interface components {
             /** @description Their lists are being read */
             working: boolean;
         };
+        Track: {
+            /** @description Start and end of each stretch, in seconds */
+            blocks: [
+                number,
+                number
+            ][];
+            /** @description Its colour, as `#rrggbb` */
+            color?: string | null;
+            /**
+             * Format: double
+             * @description When it is first clearly seen
+             */
+            first?: number | null;
+            /** @description The plugin's own word for it */
+            label: string;
+            /** @description From 0 to 100 every `spacing` seconds from the start, or -1 where it couldn't tell */
+            scores: number[];
+            /** @description Whether you skip to it */
+            skip_to: boolean;
+            tag?: components["schemas"]["Ref"] | null;
+        };
+        Tracks: {
+            /** @description The plugin they are from. None while no such plugin is on */
+            plugin?: string | null;
+            rows: components["schemas"]["Track"][];
+            /**
+             * Format: double
+             * @description Where the intro ends, if it has one
+             */
+            skip?: number | null;
+            /**
+             * Format: double
+             * @description Seconds between two scores
+             */
+            spacing: number;
+            /**
+             * Format: double
+             * @description How far into the video it has looked, while it is looking and shows what it has. Then `skip` is none
+             */
+            upto?: number | null;
+        };
         /** @example {} */
         Undo: {
             /** @description Only for these performers */
@@ -4918,6 +5705,7 @@ export interface components {
             value: string;
         };
         Waiting: {
+            by?: components["schemas"]["By"] | null;
             /**
              * Format: int64
              * @description Waiting, those running not counted
@@ -4928,8 +5716,9 @@ export interface components {
              * @description Ended since there was none of it to do
              */
             done: number;
+            held?: components["schemas"]["Held"] | null;
             kind: string;
-            /** @description As for running work */
+            /** @description As for running work. For a plugin: its id and task */
             only?: string | null;
         };
         /**
@@ -5017,6 +5806,8 @@ export interface components {
         };
         /** @description Take the next job of the plugins that picked this worker machine. Nothing waiting: 204 */
         WorkClaim: {
+            /** @description The leases it still works on. With one, it gets the next job to fetch the files of meanwhile. Others it held are given up */
+            holding?: string[];
             /** @description The plugins this machine has, by id. Jobs of others aren't given to it. Left out: any that picked it */
             plugins?: string[] | null;
         };
@@ -5064,6 +5855,8 @@ export interface components {
             done: number;
             /** @description What it is doing, in a few words */
             note?: string | null;
+            /** @description The tracks it has so far, with `upto`, as in the plugin's progress line */
+            tracks?: Record<string, never> | null;
         };
         /** @description A worker machine. Plugins pick the ones their jobs may go to. */
         Worker: {
@@ -6259,6 +7052,72 @@ export interface operations {
             };
         };
     };
+    for_you: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+                /** @description One of `lanes`, by id. Left out: the first */
+                lane?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggestions"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    agree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Agree"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recommender"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     history: {
         parameters: {
             query?: {
@@ -6363,6 +7222,44 @@ export interface operations {
         responses: {
             /** @description Removed */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin: string;
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShownPage"];
+                };
+            };
+            /** @description It isn't there */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6613,6 +7510,38 @@ export interface operations {
             };
         };
     };
+    waiting: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundWaiting"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     query: {
         parameters: {
             query?: never;
@@ -6647,6 +7576,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MomentPage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    scans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanning"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    scan_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanMany"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanning"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanning"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -7421,6 +8438,62 @@ export interface operations {
             };
         };
     };
+    sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSources"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSources"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;
@@ -7500,6 +8573,142 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    install: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Install"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    labels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Label"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    set_labels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Tag ids by label; `null` for none. Labels left out stay as they are */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "Long jump": 3
+                 *     }
+                 */
+                "application/json": {
+                    [key: string]: number | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Label"][];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -8056,6 +9265,138 @@ export interface operations {
             };
         };
     };
+    found: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundMoments"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answered"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundMoments"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    frame: {
+        parameters: {
+            query: {
+                /** @description In seconds */
+                at: number;
+                /** @description The frame at exactly that time. Else the nearest one before that is quick to get, usually a few seconds away at most */
+                exact?: boolean;
+                /** @description Without `exact`: as close to that time as it comes in a moment, instead of the quickest one. Better for small steps */
+                near?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The frame */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     look_up_scene: {
         parameters: {
             query?: never;
@@ -8173,6 +9514,36 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    tracks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tracks"];
                 };
             };
             /** @description It didn't work. `code` says why */
