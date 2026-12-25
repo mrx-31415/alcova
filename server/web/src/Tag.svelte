@@ -6,6 +6,7 @@
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import { load, store } from './lib/tags.svelte'
+  import { steady } from './lib/steady'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import SceneCard from './SceneCard.svelte'
@@ -44,7 +45,7 @@
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span>
     {#if t.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the tags below it</label>{/if}
     <button class="do" onclick={() => app.only({ kind: 'tags', id: t!.id, name: t!.name })}>Filter scenes</button></div>
-  <div class="grid">{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
+  <div class="grid" {@attach steady}>{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}>{#if counted && !total}<Empty text="No scenes have it." />{/if}</div>
 {/if}
 {#if editing && t}<TagEditor {t} close={() => (editing = false)} done={(run, gone) => { editing = false; store.done = { run, said: gone === undefined ? (run ? 'Saved' : 'Nothing changed') : gone ? 'Merged' : 'Deleted' }; if (gone) location.hash = `#/tag/${gone}`; else if (gone === 0) location.hash = '#/tags'; else read() }} />{/if}

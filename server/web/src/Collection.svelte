@@ -5,6 +5,7 @@
   import { ask, known } from './lib/pages'
   import { num, time } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { steady } from './lib/steady'
   import CollectionEdit from './CollectionEdit.svelte'
   import CollectionOrder from './CollectionOrder.svelte'
   import Did from './Did.svelte'
@@ -91,7 +92,7 @@
   <Scanning turn={scans} />
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   {#if ordering}<CollectionOrder collection={me} {items} total={total ?? items.length} put={l => (items = l)} {hold} done={() => { held = false; read() }} />
-  {:else}<div class="grid kin" onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>{/if}
+  {:else}<div class="grid kin" {@attach steady} onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>{/if}
   <div class="end" bind:this={end}>{#if total === 0}<Empty text="No scenes in it yet. Add them from a scene’s own page, or choose several under Scenes with Select."><a class="do main start" href="#/scenes">Go to Scenes</a></Empty>{/if}</div>
 {/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{picked.length ? `${num(picked.length)} selected` : 'Tap the scenes you want'}</b>
