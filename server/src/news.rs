@@ -144,7 +144,8 @@ async fn leave(State(a): S, who: Who, Json(b): Json<Scenes>) -> R<StatusCode> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({}))]
-struct Undo { /** Only for these scenes. All of them if left out */ #[serde(default)] scenes: Option<Vec<i64>>, /** Only for these performers */ #[serde(default)] performers: Option<Vec<i64>> }
+struct Undo { /** Only for these scenes. All of them if left out */ #[serde(default)] scenes: Option<Vec<i64>>, /** Only for these performers */ #[serde(default)] performers: Option<Vec<i64>>,
+    /** Also take back found moments that were changed after they were added, to answer them again */ #[serde(default)] changed: bool }
 /// Puts back what was there before, except where it was changed again since
 #[utoipa::path(post, path = "/runs/{id}/undo", tag = "New scenes", params(("id" = i64, Path)), request_body = Undo, responses((status = 200, body = HowMany)))]
 async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -> R<Json<HowMany>> {
@@ -170,7 +171,7 @@ async fn undo(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Undo>) -
                 (open && (!people.is_empty() || tags || !kept.is_empty()) && crate::collections::theirs(&a, c, &who, &kept)? && people.iter().all(|p| a.index.name(c, &who.viewer, "performers", *p).is_some())).then_some(())
             } s => s.map(|_| ()) }))?)?; }
         }
-        Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref(), b.performers.as_deref())? }))
+        Ok(Json(HowMany { scenes: lookup::undo(&a, id, b.scenes.as_deref(), b.performers.as_deref(), b.changed)? }))
     }).await
 }
 

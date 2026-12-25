@@ -17825,6 +17825,10 @@
       "Undo": {
         "type": "object",
         "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "Also take back found moments that were changed after they were added, to answer them again"
+          },
           "performers": {
             "type": [
               "array",
