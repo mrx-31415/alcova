@@ -1639,7 +1639,7 @@ test("a scene's moments show their own picture, also one that is made a little l
 
 test('a moment pressed while its picture is asked for again still plays', async ({ page }) => {
   await page.route('**/api/v1/moments/*/picture?*', r => r.fulfill({ status: 404 }))
-  await page.goto('/#/scene/4'); const go = page.locator('.mkgo').first(); await go.scrollIntoViewIfNeeded(); await expect(go.locator('img')).toBeAttached()
+  await page.goto('/#/scene/4'); await page.getByRole('tab', { name: 'Moments' }).click(); const go = page.locator('.mkgo').first(); await go.scrollIntoViewIfNeeded(); await expect(go.locator('img')).toBeAttached()
   await page.evaluate(() => { const w = window as unknown as { hits: number }; w.hits = 0; addEventListener('click', e => { if ((e.target as Element).closest('.mkgo')) w.hits++ }, true) })
   const b = (await go.locator('.pic').boundingBox())!, old = (await go.locator('img').elementHandle())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down()
   await expect.poll(() => old.evaluate(e => e.isConnected)).toBe(false); await page.mouse.up()
