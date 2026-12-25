@@ -37,7 +37,7 @@ export interface paths {
         delete: operations["delete"];
         options?: never;
         head?: never;
-        /** Changes a collection's name or description. What is left out stays */
+        /** Changes a collection's name, description or picture. What is left out stays */
         patch: operations["change"];
         trace?: never;
     };
@@ -52,6 +52,23 @@ export interface paths {
         put?: never;
         /** Adds scenes at the end. Those in it already stay where they are */
         post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gives a scene another place in a collection. Numbers count the scenes you can see */
+        post: operations["move_to"];
         delete?: never;
         options?: never;
         head?: never;
@@ -125,6 +142,41 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/custom/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The names in use on scenes or performers you can see, most used first */
+        get: operations["names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/custom/{kind}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The custom fields of a scene or performer, by name */
+        get: operations["read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Sets custom fields of a scene or performer. All of it can be undone at once. It stays here: nothing is sent to Stash */
+        patch: operations["change"];
         trace?: never;
     };
     "/api/v1/duplicates": {
@@ -667,7 +719,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count tags (the moments' own), performers and studios within a filter of moments */
+        /** Count tags (the moments' own), performers, studios and collections within a filter of moments */
         post: operations["facets"];
         delete?: never;
         options?: never;
@@ -1300,7 +1352,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count tags, performers and studios within a filter */
+        /** Count tags, performers, studios and collections within a filter */
         post: operations["count_scenes"];
         delete?: never;
         options?: never;
@@ -2675,6 +2727,8 @@ export interface components {
             name: string;
             next?: components["schemas"]["Next"] | null;
             picture?: string | null;
+            /** @description The picture was chosen, so it isn't simply its first scene's */
+            picture_chosen: boolean;
             /** @description Scenes you can see */
             scenes: number;
         };
@@ -2716,6 +2770,8 @@ export interface components {
             /** @description Empty takes it away */
             details?: string | null;
             name?: string | null;
+            /** @description The cover of a scene in it, by its hash. Empty is that of its first scene again */
+            picture?: string | null;
         };
         ConfigFile: {
             /** @description Where it is */
@@ -2787,6 +2843,45 @@ export interface components {
              */
             undone: number;
         };
+        CustomChanged: {
+            fields: components["schemas"]["CustomField"][];
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`. Nothing if nothing changed
+             */
+            run?: number | null;
+        };
+        /**
+         * @example {
+         *       "fields": {
+         *         "lent to": "Edda",
+         *         "old": null,
+         *         "shelf": 4
+         *       }
+         *     }
+         */
+        CustomEdit: {
+            /** @description By name: a number or text, and `null` takes the field away. What is left out stays */
+            fields: {
+                [key: string]: components["schemas"]["CustomValue"];
+            };
+        };
+        CustomField: {
+            /** @example shelf */
+            field: string;
+            value?: components["schemas"]["CustomValue"] | null;
+        };
+        CustomName: {
+            /**
+             * Format: int64
+             * @description How many have it, of those you can see
+             */
+            count: number;
+            /** @example shelf */
+            field: string;
+        };
+        /** @description What a field holds. */
+        CustomValue: number | string;
         /** @description A piece of background work that ended. */
         Done: {
             /**
@@ -2896,9 +2991,13 @@ export interface components {
             choices: {
                 [key: string]: components["schemas"]["ChoiceCount"][];
             };
+            /** @description Only those with a scene the person may see */
+            collections: components["schemas"]["Facet"][];
             /** @description Tags of the performers in them */
             performer_tags: components["schemas"]["Facet"][];
             performers: components["schemas"]["Facet"][];
+            /** @description For moments: the tags of the scenes they are in, where `tags` are their own */
+            scene_tags?: components["schemas"]["Facet"][] | null;
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];
             total: number;
@@ -3225,6 +3324,26 @@ export interface components {
             performers?: number[];
             studios?: number[];
             tags?: number[];
+        };
+        /** @description A collection a scene is in, and its place there among the scenes this person sees. */
+        In: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description The scene after it
+             */
+            next?: number | null;
+            /** @description Scenes you can see in it */
+            of: number;
+            /** @description Its number in the collection, from 1 */
+            part: number;
+            /**
+             * Format: int64
+             * @description The scene before it
+             */
+            previous?: number | null;
         };
         InGroup: {
             /** @description Its files that are in this group, the one that plays first */
@@ -3772,6 +3891,18 @@ export interface components {
             links: string[];
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
+        };
+        /**
+         * @example {
+         *       "scene": 3,
+         *       "to": 1
+         *     }
+         */
+        Move: {
+            /** Format: int64 */
+            scene: number;
+            /** @description The number it gets, from 1. Past the last one is the end */
+            to: number;
         };
         /** @description A page a plugin made for you */
         MyPage: {
@@ -4619,6 +4750,8 @@ export interface components {
             changes: components["schemas"]["FieldChange"][];
             /** Format: int64 */
             id: number;
+            /** @description The same scenes, in another order */
+            moved: boolean;
             name: string;
             /** @description Scenes it took out */
             removed: number;
@@ -4821,8 +4954,8 @@ export interface components {
         Scene: components["schemas"]["Card"] & {
             cast: components["schemas"]["Cast"][];
             code?: string | null;
-            /** @description The collections it is in, by name */
-            collections: components["schemas"]["Ref"][];
+            /** @description The collections it is in, by name, and what comes before and after it there */
+            collections: components["schemas"]["In"][];
             /** Format: int64 */
             created_at: number;
             details?: string | null;
@@ -5997,6 +6130,40 @@ export interface operations {
             };
         };
     };
+    move_to: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Move"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     take_out: {
         parameters: {
             query?: never;
@@ -6140,6 +6307,102 @@ export interface operations {
                 };
                 content: {
                     "application/toml": string;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    names: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomName"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomEdit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomChanged"];
                 };
             };
             /** @description It didn't work. `code` says why */

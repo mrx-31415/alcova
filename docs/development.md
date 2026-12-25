@@ -35,6 +35,11 @@ For a stopped-server restore rehearsal with synthetic data, see the [backup and 
 ## Focused checks
 
 - Rust example — `cargo test -p alcova the_index_agrees_with_sql_for_two_people`.
+- Filters — `cargo test -p alcova agree` compares thousands of made-up filters with plain SQL, for two people, on scenes
+  and moments. A new field needs three things in `server/src/tests.rs`: how it reads in SQL in `sql`, a chance to be drawn
+  in `filter`, and values in `uneven` that are missing, nearly fit and sit on an edge. Then break its comparison in
+  `index.rs` once and see the test fail. How long filters take in 24,000 scenes:
+  `CARGO_PROFILE_TEST_OPT_LEVEL=3 cargo test -p alcova how_long_filters_take -- --ignored --nocapture`.
 - In `server/web`, run `npm run check` for component types or `npx vitest run src/lib/filter.test.ts`
   for a single test file. Choose the file for the behavior you changed.
 - For browser tests, rebuild the embedded web app and binary with the build command above after changes.
