@@ -78,7 +78,7 @@
   function stage(box: HTMLElement, x: S) {
     const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
     const v = p.video
-    box.append(p.box); view = p
+    box.prepend(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()
     const tell = (last = false) => {
       if (!watched && !last || started && !watched) return
@@ -133,7 +133,9 @@
   {#key s.id}
   <Wash hash={s.cover} />
   <div class="scene">
-    <div class="stage" use:stage={s}></div>
+    <Tracks on={!!maker} scene={s.id} length={s.duration ?? 0} player={view} frame={s.sprites ? frame : undefined} exact={s.missing || !s.file ? undefined : still} seek={t => view?.seek(t)} skip={t => (intro = t)} again={looked} live={looking} {lit} bind:rows={seen}>
+    {#snippet children(line, more)}{#if s}
+    <div class="stage" use:stage={s}>{@render line()}</div>
     <div class="facts2">
       <p class="from">{#if s.studio}<a href="#/studio/{s.studio.id}">{s.studio.name}</a>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
       <h1>{s.title}</h1>
@@ -145,8 +147,7 @@
     <div class="under">
       {#if tabs.length > 1}<Tabs {tabs} at={shown} go={turn} label="About this scene" />{/if}
       {#if maker}
-        {#snippet timeline()}<Tracks scene={s!.id} open={shown === 'plugin'} length={s!.duration!} player={view} frame={s!.sprites ? frame : undefined} exact={s!.missing || !s!.file ? undefined : still} seek={t => view?.seek(t)} skip={t => (intro = t)} again={looked} live={looking} {lit} bind:rows={seen} />{/snippet}
-        <div role="tabpanel" id="part-plugin" aria-labelledby="tab-plugin" hidden={shown !== 'plugin'}><section class="inside">{#if app.me?.can_edit && s.file && !s.missing}<Found scene={s.id} open={shown === 'plugin'} bind:waits bind:far frame={s.sprites ? frame : undefined} exact={still} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={() => looked++} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render timeline()}</Found>{:else}{@render timeline()}{/if}</section></div>
+        <div role="tabpanel" id="part-plugin" aria-labelledby="tab-plugin" hidden={shown !== 'plugin'}><section class="inside">{#if app.me?.can_edit && s.file && !s.missing}<Found scene={s.id} open={shown === 'plugin'} bind:waits bind:far frame={s.sprites ? frame : undefined} exact={still} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={() => looked++} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render more()}</Found>{:else}{@render more()}{/if}</section></div>
       {/if}
       {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button></div>{/if}
         {#if s.moments_list.length}<div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
@@ -167,6 +168,8 @@
       </div>{/if}
       {#if rest.length}<section class="same"><h2>More with {together(s.cast.slice(0, 3).map(p => p.name))}</h2><div class="row wide">{#each rest as c (c.id)}<SceneCard scene={c} />{/each}</div></section>{/if}
     </div>
+    {/if}{/snippet}
+    </Tracks>
   </div>
   {/key}
   {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}

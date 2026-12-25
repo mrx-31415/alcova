@@ -60,7 +60,7 @@ in memory only, and ones that break the rules are left out while the job goes on
 {"type":"progress","job":"job-7","done":0.4,"tracks":{"spacing":10,"upto":240,"rows":[{"label":"run","color":"#ff8800","blocks":[[30,60]],"scores":[0,5,20,95,97,90,-1]}]}}
 ```
 
-They show in a tab of their own below the player to everyone who sees the scene, and need no review: they change nothing in the library. Each
+They show as one line under the video, whichever part of the page is open, with the rest in a tab of the plugin's own. Everyone who sees the scene sees them, and they need no review: they change nothing in the library. Each
 look replaces them.
 
 **Skip intro** is a button in the player, and the key *s*, until the first of the rows that count as the start. Each

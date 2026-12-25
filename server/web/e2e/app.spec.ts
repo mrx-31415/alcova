@@ -1874,10 +1874,12 @@ test('tracks a plugin made show below the player, and the intro is skipped to wh
   })
   await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: { plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: [], tags: [] } }))
   await page.goto('/#/scene/4')
-  const box = page.locator('.tracks'), video = page.locator('.player video'), skip = page.locator('.player').getByRole('button', { name: 'Skip intro' }), at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
+  const box = page.locator('.vmore'), line = page.locator('.vline'), video = page.locator('.player video'), skip = page.locator('.player').getByRole('button', { name: 'Skip intro' }), at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
   const shot = async (name: string) => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}-${test.info().project.name}.png`, fullPage: true }) }
-  // It works for the player without being looked at. Opened it is one line, with a name for each colour; the lanes are one tap away.
-  await expect(skip).toBeVisible(); await expect(box).toBeHidden(); await page.getByRole('tab', { name: 'Finder' }).click()
+  // One line stays with the video whichever part is open. Its own part has a name for each colour, and the lanes are one tap away.
+  await expect(skip).toBeVisible(); await expect(line).toBeVisible(); await expect(box).toBeHidden(); expect((await line.boundingBox())!.height).toBeLessThan(80); await shot('about')
+  if (phone(page)) { await page.evaluate(() => scrollTo(0, 400)); await expect(line).toBeInViewport({ ratio: 1 }); await page.evaluate(() => scrollTo(0, 0)) }
+  await page.getByRole('tab', { name: 'Finder' }).click()
   await expect(box.getByRole('group', { name: 'What is in it' }).getByRole('button', { name: /^Play / })).toHaveCount(9); await expect(box.locator('.arow')).toHaveCount(0); await noSideScroll(page)
   expect((await box.boundingBox())!.height).toBeLessThan(190); await shot('line')
   await box.getByRole('button', { name: 'All lanes' }).click(); await expect(box.locator('.arow')).toHaveCount(9); await noSideScroll(page); await shot('lanes')
@@ -2155,7 +2157,7 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   await pad.dispatchEvent('pointercancel', { pointerId: 9, pointerType: 'touch' })
   // The row, the line for the whole video, the player and the found moments have the same colour.
   await expect(rows.nth(1).locator('rect').first()).toHaveCSS('fill', 'rgb(91, 157, 255)'); await expect(box.locator('li').nth(2).locator('.fpick span')).toHaveCSS('background-color', 'rgb(91, 157, 255)')
-  await expect(box.locator('.tmost span')).toHaveCount(6); expect(await page.locator('.player .acts').evaluate(e => e.style.background)).toContain('91, 157, 255')
+  await expect(page.locator('.vline .tmost span')).toHaveCount(6); expect(await page.locator('.player .acts').evaluate(e => e.style.background)).toContain('91, 157, 255')
   // Going over it shows the place and what is there; the video goes there when one lets go.
   const asked: string[] = []; page.on('request', q => { if (q.url().includes('/play') || q.url().includes('/frame?')) asked.push(q.url()) })
   await pad.evaluate(e => { const r = e.getBoundingClientRect(); scrollBy({ top: r.top + r.height / 2 - innerHeight * 0.72, behavior: 'instant' }) }); const b = (await pad.boundingBox())!, y = b.y + b.height / 2, finger = { pointerId: 5, pointerType: 'touch', isPrimary: true, button: 0 }
@@ -2174,5 +2176,10 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   await pad.dispatchEvent('pointerup', place(30)); await expect(box.locator('.tpeek')).toHaveCount(0); await expect(pad).toHaveAttribute('aria-valuetext', /0:/)
   // Scrolling the page with a finger that starts on it goes nowhere.
   await pad.dispatchEvent('pointerdown', place(50)); await pad.dispatchEvent('pointercancel', place(50)); await expect(box.locator('.tpeek')).toHaveCount(0)
+  // On the line with the video the frame shows in the video, and a finger that is called back leaves it where it was.
+  const top = page.getByRole('slider', { name: 'What is in the video', exact: true }), big = page.locator('.player .jreal'); await page.evaluate(() => scrollTo(0, 0)); const l = (await top.boundingBox())!, on = (t: number) => ({ ...finger, clientX: l.x + (l.width * t) / length, clientY: l.y + l.height / 2 })
+  await top.dispatchEvent('pointerdown', on(30)); await expect(page.locator('.vline .tpeek')).toContainText('Jumping'); await expect(page.locator('.vline .tpeek .pic')).toHaveCount(0); await expect(big).toBeVisible(); await noSideScroll(page)
+  await top.dispatchEvent('pointercancel', on(30)); await expect(big).toBeHidden(); await expect(page.locator('.tpeek')).toHaveCount(0)
+  await top.dispatchEvent('pointerdown', on(20)); await top.dispatchEvent('pointerup', on(20)); await expect(page.locator('.tpeek')).toHaveCount(0); await expect(top).toHaveAttribute('aria-valuetext', /^0:(20|19|21)/)
   await box.getByRole('button', { name: /^Play Running at/ }).first().focus()
 })
