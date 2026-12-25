@@ -112,6 +112,16 @@ async fn found_moments_wait_are_added_once_and_can_be_undone() {
     let report = one.ask("GET", &format!("/runs/{run_id}"), None).await.json();
     assert_eq!((&report["run"]["undone"], &report["scenes"][0]["state"]), (&json!(true), &json!("undone")));
 
+    // Someone who takes back their answer gets it to answer again also if they changed or removed the moment meanwhile.
+    for gone in [false, true] {
+        let r = one.ask("POST", "/scenes/1/found", Some(json!({"add": [id(0)]}))).await.json();
+        let s = one.ask("GET", "/scenes/1", None).await.json();
+        let at = format!("/moments/{}", s["moments_list"].as_array().unwrap().iter().find(|m| m["title"] != "Mine").unwrap()["id"]);
+        if gone { assert_eq!(one.ask("DELETE", &at, None).await.status, StatusCode::OK); } else { assert_eq!(one.ask("PUT", &at, Some(json!({"seconds": 11.5, "title": "Moved", "tags": []}))).await.status, StatusCode::OK); }
+        assert_eq!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({"scenes": [1], "changed": true}))).await.status, StatusCode::OK);
+        assert_eq!((starts(&one.ask("GET", "/scenes/1/found", None).await.json()), count(&a, "SELECT count(*) FROM markers")), (vec![10.0, 90.0], 1));
+    }
+
     // A no can be taken back.
     let r = one.ask("POST", "/scenes/1/found", Some(json!({"reopen": [id(1)]}))).await.json();
     assert_eq!((&r["run"], starts(&r["found"])), (&Value::Null, vec![10.0, 40.0, 90.0]));
