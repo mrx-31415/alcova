@@ -37,7 +37,7 @@ See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic qu
 | | |
 |---|---|
 | `POST /{items}/query` | Filter, search, sort, page. Changes nothing |
-| `POST /{items}/facets` | Counts for tags, performers and studios within a query |
+| `POST /{items}/facets` | Counts for tags, performers, studios and collections within a query. The condition `collections` takes the ids; `is_null` finds what is in none |
 | `POST /scenes/folders`, `POST /moments/folders` | Folders within a query, each counted with what is below it. The `id` goes in the condition `folder`: the number of the library's folder and the path in it, such as `2/films/new`. Only folders with something the person may see, and never where they are on the server |
 | `GET /{items}/{id}` | Everything about one |
 | `POST /{items}`, `PATCH`, `DELETE` | Make, change, remove. Removing a scene never removes its files |
@@ -62,11 +62,17 @@ A query is a tree, and also what a saved filter stores:
 - **One performer who fits everything** is one condition: `{"performer": {"age": ["", 29], "cm": [176, ""],
   "cup": [4, ""], "hips": [38, ""], "in": {"type": ["Natural"]}, "out": {}}}`. Age means the age in that scene, cup is
   a step (AA is 0, D is 4) and hips are in inches. Two separate conditions could be met by two people.
+- `duplicate` is whether another file you can see has the same `oshash` or `md5` and the same size. Looking alike is
+  another matter: see `/duplicates`. `fingerprint` and `looks` are whether the file, and its pictures, have one.
 - The interface makes sets joined by "or", each with everything in it required: `{"any": [{"all": […]}, {"all": […]}]}`.
   Any other tree is allowed here, also ones the interface can't show.
 - On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
+- A custom field is a condition too, as `custom:` and its name: `{"field": "custom:shelf", "op": "gte", "value": 4}`, for
+  scenes and moments. `contains` and `eq` compare text without capitals, `gt`, `gte`, `lt`, `lte`, `between` and `eq`
+  with a number only numbers, and `is_null` finds those without it. A name nobody uses finds nothing and is no mistake.
+  `POST /performers/query` takes the same as `custom`: a list of `field` (without `custom:`), `op`, `value` and `not`.
 - `GET /fields` lists scene fields, their operand kinds, supported operations and whether they can be
-  sorted. Moments accept the same fields and use their own tags for `tags`. The table below lists the
+  sorted. Moments accept the same fields and use their own tags for `tags`; `scene.tags` are those of the scene they are in. The table below lists the
   additional moment fields. Performers have a separate query interface.
 - For `contains` and text `eq`, send a string. `details` supports `contains` and `is_null`.
   `path` supports `contains` and `eq` on the path relative to the library root. Use `file.is_null`
@@ -109,11 +115,14 @@ Scenes that belong together, in an order of their own. They are everyone's, like
 
 | | |
 |---|---|
+| `GET /custom/{kind}` | The names of custom fields in use on `scene` or `performer`, of those you see, and whether each holds only `numbers` |
+| `GET`, `PATCH /custom/{kind}/{id}` | The custom fields of one. `fields` sets them by name: a number or text, and `null` takes one away. They keep their type, can be undone, and are never sent to Stash |
 | `GET /collections`, `GET /collections/{id}` | Those with a scene you see. One of them also says where you go on (`next`) |
 | `GET /collections/{id}/scenes?offset=&limit=` | Its scenes, in order, as cards |
 | `POST /collections` | Make one: `name`, and `scenes` or a `query` as for `/scenes/query`, whose order is kept |
 | `POST /collections/{id}/add`, `/remove` | Add scenes at the end, or take them out |
-| `PATCH`, `DELETE /collections/{id}` | Name and description, or delete it. The scenes stay |
+| `POST /collections/{id}/move` | Give a `scene` the number `to`, counted from 1 among the scenes you see |
+| `PATCH`, `DELETE /collections/{id}` | Name, description and `picture` (the cover of a scene in it), or delete it. The scenes stay |
 
 A scene is in a collection once. Each change answers with a `run`, which `POST /runs/{id}/undo` puts back. Scenes you can't
 see aren't counted or listed, and stay where they are when you change the rest. `GET /scenes/{id}` lists its `collections`.

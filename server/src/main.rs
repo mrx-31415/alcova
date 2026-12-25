@@ -4,6 +4,7 @@ mod auth;
 mod config;
 mod body;
 mod collections;
+mod custom;
 mod db;
 mod duplicates;
 mod edit;

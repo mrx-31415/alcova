@@ -4,7 +4,7 @@
   import { did, leave } from './lib/collections.svelte'
   import Icon from './Icon.svelte'
   /** A collection's name and description, or a new one. */
-  let { k = null, close, done = () => {} }: { k?: Schemas['Collection'] | null; close: () => void; done?: () => void } = $props()
+  let { k = null, close, done = () => {}, plain }: { k?: Schemas['Collection'] | null; close: () => void; done?: () => void; /** Takes the chosen picture away */ plain?: () => void } = $props()
   let name = $state(untrack(() => k?.name ?? '')), details = $state(untrack(() => k?.details ?? '')), wrong = $state(''), busy = $state(false), sure = $state(false), box = $state<HTMLDialogElement>(), field = $state<HTMLInputElement>()
   $effect(() => { box?.showModal(); if (untrack(() => !k)) field?.focus() })
   async function run(f: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await f() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
@@ -20,6 +20,7 @@
     <div class="ebody">
       <div class="ef"><label for="k-name">Name</label><div><input id="k-name" type="text" maxlength="200" autocomplete="off" bind:this={field} bind:value={name} /></div></div>
       {#if k}<div class="ef"><label for="k-details">About</label><div><textarea id="k-details" rows="4" bind:value={details}></textarea></div></div>
+        {#if k.picture_chosen && plain}<button class="do" type="button" onclick={plain}>Use its first scene’s picture</button>{/if}
         {#if sure}<div class="strip"><span>Delete it? Its scenes stay, and it can be undone.</span><button class="do" type="button" disabled={busy} onclick={remove}>Delete</button></div>
         {:else}<button class="do" type="button" onclick={() => (sure = true)}>Delete collection…</button>{/if}
       {:else}<p class="hint2">Add scenes from a scene’s own page, or choose several under Scenes with Select.</p>{/if}
