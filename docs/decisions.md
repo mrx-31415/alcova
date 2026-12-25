@@ -102,6 +102,10 @@ Three directions were tried with a real library; this is what was chosen from th
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
 - **Collections** are scenes that belong together, such as a series, in an order of their own. They are everyone's, and
   whoever may edit changes them, like studios and tags. One isn't put inside another. Groups in Stash stay there for now.
+- **Custom fields** are shown on scenes and performers, with the type they have: a number is one only if it is written like
+  one, and a text that looks like a number stays text. Changes stay here, as the sync with Stash doesn't cover them.
+  The next part starts by itself only while someone goes through the collection, and says so first. A chosen picture is the
+  cover of a scene in it, so nobody sees one of a scene that is hidden from them.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Themes** (Settings, Look) are chosen per device, apart from dark or light. Each has three accents: the main one, a
   second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the
@@ -192,6 +196,9 @@ release.
   that is off. When over a fifth of the files (and more than 50) are gone, nothing changes until someone confirms it.
 - **Every five minutes is the default**, as a scan where nothing changed costs a fraction of a second. After a move from Stash it starts
   as "never": Stash's list of names to skip isn't in its database, and those files would all show up as new.
+- **Duplicates** (Library health) are three different things: the very same file, videos that look alike and are as long, and
+  those that look alike at another length, which are often a cut version. They are never mixed, and a file someone can't
+  see never makes another look like a copy.
 - **The same file twice is one scene within a library, and two across libraries.** Otherwise one library would tell about another.
 - **Previews are made ahead**, when a file is new. About 9 seconds of film and 1 MB each.
 - **Playing comes first.** While someone watches, one file at a time is read, with a quarter of the processor.
