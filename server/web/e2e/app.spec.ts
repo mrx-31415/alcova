@@ -1747,3 +1747,15 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   else await expect(first.locator('video')).toHaveCount(0)
   await noSideScroll(page)
 })
+
+test('what a scene is takes little room below the video on a phone', async ({ page }) => {
+  await open(page)
+  await page.route('**/api/v1/scenes/4', async route => { const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, my: { ...j.my, resume_at: 21 } } }) })
+  await page.goto('/#/scene/4'); const facts = page.locator('.facts2'), on = facts.getByRole('button', { name: 'Go on from 0:21' }), who = facts.locator('.cast a')
+  await expect(on).toBeVisible(); await expect(who.first()).toContainText(/\d at the time$/); await expect(facts.getByRole('button', { name: 'Edit' })).toBeVisible(); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/head-${test.info().project.name}.png` })
+  if (!phone(page)) return
+  // The date and the length share a line, and so do going on and who is in it.
+  const y = async (l: typeof on) => { const b = (await l.boundingBox())!; return Math.round(b.y + b.height / 2) }
+  expect(Math.abs((await y(facts.locator('.from'))) - (await y(facts.locator('.quick'))))).toBeLessThan(4); expect(await y(on)).toBe(await y(who.first())); expect((await facts.boundingBox())!.height).toBeLessThan(240)
+})

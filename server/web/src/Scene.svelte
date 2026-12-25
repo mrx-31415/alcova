@@ -122,8 +122,7 @@
       <h1>{s.title}</h1>
       <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
       <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
-      {#if s.my.resume_at > 0}<button class="do resume" onclick={() => { view?.seek(s!.my.resume_at); s!.my.resume_at = 0 }}>Go on from {time(s.my.resume_at)}</button>{/if}
-      {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
+      {#if s.my.resume_at > 0 || s.cast.length}<div class="cast">{#if s.my.resume_at > 0}<button class="do resume" onclick={() => { view?.seek(s!.my.resume_at); s!.my.resume_at = 0 }}>Go on from {time(s.my.resume_at)}</button>{/if}{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} <span class="then">at the time</span></small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">
       {#if s.moments_list.length || app.me?.can_edit}<section class="marks"><div class="mhead"><h2>Moments <span class="n">{s.moments_list.length || ''}</span></h2>{#if app.me?.can_edit}<button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button>{/if}</div>
