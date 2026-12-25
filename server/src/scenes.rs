@@ -10,6 +10,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
 use utoipa::ToSchema;
 
+/// What doesn't change the order found stays out of the key it is kept under. `skip_serializing` would also hide it from the API description.
+fn not_in_key<T>(_: &T) -> bool { true }
 #[derive(Deserialize, Serialize, ToSchema, Clone, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct SceneQuery {
@@ -22,9 +24,10 @@ pub struct SceneQuery {
     pub desc: bool,
     /// With `random`: the same number gives the same order, so pages fit together
     pub seed: u64,
-    #[serde(skip_serializing)] pub offset: usize,
+    /// How many to pass over
+    #[serde(skip_serializing_if = "not_in_key")] pub offset: usize,
     /// At most 500; 60 if left out
-    #[serde(skip_serializing)] #[schema(example = 10)] pub limit: Option<usize>,
+    #[serde(skip_serializing_if = "not_in_key")] #[schema(example = 10)] pub limit: Option<usize>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Page { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<Card> }
@@ -92,7 +95,7 @@ pub fn fields() -> Vec<Field> {
      ("tag_count", "Number of tags on the scene itself", "number", true), ("performer_count", "Number of performers", "number", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
      ("size", "File size in bytes", "number", true), ("video_codec", "Video codec", "choice", false), ("audio_codec", "Audio codec, `none` for a file without sound", "choice", false), ("container", "Container", "choice", false), ("orientation", "`landscape`, `portrait` or `square`", "choice", false), ("file_count", "Number of files", "number", true),
      ("width", "Width of the picture", "number", true), ("frame_rate", "Frames a second", "number", true), ("bit_rate", "Bits a second", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
-     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
+     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("duplicate", "Exactly the same file is there more than once", "yesno", false), ("fingerprint", "The file has a fingerprint", "yesno", false), ("looks", "Its pictures have a fingerprint", "yesno", false), ("id", "Scene", "scenes", false),
      ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.favorite_performer", "Someone who is a favourite of mine", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
             _ if field == "details" => vec!["contains", "is_null"],

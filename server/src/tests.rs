@@ -133,12 +133,21 @@ fn sql(v: &Value, person: i64, m: bool, args: &mut Vec<Sql>) -> String {
         "my.favorite" => format!("EXISTS(SELECT 1 FROM favorites WHERE kind='scene' AND item=s.id AND person_id={person})"),
         "my.o" => format!("(SELECT count(*) FROM history WHERE what='o' AND scene_id=s.id AND person_id={person})"),
         "my.resume" => format!("coalesce((SELECT resume_at FROM progress WHERE scene_id=s.id AND person_id={person}),0)"),
+        "duplicate" | "fingerprint" | "looks" => print(f, person),
         "age_at_scene" => years.into(), "moment.seconds" => "m.seconds".into(), "moment.length" => "(m.end_seconds-m.seconds)".into(), "moment.created_at" => "m.created_at".into(),
         _ => format!("s.{f}"),
     };
-    let one = |x: &Value| x.as_str().map_or_else(|| x.as_f64().unwrap(), day);
+    let one = |x: &Value| x.as_str().map_or_else(|| x.as_bool().map_or_else(|| x.as_f64().unwrap(), |b| b as i64 as f64), day);
     let test = match op { "is_null" => format!("{col} IS NULL"), "between" => format!("{col} BETWEEN {} AND {}", one(&x[0]), one(&x[1])), _ => format!("{col}{}{}", match op { "eq" => "=", "gt" => ">", "gte" => ">=", "lt" => "<", _ => "<=" }, one(x)) };
     if f == "age_at_scene" { format!("EXISTS(SELECT 1 FROM scene_performers x JOIN performers p ON p.id=x.performer_id WHERE x.scene_id=s.id AND {test})") } else { test }
+}
+/// Whether a file has a fingerprint, or a copy someone can see: the same kind, value and size.
+fn print(f: &str, person: i64) -> String {
+    match f {
+        "duplicate" => format!("EXISTS(SELECT 1 FROM fingerprints p JOIN fingerprints q ON q.type=p.type AND lower(q.value)=lower(p.value) AND q.file_id<>p.file_id JOIN files g ON g.id=q.file_id JOIN folders gd ON gd.id=g.folder_id
+            WHERE p.file_id=f.id AND f.missing_since IS NULL AND p.type<>'phash' AND p.value<>'' AND g.size=f.size AND g.missing_since IS NULL AND EXISTS(SELECT 1 FROM scene_files WHERE file_id=g.id){})", if person == 2 { " AND gd.root_id=1" } else { "" }),
+        f => format!("EXISTS(SELECT 1 FROM fingerprints p WHERE p.file_id=f.id AND p.value<>'' AND p.type{}'phash')", if f == "looks" { "=" } else { "<>" }),
+    }
 }
 const CODECS: [&str; 9] = ["h264", "HEVC", "av1", "never seen", "aac", "none", "mp4", "portrait", "square"];
 const CHOICES: [&str; 4] = ["video_codec", "audio_codec", "container", "orientation"];
@@ -165,7 +174,8 @@ fn filter(r: &mut StdRng, depth: usize, m: bool) -> Value {
             _ => json!({"field": field, "op": op, "value": r.random_range(-1..40)}),
         };
     }
-    match r.random_range(0..17) {
+    match r.random_range(0..18) {
+        17 => json!({"field": pick(r, &["duplicate", "fingerprint", "looks"]), "op": "eq", "value": r.random_bool(0.5)}),
         11 => json!({"field": "folder", "op": "any", "value": [pick(r, &["1", "1/films", "1/films/new", "2", "2/x", "1/none"]), pick(r, &["1/filmsx", "1/films", "9"])], "children": r.random_bool(0.5)}),
         12 => { let f = pick(r, &["path", "details", "title"]); json!({"field": f, "op": pick(r, if f == "details" { &["contains", "is_null"] } else { &["contains", "eq"] }), "value": pick(r, &["Films/", "1x.MP4", "3x.mp4", "a%b", "KITE", "ab1", "films_"])}) }
         13 => json!({"field": pick(r, &["cover", "file"]), "op": "is_null"}),
@@ -200,8 +210,11 @@ fn uneven(dir: &std::path::Path) -> Arc<App> {
         INSERT INTO favorites SELECT 1+id%2,'scene',id FROM scenes WHERE id%3=0; INSERT INTO history(person_id,scene_id,what,at) SELECT 1+id%2,id,'o',7 FROM scenes WHERE id%4=0; UPDATE progress SET resume_at=(scene_id*person_id)%50; DELETE FROM progress WHERE scene_id%6=0;
         INSERT INTO markers(id,scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT 10000+id,id,id%30,iif(id%3,id%30+id%20,NULL),CASE id%6 WHEN 1 THEN 'Kite '||id WHEN 3 THEN '' END,iif(id%5,1+id%11,NULL),id%35 FROM scenes WHERE id%2;
         INSERT INTO marker_tags SELECT id,1+id%7 FROM markers WHERE id%3=0;
-        INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes WHERE file_id IS NOT NULL; INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at) SELECT 900000+id,1+id%2,'other '||id,1,0,0 FROM scenes WHERE id%3=0;
-        INSERT INTO scene_files SELECT 900000+id,id FROM scenes WHERE id%3=0; DELETE FROM external_ids WHERE kind='scene'; DELETE FROM links WHERE kind='scene';
+        INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes WHERE file_id IS NOT NULL;
+        INSERT INTO files(id,folder_id,name,size,duration,height,mtime_ns,added_at,video_codec,container,missing_since) SELECT 900000+id,iif(id%4,1+id%5,2),'other '||id||'.mkv',id%9,id%50,id%60,0,0,iif(id%3,'av1','h264'),iif(id%2,'mkv','mp4'),iif(id%7,NULL,9) FROM scenes WHERE id%3<2;
+        INSERT INTO scene_files SELECT 900000+id,id FROM scenes WHERE id%3<2; UPDATE files SET size=id%9;
+        DELETE FROM fingerprints; INSERT INTO fingerprints SELECT id,'oshash',iif(id%2,'K','k')||(id%37) FROM files WHERE id%5; INSERT INTO fingerprints SELECT id,'md5','k'||(id%41) FROM files WHERE id%3=0; INSERT INTO fingerprints SELECT id,'phash','k'||(id%7) FROM files WHERE id%4;
+        DELETE FROM external_ids WHERE kind='scene'; DELETE FROM links WHERE kind='scene';
         INSERT INTO external_ids(kind,item,service,id) SELECT 'scene',id,'https://a.example','x'||id FROM scenes WHERE id%3 UNION ALL SELECT 'scene',id,'https://b.example','y'||id FROM scenes WHERE id%4=0 UNION ALL SELECT 'scene',id,'https://b.example','z'||id FROM scenes WHERE id%8=0;
         INSERT INTO links(kind,item,position,url) SELECT 'scene',id,0,iif(id%5,'https://A.example/'||id,' ') FROM scenes WHERE id%2 UNION ALL SELECT 'scene',id,1,'https://c.example/' FROM scenes WHERE id%7=0;
         DELETE FROM performer_tags; INSERT INTO performer_tags SELECT id,1+id%5 FROM performers WHERE id%4 UNION SELECT id,9 FROM performers WHERE id%3=0; INSERT INTO favorites SELECT 1+id%2,'performer',id FROM performers WHERE id%3")?)).unwrap();
@@ -326,6 +339,7 @@ fn how_long_filters_take() {
     a.db.write(|c| Ok(c.execute_batch("CREATE TEMP TABLE n AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<79) SELECT i*1000 AS k FROM n;
         INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at,duration,height,width,video_codec,audio_codec) SELECT id+k,folder_id,k||name,size+k%977,0,0,duration,height,width,video_codec,audio_codec FROM files,n WHERE id<=300;
         INSERT INTO scenes(id,title,date,studio_id,organized,created_at,updated_at,file_id,cover,details) SELECT id+k,title,date,studio_id,organized,created_at,updated_at,id+k,cover,details FROM scenes,n WHERE id<=300;
+        INSERT INTO scene_files SELECT id+k,id+k FROM scenes,n WHERE id<=300; INSERT INTO fingerprints SELECT file_id+k,type,value||'-'||k FROM fingerprints,n WHERE file_id<=300;
         INSERT INTO scene_tags SELECT scene_id+k,tag_id FROM scene_tags,n WHERE scene_id<=300; INSERT INTO scene_performers SELECT scene_id+k,performer_id FROM scene_performers,n WHERE scene_id<=300;
         INSERT INTO history(person_id,scene_id,what,at) SELECT person_id,scene_id+k,what,at FROM history,n WHERE scene_id<=300;
         INSERT INTO markers(scene_id,seconds,end_seconds,title,tag_id,created_at) SELECT scene_id+k,seconds,end_seconds,title,tag_id,created_at FROM markers,n WHERE scene_id<=300")?)).unwrap();
@@ -338,7 +352,7 @@ fn how_long_filters_take() {
         for (name, moments, f) in [
             ("everything", false, Value::Null), ("broad: longer than 1 s", false, is("duration", "gt", json!(1))), ("narrow: one size", false, is("size", "eq", json!(12))),
             ("a tag and those below", false, json!({"field": "tags", "op": "any", "value": [1], "children": true})), ("a folder and those below", false, json!({"field": "folder", "op": "any", "value": ["1/films"], "children": true})),
-            ("same performer: age and cup", false, json!({"performer": {"age": [25, 30], "cup": [1, 3]}})), ("my plays", false, is("my.plays", "gte", json!(2))), ("text in the details", false, is("details", "contains", json!("kite"))),
+            ("same performer: age and cup", false, json!({"performer": {"age": [25, 30], "cup": [1, 3]}})), ("my plays", false, is("my.plays", "gte", json!(2))), ("files there twice", false, is("duplicate", "eq", json!(true))), ("text in the details", false, is("details", "contains", json!("kite"))),
             ("12 groups of 3", false, json!({"all": slow})), ("moments: longer than 5 s", true, is("moment.length", "gt", json!(5))), ("moments: scene and title", true, json!({"all": [is("duration", "gt", json!(20)), is("moment.title", "contains", json!("kite"))]})),
         ] {
             let f = (!f.is_null()).then_some(&f);
@@ -576,6 +590,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
     fields.push(json!({"field": "moment.title", "ops": ["contains", "is_null"]}));
     fields.push(json!({"field": "scene.tags", "ops": ["any", "is_null"]}));
 
+    let prints = ["duplicate", "fingerprint", "looks"].map(|f| (f, print(f, 2)));
     for spec in fields {
         let field = spec["field"].as_str().unwrap();
         for moments in [false, true] {
@@ -627,6 +642,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "my.last_played" => ("(SELECT max(at) FROM history WHERE person_id=2 AND scene_id=s.id AND what='play')", json!(12)),
                 "my.o" => ("(SELECT count(*) FROM history WHERE person_id=2 AND scene_id=s.id AND what='o')", json!(1)),
                 "my.resume" => ("(SELECT resume_at FROM progress WHERE person_id=2 AND scene_id=s.id)", json!(20)),
+                "duplicate" | "fingerprint" | "looks" => (prints.iter().find(|p| p.0 == field).unwrap().1.as_str(), json!(true)),
                 "moment.seconds" => ("m.seconds", json!(12)),
                 "moment.length" => ("m.end_seconds-m.seconds", json!(12)),
                 "moment.created_at" => ("m.created_at", json!(12)),
@@ -1763,6 +1779,31 @@ async fn custom_fields_keep_their_type_and_stay_with_what_is_seen() {
     assert_eq!(one.ask("GET", "/custom/performer/1", None).await.json(), json!([]));
     a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
     assert_eq!((two.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"a": 1}}))).await.status, two.ask("GET", "/custom/scene/1", None).await.status), (StatusCode::FORBIDDEN, StatusCode::OK));
+}
+
+#[tokio::test]
+async fn copies_and_fingerprints_are_found_among_the_files_someone_can_see() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 12);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    // 901 is another file of scene 1. Folder 2 is of a library Two doesn't have, and 902 is in it.
+    let hidden: i64 = a.db.read(|c| Ok(c.query_row("SELECT id FROM folders WHERE root_id<>1 LIMIT 1", [], |r| r.get(0))?)).unwrap();
+    a.db.write(|c| Ok(c.execute_batch(&format!("INSERT OR IGNORE INTO scene_files SELECT file_id,id FROM scenes; DELETE FROM fingerprints; UPDATE files SET missing_since=NULL,size=id; UPDATE files SET folder_id=1 WHERE id<4; UPDATE files SET size=9 WHERE id IN (2,3);
+        INSERT INTO files(id,folder_id,name,size,mtime_ns,added_at) VALUES(901,1,'b.mkv',9,0,0),(902,{hidden},'c.mp4',9,0,0); INSERT INTO scene_files VALUES(901,1),(902,1);
+        INSERT INTO fingerprints VALUES(1,'oshash','a'),(2,'oshash','b'),(3,'md5','b'),(901,'oshash','c'),(902,'oshash','b')"))?)).unwrap();
+    a.names_changed().unwrap();
+    let files = |sql: &str| { a.db.write(|c| Ok(c.execute_batch(sql)?)).unwrap(); a.library_changed(&[1]).unwrap(); };
+    async fn found(c: &Client<'_>, field: &str) -> Vec<i64> { let r = c.ask("POST", "/scenes/query", Some(json!({"filter": {"field": field, "op": "eq", "value": true}, "sort": "id"}))).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); let mut l: Vec<i64> = r.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect(); l.sort(); l }
+    // A copy has the same value of the same kind. One in a library someone doesn't see says nothing to them, nor does one that is gone.
+    assert_eq!((found(&one, "duplicate").await, found(&two, "duplicate").await), (vec![2], vec![]));
+    files("UPDATE files SET missing_since=1 WHERE id=902");
+    assert_eq!(found(&one, "duplicate").await, Vec::<i64>::new());
+    files("INSERT INTO fingerprints VALUES(3,'oshash','b')");
+    assert_eq!(found(&two, "duplicate").await, [2, 3]);
+    assert_eq!((found(&two, "fingerprint").await, found(&two, "looks").await), (vec![1, 2, 3], vec![]));
+    // On Moments it is about the scene a moment is in.
+    let n: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM markers WHERE scene_id IN (2,3)", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(one.ask("POST", "/moments/query", Some(json!({"filter": {"field": "duplicate", "op": "eq", "value": true}}))).await.json()["total"], json!(n));
 }
 
 #[tokio::test]

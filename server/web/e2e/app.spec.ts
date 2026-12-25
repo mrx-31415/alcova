@@ -1786,6 +1786,16 @@ test('a moment pressed while its picture is asked for again still plays', async 
   expect(await page.evaluate(() => (window as unknown as { hits: number }).hits)).toBe(1)
 })
 
+test('files that are there more than once, and those without a fingerprint, can be asked for', async ({ page }) => {
+  const side = page.locator('#side'), box = side.locator('.cnd'), many = async (field: string, value: boolean) => String((await (await page.request.post('/api/v1/scenes/query', { data: { filter: { field, op: 'eq', value }, limit: 0 }, headers: { origin: new URL(page.url()).origin } })).json()).total)
+  await open(page); await filters(page)
+  for (const [typed, how, field] of [['duplicate', 'yes', 'duplicate'], ['perceptual', 'no', 'looks']]) {
+    await side.getByLabel('Find a filter').fill(typed); await side.locator('.finds .cnd-row').first().click()
+    await box.getByLabel('How', { exact: true }).selectOption({ label: how }); await expect(box.locator('.hint2')).toContainText('would match'); await box.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page.locator('#side h2 .n')).toHaveText(await many(field, how === 'yes')); await noSideScroll(page); await side.getByRole('button', { name: 'Clear' }).click()
+  }
+})
+
 test('a moment is found by the tags of its scene, apart from its own', async ({ page }) => {
   const n = page.locator('#main .head h1 .n:visible'), side = page.locator('#side'), all = async (filter: unknown) => (await (await page.request.post('/api/v1/moments/query', { data: { filter, limit: 0 }, headers: { origin: new URL(page.url()).origin } })).json()).total as number
   await page.goto('/#/moments'); await expect(n).toHaveText('150'); await filters(page)

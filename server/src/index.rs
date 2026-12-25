@@ -49,13 +49,16 @@ const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f
     (SELECT count(*) FROM scene_tags WHERE scene_id=s.id),(SELECT count(*) FROM scene_performers WHERE scene_id=s.id),s.production_date,
     s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,trim(coalesce(s.code,''))<>'',trim(coalesce(s.director,''))<>'',
     f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,
-    CASE WHEN f.width>0 AND f.height>0 THEN CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' ELSE 'square' END END,r.id,d.path
+    CASE WHEN f.width>0 AND f.height>0 THEN CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' ELSE 'square' END END,r.id,d.path,f.id
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
 /// Counted when it is asked for, as it is seldom: the files of a scene that someone can see, and the services it is linked to.
 const COUNTED: [&str; 2] = ["file_count", "service_count"];
 /// Whether someone who is a favourite of mine is in it.
 const LIKED: &str = "my.favorite_performer";
+/// Yes or no for the file that plays: whether someone can see a copy of it, and whether it has a fingerprint of itself and
+/// of its pictures. Fingerprints are read when it is asked for.
+const PRINTS: [&str; 3] = ["duplicate", "fingerprint", "looks"];
 
 /// Slots in ascending order, then those without a value.
 struct Order { sorted: Vec<u32>, empty: Vec<u32> }
@@ -83,6 +86,7 @@ struct Data {
     title: Vec<Box<str>>,   // lower case, or the path if there is no title
     has: Vec<[bool; 6]>,    // title, details, cover, file, code, director
     path: Vec<Box<str>>,    // lower case
+    file: Vec<i64>,         // the one that plays, 0 = none
     folder: Vec<u32>,       // a place in `folders`, 0 = no file
     folders: Vec<(i64, Box<str>)>, // the folder of a library, and the path in it; the first is none
     folder_at: HashMap<(i64, Box<str>), u32>,
@@ -202,6 +206,7 @@ impl Data {
         self.has.push([title.is_some(), r.get(19)?, r.get(20)?, r.get(21)?, r.get(22)?, r.get(23)?]);
         self.title.push(title.map_or_else(|| path.clone(), |t| t.to_lowercase().into()));
         self.path.push(path);
+        self.file.push(r.get::<_, Option<i64>>(26 + CHOICES.len())?.unwrap_or(0));
         let at = match r.get::<_, Option<i64>>(24 + CHOICES.len())? {
             None => 0,
             Some(root) => {
@@ -234,7 +239,7 @@ impl Data {
                     let i = s as usize;
                     self.ids.pop();
                     for n in &mut self.numbers { n.swap_remove(i); }
-                    self.studio.swap_remove(i); self.library.swap_remove(i); self.title.swap_remove(i); self.has.swap_remove(i); self.path.swap_remove(i); self.folder.swap_remove(i); self.dates.swap_remove(i);
+                    self.studio.swap_remove(i); self.library.swap_remove(i); self.title.swap_remove(i); self.has.swap_remove(i); self.path.swap_remove(i); self.file.swap_remove(i); self.folder.swap_remove(i); self.dates.swap_remove(i);
                     for l in &mut self.choices { l.swap_remove(i); }
                     for set in self.tags.values_mut().chain(self.people.values_mut()).chain(self.services.values_mut()) { set.remove(s); }
                     s
@@ -367,6 +372,27 @@ impl Ask<'_> {
         let mut b = Bits::new(self.n(), false);
         for s in sets.flatten() { b.set(s); }
         b
+    }
+    /// Per slot, whether its file has a copy that can be seen, or a fingerprint. A copy has a fingerprint of the same kind with the
+    /// same value, and the same size: the same value of another kind says nothing.
+    fn prints(&self, field: &str) -> Result<Vec<f64>> {
+        let mut some: HashSet<i64> = HashSet::new();
+        if field == "duplicate" {
+            let mut q = self.c.prepare_cached("SELECT p.file_id,p.type,lower(p.value),f.size,r.library_id FROM fingerprints p JOIN files f ON f.id=p.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id
+                WHERE p.type IN ('oshash','md5') AND p.value<>'' AND f.missing_since IS NULL AND EXISTS(SELECT 1 FROM scene_files WHERE file_id=f.id)")?;
+            let mut rows = q.query([])?;
+            let mut first: HashMap<(bool, String, i64), i64> = HashMap::new();
+            while let Some(r) = rows.next()? {
+                if self.who.libraries.as_ref().is_some_and(|l| !r.get(4).is_ok_and(|x| l.contains(&x))) { continue; }
+                let file = r.get(0)?;
+                if let Some(other) = first.insert((r.get::<_, String>(1)? == "md5", r.get(2)?, r.get(3)?), file) { some.extend([file, other]); }
+            }
+        } else {
+            let mut q = self.c.prepare_cached("SELECT file_id FROM fingerprints WHERE value<>'' AND iif(?1,type='phash',type IN ('oshash','md5'))")?;
+            let mut rows = q.query([field == "looks"])?;
+            while let Some(r) = rows.next()? { some.insert(r.get(0)?); }
+        }
+        Ok(self.d.file.iter().map(|f| if *f == 0 { f64::NAN } else { some.contains(f) as i64 as f64 }).collect())
     }
     /// Scenes where one and the same performer fits everything, with the age they had then.
     fn performer(&self, v: &Value) -> Result<Bits> {
@@ -529,6 +555,7 @@ impl Ask<'_> {
     fn numbers(&self, field: &str) -> Result<std::borrow::Cow<'_, [f64]>> {
         if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
         if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.person)?[i].clone().into()); }
+        if PRINTS.contains(&field) { return Ok(self.prints(field)?.into()); }
         if COUNTED.contains(&field) { return Ok(self.counted(field)?.into()); }
         if field == LIKED {
             let who: Vec<i64> = self.c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind='performer'")?.query_map([self.who.person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -566,7 +593,7 @@ impl Ask<'_> {
         Ok(b)
     }
     fn order(&self, field: &str) -> Result<Arc<Order>> {
-        let shared = !field.starts_with("my.") && !COUNTED.contains(&field);
+        let shared = !field.starts_with("my.") && !PRINTS.contains(&field) && !COUNTED.contains(&field);
         if let (true, Some(o)) = (shared, self.d.orders.lock().unwrap().get(field)) { return Ok(o.clone()); }
         let all = 0..self.n() as u32;
         let o = Arc::new(if let "title" | "path" = field {

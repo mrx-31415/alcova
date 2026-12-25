@@ -62,6 +62,8 @@ A query is a tree, and also what a saved filter stores:
 - **One performer who fits everything** is one condition: `{"performer": {"age": ["", 29], "cm": [176, ""],
   "cup": [4, ""], "hips": [38, ""], "in": {"type": ["Natural"]}, "out": {}}}`. Age means the age in that scene, cup is
   a step (AA is 0, D is 4) and hips are in inches. Two separate conditions could be met by two people.
+- `duplicate` is whether another file you can see has the same `oshash` or `md5` and the same size. Looking alike is
+  another matter: see `/duplicates`. `fingerprint` and `looks` are whether the file, and its pictures, have one.
 - The interface makes sets joined by "or", each with everything in it required: `{"any": [{"all": […]}, {"all": […]}]}`.
   Any other tree is allowed here, also ones the interface can't show.
 - On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
