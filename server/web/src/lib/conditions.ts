@@ -1,4 +1,5 @@
 /** Conditions on any field the server knows, as people would put them. */
+import type { Schemas } from './api'
 import type { Cond } from './filter'
 
 export type Field = { field: string; label: string; kind: string; ops: string[]; sortable: boolean }
@@ -6,7 +7,7 @@ type Look = { name: string; group: string; also?: string; unit?: string; scale?:
 /** How a condition is put: what is sent, and how many values it needs. */
 export type Way = { op: string; label: string; not?: boolean; value?: unknown; needs: 0 | 1 | 2 }
 
-export const GROUPS = ['The moment', 'The scene', 'The file', 'Watched and rated', 'People', 'Links', 'Other']
+export const GROUPS = ['The moment', 'The scene', 'The file', 'Watched and rated', 'People', 'Links', 'Custom fields', 'Other']
 const LOOK: Record<string, Look> = {
   title: { name: 'Title', group: 'The scene', also: 'name' },
   date: { name: 'Release date', group: 'The scene', also: 'year released when' },
@@ -33,12 +34,18 @@ const LOOK: Record<string, Look> = {
   captions: { name: 'Captions', group: 'The file', also: 'subtitles subtitle srt vtt text' },
   path: { name: 'Path', group: 'The file', also: 'folder file name location where' },
   file: { name: 'The file itself', group: 'The file', also: 'missing gone deleted' },
+  duplicate: { name: 'There more than once', group: 'The file', also: 'duplicate copy copies twice double same exact' },
+  fingerprint: { name: 'Fingerprint of the file', group: 'The file', also: 'hash oshash md5 checksum missing' },
+  looks: { name: 'Fingerprint of its pictures', group: 'The file', also: 'hash phash perceptual alike missing' },
   'my.rating': { name: 'My rating', group: 'Watched and rated', also: 'stars score', unit: 'of 10', scale: 10 },
   'my.favorite': { name: 'Favourite', group: 'Watched and rated', also: 'liked heart' },
   'my.plays': { name: 'Times watched', group: 'Watched and rated', also: 'plays views played count not yet never unwatched' },
   'my.last_played': { name: 'Last watched', group: 'Watched and rated', also: 'played recently when' },
   'my.o': { name: 'O count', group: 'Watched and rated' },
   'my.resume': { name: 'Where I stopped', group: 'Watched and rated', also: 'resume position', unit: 'min', scale: 60 },
+  'my.unfinished': { name: 'Stopped part-way', group: 'Watched and rated', also: 'unfinished continue resume' },
+  'my.watched': { name: 'Time watched', group: 'Watched and rated', also: 'total duration minutes long played', unit: 'min', scale: 60, near: 0.5 },
+  'my.watched_part': { name: 'How much I watched', group: 'Watched and rated', also: 'percent part twice whole times length total', unit: '%', near: 0.5 },
   age_at_scene: { name: 'Age of someone in it', group: 'People', also: 'performer old young years' },
   'my.favorite_performer': { name: 'A favourite performer in it', group: 'People', also: 'favourites favorite liked heart star' },
   'moment.created_at': { name: 'Moment added', group: 'The moment', also: 'new made created when' },
@@ -49,11 +56,24 @@ const LOOK: Record<string, Look> = {
   services: { name: 'Linked to a service', group: 'Links', also: 'stashdb stash id metadata known' },
 }
 
-export const look = (f: Field): Look => LOOK[f.field] ?? { name: f.label, group: 'Other' }
-// Tags, performers, studios and folders have lists of their own in the panel.
+const OWN = 'custom:'
+export const look = (f: Field): Look => LOOK[f.field] ?? { name: f.label, group: f.field.startsWith(OWN) ? 'Custom fields' : 'Other' }
+/** A custom field as one to ask about: with numbers only, for more and less. */
+export const own = (name: string, numbers: boolean): Field => ({ field: OWN + name, label: name, kind: numbers ? 'number' : 'text', sortable: false, ops: numbers ? ['eq', 'gte', 'lte', 'between', 'is_null'] : ['contains', 'eq', 'is_null'] })
+/** The field of a condition that nothing has any more, by what was asked of it. */
+export const lost = (c: Cond): Field | undefined => (c.field.startsWith(OWN) ? own(c.field.slice(OWN.length), typeof (Array.isArray(c.value) ? c.value[0] : c.value) === 'number') : undefined)
+export type Test = Schemas['CustomTest']
+/** As `/performers/query` takes them, and back again with the text for their chips. */
+export const tests = (l: Cond[]): Test[] => l.filter(c => !c.off).map(c => ({ field: c.field.slice(OWN.length), op: c.op, ...('value' in c ? { value: c.value as Test['value'] } : {}), ...(!c.invert !== !c.not ? { not: true } : {}) }))
+export function untested(t: Test): Cond | null {
+  const f = lost({ field: OWN + t.field, op: t.op, value: t.value, text: '' })!, all = ways(f), same = all.find(w => w.op === t.op && !!w.not === !!t.not), way = same ?? all.find(w => w.op === t.op && !w.not)
+  if (!way || (way.needs === 2) !== Array.isArray(t.value) || (way.needs === 1 && typeof t.value !== 'number' && typeof t.value !== 'string')) return null
+  return { ...make(f, way, way.needs ? [t.value].flat() : []), ...(same ? {} : { not: true }) }
+}
+// Tags, performers, studios, folders and collections have lists of their own in the panel.
 /** A moment's own, which only the page of moments can ask for. */
 export const ADDED: Field = { field: 'moment.created_at', label: 'When the moment was added', kind: 'time', ops: ['gte', 'lte', 'between', 'eq'], sortable: false }
-export const usable = (f: Field) => !['tags', 'performers', 'studios', 'folders', 'scenes'].includes(f.kind)
+export const usable = (f: Field) => !['tags', 'performers', 'studios', 'folders', 'collections', 'scenes'].includes(f.kind)
 
 /** The fields that fit what was typed, by group. Every word has to be found in the name or what it is also called. */
 export function find(fields: Field[], typed: string): [string, Field[]][] {
@@ -81,7 +101,9 @@ export function ways(f: Field): Way[] {
     default:
       add({ op: 'gte', label: when ? 'on or after' : 'at least', needs: 1 }); add({ op: 'lte', label: when ? 'on or before' : 'at most', needs: 1 })
       add({ op: 'between', label: 'between', needs: 2 }); add({ op: 'eq', label: when ? 'on' : 'exactly', needs: 1 })
-      add({ op: 'is_null', label: 'is not known', needs: 0 }); add({ op: 'is_null', label: 'is known', not: true, needs: 0 })
+      // Nothing is known of what was never opened, which isn't the same as watched for no time.
+      const none = f.field === 'my.watched' ? ['never opened', 'opened before'] : f.field.startsWith(OWN) ? ['is empty', 'is not empty'] : ['is not known', 'is known']
+      add({ op: 'is_null', label: none[0], needs: 0 }); add({ op: 'is_null', label: none[1], not: true, needs: 0 })
   }
   return out
 }
@@ -91,7 +113,7 @@ const WORDS: Record<string, string> = { h264: 'H.264', hevc: 'HEVC (H.265)', mpe
 /** A value from a short list, as people write it. */
 export const word = (v: string) => WORDS[v] ?? (v.includes('://') ? v.split('/')[2] : v.toUpperCase())
 export const unit = (f: Field) => look(f).unit ?? ''
-export const step = (f: Field) => look(f).step ?? 1
+export const step = (f: Field) => look(f).step ?? (f.field.startsWith(OWN) ? 'any' : 1)
 /** What kind of box a value is typed in. */
 export const input = (f: Field) => (f.kind === 'date' || f.kind === 'time' ? 'date' : f.kind === 'text' ? 'text' : 'number')
 
@@ -123,7 +145,7 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
   let v: unknown, text: string
   if (f.kind === 'choice' && w.needs) { const some = typed.filter(Boolean); v = some; text = `${f.field === 'services' ? (w.not ? 'Not linked to' : 'Linked to') : `${name} ${w.label}`} ${some.map(word).join(' or ')}` }
-  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
   else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
   else {
     // "On" a day of a time is the whole of that day.

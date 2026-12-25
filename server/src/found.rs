@@ -325,7 +325,7 @@ async fn stop(State(a): S, who: Who) -> R<Json<Scanning>> {
 
 /// The scenes a run added found moments to.
 pub fn scenes_of(c: &Connection, run: i64) -> Result<Vec<i64>> {
-    Ok(c.prepare_cached("SELECT DISTINCT json_extract(after,'$.scene') FROM changes WHERE run_id=?1 AND kind='moment' AND field='found'")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(c.prepare_cached("SELECT DISTINCT json_extract(after,'$.scene') FROM changes WHERE run_id=?1 AND kind='moment' AND field='found' AND json_extract(after,'$.scene') IN (SELECT id FROM scenes)")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 /// What a run added to a scene, in words.
 pub fn names_of(c: &Connection, run: i64, scene: i64) -> Result<Vec<String>> {
@@ -346,9 +346,11 @@ pub fn undo(c: &Connection, run: i64, only: Option<&[i64]>) -> Result<Vec<i64>> 
         let was: Value = serde_json::from_str(&after)?;
         let scene = was["scene"].as_i64().unwrap_or_default();
         if only.is_some_and(|o| !o.contains(&scene)) { continue }
+        // It went into another scene. Once that is undone, this can be too.
+        if !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([scene])? { continue }
         if as_saved(c, id)?.is_some_and(|is| ["scene", "seconds", "end", "title", "tag"].iter().all(|k| is[k] == was[k])) {
             c.execute("DELETE FROM markers WHERE id=?1", [id])?;
-            c.execute("UPDATE plugin_found SET state='open' WHERE id=?1 AND state='added'", [was["found"].as_i64()])?;
+            c.execute("UPDATE plugin_found SET state='open' WHERE id=?1 AND scene_id=?2 AND state='added'", params![was["found"].as_i64(), scene])?;
         }
         c.execute("DELETE FROM changes WHERE run_id=?1 AND kind='moment' AND item=?2 AND field='found'", [run, id])?;
         c.execute("INSERT OR IGNORE INTO run_scenes(run_id,scene_id,outcome) VALUES(?1,?2,'filled')", [run, scene])?;

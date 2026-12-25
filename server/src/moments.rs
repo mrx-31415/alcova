@@ -68,7 +68,7 @@ pub struct MomentCard {
 pub struct MomentPage { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<MomentCard> }
 
 pub(crate) fn ids(a: &App, c: &Connection, who: &Who, q: &SceneQuery) -> Result<Arc<Vec<i64>>> {
-    let key = format!("moments|{:?}|{}|{}", who.viewer, a.revision.load(Relaxed), serde_json::to_string(q)?);
+    let key = format!("moments|{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.id), serde_json::to_string(q)?);
     { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
     let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("created_at", false), s => (s, q.desc) };
     let mut v = a.index.moments(c, &who.viewer, q.filter.as_ref(), &q.q, sort, desc)?;
@@ -116,11 +116,11 @@ fn cards_of(a: &App, c: &Connection, who: &Who, some: &[i64]) -> Result<Vec<Mome
 #[utoipa::path(post, path = "/moments/query", tag = "Moments", request_body(content = SceneQuery, example = json!({"filter": {"field": "tags", "op": "any", "value": [3], "children": true}, "sort": "date", "desc": true, "limit": 10})), responses((status = 200, body = MomentPage)))]
 async fn query(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<MomentPage>> { blocking(move || page(&a, &who, &q)).await.map(Json) }
 
-/// Count tags (the moments' own), performers and studios within a filter of moments
+/// Count tags (the moments' own), performers, studios and collections within a filter of moments
 #[utoipa::path(post, path = "/moments/facets", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Facets)))]
 async fn facets(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> {
     blocking(move || a.db.read(|c| {
-        Ok(Json(Facets::new(a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?)))
+        Ok(Json(Facets::of_moments(a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?)))
     })).await
 }
 

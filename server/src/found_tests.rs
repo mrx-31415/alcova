@@ -117,6 +117,39 @@ async fn found_moments_wait_are_added_once_and_can_be_undone() {
     assert_eq!((&r["run"], starts(&r["found"])), (&Value::Null, vec![10.0, 40.0, 90.0]));
 }
 
+/// Merging scenes knows what plugins said about them.
+#[tokio::test]
+async fn found_moments_come_back_when_a_merge_of_scenes_is_undone() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    a.db.write(|c| Ok(c.execute("UPDATE files SET duration=100 WHERE id=3", [])?)).unwrap();
+    says(&one, json!([{"label": "TAG3", "start": 10}, {"label": "other4", "start": 40}])).await;
+    let f = look(&a, &one, 3).await;
+    let added = one.ask("POST", "/scenes/3/found", Some(json!({"add": [f["moments"][0]["id"]]}))).await.json()["run"].as_i64().unwrap();
+    let tracks = "INSERT INTO plugin_tracks SELECT scene_id,plugin,file,'{}' FROM plugin_looks WHERE scene_id=3";
+    a.db.write(|c| Ok(c.execute(tracks, [])?)).unwrap();
+    let r = one.ask("POST", "/scenes/merge", Some(json!({"into": 1, "scenes": [3]}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let merged = r.json()["run"].as_i64().unwrap();
+    assert_eq!(one.ask("GET", "/scenes/1", None).await.json()["moments_list"].as_array().unwrap().len(), 1, "the moment went along");
+    // Another scene's look takes the numbers that came free.
+    look(&a, &one, 1).await;
+    // While it is part of another scene, what was added to it stays, and asking breaks nothing.
+    assert_eq!(one.ask("GET", &format!("/runs/{added}"), None).await.status, StatusCode::NOT_FOUND, "all of it is part of another scene");
+    let s = one.ask("POST", &format!("/runs/{added}/undo"), Some(json!({}))).await.status;
+    assert!(!s.is_server_error(), "{s}");
+    assert_eq!(count(&a, "SELECT count(*) FROM markers"), 1);
+
+    assert_eq!(one.ask("POST", &format!("/runs/{merged}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    let back = one.ask("GET", "/scenes/3/found", None).await.json();
+    assert_eq!((&back["looking"], starts(&back)), (&json!("done"), vec![40.0]), "{back}");
+    assert_eq!(count(&a, "SELECT count(*) FROM plugin_tracks WHERE scene_id=3"), 1);
+    assert_eq!(count(&a, "SELECT count(*) FROM markers WHERE scene_id=3"), 1);
+    assert_eq!(one.ask("POST", &format!("/runs/{added}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    assert_eq!(count(&a, "SELECT count(*) FROM markers"), 0);
+}
+
 #[tokio::test]
 async fn a_moment_that_is_there_already_isnt_proposed() {
     let t = tempfile::tempdir().unwrap();

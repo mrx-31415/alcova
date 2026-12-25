@@ -319,6 +319,10 @@ impl Machine {
         Ok(dir)
     }
 
+    /// The plugins whose program runs now.
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> Vec<&str> { self.ready.iter().filter(|(_, r)| r.supervisor.as_ref().is_some_and(|s| s.is_running())).map(|(id, _)| id.as_str()).collect() }
+
     /// One job, from its files to the server's answer. What happened, for the log.
     #[cfg(test)]
     pub(crate) fn job(&mut self, job: &Value) -> String { let mut n = Next::fetch(&self.s, job.clone(), &self.home, false); self.work(&mut n) }
@@ -337,7 +341,10 @@ impl Machine {
     fn try_job(&mut self, job: &Value, n: &mut Next) -> Result<String> {
         let lease = job["lease"].as_str().ok_or_else(|| anyhow!("a job without a lease"))?.to_string();
         let plugin = job["plugin"].as_str().unwrap_or_default().to_string();
-        let ready = self.ready.get_mut(&plugin).ok_or_else(|| anyhow!("{plugin} isn't set up here"))?;
+        if !self.ready.contains_key(&plugin) { bail!("{plugin} isn't set up here") }
+        // A plugin keeps its models loaded between jobs. Another's, idle, may leave too little of the graphics card.
+        for (_, r) in self.ready.iter_mut().filter(|(id, _)| **id != plugin) { if let Some(s) = &mut r.supervisor { s.rest() } }
+        let ready = self.ready.get_mut(&plugin).unwrap();
         let dir = ready.dir.clone();
         let mut input: Map<String, Value> = job["input"].as_object().cloned().unwrap_or_default();
         for (name, path) in std::mem::replace(&mut n.files, Ok(vec![]))? { input.insert(name, json!(path)); }

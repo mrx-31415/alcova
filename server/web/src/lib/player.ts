@@ -46,18 +46,19 @@ export function player({title,poster,duration,ratio,markers,sprite,back,frame=nu
   line.onpointerdown=e=>{e.preventDefault();line.setPointerCapture(e.pointerId);line.focus({preventScroll:true});drag=pos(e);ahead();peek(e,drag);paint();wake()}
   line.onpointermove=e=>{const t=pos(e);if(drag!=null){drag=t;ahead();paint();peek(e,t);wake()}else if(e.pointerType==='mouse')peek(e,t)}
   line.onpointerup=()=>{if(drag==null)return;const t=drag;drag=null;tip.hidden=true;jumps.settle(t)};line.onpointercancel=()=>{drag=null;tip.hidden=true;jumps.settle(null);paint()};line.onpointerleave=()=>{if(drag==null)tip.hidden=true}
-  // A click or a tap plays or pauses. Two taps at a side of a touch screen skip, so there the first one waits to see whether another comes.
+  // A click plays or pauses. On a touch screen the first tap only brings the controls, and one while they are there plays or pauses.
+  // Two taps at a side skip, with or without the controls, so there a tap that would pause waits to see whether another comes.
   // The wait ends with nothing done when it turns out to be something else: a scroll, a control, or leaving.
-  const TWICE=320;let kind='mouse',side=0,sum=0,hide=0,late=0,twice=false,from=null;const surface=e=>e.target===video||e.target.classList.contains('shade')
+  const TWICE=320;let kind='mouse',side=0,sum=0,hide=0,late=0,twice=false,shown=true,from=null;const surface=e=>e.target===video||e.target.classList.contains('shade')
   const sideOf=e=>{const r=box.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;return x<.35?-1:x>.65?1:0},forget=()=>{clearTimeout(late);late=0;twice=false}
   const jumpBy=s=>{sum=hide&&Math.sign(sum)===s?sum+10*s:10*s;skip(10*s);jump.textContent=(s>0?'+':'−')+Math.abs(sum)+' s';jump.className='jump '+(s>0?'r':'l');jump.hidden=false;clearTimeout(hide);hide=setTimeout(()=>{jump.hidden=true;hide=0;sum=0},700)}
   const note=t=>{jump.textContent=t;jump.className='jump mid';jump.hidden=false;clearTimeout(hide);hide=0;sum=0;clearTimeout(noted);noted=setTimeout(()=>{if(!hide)jump.hidden=true},1200)};let noted=0
-  box.onpointerdown=e=>{kind=e.pointerType;if(kind!=='touch')return;const s=surface(e)?sideOf(e):0,again=s&&s===side&&(late||hide);forget();twice=!!again;from=[e.clientX,e.clientY]}
+  box.onpointerdown=e=>{kind=e.pointerType;if(kind!=='touch')return;const s=surface(e)?sideOf(e):0,again=s&&s===side&&(late||hide);forget();twice=!!again;shown=box.classList.contains('show');from=[e.clientX,e.clientY]}
   box.onpointercancel=()=>{forget();from=null}
   box.onclick=e=>{if(!surface(e))return;if(kind!=='touch'){toggle();return wake()}
     if(!from||Math.hypot(e.clientX-from[0],e.clientY-from[1])>12)return forget()
     const s=sideOf(e),again=twice&&s===side;forget();side=s
-    if(again)jumpBy(s);else if(s)late=setTimeout(()=>{late=0;if(!gone&&box.isConnected)toggle()},TWICE);else toggle()
+    const act=shown;if(again)jumpBy(s);else if(s)late=setTimeout(()=>{late=0;if(act&&!gone&&box.isConnected)toggle()},TWICE);else if(act)toggle()
     wake()}
   box.ondblclick=e=>{if(surface(e)&&kind!=='touch')full()};box.onpointermove=e=>{if(e.pointerType==='mouse')wake()};box.onpointerleave=()=>{if(!video.paused&&drag==null&&kind==='mouse')box.classList.remove('show')}
   jumps=jumping({box,video,frame,len,aim:t=>{drag=t;paint();wake()},go:position,forget});jumps.sheet(sprite)
