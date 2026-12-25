@@ -4,17 +4,17 @@
   import { colour, type Row } from './lib/acts'
   import { ago, time } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { after, answered, back, counted, finish, left, prepare, shot, sum, visit, walk } from './lib/walk.svelte'
   import Icon from './Icon.svelte'
   /** Asks a plugin to look through this scene, and holds what it found until someone adds it or says no. */
-  let { scene, frame, exact, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** Where the frame at a time is */ exact?: (t: number, exact: boolean) => string; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
+  let { scene, gone: missing = false, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
   type Found = Schemas['FoundMoments']
   let f = $state<Found | null>(null), wrong = $state(''), busy = $state(false), off = $state<number[]>([]), run = $state<{ id: number; what: string } | null>(null), said = $state<number[]>([]), saidTags = $state<string[]>([]), offTags = $state<string[]>([])
   $effect(() => { looking = f?.looking === 'waiting' || f?.looking === 'working' })
   $effect(() => { waits = (f?.moments.length ?? 0) + (f?.tags.length ?? 0); far = looking ? (f?.done ?? 0) : null })
   const chosen = $derived((f?.moments ?? []).filter(m => !off.includes(m.id)))
   const tags = $derived((f?.tags ?? []).filter(x => !offTags.includes(x.label)).map(x => x.label)), any = $derived(chosen.length + tags.length)
-  const some = (m: number, t: number) => [m ? words(m) : '', t ? `${t} ${t === 1 ? 'tag' : 'tags'}` : ''].filter(Boolean).join(' and ')
-  const words = (n: number) => `${n} ${n === 1 ? 'moment' : 'moments'}`
+  const some = counted
   /** What the plugin isn't sure of is there, but not chosen. */
   function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); const old = new Set(untrack(() => f)?.tags.map(x => x.label)); offTags = [...untrack(() => offTags), ...x.tags.filter(m => !old.has(m.label) && m.sure != null && m.sure < 0.5).map(m => m.label)]; off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => f); f = x; if ((was?.looking === 'waiting' || was?.looking === 'working') && x.looking !== 'waiting' && x.looking !== 'working') ended?.() }
   async function ask(g: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await g() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
@@ -42,26 +42,48 @@
   let shots = $state<Record<number, string>>({}), gone = false
   $effect(() => {
     const all = f?.moments ?? []
-    if (!exact || !open || !all.length) return
+    if (missing || !open || !all.length) return
     let stop = false
-    void (async () => { for (const m of all) { if (stop || gone) return; if (untrack(() => shots[m.id])) continue; try { const a = await fetch(exact(Math.round((m.seconds + Math.min(2, ((m.end ?? m.seconds) - m.seconds) / 4)) * 10) / 10, true)); if (a.ok && !gone) shots[m.id] = URL.createObjectURL(await a.blob()) } catch { return } } })()
+    void (async () => { for (const m of all) { if (stop || gone) return; if (untrack(() => shots[m.id])) continue; try { const a = await fetch(shot(scene, m)); if (a.ok && !gone) shots[m.id] = URL.createObjectURL(await a.blob()) } catch { return } } })()
     return () => { stop = true }
   })
   $effect(() => () => { gone = true; for (const u of Object.values(untrack(() => shots))) URL.revokeObjectURL(u) })
+  // Going through many scenes: what has a tick is added, the rest isn't proposed again, and the next scene is there.
+  const w = $derived(walk.now && app.path[2] === 'found' && walk.now.ids.includes(scene) ? walk.now : null), waiting = $derived((f?.moments.length ?? 0) + (f?.tags.length ?? 0))
+  const place = $derived(w ? w.ids.indexOf(scene) : 0), over = $derived(!!w?.did.some(d => d.scene === scene) && after(w, scene) == null), total = $derived(sum(w?.did ?? []))
+  const next = $derived(w && after(w, scene)), later = $derived(w ? left(w) : 0)
+  $effect(() => { const n = next; if (!f || n == null) return; const t = setTimeout(() => void prepare(n, () => !gone), 500); return () => clearTimeout(t) })
+  // On a phone the pictures need the room: the menu goes meanwhile, and a tall video gets smaller.
+  $effect(() => { if (!w || !open) return; const d = document.documentElement.dataset; d.walking = ''; return () => { delete d.walking } })
+  const goOn = (all: boolean) => ask(async () => {
+    if (!f || looking || over) return
+    // Seen again after its answer: that stays as it was.
+    if (!waiting && w!.did.some(d => d.scene === scene) && next != null) return visit(next)
+    const refuse = f.moments.map(m => m.id).filter(i => !all || off.includes(i)), refuse_tags = f.tags.map(x => x.label).filter(l => !all || offTags.includes(l)), add = all ? chosen.map(m => m.id) : [], add_tags = all ? tags : []
+    const r = waiting ? await api.post<Schemas['Answered']>(at, { add, add_tags, refuse, refuse_tags, run: w!.run }) : null
+    answered({ scene, run: r?.run ?? null, refuse, refuse_tags, moments: r?.added ?? 0, tags: r?.tags ?? 0 })
+    const n = after(walk.now!, scene)
+    if (n != null) visit(n); else { clear(); if (r) { show(r.found); changed() } }
+  })
+  const takeBack = () => ask(async () => { const s = await back(); if (s == null) return; if (s !== scene) return visit(s); clear(); show(await api.get<Found>(at)); changed() })
+  const stopWalk = () => { finish(); location.replace('#/moments') }
+  const key = (e: KeyboardEvent) => { if (!w || !open || e.key !== 'g' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('dialog[open]') || (e.target as Element).matches?.('input:not([type=checkbox]),select,textarea')) return; e.preventDefault(); void goOn(true) }
   const paint = (label: string) => colour(rows.find(r => r.label === label))
   const point = (m: Schemas['FoundMoment'] | null) => (lit = m ? { label: m.label, from: m.seconds, to: m.end ?? m.seconds } : null)
 </script>
+<svelte:window onkeydown={key} />
 {#if f?.plugin}
-  <div class="found" aria-busy={looking} bind:this={box}>
+  <div class="found" class:walking={!!w} aria-busy={looking} bind:this={box}>
     {#if looking}<div class="going"><p role="status">{f.looking === 'waiting' ? `Waiting for ${f.plugin}` : f.note || `${f.plugin} is going through the video`}{#if f.done != null}, {Math.round(f.done * 100)}%{/if}</p><span class="bar1" class:busy={!f.done} role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(100 * (f.done ?? 0))}><i style="width:{100 * (f.done || 1)}%"></i></span></div>
     {:else if f.looking === 'failed'}<p class="wrong" role="alert">{f.plugin} couldn't go through this video: {f.error}</p>
+    {:else if missing && !f.at && !rows.length}<p class="say">The video is missing, so {f.plugin} can't go through it.</p>
     {:else if !f.at && !rows.length}<p class="say">{f.plugin} can go through this video and make a timeline of what happens when, with the moments worth keeping.</p>{/if}
-    {#if !looking && !f.at && !rows.length}<button class="do main first1" disabled={busy} onclick={look}>{f.looking === 'failed' ? 'Try again' : `Run ${f.plugin}`}</button>{/if}
+    {#if !looking && !missing && !f.at && !rows.length}<button class="do main first1" disabled={busy} onclick={look}>{f.looking === 'failed' ? 'Try again' : `Run ${f.plugin}`}</button>{/if}
     {@render children?.()}
     {#if run || said.length || saidTags.length}<div class="strip" role="status"><span>{run ? `Added ${run.what}` : `${said.length + saidTags.length === 1 ? 'It' : 'They'} won't be proposed again`}</span><button class="do" disabled={busy} onclick={undo}>Undo</button><button class="ex" aria-label="Close" onclick={clear}><Icon name="close" /></button></div>{/if}
     {#if (f.moments.length || f.tags.length) && !looking}
-      <div class="fnew"><div><h3>{some(f.moments.length, f.tags.length)} to look at</h3><p class="say">{f.moments.length ? 'Tap a picture to play it. ' : ''}Those with a tick are added.</p></div>
-        <div class="ffoot"><button class="do" disabled={busy} onclick={() => no(f!.moments.map(m => m.id), f!.tags.map(x => x.label))}>None of these</button><button class="do main" disabled={busy || !any} onclick={add}>Add {some(chosen.length, tags.length)}</button></div></div>
+      <div class="fnew"><div><h3>{some(f.moments.length, f.tags.length)} to look at</h3><p class="say">{f.moments.length ? 'Tap a picture to play it. ' : ''}{w ? "Those with a tick are added, the others aren't proposed again." : 'Those with a tick are added.'}</p></div>
+        {#if !w}<div class="ffoot"><button class="do" disabled={busy} onclick={() => no(f!.moments.map(m => m.id), f!.tags.map(x => x.label))}>None of these</button><button class="do main" disabled={busy || !any} onclick={add}>Add {some(chosen.length, tags.length)}</button></div>{/if}</div>
       {#if f.tags.length}<div class="ftags" role="group" aria-label="Tags for the scene">{#each f.tags as x (x.label)}{@const on = !offTags.includes(x.label)}
         <span class:on><button aria-pressed={on} title={x.tag ? '' : 'There is no such tag yet. Adding it makes one'} onclick={() => (offTags = on ? [...offTags, x.label] : offTags.filter(l => l !== x.label))}><i><Icon name="check" /></i>{x.tag?.name ?? x.label}{#if !x.tag}<small>new tag</small>{/if}</button><button class="tno" aria-label="Not {x.tag?.name ?? x.label}" title="Not this" disabled={busy} onclick={() => no([], [x.label])}><Icon name="close" /></button></span>{/each}</div>{/if}
       <ul>{#each f.moments as m, i (m.id)}{@const name = m.tag?.name ?? m.label}
@@ -71,12 +93,24 @@
           <label class="fpick"><input type="checkbox" aria-label="Add {name} at {time(m.seconds)}" checked={!off.includes(m.id)} onchange={() => (off = off.includes(m.id) ? off.filter(x => x !== m.id) : [...off, m.id])} /><span><Icon name="check" /></span></label>
           <button class="fno" aria-label="Not {name} at {time(m.seconds)}" title="Not this" disabled={busy} onclick={() => no([m.id])}><span><Icon name="close" /></span></button>
         </li>{/each}</ul>
-    {:else if f.looking === 'done' && !run && !said.length && !saidTags.length && !rows.length}<p class="say">{f.plugin} found nothing here.</p>{/if}
+    {:else if w && !over && !looking}<p class="say">Nothing waits here any more.</p>
+    {:else if !w && f.looking === 'done' && !run && !said.length && !saidTags.length && !rows.length}<p class="say">{f.plugin} found nothing here.</p>{/if}
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
-    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>{f.plugin} went through this {ago(f.at)}</span>{/if}<button class="lnk" disabled={busy} onclick={look}>Run again</button>{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
+    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>{f.plugin} went through this {ago(f.at)}</span>{/if}{#if !missing}<button class="lnk" disabled={busy} onclick={look}>Run again</button>{/if}{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
+    {#if w}<div class="walk" role="region" aria-label="Going through what {f.plugin} found">
+      <b role="status">{#if over}{later ? `${later} left for later` : 'That was all'}<small>{total.moments + total.tags ? `Added ${some(total.moments, total.tags)}` : 'Nothing was added'}</small>{:else}{place + 1} of {w.ids.length}{/if}</b>
+      <span class="wmove">{#if !over && place}<button class="ex" aria-label="The scene before" onclick={() => visit(w.ids[place - 1])}><Icon name="back" /></button>{/if}{#if w.did.length}<button class="lnk" disabled={busy} onclick={takeBack}>Undo</button>{/if}<button class="ex" aria-label="Stop going through them" onclick={stopWalk}><Icon name="close" /></button></span>
+      <div>{#if over}{#if later}<button class="do" onclick={() => visit(after(w, scene, true)!)}>Go through {later === 1 ? 'it' : 'them'}</button>{/if}<button class="do main" onclick={stopWalk}>Done</button>
+        {:else}{#if any}<button class="do" disabled={busy || looking} onclick={() => goOn(false)}>None of these</button>{/if}{#if waiting}<button class="do" disabled={busy} onclick={() => (next != null ? visit(next) : stopWalk())}>Later</button>{/if}<button class="do main" title="Key: G" disabled={busy || looking} onclick={() => goOn(true)}>{any ? `Add ${any} and go on` : waiting ? 'None, go on' : 'Go on'}</button>{/if}</div>
+    </div>{/if}
   </div>
 {/if}
 <style>
+  .walking { padding-bottom: 90px; }
+  .walk { position: fixed; z-index: 23; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); translate: -50%; display: flex; align-items: center; gap: 8px 14px; width: max-content; max-width: calc(100vw - 24px); padding: 8px 8px 8px 20px; border-radius: calc(20px * var(--rs)); background: var(--glass); backdrop-filter: blur(var(--blur)) saturate(1.5); box-shadow: inset 0 0 0 1px var(--line), 0 14px 44px #0009; }
+  .walk > b { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; } .walk small { display: block; color: var(--dim); font-size: 13px; font-weight: 450; }
+  .walk > div { display: flex; gap: 8px; } .wmove { display: flex; align-items: center; gap: 4px; order: 1; } .wmove .lnk { min-height: 44px; padding: 0 8px; }
+  @media (max-width: 760px) { :global([data-walking] #dock) { display: none; } :global([data-walking] .player) { max-height: 38vh; } .walking { padding-bottom: 60px; } .walk { left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); translate: none; width: auto; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 4px 6px 12px 16px; } .wmove { order: 0; } .walk > div { grid-column: 1 / -1; padding-right: 8px; } .walk .do { flex: 1 1 auto; min-height: 44px; padding: 0 10px; } }
   .found { display: grid; gap: 10px; }
   .say { margin: 0; color: var(--dim); font-size: 14.5px; } .first1 { justify-self: start; }
   .fend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 4px 0 0; color: var(--dim); font-size: 14px; } .fend .lnk { display: inline-flex; align-items: center; min-height: 36px; }

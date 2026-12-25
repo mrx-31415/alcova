@@ -421,26 +421,30 @@ async fn found(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<FoundMoment
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
-struct Part { #[serde(default)] offset: usize, /** At most 100 */ #[serde(default = "few")] limit: usize }
+struct Part { #[serde(default)] offset: usize, /** At most 100 */ #[serde(default = "few")] limit: usize, /** With the ids of all those scenes, to go through them */ #[serde(default)] ids: bool }
 fn few() -> usize { 12 }
 #[derive(Serialize, ToSchema)]
-struct FoundInScene { scene: Card, /** How many moments wait there */ found: usize }
+struct FoundInScene { scene: Card, /** How many moments wait there */ found: usize, /** And how many tags for the scene */ tags: usize }
 #[derive(Serialize, ToSchema)]
-struct FoundWaiting { /** The plugin that found them */ plugin: Option<String>, /** Scenes with some */ total: usize, moments: usize, scenes: Vec<FoundInScene> }
-/// The scenes where moments a plugin found wait for an answer, those looked at last first
+struct FoundWaiting { /** The plugin that found them */ plugin: Option<String>, /** Scenes with some */ total: usize, moments: usize, /** Tags for whole scenes */ tags: usize, /** When it last found some of these */ at: Option<i64>, scenes: Vec<FoundInScene>, /** All of the scenes in this order, if asked for */ ids: Option<Vec<i64>> }
+/// The scenes where moments or tags a plugin found wait for an answer, those looked at last first
 #[utoipa::path(get, path = "/moments/found", tag = "Moments", params(Part), responses((status = 200, body = FoundWaiting)))]
 async fn waiting(State(a): S, who: Who, Query(p): Query<Part>) -> R<Json<FoundWaiting>> {
     who.must_edit()?;
     blocking(move || {
-        let Some((plugin, name, _)) = finder(&a)? else { return Ok(Json(FoundWaiting { plugin: None, total: 0, moments: 0, scenes: vec![] })) };
+        let Some((plugin, name, _)) = finder(&a)? else { return Ok(Json(FoundWaiting { plugin: None, total: 0, moments: 0, tags: 0, at: None, scenes: vec![], ids: None })) };
         a.db.read(|c| {
-            let all: HashMap<i64, usize> = c.prepare_cached("SELECT scene_id,count(*) FROM plugin_found WHERE plugin=?1 AND state='open' GROUP BY scene_id")?.query_map([&plugin], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?.collect::<rusqlite::Result<_>>()?;
-            let looked: Vec<i64> = if all.is_empty() { vec![] } else { c.prepare_cached("SELECT scene_id FROM plugin_looks WHERE plugin=?1 AND found>0 ORDER BY at DESC,scene_id DESC")?.query_map([&plugin], |r| r.get(0))?.collect::<rusqlite::Result<_>>()? };
-            let seen = a.index.seen(&who.viewer, looked.into_iter().filter(|s| all.contains_key(s)).collect());
+            let mut all: HashMap<i64, (usize, usize)> = HashMap::new();
+            let mut q = c.prepare_cached("SELECT scene_id,count(*),0 FROM plugin_found WHERE plugin=?1 AND state='open' GROUP BY scene_id UNION ALL SELECT scene_id,0,count(*) FROM plugin_scene_tags WHERE plugin=?1 AND state='open' GROUP BY scene_id")?;
+            let mut rows = q.query([&plugin])?;
+            while let Some(r) = rows.next()? { let n = all.entry(r.get(0)?).or_default(); n.0 += r.get::<_, i64>(1)? as usize; n.1 += r.get::<_, i64>(2)? as usize; }
+            let looked: Vec<(i64, i64)> = if all.is_empty() { vec![] } else { c.prepare_cached("SELECT scene_id,at FROM plugin_looks WHERE plugin=?1 ORDER BY at DESC,scene_id DESC")?.query_map([&plugin], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()? };
+            let when: HashMap<i64, i64> = looked.iter().copied().collect();
+            let seen = a.index.seen(&who.viewer, looked.into_iter().map(|l| l.0).filter(|s| all.contains_key(s)).collect());
             let part: Vec<i64> = seen.iter().skip(p.offset).take(p.limit.min(100)).copied().collect();
             let mut shown: HashMap<i64, Card> = cards(&a, c, &who, &part)?.into_iter().map(|s| (s.id, s)).collect();
-            let scenes = part.iter().filter_map(|s| Some(FoundInScene { scene: shown.remove(s)?, found: all[s] })).collect();
-            Ok(Json(FoundWaiting { plugin: Some(name), total: seen.len(), moments: seen.iter().map(|s| all[s]).sum(), scenes }))
+            let scenes = part.iter().filter_map(|s| Some(FoundInScene { scene: shown.remove(s)?, found: all[s].0, tags: all[s].1 })).collect();
+            Ok(Json(FoundWaiting { plugin: Some(name), total: seen.len(), moments: seen.iter().map(|s| all[s].0).sum(), tags: seen.iter().map(|s| all[s].1).sum(), at: seen.first().map(|s| when[s]), scenes, ids: p.ids.then_some(seen) }))
         })
     }).await
 }
@@ -469,7 +473,7 @@ async fn look(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<FoundMoments
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"add": [4, 5], "refuse": [6]}))]
-struct Answer { /** Make these moments */ #[serde(default)] add: Vec<i64>, /** Not these: they aren't proposed again */ #[serde(default)] refuse: Vec<i64>, /** Take back a no */ #[serde(default)] reopen: Vec<i64>,
+struct Answer { /** Make these moments */ #[serde(default)] add: Vec<i64>, /** Not these: they aren't proposed again */ #[serde(default)] refuse: Vec<i64>, /** Your run from an answer before, to keep several scenes together. One that was undone starts anew */ #[serde(default)] run: Option<i64>, /** Take back a no */ #[serde(default)] reopen: Vec<i64>,
     /** The same for tags of the whole scene, by their labels */ #[serde(default)] add_tags: Vec<String>, #[serde(default)] refuse_tags: Vec<String>, #[serde(default)] reopen_tags: Vec<String> }
 #[derive(Serialize, ToSchema)]
 struct Answered { /** For `/runs/{id}/undo`, if any were added */ run: Option<i64>, /** Moments */ added: usize, tags: usize, found: FoundMoments }
@@ -481,7 +485,8 @@ async fn answer(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Answer
         seen(&a, &who, id)?;
         let plugin = finder(&a)?.map(|f| f.0).unwrap_or_default();
         let took = a.db.write(|c| {
-            let took = take(c, Some(who.id), &plugin, id, &b.add, &b.add_tags, None)?;
+            let run = b.run.map(|r| c.prepare_cached("SELECT id FROM runs WHERE id=?1 AND person_id=?2 AND what=?3 AND undone_at IS NULL")?.query_row(params![r, who.id, WHAT], |r| r.get(0)).optional()).transpose()?.flatten();
+            let took = take(c, Some(who.id), &plugin, id, &b.add, &b.add_tags, run)?;
             for (list, from, to) in [(&b.refuse, "open", "refused"), (&b.reopen, "refused", "open")] {
                 for f in list { c.execute("UPDATE plugin_found SET state=?5 WHERE id=?1 AND scene_id=?2 AND plugin=?3 AND state=?4", params![f, id, plugin, from, to])?; }
             }
