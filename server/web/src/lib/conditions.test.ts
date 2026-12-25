@@ -97,6 +97,11 @@ describe('changing a condition', () => {
       expect([f.field, w.label, taken(f, make(f, w, values))]).toEqual([f.field, w.label, { way: i, values }])
     }
   })
+  it('says never opened of time watched, as that is not the same as none', () => {
+    const f: Field = { field: 'my.watched', label: '', kind: 'number', sortable: true, ops: ['eq', 'gte', 'lte', 'between', 'is_null'] }, way = (label: string) => ways(f).find(w => w.label === label)!
+    expect(make(f, way('never opened'), [])).toEqual({ field: 'my.watched', op: 'is_null', text: 'Time watched: never opened' })
+    expect(make(f, way('at least'), ['5'])).toEqual({ field: 'my.watched', op: 'gte', value: 300, text: 'Time watched at least 5 min' })
+  })
   it('knows nothing of one that was put another way', () => {
     expect(taken(by('duration'), { field: 'duration', op: 'gte', value: 60, text: 'Long ones' })).toBeNull(); expect(taken(by('cover'), { field: 'cover', op: 'eq', text: 'Cover' })).toBeNull()
   })

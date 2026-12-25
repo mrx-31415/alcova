@@ -123,6 +123,21 @@ for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there
   await expect(n).toHaveText((all - codecs[0].count).toLocaleString('en')); await expect(side.locator('.chip')).toHaveText('Video codec is not H.264')
 })
 
+test('what I stopped part-way without it counting is found, and how long I watched', async ({ page }) => {
+  await open(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
+  // A scene of its own for every kind of client, as they all run at once.
+  const id = 101 + ['desktop-chromium', 'desktop-firefox', 'tablet', 'iphone', 'android-phone', 'tv'].indexOf(test.info().project.name)
+  const watch = (position: number, watched: number) => page.request.post('/api/v1/me/plays', { headers, data: { scene: id, position, watched, started: true } })
+  const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total
+  expect((await watch(11, 0.6)).ok()).toBe(true); expect(await count({ all: [{ field: 'id', op: 'any', value: [id] }, { field: 'my.unfinished', op: 'eq', value: true }, { field: 'my.watched', op: 'gte', value: 0.6 }, { field: 'my.watched_part', op: 'gt', value: 0 }] })).toBe(1)
+  await filters(page); const field = async (typed: string, name: string, how: string, value?: string) => { await side.getByRole('searchbox', { name: 'Find a filter' }).fill(typed); await side.getByRole('button', { name: new RegExp('^(Other ways: )?' + name) }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: how }); if (value) await side.getByLabel('Value', { exact: true }).fill(value) }
+  const add = () => side.getByRole('button', { name: 'Add', exact: true }).click(), chips = side.locator('.chip')
+  await field('part-way', 'Stopped part-way', 'yes'); await add(); await field('times watched', 'Times watched', 'exactly', '0'); await add(); await expect(chips).toHaveText(['Stopped part-way: yes', 'Times watched exactly 0'])
+  await field('total time', 'How much I watched', 'at most', '50'); await expect(side.getByText(/^[1-9]\d* would match/)).toBeVisible(); await add(); await expect(chips.nth(2)).toHaveText('How much I watched at most 50 %')
+  await field('time watched', 'Time watched', 'never opened'); await expect(side.getByText('0 would match')).toBeVisible(); await add(); await expect(chips.nth(3)).toHaveText('Time watched: never opened'); await noSideScroll(page)
+  await watch(0, 0)
+})
+
 test('facts about the file are asked for in the units people use', async ({ page }) => {
   await open(page); await filters(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
   const count = async (filter: unknown) => ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { filter, limit: 1 } })).json()) as { total: number }).total

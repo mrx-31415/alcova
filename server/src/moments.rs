@@ -68,7 +68,7 @@ pub struct MomentCard {
 pub struct MomentPage { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<MomentCard> }
 
 pub(crate) fn ids(a: &App, c: &Connection, who: &Who, q: &SceneQuery) -> Result<Arc<Vec<i64>>> {
-    let key = format!("moments|{:?}|{}|{}", who.viewer, a.revision.load(Relaxed), serde_json::to_string(q)?);
+    let key = format!("moments|{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.id), serde_json::to_string(q)?);
     { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
     let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("created_at", false), s => (s, q.desc) };
     let mut v = a.index.moments(c, &who.viewer, q.filter.as_ref(), &q.q, sort, desc)?;

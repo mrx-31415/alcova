@@ -44,7 +44,9 @@ const TEXTS: [&str; 2] = ["code", "director"];
 pub const CHOICES: [&str; 4] = ["video_codec", "audio_codec", "container", "orientation"];
 /// The sound of a file that was read and has none: that is known, unlike the sound of one that wasn't read.
 pub const SILENT: &str = "none";
-pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume"];
+pub const MINE: [&str; 8] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume", "my.watched", "my.unfinished"];
+/// How much of it someone watched, in hundredths of its length: worked out when it is asked for, as either can change.
+pub const PART: &str = "my.watched_part";
 const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,f.width,f.frame_rate,f.bit_rate,
     (SELECT count(*) FROM scene_tags WHERE scene_id=s.id),(SELECT count(*) FROM scene_performers WHERE scene_id=s.id),s.production_date,
     s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,trim(coalesce(s.code,''))<>'',trim(coalesce(s.director,''))<>'',
@@ -75,7 +77,7 @@ pub struct StudioTree { pub id: i64, pub name: String, pub picture: Option<Strin
 struct Person { born: Option<String>, cm: f64, cup: f64, hips: f64, facts: HashMap<&'static str, String> }
 const FACTS: [&str; 6] = ["type", "hair", "breasts", "butt", "shape", "country"];
 /// One person's own numbers, per slot.
-type Mine = [Vec<f64>; 6];
+type Mine = [Vec<f64>; 8];
 
 #[derive(Default)]
 struct Data {
@@ -307,16 +309,18 @@ impl Data {
         Ok(m)
     }
     fn read_mine(&self, c: &Connection, person: i64, only: Option<(i64, Mine)>) -> Result<Mine> {
+        // Without a rating, a play or any watching there is nothing to know; the rest is none.
+        const UNKNOWN: [usize; 3] = [0, 3, 6];
         let n = self.ids.len();
-        let (scene, mut m) = match only { Some((s, m)) => (Some(s), m), None => (None, [vec![f64::NAN; n], vec![0.0; n], vec![0.0; n], vec![f64::NAN; n], vec![0.0; n], vec![0.0; n]]) };
-        if let Some(s) = scene.and_then(|s| self.slot(s)) { for (i, v) in m.iter_mut().enumerate() { v[s as usize] = if i == 0 || i == 3 { f64::NAN } else { 0.0 }; } }
+        let (scene, mut m) = match only { Some((s, m)) => (Some(s), m), None => (None, std::array::from_fn(|i| vec![if UNKNOWN.contains(&i) { f64::NAN } else { 0.0 }; n])) };
+        if let Some(s) = scene.and_then(|s| self.slot(s)) { for (i, v) in m.iter_mut().enumerate() { v[s as usize] = if UNKNOWN.contains(&i) { f64::NAN } else { 0.0 }; } }
         let one = |col: &str| scene.map_or(String::new(), |s| format!(" AND {col}={s}"));
         for (sql, into) in [
             (format!("SELECT item,rating FROM ratings WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![0]),
             (format!("SELECT item,1 FROM favorites WHERE person_id=?1 AND kind='scene'{}", one("item")), vec![1]),
             (format!("SELECT scene_id,count(*),max(at) FROM history WHERE person_id=?1 AND what='play'{} GROUP BY 1", one("scene_id")), vec![2, 3]),
             (format!("SELECT scene_id,count(*) FROM history WHERE person_id=?1 AND what='o'{} GROUP BY 1", one("scene_id")), vec![4]),
-            (format!("SELECT scene_id,resume_at FROM progress WHERE person_id=?1{}", one("scene_id")), vec![5]),
+            (format!("SELECT scene_id,resume_at,watched,CAST(resume_at>0 AS REAL) FROM progress WHERE person_id=?1{}", one("scene_id")), vec![5, 6, 7]),
         ] {
             let mut q = c.prepare_cached(&sql)?;
             let mut rows = q.query([person])?;
@@ -558,6 +562,10 @@ impl Ask<'_> {
         if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
         if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.person)?[i].clone().into()); }
         if PRINTS.contains(&field) { return Ok(self.prints(field)?.into()); }
+        if field == PART {
+            let (seen, long) = (self.d.mine(self.c, self.who.person)?, self.numbers("duration")?);
+            return Ok(seen[6].iter().zip(long.iter()).map(|(w, l)| if *l > 0.0 { w * 100.0 / l } else { f64::NAN }).collect::<Vec<_>>().into());
+        }
         if COUNTED.contains(&field) { return Ok(self.counted(field)?.into()); }
         if field == LIKED {
             let who: Vec<i64> = self.c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind='performer'")?.query_map([self.who.person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;

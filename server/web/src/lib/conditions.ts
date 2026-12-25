@@ -42,6 +42,9 @@ const LOOK: Record<string, Look> = {
   'my.last_played': { name: 'Last watched', group: 'Watched and rated', also: 'played recently when' },
   'my.o': { name: 'O count', group: 'Watched and rated' },
   'my.resume': { name: 'Where I stopped', group: 'Watched and rated', also: 'resume position', unit: 'min', scale: 60 },
+  'my.unfinished': { name: 'Stopped part-way', group: 'Watched and rated', also: 'unfinished continue resume' },
+  'my.watched': { name: 'Time watched', group: 'Watched and rated', also: 'total duration minutes long played', unit: 'min', scale: 60, near: 0.5 },
+  'my.watched_part': { name: 'How much I watched', group: 'Watched and rated', also: 'percent part twice whole times length total', unit: '%', near: 0.5 },
   age_at_scene: { name: 'Age of someone in it', group: 'People', also: 'performer old young years' },
   'my.favorite_performer': { name: 'A favourite performer in it', group: 'People', also: 'favourites favorite liked heart star' },
   'moment.created_at': { name: 'Moment added', group: 'The moment', also: 'new made created when' },
@@ -97,7 +100,8 @@ export function ways(f: Field): Way[] {
     default:
       add({ op: 'gte', label: when ? 'on or after' : 'at least', needs: 1 }); add({ op: 'lte', label: when ? 'on or before' : 'at most', needs: 1 })
       add({ op: 'between', label: 'between', needs: 2 }); add({ op: 'eq', label: when ? 'on' : 'exactly', needs: 1 })
-      const none = f.field.startsWith(OWN) ? ['is empty', 'is not empty'] : ['is not known', 'is known']
+      // Nothing is known of what was never opened, which isn't the same as watched for no time.
+      const none = f.field === 'my.watched' ? ['never opened', 'opened before'] : f.field.startsWith(OWN) ? ['is empty', 'is not empty'] : ['is not known', 'is known']
       add({ op: 'is_null', label: none[0], needs: 0 }); add({ op: 'is_null', label: none[1], not: true, needs: 0 })
   }
   return out
@@ -140,7 +144,7 @@ export function make(f: Field, w: Way, given: unknown[]): Cond {
   const shown = (t: string) => (input(f) === 'text' ? `“${t.trim()}”` : t + u)
   let v: unknown, text: string
   if (f.kind === 'choice' && w.needs) { const some = typed.filter(Boolean); v = some; text = `${f.field === 'services' ? (w.not ? 'Not linked to' : 'Linked to') : `${name} ${w.label}`} ${some.map(word).join(' or ')}` }
-  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' ? `${name}: ${w.label}` : `${name} ${w.label}` }
+  else if (w.needs === 0) { v = w.value; text = f.kind === 'yesno' || f.field === 'services' || f.field === 'my.watched' ? `${name}: ${w.label}` : `${name} ${w.label}` }
   else if (w.needs === 2) { v = [value(f, typed[0], false), value(f, typed[1], true)]; text = `${name} ${typed[0]} to ${shown(typed[1])}` }
   else {
     // "On" a day of a time is the whole of that day.
