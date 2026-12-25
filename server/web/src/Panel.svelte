@@ -109,7 +109,7 @@
 </div>
 {#if !app.grouping}<div class="comb"><button class="addor" onclick={() => app.group()}>Add a group…</button>{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}</div>{/if}
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
-{#if app.page === 'scenes' && app.me?.can_edit && total && (some || view.q) && !app.grouping}<button class="addor" onclick={() => (collecting = true)}>Put {total === 1 ? 'this scene' : `all ${num(total)}`} in a collection…</button>{/if}
+{#if app.page === 'scenes' && app.me?.can_edit && total && (some || view.q) && !app.grouping}<button class="do putall" onclick={() => (collecting = true)}><Icon name="plus" />Put {total === 1 ? 'this scene' : `all ${num(total)}`} in a collection…</button>{/if}
 {#if collecting && total}<Collect n={total} what={{ query: question(view) }} close={() => (collecting = false)} done={() => { collecting = false; app.panel = false }} />{/if}
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 <input class="ffind" type="search" placeholder="Find a filter: codec, a tag, a name…" aria-label="Find a filter" bind:value={typed}
@@ -142,4 +142,6 @@
 <style>
   .ffind { margin: 10px 0 6px; }
   .comb { display: flex; flex-wrap: wrap; gap: 0 12px; }
+  /* What can be done with all that was found is a button, unlike what changes the filter. */
+  .putall { width: 100%; min-height: 44px; margin: 6px 0 10px; } .putall :global(svg) { color: var(--accent); } .putall:hover :global(svg) { color: inherit; }
 </style>
