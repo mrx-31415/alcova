@@ -1450,7 +1450,7 @@ test('the filters of performers are found by typing, show how much is chosen, an
 })
 
 test('filters of studios are saved, and come back with the search and the order', async ({ page }, info) => {
-  await open(page); await page.goto('/#/studios'); const names = page.locator('.stl-card b:visible'), side = page.locator('#side'), chip = side.locator('.picked .chip'), sort = page.locator('#main .head:visible').getByRole('combobox', { name: 'Sort' }), box = page.locator('#q')
+  await page.goto('/#/studios'); const names = page.locator('.stl-card b:visible'), side = page.locator('#side'), chip = side.locator('.picked .chip'), sort = page.locator('#main .head:visible').getByRole('combobox', { name: 'Sort' }), box = page.locator('#q')
   await expect(names.first()).toBeVisible(); const title = `Studios ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
   await sort.selectOption('name'); await box.fill('a'); await filters(page); await side.getByLabel('Not linked to a database').check(); await side.getByLabel('Its own scenes from').fill('1'); await expect(chip).toHaveCount(2); const was = await names.allInnerTexts()
   await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
@@ -1458,10 +1458,15 @@ test('filters of studios are saved, and come back with the search and the order'
   await filters(page); await button('Saved filters').click(); await button(title).click()
   await expect(box).toHaveValue('a'); await expect(sort).toHaveValue('name'); await expect(names).toHaveText(was)
   await filters(page); await expect(chip).toHaveText(['Not linked to a database', 'Its own scenes 1 or more']); await noSideScroll(page)
-  // One from elsewhere that this page can't show leaves what is chosen alone.
-  const headers = { origin: new URL(page.url()).origin }; expect((await page.request.post('/api/v1/me/filters', { headers, data: { page: 'studios', name: 'Unknown ' + title, query: { only: ['something else'] } } })).status()).toBe(201)
-  await page.reload(); await expect(names.first()).toBeVisible(); await filters(page); await button('Saved filters').click(); await button('Unknown ' + title).click(); await expect(saved.getByRole('alert')).toContainText('unchanged'); await expect(chip).toHaveCount(2)
-  for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name.endsWith(title))) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
+  for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name.endsWith(title))) await page.request.delete('/api/v1/me/filters/' + f.id, { headers: { origin: new URL(page.url()).origin } })
+})
+
+test('a saved filter of studios that this page can’t show leaves what is chosen alone', async ({ page }, info) => {
+  await page.goto('/#/studios'); await expect(page.locator('.stl-card:visible').first()).toBeVisible(); const side = page.locator('#side'), name = `Unknown ${info.project.name} ${info.retry}`, headers = { origin: new URL(page.url()).origin }
+  const made = await page.request.post('/api/v1/me/filters', { headers, data: { page: 'studios', name, query: { only: ['something else'] } } }); expect(made.status()).toBe(201)
+  await filters(page); await side.getByLabel('Not linked to a database').check(); const saved = side.getByRole('group', { name: 'Saved filters' })
+  await saved.getByRole('button', { name: 'Saved filters', exact: true }).click(); await saved.getByRole('button', { name, exact: true }).click(); await expect(saved.getByRole('alert')).toContainText('unchanged'); await expect(side.locator('.picked .chip')).toHaveText(['Not linked to a database'])
+  await page.request.delete('/api/v1/me/filters/' + (await made.json() as { id: number }).id, { headers })
 })
 
 test('performers are filtered by anything about them', async ({ page }) => {
