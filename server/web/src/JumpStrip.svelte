@@ -33,7 +33,7 @@
   .jumps { position: fixed; z-index: 19; top: calc(110px + env(safe-area-inset-top)); bottom: calc(130px + env(safe-area-inset-bottom)); right: env(safe-area-inset-right); width: 0; opacity: 0; transition: opacity .25s; pointer-events: none; }
   .jumps.seen, .jumps:focus-within:has(:focus-visible) { opacity: 1; }
   .puller { position: absolute; right: 0; translate: 0 -50%; display: grid; place-items: center end; width: 44px; height: 56px; padding-right: 4px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  .seen .puller { pointer-events: auto; }
+  .seen .puller, .puller:focus-visible { pointer-events: auto; }
   .puller i { width: 6px; height: 44px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 0 1px #0006; transition: width .15s; }
   .drag .puller { cursor: grabbing; } .drag .puller i, .puller:hover i { width: 10px; }
   .puller:focus-visible { outline: none; } .puller:focus-visible i { outline: 2px solid var(--ink); outline-offset: 2px; }

@@ -1318,8 +1318,11 @@ test('a handle beside a long list goes anywhere in it, and what is in sight stay
   // A long name fits in its label.
   await handle.blur(); await page.evaluate(() => scrollTo(0, 0)); await expect(page.locator('.jumps')).toHaveCSS('opacity', '0')
   await page.getByLabel('Sort', { exact: true }).selectOption('duration'); await expect.poll(() => page.evaluate(() => scrollY)).toBe(0); await page.evaluate(() => scrollTo(0, 900)); await handle.focus(); await page.keyboard.press('ArrowDown')
-  await expect(label).toContainText(' min'); expect(await label.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/long-${test.info().project.name}.png` })
+  await expect(label).toContainText(' min'); expect(await label.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  const h = (await handle.boundingBox())!, had = await handle.getAttribute('aria-valuenow'); await page.mouse.move(h.x + 30, h.y + h.height / 2); await page.mouse.down(); await page.mouse.move(h.x + 30, h.y + h.height / 2 + 60, { steps: 3 }); await expect(handle).not.toHaveAttribute('aria-valuenow', had!)
+  if (process.env.SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOT}/long-${test.info().project.name}.png` }) } await page.mouse.up()
   // Another order starts at its top.
+  await handle.blur()
   await page.evaluate(() => scrollTo(0, 0)); await page.getByLabel('Sort', { exact: true }).selectOption('title'); await expect.poll(() => page.evaluate(() => scrollY)).toBe(0); await expect(handle).toHaveAttribute('aria-valuenow', '1')
 })
 
