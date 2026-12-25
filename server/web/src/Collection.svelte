@@ -71,11 +71,15 @@
     <h1>{k.name}</h1>
     <p class="tfacts"><span>{num(k.scenes)} {k.scenes === 1 ? 'scene' : 'scenes'}</span>{#if k.duration}<span>{time(k.duration)} in all</span>{/if}</p>
     {#if k.details}<p class="about1">{k.details}</p>{/if}
-    <div class="row2">
+    {#if k.first}<div class="kplay">
       {#if k.next}<a class="do main" href="#/scene/{k.next.scene}/{Math.floor(k.next.at)}/play"><Icon name="play" />Continue with {num(k.next.part)}{k.next.at ? ` from ${time(k.next.at)}` : ''}</a>{/if}
-      {#if k.first}<a class="do" class:main={!k.next} href="#/scene/{k.first}/0/play">{#if !k.next}<Icon name="play" />{/if}Play from the start</a>{/if}
-      {#if app.me?.can_edit}<button class="do" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if k.scenes}<button class="do" aria-pressed={choosing} onclick={() => { ordering = false; choosing ? stop() : (choosing = true) }}><Icon name="check" />Select</button>{/if}{#if k.scenes > 1}<button class="do" aria-pressed={ordering} onclick={() => { stop(); ordering = !ordering }}><Icon name="sort" />{ordering ? 'Done' : 'Order'}</button>{/if}{/if}
-    </div>
+      <a class="do" class:main={!k.next} href="#/scene/{k.first}/0/play">{#if !k.next}<Icon name="play" />{/if}Play from the start</a>
+    </div>{/if}
+    {#if app.me?.can_edit}<div class="ktools" role="group" aria-label="Change this collection">
+      {#if k.scenes}<button aria-pressed={choosing} onclick={() => { ordering = false; choosing ? stop() : (choosing = true) }}><Icon name="check" />Select</button>{/if}
+      {#if k.scenes > 1}<button aria-pressed={ordering} onclick={() => { stop(); ordering = !ordering }}><Icon name="sort" />{ordering ? 'Done' : 'Order'}</button>{/if}
+      <button onclick={() => (editing = true)}><Icon name="pen" />Edit</button>
+    </div>{/if}
   </section>
   <Did changed={read} />
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -90,7 +94,14 @@
 <style>
   .khead { margin: 4px 0 24px; }
   .khead h1 { font-stretch: var(--tight); font-weight: 800; font-size: clamp(32px, 5vw, 52px); line-height: 1.05; overflow-wrap: anywhere; }
-  .row2 { margin-top: 18px; }
-  .row2 .do { display: inline-flex; align-items: center; gap: 8px; }
-  .row2 :global(svg) { width: 18px; height: 18px; }
+  .kplay { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; } .kplay .do { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+  /* Playing is what one comes for. What changes the collection is one quiet bar below it. */
+  .ktools { display: inline-flex; max-width: 100%; margin-top: 10px; padding: 3px; border-radius: calc(14px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); }
+  .ktools button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 40px; padding: 0 16px; border-radius: calc(11px * var(--rs)); color: var(--dim); font-weight: 600; }
+  .ktools button:hover { color: var(--ink); } .ktools [aria-pressed=true] { background: var(--ink); color: var(--bg); } .ktools [aria-pressed=true]:hover { color: var(--bg); }
+  .kplay :global(svg), .ktools :global(svg) { flex: none; width: 18px; height: 18px; }
+  @media (max-width: 760px) {
+    .khead { margin-bottom: 16px; } .kplay .do { flex: 1 1 auto; }
+    .ktools { display: flex; } .ktools button { flex: 1 1 auto; flex-direction: column; gap: 3px; min-height: 52px; padding: 4px 8px; font-size: 13px; line-height: 1.2; }
+  }
 </style>
