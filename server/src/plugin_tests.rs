@@ -38,6 +38,33 @@ fn fake_portrait_plugin() {
         let hash = input["photo_hash"].as_str().unwrap_or("none").to_string();
         let result = |media: Value| json!({"type": "result", "job": job, "media": media}).to_string();
         let error = |message: &str| json!({"type": "error", "job": job, "message": message}).to_string();
+        // Asked to look for moments: says what the setting tells it to, if it got the video and nothing else.
+        if input["kind"] == "moments" {
+            let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+            if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            let said: Value = serde_json::from_str(settings["moments"].as_str().unwrap_or("")).unwrap_or_default();
+            // Shows what it has so far, and takes its time, so a test can look.
+            if said["so_far"].is_array() {
+                for t in said["so_far"].as_array().unwrap() { say(&json!({"type": "progress", "job": job, "done": 0.5, "tracks": t}).to_string()); }
+                while !store.join("go-on").exists() { std::thread::sleep(std::time::Duration::from_millis(50)); say(&json!({"type": "progress", "job": job, "done": 0.6}).to_string()); }
+            }
+            let mut said = said; if let Some(o) = said.as_object_mut() { o.remove("so_far"); }
+            let mut r = if said.is_object() { said } else { json!({"moments": said}) };
+            r["type"] = json!("result"); r["job"] = json!(job);
+            say(&r.to_string());
+            continue
+        }
+        // Asked for lists: notes who it was asked for, and hands back the file the setting describes.
+        if input["kind"] == "recommendations" {
+            let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+            if keys != ["at", "kind", "library", "out", "store"] { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            std::fs::copy(input["library"].as_str().unwrap_or(""), store.join("seen.sqlite")).unwrap();
+            if mode == "fails" { say(&error("not enough to go on")); continue }
+            if mode == "hangs" { std::thread::sleep(std::time::Duration::from_secs(30)); continue }
+            if mode != "no-file" { std::fs::write(out.join("lists.json"), settings["lists"].as_str().unwrap_or("")).unwrap(); }
+            say(&json!({"type": "result", "job": job, "file": if mode == "path" { "../lists.json" } else { "lists.json" }}).to_string());
+            continue
+        }
         // A job gets the photo and its own folders, and nothing else of the library.
         let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
         if keys != ["kind", "out", "photo", "photo_hash", "store"] { say(&error(&format!("unexpected input {keys:?}"))); continue }
@@ -133,7 +160,7 @@ fn which(program: &str) -> String {
 fn manifest(id: &str, version: &str, extra: &str) -> String {
     format!("manifest = 1\nid = \"{id}\"\nname = \"Fake portraits\"\nversion = \"{version}\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"portrait-clip\"]\nreads = [\"performer.photo\"]\nstore = \"10 MB\"\n{extra}\n[settings]\nmode = \"good\"\nffmpeg = \"\"\n")
 }
-fn install(a: &App, id: &str, text: &str) {
+pub(crate) fn install(a: &App, id: &str, text: &str) {
     let dir = a.data.join("plugins").join(id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("plugin.toml"), text).unwrap();
@@ -154,8 +181,8 @@ async fn turn_on(c: &Client<'_>, settings: Value) -> Value {
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     r.json()
 }
-fn run(a: &Arc<App>) { work::finish(a) }
-fn failures(a: &App) -> Vec<String> {
+pub(crate) fn run(a: &Arc<App>) { work::finish(a) }
+pub(crate) fn failures(a: &App) -> Vec<String> {
     a.db.write(|c| {
         let v = c.prepare("SELECT error FROM jobs WHERE kind='plugin' AND state='failed'")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         c.execute("DELETE FROM jobs WHERE kind='plugin'", [])?;
@@ -186,6 +213,13 @@ fn manifest_rules() {
     assert_eq!(helped("How it behaves").unwrap().help["mode"], "How it behaves");
     assert!(helped(&"x".repeat(121)).unwrap_err().contains("120"));
     assert!(parse_manifest(&format!("{ok}\n[help]\ncolour = \"Red\"\n")).unwrap_err().contains("colour"));
+    // A setting that is one of a few: its default is one of them, and they differ.
+    let picks = |c: &str| parse_manifest(&format!("{ok}\n[choices]\n{c}\n"));
+    let word = m.settings["mode"].as_str().unwrap();
+    assert_eq!(picks(&format!("mode = [\"{word}\", \"other\"]")).unwrap().choices["mode"], [word, "other"]);
+    for (c, why) in [("mode = [\"other\", \"another\"]".to_string(), "default"), (format!("mode = [\"{word}\"]"), "2 to 20"), (format!("mode = [\"{word}\", \"{word}\"]"), "different"), ("colour = [\"Red\", \"Blue\"]".into(), "colour")] {
+        let e = picks(&c).unwrap_err(); assert!(e.contains(why), "{c}: {e}");
+    }
     for (s, n) in [("2 KB", 2000), ("1.5 GB", 1_500_000_000), ("1 TB", 1_000_000_000_000)] {
         assert_eq!(parse_manifest(&ok.replace("10 MB", s)).unwrap().permissions.store, Some(n));
     }
@@ -524,7 +558,7 @@ fn a_clip(t: &Path, extra: &[&str]) -> Vec<u8> {
     std::fs::read(out).unwrap()
 }
 /// Adds a worker machine, lets the plugin pick it, and joins with its setup code as the machine would. Its key.
-async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
+pub(crate) async fn new_worker(c: &Client<'_>, plugin: &str, name: &str) -> String {
     let r = c.ask("POST", "/workers", Some(json!({"name": name}))).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     let made = r.json();
@@ -594,9 +628,9 @@ async fn a_worker_elsewhere_takes_a_job_says_how_far_and_hands_back_a_clip() {
     assert_eq!((part.status.as_u16(), part.body.as_slice()), (206, &original[10..20]));
     assert_eq!(w.as_worker(&key, "GET", &format!("/work/{}/files/video", job["lease"].as_str().unwrap()), None).await.status, 404);
     let lease = format!("/work/{}", job["lease"].as_str().unwrap());
-    // Its progress shows under Background work, with the worker's name until it says something of its own.
+    // Its progress shows under Background work, with the worker's name.
     let running = admin.ask("GET", "/jobs", None).await.json()["running"][0].clone();
-    assert_eq!((running["kind"].as_str(), running["note"].as_str()), (Some("plugin"), Some("On Graphics card box")));
+    assert_eq!((running["kind"].as_str(), running["machine"].as_str(), running["note"].as_str()), (Some("plugin"), Some("Graphics card box"), Some("Copying its files to Graphics card box")));
     let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5, "note": "Painting"}).to_string().into_bytes())).await;
     assert_eq!(heard.json()["cancel"], false);
     assert_eq!(admin.ask("GET", "/jobs", None).await.json()["running"][0]["note"], "Painting");
@@ -926,7 +960,7 @@ async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_
 }
 
 /// The app on a port of its own, for the worker program, which speaks HTTP. Its address.
-async fn served(a: &Arc<App>) -> String {
+pub(crate) async fn served(a: &Arc<App>) -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     let r = crate::serve::router(a.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
