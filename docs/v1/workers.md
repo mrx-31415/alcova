@@ -169,5 +169,5 @@ Each is its own pull request, and everything works after each.
 
 - Running anything that isn't an installed, allowed plugin.
 - Graphics drivers and CUDA: the worker finds them or says they're missing.
-- Finding workers on the network, or spreading one job over several: a worker is added by hand and takes one job at
+- Finding workers on the network, or spreading one job over several: a worker is added by hand and works on one job at
   a time.

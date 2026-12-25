@@ -2268,7 +2268,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue */
+        /** Remove a worker machine: its key opens nothing, and the jobs it holds go back to the queue */
         delete: operations["remove"];
         options?: never;
         head?: never;
@@ -5602,6 +5602,8 @@ export interface components {
         };
         /** @description Take the next job of the plugins that picked this worker machine. Nothing waiting: 204 */
         WorkClaim: {
+            /** @description The leases it still works on. With one, it gets the next job to fetch the files of meanwhile. Others it held are given up */
+            holding?: string[];
             /** @description The plugins this machine has, by id. Jobs of others aren't given to it. Left out: any that picked it */
             plugins?: string[] | null;
         };

@@ -6935,7 +6935,7 @@
         "tags": [
           "Server"
         ],
-        "summary": "Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue",
+        "summary": "Remove a worker machine: its key opens nothing, and the jobs it holds go back to the queue",
         "operationId": "remove",
         "parameters": [
           {
@@ -16278,6 +16278,13 @@
         "type": "object",
         "description": "Take the next job of the plugins that picked this worker machine. Nothing waiting: 204",
         "properties": {
+          "holding": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The leases it still works on. With one, it gets the next job to fetch the files of meanwhile. Others it held are given up"
+          },
           "plugins": {
             "type": [
               "array",

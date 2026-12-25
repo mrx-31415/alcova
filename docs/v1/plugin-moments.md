@@ -83,7 +83,7 @@ It says which plugin goes through which scene, what the plugin says it is doing,
 takes, and on which machine. What is done says what was found and how long each step took: each different `note` is a
 step, and one that only counts on, such as *Frame 2 of 90*, stays the same step. The log has a line when a plugin's job
 starts and one when it ends. Whom recommendations are made for is in neither.
-Copying a video to a worker machine is a step of its own. Work that can't go on says why: the plugin is off, no machine
+Copying a video to a worker machine is a step of its own. While it goes through one video, the next is copied already, and then says that it waits for the one before it. Work that can't go on says why: the plugin is off, no machine
 is chosen for it, or that machine is asleep.
 
 ## Many scenes

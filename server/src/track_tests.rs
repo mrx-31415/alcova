@@ -130,3 +130,57 @@ async fn what_a_scan_on_a_worker_machine_has_so_far_shows_too() {
     let r = one.ask("GET", "/scenes/1/tracks", None).await.json();
     assert_eq!((&r["upto"], labels(&r)), (&Value::Null, vec!["Walk"]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_fetches_the_next_video_while_it_works_on_one() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100; DELETE FROM markers; DELETE FROM jobs")?)).unwrap();
+    install(&a, "finder", MANIFEST);
+    let one = Client::signed_in(&a, "One").await;
+    let tracks = json!({"spacing": 10, "rows": [{"label": "Walk", "blocks": [[10, 30]]}]});
+    let said = json!({"moments": [], "tracks": tracks, "so_far": [tracks]});
+    one.ask("PUT", "/plugins/finder", Some(json!({"on": true, "place": "away", "settings": {"moments": said.to_string()}}))).await;
+    let key = new_worker(&one, "finder", "Upstairs").await;
+    let (base, home) = (served(&a).await, t.path().join("machine"));
+    for s in [1, 3, 4] { assert_eq!(one.ask("POST", &format!("/scenes/{s}/found/look"), None).await.status, StatusCode::OK); }
+    let (h, b, k) = (home.clone(), base.clone(), key.clone());
+    let works = tokio::task::spawn_blocking(move || crate::machine::Machine::new(&h, crate::machine::Server::new(&b, &k)).round(Some(2)).unwrap());
+    // The first is worked on until it is told to go on. By then the second is here and waits, and the third isn't taken.
+    let mut running = Value::Null;
+    for _ in 0..400 {
+        running = one.ask("GET", "/jobs", None).await.json()["running"].clone();
+        if running.as_array().unwrap().iter().any(|r| r["note"] == "Waiting for the one before it") && running.as_array().unwrap().iter().any(|r| r["done"] == 0.6) { break }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let running = running.as_array().unwrap();
+    assert_eq!(running.len(), 2, "{running:?}");
+    let second = running.iter().find(|r| r["note"] == "Waiting for the one before it").unwrap();
+    assert_eq!((&second["done"], &second["left"], &second["machine"]), (&Value::Null, &Value::Null, &json!("Upstairs")));
+    // It is one machine all the same, working on the first.
+    let machines = one.ask("GET", "/workers", None).await.json();
+    assert_eq!((machines.as_array().unwrap().len(), machines[0]["job"].is_i64()), (1, true));
+    std::fs::write(home.join("plugins/finder/store/go-on"), "").unwrap();
+    assert_eq!(works.await.unwrap(), 2);
+    for s in [1, 3] { assert_eq!(labels(&one.ask("GET", &format!("/scenes/{s}/tracks"), None).await.json()), ["Walk"], "scene {s}"); }
+    let jobs = one.ask("GET", "/jobs", None).await.json();
+    assert_eq!((jobs["running"].as_array().unwrap().len(), jobs["waiting"][0]["count"].as_i64(), jobs["failed_total"].as_i64()), (0, Some(1), Some(0)));
+    // The videos aren't kept there.
+    assert_eq!(std::fs::read_dir(home.join("cache/files")).unwrap().count(), 0);
+
+    // It says what it holds, and gets one more, never a third. What it doesn't name it gave up.
+    for s in [1, 3] { one.ask("POST", &format!("/scenes/{s}/found/look"), None).await; }
+    let w = Client::new(&a);
+    let claim = |holding: Vec<String>| { let (w, key) = (&w, &key); async move { let r = w.as_worker(key, "POST", "/work/claim", Some(json!({"holding": holding}).to_string().into_bytes())).await; if r.status == 204 { None } else { Some(r.json()["lease"].as_str().unwrap().to_string()) } } };
+    let first = claim(vec![]).await.unwrap();
+    let next = claim(vec![first.clone()]).await.unwrap();
+    assert!(claim(vec![first.clone(), next.clone()]).await.is_none());
+    let third = claim(vec![next.clone()]).await.unwrap();
+    let says = |l: String| { let (w, key) = (&w, &key); async move { w.as_worker(key, "POST", &format!("/work/{l}/progress"), Some(b"{\"done\":0.1}".to_vec())).await.status.as_u16() } };
+    assert_eq!([says(first).await, says(next).await, says(third).await], [410, 200, 200]);
+    // Removing the machine gives back both.
+    let id = machines[0]["id"].as_i64().unwrap();
+    assert_eq!(one.ask("DELETE", &format!("/workers/{id}"), None).await.status, StatusCode::NO_CONTENT);
+    assert!(one.ask("GET", "/jobs", None).await.json()["running"].as_array().unwrap().is_empty());
+    assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='plugin' AND state='waiting'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 2);
+}
