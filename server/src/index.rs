@@ -41,16 +41,21 @@ const DATES: [&str; 2] = ["date", "production_date"];
 /// Short texts that are looked up in the database, as they are seldom asked for. Blank is the same as nothing.
 const TEXTS: [&str; 2] = ["code", "director"];
 /// What a file has one of, from a short list, such as its codec. Kept as numbers for the words, lower case.
-pub const CHOICES: [&str; 3] = ["video_codec", "audio_codec", "container"];
+pub const CHOICES: [&str; 4] = ["video_codec", "audio_codec", "container", "orientation"];
 /// The sound of a file that was read and has none: that is known, unlike the sound of one that wasn't read.
 pub const SILENT: &str = "none";
 pub const MINE: [&str; 6] = ["my.rating", "my.favorite", "my.plays", "my.last_played", "my.o", "my.resume"];
 const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f.height,f.size,(SELECT count(*) FROM markers WHERE scene_id=s.id),s.organized,f.width,f.frame_rate,f.bit_rate,
     (SELECT count(*) FROM scene_tags WHERE scene_id=s.id),(SELECT count(*) FROM scene_performers WHERE scene_id=s.id),s.production_date,
     s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,trim(coalesce(s.code,''))<>'',trim(coalesce(s.director,''))<>'',
-    f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,r.id,d.path,f.id
+    f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,
+    CASE WHEN f.width>0 AND f.height>0 THEN CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' ELSE 'square' END END,r.id,d.path,f.id
     FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
 
+/// Counted when it is asked for, as it is seldom: the files of a scene that someone can see, and the services it is linked to.
+const COUNTED: [&str; 2] = ["file_count", "service_count"];
+/// Whether someone who is a favourite of mine is in it.
+const LIKED: &str = "my.favorite_performer";
 /// Yes or no for the file that plays: whether someone can see a copy of it, and whether it has a fingerprint of itself and
 /// of its pictures. Fingerprints are read when it is asked for.
 const PRINTS: [&str; 3] = ["duplicate", "fingerprint", "looks"];
@@ -136,12 +141,29 @@ impl Data {
     /// For each field with a short list, how many of these slots have each value, most first.
     fn choices(&self, slots: impl Iterator<Item = u32>) -> Choices {
         let mut n = vec![[0u64; CHOICES.len()]; self.said.len().max(1)];
-        for s in slots { for (i, l) in self.choices.iter().enumerate() { n[l[s as usize] as usize][i] += 1; } }
+        let mut each = vec![0u64; self.ids.len()];
+        for s in slots { each[s as usize] += 1; for (i, l) in self.choices.iter().enumerate() { n[l[s as usize] as usize][i] += 1; } }
         CHOICES.iter().enumerate().map(|(i, f)| {
             let mut v: Vec<(String, u64)> = self.said.iter().zip(&n).skip(1).filter(|(_, n)| n[i] > 0).map(|(w, n)| (w.to_string(), n[i])).collect();
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             (*f, v)
-        }).collect()
+        }).chain([{
+            // The services are counted like them, though a scene can be linked to several.
+            let mut v: Vec<(String, u64)> = self.services.iter().map(|(s, l)| (s.clone(), l.iter().map(|s| each[s as usize]).sum())).filter(|x| x.1 > 0).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            ("services", v)
+        }]).collect()
+    }
+    /// How often someone with each tag is in these slots. Two of them in one scene count once.
+    fn people_tags(&self, c: &Connection, slots: impl Iterator<Item = u32>) -> Result<HashMap<i64, u64>> {
+        let mut sets: HashMap<i64, RoaringBitmap> = HashMap::new();
+        let mut q = c.prepare_cached("SELECT tag_id,performer_id FROM performer_tags")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? { if let Some(s) = self.people.get(&r.get(1)?) { *sets.entry(r.get(0)?).or_default() |= s; } }
+        if sets.is_empty() { return Ok(HashMap::new()); }
+        let mut each = vec![0u64; self.ids.len()];
+        for s in slots { each[s as usize] += 1; }
+        Ok(sets.into_iter().map(|(t, l)| (t, l.iter().map(|s| each[s as usize]).sum())).filter(|x| x.1 > 0).collect())
     }
     fn slot(&self, id: i64) -> Option<u32> { self.ids.binary_search(&id).ok().map(|i| i as u32) }
 
@@ -422,6 +444,8 @@ impl Ask<'_> {
                 "performers" => Bits::filter(n, |i| d.people_of[i].is_empty()),
                 "tags" => self.from_sets(d.tags.values()).not(),
                 "services" => self.from_sets(d.services.values()).not(),
+                "performers.tags" => self.people_tagged(None)?.not(),
+                "links" => self.linked(None)?.not(),
                 "title" => flag(0), "details" => flag(1), "cover" => flag(2), "file" => flag(3), "code" => flag(4), "director" => flag(5),
                 _ => { let v = self.numbers(field)?; Bits::filter(n, |i| v[i].is_nan()) }
             });
@@ -429,6 +453,7 @@ impl Ask<'_> {
         match field {
             "studio" => { let set = Data::family(&d.studio_children, &ids()?, children); return Ok(Bits::filter(n, |i| set.contains(&d.studio[i]))); }
             "tags" => { let set = Data::family(&d.tag_children, &ids()?, children); return Ok(self.from_sets(set.iter().filter_map(|i| d.tags.get(i)))); }
+            "performers.tags" => return self.people_tagged(Some(&Data::family(&d.tag_children, &ids()?, children))),
             "performers" => return Ok(self.from_sets(ids()?.iter().collect::<HashSet<_>>().into_iter().filter_map(|i| d.people.get(i)))),
             "id" => { let set: HashSet<i64> = ids()?.into_iter().collect(); return Ok(Bits::filter(n, |i| set.contains(&d.ids[i]))); }
             "services" => {
@@ -451,6 +476,10 @@ impl Ask<'_> {
                 let want: Vec<u32> = a.iter().filter_map(|w| { let w = w.as_str()?.trim().to_lowercase(); d.said.iter().skip(1).position(|s| **s == *w).map(|i| i as u32 + 1) }).collect();
                 let v = d.choice(f).unwrap();
                 return Ok(Bits::filter(n, |i| want.contains(&v[i])));
+            }
+            "links" => {
+                ensure!(op == "contains", "links supports \"contains\" and \"is_null\", not {op:?}");
+                return self.linked(Some(value.as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| anyhow!("links needs text"))?));
             }
             "details" => {
                 ensure!(op == "contains", "details supports \"contains\" and \"is_null\", not {op:?}");
@@ -505,10 +534,44 @@ impl Ask<'_> {
         if let Some(i) = NUMBERS.iter().position(|f| *f == field) { return Ok((&self.d.numbers[i][..]).into()); }
         if let Some(i) = MINE.iter().position(|f| *f == field) { return Ok(self.d.mine(self.c, self.who.person)?[i].clone().into()); }
         if PRINTS.contains(&field) { return Ok(self.prints(field)?.into()); }
+        if COUNTED.contains(&field) { return Ok(self.counted(field)?.into()); }
+        if field == LIKED {
+            let who: Vec<i64> = self.c.prepare_cached("SELECT item FROM favorites WHERE person_id=?1 AND kind='performer'")?.query_map([self.who.person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let b = self.from_sets(who.iter().filter_map(|p| self.d.people.get(p)));
+            return Ok((0..self.n() as u32).map(|i| b.has(i) as i64 as f64).collect::<Vec<_>>().into());
+        }
         bail!("unknown field {field:?}")
     }
+    /// How many of these each scene has. Files that someone can't see aren't counted for them.
+    fn counted(&self, field: &str) -> Result<Vec<f64>> {
+        let mut n = vec![0.0; self.n()];
+        let mut q = self.c.prepare_cached(if field == "file_count" { "SELECT x.scene_id,r.library_id FROM scene_files x JOIN files f ON f.id=x.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id" }
+            else { "SELECT item,NULL FROM (SELECT DISTINCT item,service FROM external_ids WHERE kind='scene')" })?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            if field == "file_count" && self.who.libraries.as_ref().is_some_and(|l| !r.get(1).is_ok_and(|x| l.contains(&x))) { continue; }
+            if let Some(s) = self.d.slot(r.get(0)?) { n[s as usize] += 1.0; }
+        }
+        Ok(n)
+    }
+    /// The scenes with someone in them who has any of these tags, or any tag at all.
+    fn people_tagged(&self, tags: Option<&HashSet<i64>>) -> Result<Bits> {
+        let mut who: HashSet<i64> = HashSet::new();
+        let mut q = self.c.prepare_cached("SELECT performer_id,tag_id FROM performer_tags")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? { if match tags { Some(t) => t.contains(&r.get(1)?), None => true } { who.insert(r.get(0)?); } }
+        Ok(self.from_sets(who.iter().filter_map(|p| self.d.people.get(p))))
+    }
+    /// The scenes with a web link that has this in it, or with any.
+    fn linked(&self, text: Option<&str>) -> Result<Bits> {
+        let mut b = Bits::new(self.n(), false);
+        let mut q = self.c.prepare_cached("SELECT item FROM links WHERE kind='scene' AND trim(url)<>'' AND (?1 IS NULL OR instr(lower(url),lower(?1))>0)")?;
+        let mut rows = q.query([text])?;
+        while let Some(r) = rows.next()? { if let Some(s) = self.d.slot(r.get(0)?) { b.set(s); } }
+        Ok(b)
+    }
     fn order(&self, field: &str) -> Result<Arc<Order>> {
-        let shared = !field.starts_with("my.") && !PRINTS.contains(&field);
+        let shared = !field.starts_with("my.") && !PRINTS.contains(&field) && !COUNTED.contains(&field);
         if let (true, Some(o)) = (shared, self.d.orders.lock().unwrap().get(field)) { return Ok(o.clone()); }
         let all = 0..self.n() as u32;
         let o = Arc::new(if let "title" | "path" = field {
@@ -634,8 +697,15 @@ impl Index {
         Ok(out)
     }
 
+    /// Everyone who is in at least one matching scene.
+    pub fn in_scenes(&self, c: &Connection, who: &Viewer, filter: &Value) -> Result<std::collections::HashSet<i64>> {
+        let d = self.data();
+        let b = Ask { d: &d, c, who }.matching(Some(filter), "")?;
+        Ok(b.slots().flat_map(|s| d.people_of[s as usize].iter().copied()).collect())
+    }
+
     /// How many matching scenes each tag, performer and studio has, most first.
-    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3], Choices)> {
+    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 4], Choices)> {
         let d = self.data();
         let b = Ask { d: &d, c, who }.matching(filter, words)?;
         let total = b.count();
@@ -648,7 +718,7 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios)], d.choices(b.slots())))
+        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios), top("tags", d.people_tags(c, b.slots())?)], d.choices(b.slots())))
     }
 
     /// How many matching scenes, or moments, each folder has with what is below it, most first. Only folders with something
@@ -711,7 +781,7 @@ impl Index {
         Ok(out.into_iter().map(|i| m[i].id).collect())
     }
     /// How many matching moments each tag (their own), performer and studio has, most first.
-    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 3], Choices)> {
+    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 4], Choices)> {
         let d = self.data();
         let b = Ask { d: &d, c, who }.matching_moments(filter, q)?;
         let (mut tags, mut people, mut studios): (HashMap<i64, u64>, HashMap<i64, u64>, HashMap<i64, u64>) = Default::default();
@@ -727,7 +797,7 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
+        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios), top("tags", d.people_tags(c, b.slots().map(|i| d.moments[i as usize].slot))?)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
     }
     /// The scene of a moment, if this person can see it.
     pub fn moment_scene(&self, who: &Viewer, moment: i64) -> Option<i64> {
@@ -853,6 +923,12 @@ impl Index {
         let d = self.data();
         let n = d.names.get(kind)?.iter().find(|n| n.id == id)?;
         (who.libraries.is_none() || Self::uses(&d, &Ask { d: &d, c, who }.visible(), kind, id) > 0).then(|| n.name.clone())
+    }
+    /// Those of these performers, studios or tags this person sees, asked at once.
+    pub fn known(&self, c: &Connection, who: &Viewer, kind: &str, ids: &std::collections::HashSet<i64>) -> std::collections::HashSet<i64> {
+        let d = self.data();
+        let seen = Ask { d: &d, c, who }.visible();
+        ids.iter().filter(|i| Self::uses(&d, &seen, kind, **i) > 0).copied().collect()
     }
     /// For each tag: the name of the outermost tag above it, and how many scenes it has.
     pub fn uses_tags(&self, c: &Connection, who: &Viewer, tags: &[i64]) -> Vec<(Option<String>, u64)> {
