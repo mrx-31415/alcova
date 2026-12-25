@@ -95,14 +95,16 @@ impl Links {
 }
 
 /// What changed here since both sides agreed and isn't waiting for a choice, and the owner's plays and Os since
-/// sending was turned on. A change Stash refused, or that refers to something it lacks, isn't tried again until it
+/// sending was turned on. What was deleted here isn't sent. A change Stash refused, or that refers to something it lacks, isn't tried again until it
 /// changes once more.
 pub(crate) fn plan(c: &Connection, stash: &str, owner: i64, since: i64) -> Result<Vec<Change>> { plan_of(c, stash, owner, since, None) }
 /// Like `plan`, or with `edited` only for items edited from then on and the owner's ratings and favourites that differ:
 /// what a status can ask often, without comparing every field of a whole library.
 fn plan_of(c: &Connection, stash: &str, owner: i64, since: i64, edited: Option<i64>) -> Result<Vec<Change>> {
     let rows: Vec<(String, i64, String, String, String, Option<i64>, Option<String>)> = c.prepare("SELECT l.kind,l.item,l.stash_id,a.field,a.value,l.stash_created,a.kept FROM stash_links l JOIN stash_agreed a ON a.stash=l.stash AND a.kind=l.kind AND a.item=l.item
-        WHERE l.stash=?1 AND l.gone_at IS NULL AND NOT EXISTS (SELECT 1 FROM stash_choices x WHERE x.stash=a.stash AND x.kind=a.kind AND x.item=a.item AND x.field=a.field)
+        WHERE l.stash=?1 AND l.gone_at IS NULL AND CASE l.kind WHEN 'scene' THEN EXISTS(SELECT 1 FROM scenes WHERE id=l.item) WHEN 'moment' THEN EXISTS(SELECT 1 FROM markers WHERE id=l.item) WHEN 'tag' THEN EXISTS(SELECT 1 FROM tags WHERE id=l.item)
+            WHEN 'studio' THEN EXISTS(SELECT 1 FROM studios WHERE id=l.item) ELSE EXISTS(SELECT 1 FROM performers WHERE id=l.item) END
+        AND NOT EXISTS (SELECT 1 FROM stash_choices x WHERE x.stash=a.stash AND x.kind=a.kind AND x.item=a.item AND x.field=a.field)
         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM changes ch JOIN runs r ON r.id=ch.run_id WHERE ch.kind=l.kind AND ch.item=l.item AND (r.at>=?2 OR r.undone_at>=?2))
             OR a.field='rating@'||?3 AND a.value IS NOT coalesce((SELECT CAST(rating AS TEXT) FROM ratings WHERE person_id=?3 AND kind=l.kind AND item=l.item),'null')
             OR a.field='favorite@'||?3 AND (a.value='1') IS NOT EXISTS (SELECT 1 FROM favorites WHERE person_id=?3 AND kind=l.kind AND item=l.item))

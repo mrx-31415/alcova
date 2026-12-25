@@ -71,7 +71,7 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await expect(ready).toContainText("a performer you don't have yet: Nell Harrow"); await expect(total(list)).toHaveText('0')
   // It is found among all scenes too, as one whose match waits at that database.
   // Of the other 150, one is linked elsewhere, and nothing is known of the rest.
-  const ask = async (name: string, how: string) => { await list.locator('#side').getByRole('button', { name: 'Add a condition' }).click(); await list.locator('#side').getByRole('searchbox', { name: 'Find a field' }).fill('match'); await list.locator('#side').getByRole('button', { name, exact: true }).click(); await list.locator('#side').getByLabel('How').selectOption({ label: how }); await list.locator('#side').getByRole('button', { name: 'Add', exact: true }).click() }
+  const ask = async (name: string, how: string) => { const side = list.locator('#side'); await side.getByRole('searchbox', { name: 'Find a filter' }).fill('match'); await side.getByRole('button', { name, exact: true }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: how }); await side.getByRole('button', { name: 'Add', exact: true }).click() }
   await list.locator('#q').fill(''); await expect(total(list)).toHaveText('151'); await ask('On 127.0.0.1', 'a match is waiting'); await expect(total(list)).toHaveText('1'); await expect(list.locator('#side .chip')).toHaveText('On 127.0.0.1: a match is waiting')
   await list.locator('#side').getByRole('button', { name: 'Clear', exact: true }).click(); await ask('On any database', 'no lookup known'); await expect(total(list)).toHaveText('149'); await list.locator('#side').getByRole('button', { name: 'Clear', exact: true }).click(); await list.locator('#q').fill('nell harrow'); await expect(total(list)).toHaveText('0')
   await ready.getByRole('button', { name: 'Add', exact: true }).click(); await expect(filled).toContainText('Chosen by you')
@@ -318,7 +318,7 @@ test('tags are changed, merged and tidied, and all of it is undone', async ({ br
 
 test('a moment is added on its scene, edited, found by its length, removed, put back and removed', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/scene/11'); const marks = page.locator('section.marks')
+  await page.goto('/#/scene/11'); await page.getByRole('tab', { name: 'Moments' }).click(); const marks = page.locator('section.marks')
   await marks.getByRole('button', { name: 'Add a moment' }).click()
   const d = page.getByRole('dialog', { name: 'Add a moment' })
   await expect(d.getByLabel('Start, time')).toHaveValue(/^0:0\d\.\d$/)
@@ -364,7 +364,7 @@ test('saved filters open imported scenes and keep each page separate', async ({ 
   await page.goto('/')
   await button('Saved filters').click(); await button('At the beach').click()
   await expect(side.getByRole('button', { name: 'Remove At the beach' })).toBeVisible()
-  for (const [path, label] of [['performers', 'Only favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
+  for (const [path, label] of [['performers', 'Favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
     await page.goto('/#/' + path)
     const choice = side.getByLabel(label, { exact: true })
     await choice.check()
