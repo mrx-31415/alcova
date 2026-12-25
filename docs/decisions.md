@@ -119,9 +119,10 @@ Three directions were tried with a real library; this is what was chosen from th
 - Filters stay open at the side on wide screens and are a sheet on phones, which have a bar at the bottom.
 - **Two kinds of search.** The one at the top of a page searches that page. "Search everything", at the bottom on
   phones and Ctrl K on a computer, covers scenes, performers, tags and studios. Names rank above aliases.
-- **Going through a video with a finger** is a wheel around where the finger was put down: fine near the middle, fast on
-  the outer circle, and nothing between. Sliding with several speeds and a grid of pictures were tried and were less
-  exact or slower. The page doesn't scroll from the picture. Frames for it come from a helper that keeps the file open.
+- **Going through a video with a finger** has two ways. The line below the video is for far, and a wheel around where the
+  finger was put down for near: ten seconds a turn in the middle, 45 around it. Both show the frame as large as the
+  video. A third, faster circle was larger than the video on a phone. Sliding with several speeds and a grid of pictures
+  were less exact or slower. The page doesn't scroll from the picture. Frames come from a helper that keeps the file open.
   A fine turn asks for frames `near` a place: the helper decodes on from where it is and keeps some it passed, for turning
   back. The nearest keyframe alone was up to ten seconds off.
 - **Every filter list can include and exclude.** Tap a name to include it, the minus to exclude it. Tags and
