@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import Icon from './Icon.svelte'
   import { flip } from 'svelte/animate'
   import { colour, marks, mostly, next, on, score, type Row } from './lib/acts'
   import { api, type Schemas } from './lib/api'
@@ -9,14 +10,15 @@
   import { app } from './lib/state.svelte'
   /** What a plugin saw over the whole video: a row for each thing, in its own colour. Going over it shows that place, and
    *  letting go plays from there. While the plugin looks, it fills in behind a line that carries the frame it is at. */
-  let { scene, length, player, frame, exact, seek, skip, again, live = false, lit = null, rows = $bindable([]) }: {
+  let { scene, length, player, frame, exact, seek, skip, again, open = true, live = false, lit = null, rows = $bindable([]) }: {
+    /** Someone can see it. It works either way: the player shows its colours, and skips the intro */ open?: boolean
     scene: number; length: number; player: Player | null; /** A picture near a time, as a style */ frame?: (t: number) => string; /** Where the frame at a time is */ exact?: (t: number, exact: boolean, near: boolean) => string
     seek: (t: number) => void; /** Hears where the intro ends */ skip: (t: number | null) => void; /** Changes when the plugin has looked again */ again: number; /** It is looking right now */ live?: boolean
     /** A stretch to point out */ lit?: { label: string; from: number; to: number } | null; /** What there is, for whoever shows the same things */ rows?: Row[]
   } = $props()
   type Tracks = Schemas['Tracks']
-  const FEW = 8, EVERY = 1000
-  let t = $state.raw<Tracks | null>(null), all = $state(false), choosing = $state(false), wrong = $state(''), busy = $state(false), at = $state(0), width = $state(0), fresh = $state(false)
+  const EVERY = 1000
+  let t = $state.raw<Tracks | null>(null), all = $state(localStorage.lanes === 'on'), choosing = $state(false), wrong = $state(''), busy = $state(false), at = $state(0), width = $state(0), fresh = $state(false)
   const read = async () => {
     try {
       const x = await api.get<Tracks>(`/scenes/${untrack(() => scene)}/tracks`)
@@ -52,10 +54,12 @@
   const every = $derived((t?.rows ?? []).filter(r => r.blocks.length || r.first != null).sort((a, b) => (a.first ?? 1e9) - (b.first ?? 1e9)))
   $effect(() => { rows = every })
   const upto = $derived(edge), seen = $derived(edge == null ? every : every.filter(r => (r.blocks[0]?.[0] ?? r.first ?? 0) <= edge!))
-  const shown = $derived(all || choosing || upto != null ? seen : seen.slice(0, FEW))
+  // One line for the whole video, or a lane for each thing in it. Choosing where to skip to needs the lanes.
+  const lanes = $derived(all || choosing), shown = $derived(lanes ? seen : [])
+  const spread = () => { all = !all; localStorage.lanes = all ? 'on' : 'off' }
   const parts = $derived(mostly(every, t?.spacing ?? 0, t?.upto ?? length))
   $effect(() => { player?.acts(parts.map(p => ({ from: p.from, to: p.to, color: every[p.row]?.color ?? '#cdb8ff' }))) })
-  $effect(() => { const v = player?.video; if (!v || !seen.length) return; const go = () => (at = v.currentTime); go(); v.addEventListener('timeupdate', go); v.addEventListener('seeking', go); return () => { v.removeEventListener('timeupdate', go); v.removeEventListener('seeking', go) } })
+  $effect(() => { const v = player?.video; if (!v || !open || !seen.length) return; const go = () => (at = v.currentTime); go(); v.addEventListener('timeupdate', go); v.addEventListener('seeking', go); return () => { v.removeEventListener('timeupdate', go); v.removeEventListener('seeking', go) } })
   const name = (r: Row) => r.tag?.name ?? r.label
   const pct = (x: number) => 100 * Math.max(0, Math.min(1, x / (length || 1)))
   const now = $derived.by(() => { const step = t?.spacing ?? 0; return seen.filter(r => on(r, at)).sort((a, b) => score(b, at, step) - score(a, at, step))[0] })
@@ -101,7 +105,7 @@
     const step = t?.spacing ?? 0, p = peek
     return seen.filter(r => r === p.row || on(r, p.t)).map(r => ({ r, s: score(r, p.t, step), on: on(r, p.t) })).filter(x => x.on || x.s >= 0).sort((a, b) => +(b.r === p.row) - +(a.r === p.row) || b.s - a.s).slice(0, 3)
   })
-  const film = $derived(frame ? Math.max(3, Math.floor(width / 92)) : 0)
+  const film = $derived(frame ? Math.max(3, Math.floor(width / 64)) : 0)
 
   async function choose(to: string[] | null) {
     if (busy) return
@@ -112,26 +116,27 @@
   const flipped = (label: string) => { const own = (app.me?.settings as Record<string, unknown> | undefined)?.skip_to, had = Array.isArray(own) ? (own as string[]) : (t?.rows ?? []).filter(r => r.skip_to).map(r => r.label); return choose(had.includes(label) ? had.filter(l => l !== label) : [...had, label]) }
 </script>
 {#if t && (every.length || upto != null)}
-  <div class="tracks" class:live={upto != null} class:fresh style="--upto:{pct(upto ?? length)}%">
+  <div class="tracks" class:live={upto != null} class:fresh class:lanes style="--upto:{pct(upto ?? length)}%">
     <div class="ahead">
       <p class="tnowis" style="--c:{colour(now)}">{#if upto != null}<b>{seen.length || 'Nothing'}</b> found so far{:else if now}{#key now.label}<i></i><b>{name(now)}</b>{/key}{:else}<span>{seen.length} found</span>{/if}</p>
-      {#if upto == null}<button class="do" aria-pressed={choosing} onclick={() => (choosing = !choosing)}>{choosing ? 'Done' : 'Skip to…'}</button>{/if}
+      {#if upto == null && lanes}<button class="do slim" aria-pressed={choosing} onclick={() => (choosing = !choosing)}>{choosing ? 'Done' : 'Skip to…'}</button>{/if}
+      {#if !choosing}<button class="do slim" aria-expanded={lanes} onclick={spread}>{lanes ? 'One line' : 'All lanes'}<span class="tcaret" class:up={lanes}><Icon name="down" /></span></button>{/if}
     </div>
     {#if choosing}<p class="hint2">The intro ends at the first of those chosen. This is your own choice, for every scene. <button class="lnk" disabled={busy} onclick={() => choose(null)}>Use {t.plugin}'s choice</button></p>{/if}
     <div class="tgrid">
-      {#if film}<div class="tside"></div><div class="tfilm" aria-hidden="true">{#each { length: film } as _, i (i)}{@const mid = ((i + 0.5) / film) * length}<span class="pic" class:later={upto != null && mid > upto} style={frame!(mid)}></span>{/each}</div>{/if}
-      <div class="tside">Mostly</div>
-      <div class="tmost">{#each parts as p (p.from)}<span class:is={at >= p.from && at < p.to} style="left:{pct(p.from)}%;width:{pct(p.to - p.from)}%;--c:{colour(every[p.row])}">{#if (width * (p.to - p.from)) / length > 58}<b>{name(every[p.row])}</b>{/if}</span>{/each}</div>
-      <div class="trows">
+      {#if lanes}<div class="tside"></div>{/if}
+      <div class="tband">{#if film}<div class="tfilm" aria-hidden="true">{#each { length: film } as _, i (i)}{@const mid = ((i + 0.5) / film) * length}<span class="pic" class:later={upto != null && mid > upto} style={frame!(mid)}></span>{/each}</div>{/if}
+      <div class="tmost">{#each parts as p (p.from)}<span class:is={at >= p.from && at < p.to} style="left:{pct(p.from)}%;width:{pct(p.to - p.from)}%;--c:{colour(every[p.row])}">{#if (width * (p.to - p.from)) / length > 58}<b>{name(every[p.row])}</b>{/if}</span>{/each}{#if lit && !lanes}<i class="tlit" style="left:{pct(lit.from)}%;width:{Math.max(1.2, pct(lit.to - lit.from))}%"></i>{/if}</div></div>
+      {#if lanes}<div class="trows">
         {#each shown as r (r.label)}
           <div class="arow" class:is={upto == null && on(r, at)} class:lit={lit?.label === r.label} style="--c:{colour(r)}" animate:flip={{ duration: 260 }}>
             {#if choosing}<label class="aname"><input type="checkbox" checked={r.skip_to} disabled={busy} onchange={() => flipped(r.label)} /><span>{name(r)}</span></label>
-            {:else}<button class="aname" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}{#if r.blocks.length > 1}<span class="steps" aria-hidden="true">{#each r.blocks.slice(0, 12) as [a, b] (a)}<u class:is={at >= a && at < b}></u>{/each}</span>{/if}</span><small>{time(r.first ?? r.blocks[0][0])}</small></button>{/if}
+            {:else}<button class="aname" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span><small>{time(r.first ?? r.blocks[0][0])}</small></button>{/if}
             <div class="alane"><svg viewBox="0 0 {length} 100" preserveAspectRatio="none" aria-hidden="true">{#if r.scores.length}<path class="low" d={shape(r, t.spacing)} />{/if}{#each r.blocks as [a, b] (a)}<rect x={a} width={b - a} height="100" />{#if r.scores.length}<path d={shape(r, t.spacing, a, b)} />{/if}{/each}</svg>{#if lit?.label === r.label}<i class="tlit" style="left:{pct(lit.from)}%;width:{Math.max(1.2, pct(lit.to - lit.from))}%"></i>{/if}</div>
           </div>
         {/each}
       </div>
-      <div class="tside"></div>
+      <div class="tside"></div>{/if}
       <div class="ruler" aria-hidden="true">{#each marks(length, width) as m (m)}<span style="left:{pct(m)}%">{time(m)}</span>{/each}</div>
       <div class="tpad" class:held={held != null} bind:this={pad} bind:clientWidth={width} role="slider" tabindex="0" aria-label="Go through what is in the video" aria-valuemin="0" aria-valuemax={Math.round(length)} aria-valuenow={Math.round(at)} aria-valuetext={time(at) + (now ? `, ${name(now)}` : '')}
         onpointermove={e => { if (!other(e) && (held != null || e.pointerType === 'mouse')) look(e) }} onpointerdown={down} onpointerup={up} onpointercancel={e => { if (!other(e)) leave() }} onpointerleave={() => { if (held == null) leave() }} onkeydown={keys}>
@@ -141,37 +146,41 @@
           <div class="tpeek" class:below={peek.below} aria-hidden="true" style="left:{Math.max(92, Math.min(width - 92, peek.x))}px;top:{peek.y + (peek.below ? 34 : -26)}px"><span class="pic" style={frame?.(peek.t)}>{#if real}<img src={real} alt="" />{/if}</span><b>{time(peek.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}
       </div>
     </div>
-    {#if seen.length > FEW && !choosing && upto == null}<button class="lnk" onclick={() => (all = !all)}>{all ? 'Fewer' : `All ${seen.length}`}</button>{/if}
+    {#if !lanes && seen.length}<div class="tkeys" role="group" aria-label="What is in it">{#each seen as r (r.label)}<button class={{ is: upto == null && on(r, at), lit: lit?.label === r.label }} style="--c:{colour(r)}" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span>{#if r.blocks.length > 1}<small>{r.blocks.length}×</small>{/if}</button>{/each}</div>{/if}
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>
 {/if}
 <style>
-  .ahead { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; }
+  .ahead { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
+  .slim { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding-block: 0; font-size: 14px; } .ahead .tnowis { flex: 1; }
+  .tcaret { display: grid; transition: transform .2s; } .tcaret.up { transform: rotate(180deg); } .tcaret :global(svg) { width: 15px; height: 15px; }
   .tnowis { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; color: var(--dim); font-size: 14.5px; }
   .tnowis b { overflow: hidden; color: var(--ink); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; animation: swap .25s ease-out; }
   .tnowis i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
-  .tgrid { --names: clamp(112px, 27%, 210px); position: relative; display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: 5px 12px; align-items: center; margin-top: 6px; }
-  .trows { grid-column: 1 / -1; display: grid; gap: 3px; } .arow { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: 12px; align-items: center; }
+  .tgrid { --names: 0px; --gap: 0px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-items: center; margin-top: 4px; }
+  .lanes .tgrid { --names: clamp(112px, 24%, 190px); --gap: 12px; grid-template-columns: var(--names) minmax(0, 1fr); gap: 4px var(--gap); }
+  .trows { grid-column: 1 / -1; display: grid; gap: 2px; } .arow { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: var(--gap); align-items: center; }
   .tside { overflow: hidden; color: var(--dim); font-size: 12.5px; white-space: nowrap; }
-  .tfilm { display: flex; gap: 2px; overflow: hidden; border-radius: calc(8px * var(--rs)); } .tfilm .pic { flex: 1; width: auto; min-width: 0; border-radius: 0; transition: opacity .6s; } .tfilm .later { opacity: .22; }
-  .tmost { position: relative; height: 24px; overflow: hidden; border-radius: calc(7px * var(--rs)); background: var(--up); }
+  /* The pictures and what there is most of are one band. */
+  .tband { overflow: hidden; border-radius: calc(9px * var(--rs)); }
+  .tfilm { display: flex; height: 40px; overflow: hidden; } .tfilm .pic { flex: 1; width: auto; height: 100%; min-width: 0; aspect-ratio: auto; border-radius: 0; transition: opacity .6s; } .tfilm .later { opacity: .22; }
+  .tmost { position: relative; height: 22px; overflow: hidden; background: var(--up); }
   .tmost span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; overflow: hidden; border-right: 1px solid var(--bg2); background: color-mix(in srgb, var(--c) 72%, var(--bg)); transition: background .2s; }
   .tmost span.is { background: var(--c); }
   .tmost b { padding: 0 7px; overflow: hidden; color: #10141a; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-  .aname { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 30px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .aname { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .aname > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); transition: box-shadow .2s; }
   .aname > span { position: relative; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .aname small { flex: none; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .steps { display: flex; gap: 2px; height: 2px; margin-top: 2px; } .aname u { flex: 1; max-width: 12px; border-radius: 1px; background: var(--c); opacity: .35; } .aname u.is { opacity: 1; box-shadow: 0 0 5px var(--c); }
   .aname input { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
   .arow.is .aname > i { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent), 0 0 10px var(--c); } .arow.is .aname > span { font-weight: 650; }
-  .alane { position: relative; height: 22px; overflow: hidden; border-radius: calc(6px * var(--rs)); background: color-mix(in srgb, var(--up) 55%, transparent); transition: background .2s; }
+  .alane { position: relative; height: 16px; overflow: hidden; border-radius: calc(4px * var(--rs)); background: color-mix(in srgb, var(--up) 55%, transparent); transition: background .2s; }
   .arow.is .alane { background: color-mix(in srgb, var(--c) 16%, var(--up)); }
   .alane svg { display: block; width: 100%; height: 100%; clip-path: inset(0 calc(100% - var(--upto)) 0 0); }
   .tlit { position: absolute; top: 0; bottom: 0; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--ink), 0 0 12px var(--c); }
   /* Icons everywhere else are drawn with lines; these are shapes. */
   path, rect { fill: var(--c); stroke: none; } rect { opacity: .42; } path.low { fill: var(--dim); opacity: .28; }
   .ruler { position: relative; height: 16px; color: var(--dim); font-size: 11.5px; font-variant-numeric: tabular-nums; } .ruler span { position: absolute; transform: translateX(-50%); }
-  .tpad { position: absolute; top: 0; right: 0; bottom: 0; left: calc(var(--names) + 12px); cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .tpad { position: absolute; top: 0; right: 0; bottom: 0; left: calc(var(--names) + var(--gap)); cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .tnow, .tcross { position: absolute; top: 0; bottom: 18px; left: -1px; width: 2px; border-radius: 1px; background: var(--ink); pointer-events: none; } .tnow { transition: transform .25s linear; } .tcross { background: var(--accent3); }
   .held .tnow { opacity: .35; }
   .tpeek { position: absolute; z-index: 5; display: grid; gap: 1px; width: 184px; padding: 5px 5px 7px; border-radius: calc(12px * var(--rs)); background: var(--glass); box-shadow: 0 10px 34px #000a, inset 0 0 0 1px var(--line); backdrop-filter: blur(14px); transform: translate(-50%, -100%); pointer-events: none; } .tpeek.below { transform: translate(-50%, 0); }
@@ -180,14 +189,19 @@
   .tscan { position: absolute; top: 0; bottom: 18px; left: -1px; width: 2px; background: var(--accent2); box-shadow: 0 0 12px var(--accent2); pointer-events: none; }
   .tscan .pic { position: absolute; top: -4px; left: 0; width: 116px; border-radius: calc(8px * var(--rs)); box-shadow: 0 0 0 2px var(--accent2), 0 8px 24px #000a; }
   .lnk { min-height: 36px; }
-  .tmost { clip-path: inset(0 calc(100% - var(--upto)) 0 0 round calc(7px * var(--rs))); }
-  .live .arow { animation: come .5s ease-out both; } .live .arow .aname > i { animation: ring 1.1s ease-out; }
+  /* What the colours are. A tap goes to the next place it is at. */
+  .tkeys { display: flex; gap: 6px; margin: 6px -4px 0; padding: 0 4px 4px; overflow-x: auto; scrollbar-width: none; }
+  .tkeys button { flex: none; display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 11px; border-radius: 99px; background: var(--up); font-size: 13.5px; font-weight: 550; white-space: nowrap; }
+  .tkeys button:hover, .tkeys .lit { background: color-mix(in srgb, var(--c) 26%, var(--up)); } .tkeys .is { background: color-mix(in srgb, var(--c) 32%, var(--up)); }
+  .tkeys i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); } .tkeys .is i { box-shadow: 0 0 8px var(--c); } .tkeys small { color: var(--dim); font-size: 12px; }
+  .tmost { clip-path: inset(0 calc(100% - var(--upto)) 0 0); }
+  .live :is(.arow, .tkeys button) { animation: come .5s ease-out both; } .live .arow .aname > i { animation: ring 1.1s ease-out; }
   .fresh .tmost::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, #fff9 50%, transparent 65%); animation: sheen 1.1s .2s ease-out both; }
   @keyframes come { from { opacity: 0; transform: translateY(-8px); } }
   @keyframes ring { from { box-shadow: 0 0 0 0 var(--c); } to { box-shadow: 0 0 0 14px transparent; } }
   @keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   @keyframes swap { from { opacity: 0; transform: translateY(5px); } }
   @media (prefers-reduced-motion: reduce) { .tracks :global(*), .tracks :global(*)::after { animation: none !important; } .fresh .tmost::after { display: none; } }
-  @media (pointer: coarse) { .aname { min-height: 44px; } .alane { height: 32px; } .tmost { height: 32px; } }
-  @media (max-width: 520px) { .tgrid { --names: 112px; gap: 5px 8px; } .arow { gap: 8px; } .tpad { left: calc(var(--names) + 8px); } .aname { font-size: 13.5px; gap: 6px; } .aname small { display: none; } }
+  @media (pointer: coarse) { .aname { min-height: 34px; } .alane { height: 22px; } .tmost { height: 28px; } .tkeys button { min-height: 40px; } .slim { min-height: 42px; } }
+  @media (max-width: 520px) { .lanes .tgrid { --names: 104px; --gap: 8px; } .aname { font-size: 13.5px; gap: 6px; } .aname small { display: none; } }
 </style>

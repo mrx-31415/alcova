@@ -313,7 +313,7 @@ test('tags are changed, merged and tidied, and all of it is undone', async ({ br
 
 test('a moment is added on its scene, edited, found by its length, removed, put back and removed', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/scene/11'); const marks = page.locator('section.marks')
+  await page.goto('/#/scene/11'); await page.getByRole('tab', { name: 'Moments' }).click(); const marks = page.locator('section.marks')
   await marks.getByRole('button', { name: 'Add a moment' }).click()
   const d = page.getByRole('dialog', { name: 'Add a moment' })
   await expect(d.getByLabel('Start, time')).toHaveValue(/^0:0\d\.\d$/)

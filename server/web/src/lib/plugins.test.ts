@@ -3,7 +3,7 @@ import { may, more, old, update } from './plugins'
 const p = (x: object = {}) => ({ adds: ['moments'], reads: ['scene.video'], store: null, sites: [], gpu: false, ...x })
 describe('plugins', () => {
   it('says what a plugin may do', () => {
-    expect(may(p({ sites: ['a.example'], gpu: true, store: 2e6 }))).toEqual(['Adds moments it finds, once you agree to each', 'Reads the video of a scene it is asked to look at', expect.stringContaining('Keeps up to'), 'Reaches a.example', 'Uses the graphics card'])
+    expect(may(p({ sites: ['a.example'], gpu: true, store: 2e6 }))).toEqual(['Adds a timeline of what is in a video, and moments from it', 'Reads the video of the scenes it scans', expect.stringContaining('Keeps up to'), 'Reaches a.example', 'Uses the graphics card'])
     expect(may(p({ adds: ['new-kind'] }))[0]).toBe('Adds new-kind')
   })
   it('says only what is new in a version that asks for more', () => {

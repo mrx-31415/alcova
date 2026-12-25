@@ -77,8 +77,8 @@
         {#if p.problem}<p class="wrong">{p.problem}</p>{/if}
         {#if p.asks}
           {#if p.state !== 'on'}<div class="lines"><div class="wrap1"><span><b>Turning it on allows it to</b>{@render allows(p)}</span>
-            <button class="do main" data-main disabled={busy} onclick={() => put(p.id, { on: true }, p.asks!.adds.includes('portrait-clip') ? 'On. It starts with the first performers by itself.' : p.asks!.adds.includes('recommendations') ? 'On. Each person can ask for lists on its page in the menu.' : 'On. Ask it to look on the page of a scene.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button></div></div>{/if}
-          {#if p.state === 'on' && p.asks.adds.includes('moments')}<p class="kept">To use it, open a scene and press Find moments below the player.</p>{/if}
+            <button class="do main" data-main disabled={busy} onclick={() => put(p.id, { on: true }, p.asks!.adds.includes('portrait-clip') ? 'On. It starts with the first performers by itself.' : p.asks!.adds.includes('recommendations') ? 'On. Each person can ask for lists on its page in the menu.' : 'On. Start it on the page of a scene, in its own tab.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button></div></div>{/if}
+          {#if p.state === 'on' && p.asks.adds.includes('moments')}<p class="kept">To use it, open a scene and go to its {p.name} tab below the video.</p>{/if}
           {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{called(k)}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={called(k)} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else if p.choices?.[k]}<label class="fld pick1"><select aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: e.currentTarget.value } as never })}>{#each p.choices[k] as c (c)}<option>{c}</option>{/each}</select></label>

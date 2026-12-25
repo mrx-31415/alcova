@@ -10,7 +10,7 @@ adds = ["moments"]
 reads = ["scene.video"]
 ```
 
-It gets a job only when someone presses *Find moments* on a scene, over the [worker protocol](plugin-media.md):
+It gets a job only when someone scans a scene in its tab, over the [worker protocol](plugin-media.md):
 
 ```json
 {"type":"start","job":"job-7","input":{"kind":"moments","video":"/abs/scene.mp4","length":1830.5,"store":null,"out":"/abs/out/job-7/"},"settings":{}}
@@ -59,7 +59,7 @@ in memory only, and ones that break the rules are left out while the job goes on
 {"type":"progress","job":"job-7","done":0.4,"tracks":{"spacing":10,"upto":240,"rows":[{"label":"run","color":"#ff8800","blocks":[[30,60]],"scores":[0,5,20,95,97,90,-1]}]}}
 ```
 
-They show below the player to everyone who sees the scene, and need no review: they change nothing in the library. Each
+They show in a tab of their own below the player to everyone who sees the scene, and need no review: they change nothing in the library. Each
 look replaces them.
 
 **Skip intro** is a button in the player, and the key *s*, until the first of the rows that count as the start. Each
