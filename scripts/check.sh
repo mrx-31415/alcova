@@ -41,9 +41,8 @@ program() {
     find "$measured" -maxdepth 1 -name '*.prof*' -delete
     # An older build of our own, such as from a cache, would be counted as code no test reaches.
     rm -rf "$measured"/debug/{deps,build,.fingerprint,incremental}/{,lib}alcova*
-    cargo test -p alcova --no-run --message-format=json-render-diagnostics |
-      python3 -c 'import json,sys; print(*{m["executable"] for m in map(json.loads, sys.stdin) if m.get("executable") and m["profile"]["test"]})' > "$measured/tests"
-    cargo build -p alcova )
+    cargo build -p alcova --bins --tests --message-format=json-render-diagnostics |
+      python3 -c 'import json,sys; print(*{m["executable"] for m in map(json.loads, sys.stdin) if m.get("executable") and m["profile"]["test"]})' > "$measured/tests" )
 }
 server() { say "Server: tests"; ( cd server && "$(cat "$measured/tests")" "$@" ); }
 browsers() { say "Every kind of client"; modules; ( cd server/web && ALCOVA="$measured/debug/alcova" npx playwright test "$@" ); }
