@@ -4,6 +4,7 @@ use crate::{phash, system};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use image::RgbImage;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::collections::VecDeque;
 use std::ffi::{CStr, c_char, c_int};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -39,6 +40,7 @@ unsafe extern "C" {
     fn video_close(v: *mut RawVideo);
     fn video_at(v: *mut RawVideo, us: i64, keyframes_only: c_int) -> c_int;
     fn video_on(v: *mut RawVideo, us: i64) -> c_int;
+    fn video_toward(v: *mut RawVideo, us: i64, within: i64) -> c_int;
     fn video_next(v: *mut RawVideo, keyframes_only: c_int) -> c_int;
     fn video_time(v: *mut RawVideo) -> f64;
     fn video_fps(v: *mut RawVideo) -> f64;
@@ -81,6 +83,11 @@ impl Video {
         let us = (t * 1e6) as i64;
         check(unsafe { if self.jumps { video_at(self.raw, us, keyframe as c_int) } else { video_on(self.raw, us) } }).with_context(|| format!("picture at {t:.1} s"))
     }
+    /// Like `at`, but goes on from where it is when that is shorter, and only as far as it comes `within` that time.
+    fn toward(&mut self, t: f64, within: Option<Duration>) -> Result<()> {
+        check(unsafe { video_toward(self.raw, (t * 1e6) as i64, within.map_or(0, |d| (d.as_micros() as i64).max(1))) }).with_context(|| format!("picture at {t:.1} s"))
+    }
+    fn time(&self) -> f64 { unsafe { video_time(self.raw) } }
     fn rgb(&mut self, w: u32, h: u32) -> Result<RgbImage> {
         let mut b = vec![0; (w * h * 3) as usize];
         check(unsafe { video_scale(self.raw, 0, w as c_int, h as c_int, b.as_mut_ptr()) })?;
@@ -359,6 +366,72 @@ fn cover(w: &Wanted, jumps: bool, t: f64, dest: &Path, say: &(dyn Fn(Made) -> Re
     save_jpeg(&p, dest, 90)?;
     say(Made::Cover)
 }
+/// Frames of one video, asked for one after another: the file stays open between them. Each question is a line, each answer
+/// four bytes with its length and then a JPEG, or no bytes when there is none.
+#[derive(Serialize, Deserialize)]
+pub struct Frame { pub at: f64, /** Else the nearest one before that stands by itself, which is far quicker to get */ pub exact: bool, /** As close as it comes in a moment */ #[serde(default)] pub near: bool, pub width: u32 }
+/// How long it looks for a near one, how close is close enough, and how far apart and how many of those it passed are kept.
+const LOOK: Duration = Duration::from_millis(150);
+const CLOSE: f64 = 0.3;
+const APART: f64 = 0.5;
+const KEPT: usize = 60;
+/// A video that is looked around in. Going back means decoding a stretch again, so some pictures of it are kept on the way.
+struct Around { v: Video, kept: VecDeque<(f64, RgbImage)> }
+impl Around {
+    fn open(path: &Path) -> Result<Self> { Ok(Self { v: Video::open(path, true)?, kept: VecDeque::new() }) }
+    fn keep(&mut self, w: u32, h: u32) -> Result<f64> {
+        let t = self.v.time();
+        if !self.kept.iter().any(|k| (k.0 - t).abs() < APART * 0.8) {
+            let p = self.v.rgb(w, h)?;
+            self.kept.push_back((t, p));
+            if self.kept.len() > KEPT { self.kept.pop_front(); }
+        }
+        Ok(t)
+    }
+    fn nearest(&self, at: f64) -> Option<&(f64, RgbImage)> { self.kept.iter().min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs())) }
+    fn near(&mut self, at: f64, w: u32, h: u32, look: Duration) -> Result<RgbImage> {
+        if self.kept.front().is_some_and(|k| k.1.dimensions() != (w, h)) { self.kept.clear(); }
+        if let Some(k) = self.nearest(at).filter(|k| (k.0 - at).abs() <= CLOSE) { return Ok(k.1.clone()); }
+        let end = Instant::now() + look;
+        // The first picture from where it starts, then on in steps.
+        self.v.toward(at, Some(Duration::ZERO))?;
+        let mut t = self.keep(w, h)?;
+        while t < at {
+            let left = end.saturating_duration_since(Instant::now());
+            // Past the last picture there is nothing to come to.
+            if left.is_zero() || self.v.toward(at.min(t + APART), Some(left)).is_err() { break; }
+            t = self.keep(w, h)?;
+        }
+        if t >= at { return self.v.rgb(w, h); }
+        Ok(self.nearest(at).context("no picture")?.1.clone())
+    }
+}
+pub fn frames() -> Result<()> {
+    let (mut lines, mut out) = (std::io::stdin().lock().lines(), std::io::stdout().lock());
+    let Some(path) = lines.next() else { return Ok(()) };
+    let path: PathBuf = serde_json::from_str(&path?)?;
+    let mut v: Option<Around> = None;
+    for l in lines {
+        let q: Frame = serde_json::from_str(&l?)?;
+        let jpeg = frame(&mut v, &path, &q).unwrap_or_default();
+        out.write_all(&(jpeg.len() as u32).to_le_bytes())?;
+        out.write_all(&jpeg)?;
+        out.flush()?;
+    }
+    Ok(())
+}
+fn frame(open: &mut Option<Around>, path: &Path, q: &Frame) -> Result<Vec<u8>> {
+    let v = match open { Some(v) => v, None => open.insert(Around::open(path)?) };
+    let (at, width) = (q.at.max(0.0), v.v.width.min(q.width).max(2) & !1);
+    let height = Video::other(width, v.v.width, v.v.height);
+    let p = if q.near && !q.exact { v.near(at, width, height, LOOK)? } else {
+        if q.exact { v.v.toward(at, None)?; } else { v.v.at(at, true)?; }
+        v.v.rgb(width, height)?
+    };
+    let mut buf = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 72).encode_image(&p)?;
+    Ok(buf)
+}
 fn save_jpeg(img: &RgbImage, dest: &Path, quality: u8) -> Result<()> {
     let mut buf = vec![];
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(img)?;
@@ -394,6 +467,44 @@ mod tests {
             let a = about(&g).unwrap();
             assert_eq!((a.width as u32, a.height as u32, a.duration, a.video.as_str(), a.audio, a.container.as_str()), (v.width, v.height, Some(40.0), "h264", None, "mp4"));
         }
+    }
+
+    /// The quick one is the last that stands by itself, the exact one is the one asked for, and one file answers many times.
+    #[test]
+    fn frames_quick_and_exact() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("v.mp4");
+        ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=20", "-c:v", "libx264", "-g", "50", "-sc_threshold", "0", "-pix_fmt", "yuv420p", f.to_str().unwrap()]);
+        let mut open = None;
+        let mut get = |at: f64, exact: bool| frame(&mut open, &f, &Frame { at, exact, near: false, width: 320 }).unwrap();
+        assert_eq!(image::load_from_memory(&get(7.0, true)).unwrap().to_rgb8().dimensions(), (320, 180));
+        assert!(get(7.0, false) == get(5.0, true) && get(7.0, true) != get(5.0, true) && get(7.0, true) == get(7.0, true));
+        assert!(frame(&mut None, &t.path().join("none.mp4"), &Frame { at: 1.0, exact: false, near: false, width: 320 }).is_err());
+    }
+
+    /// Going on from where it is ends at the same picture as jumping there, in any order. One that stopped halfway goes on.
+    #[test]
+    fn frames_near_and_onwards() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join("v.mp4");
+        ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=20", "-c:v", "libx264", "-g", "100", "-bf", "2", "-sc_threshold", "0", "-pix_fmt", "yuv420p", f.to_str().unwrap()]);
+        let (mut a, mut b) = (Around::open(&f).unwrap(), Video::open(&f, true).unwrap());
+        let mut there = |at: f64| { b.at(at, false).unwrap(); b.rgb(320, 180).unwrap() };
+        for at in [3.0, 3.1, 3.1, 4.55, 9.9, 10.0, 12.3, 12.0, 2.0, 19.0] {
+            a.v.toward(at, None).unwrap();
+            assert!(a.v.rgb(320, 180).unwrap() == there(at), "at {at}");
+        }
+        // With no time at all it is the first picture of the stretch, and never one from further on than asked for.
+        assert!(a.near(7.0, 320, 180, Duration::ZERO).unwrap() == there(0.0));
+        let long = Duration::from_secs(60);
+        assert!(a.near(7.0, 320, 180, long).unwrap() == there(7.0));
+        // Going back finds those it passed, without decoding again.
+        let was = a.v.time();
+        for at in [6.4, 5.2, 3.3, 1.1] { a.near(at, 320, 180, Duration::ZERO).unwrap(); assert!((a.nearest(at).unwrap().0 - at).abs() <= CLOSE, "at {at}"); }
+        assert_eq!(a.v.time(), was);
+        // Past the end it is the last one it came to.
+        a.near(30.0, 320, 180, long).unwrap();
+        assert!(a.nearest(30.0).unwrap().0 > 19.0);
     }
 
     /// Reading from the start finds the same pictures as jumping, and past the end there is still one.
