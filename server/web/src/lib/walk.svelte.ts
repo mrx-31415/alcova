@@ -25,12 +25,15 @@ function keep() { try { if (walk.now) sessionStorage[KEY] = JSON.stringify(walk.
 export function begin(ids: number[]) { walk.now = { ids, run: null, did: [] }; keep() }
 export function finish() { walk.now = null; keep() }
 export function answered(d: Did) { const w = walk.now; if (!w) return; w.did = [...w.did.filter(x => x.scene !== d.scene), d]; w.run = d.run ?? w.run; keep() }
+let taken: Did | null = null
+/** The answer that was just taken back in this scene, said once. */
+export function takenBack(scene: number): Did | null { const d = taken; taken = null; return d?.scene === scene ? d : null }
 /** Takes the last answer back, and says in which scene that was. */
 export async function back(): Promise<number | null> {
   const d = walk.now?.did.at(-1); if (!d) return null
   if (d.run && d.moments + d.tags) await api.post(`/runs/${d.run}/undo`, { scenes: [d.scene] })
   if (d.refuse.length + d.refuse_tags.length) await api.post(`/scenes/${d.scene}/found`, { reopen: d.refuse, reopen_tags: d.refuse_tags })
-  walk.now!.did = walk.now!.did.slice(0, -1); keep()
+  walk.now!.did = walk.now!.did.slice(0, -1); keep(); taken = d
   return d.scene
 }
 
