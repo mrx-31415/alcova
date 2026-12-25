@@ -524,6 +524,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/move", "/collections/X/move", r#"{"scene":S,"to":1}"#), ("delete", "/collections/{id}", "/collections/X", ""),
     ("get", "/custom/{kind}", "/custom/scene", ""), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
+    ("get", "/scenes/{id}/captions", "/scenes/S/captions", ""), ("get", "/scenes/{id}/captions/{file}", "/scenes/S/captions/none.srt", ""),
     ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
@@ -1856,6 +1857,22 @@ async fn copies_and_fingerprints_are_found_among_the_files_someone_can_see() {
     // On Moments it is about the scene a moment is in.
     let n: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM markers WHERE scene_id IN (2,3)", [], |r| r.get(0))?)).unwrap();
     assert_eq!(one.ask("POST", "/moments/query", Some(json!({"filter": {"field": "duplicate", "op": "eq", "value": true}}))).await.json()["total"], json!(n));
+}
+
+#[tokio::test]
+async fn captions_beside_a_video_are_served_and_nothing_else_is() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    std::fs::write(t.path().join("a/1x.en.srt"), "1\n00:00:01,000 --> 00:00:02,000\nHello\n").unwrap();
+    std::fs::write(t.path().join("a/secret.srt"), "no").unwrap();
+    std::fs::write(t.path().join("hidden/x/5x.srt"), "1\n00:00:01,000 --> 00:00:02,000\nHidden\n").unwrap();
+    assert_eq!(two.ask("GET", "/scenes/1/captions", None).await.json(), json!([{"file": "1x.en.srt", "language": "en", "note": null}]));
+    assert_eq!(two.ask("GET", "/scenes/2/captions", None).await.json(), json!([]));
+    let r = two.ask("GET", "/scenes/1/captions/1x.en.srt", None).await;
+    assert_eq!((r.status.as_u16(), String::from_utf8(r.body.to_vec()).unwrap().as_str()), (200, "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nHello\n"));
+    for no in ["secret.srt", "1x.mp4", "..%2Fsecret.srt", "..%2Fhidden%2Fx%2F5x.srt"] { assert_eq!(one.ask("GET", &format!("/scenes/1/captions/{no}"), None).await.status, 404, "{no}"); }
+    assert_eq!((one.ask("GET", "/scenes/5/captions/5x.srt", None).await.status, two.ask("GET", "/scenes/5/captions", None).await.status, two.ask("GET", "/scenes/5/captions/5x.srt", None).await.status), (StatusCode::OK, StatusCode::NOT_FOUND, StatusCode::NOT_FOUND));
 }
 
 #[tokio::test]

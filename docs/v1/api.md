@@ -117,6 +117,8 @@ Scenes that belong together, in an order of their own. They are everyone's, like
 |---|---|
 | `GET /custom/{kind}` | The names of custom fields in use on `scene` or `performer`, of those you see, and whether each holds only `numbers` |
 | `GET`, `PATCH /custom/{kind}/{id}` | The custom fields of one. `fields` sets them by name: a number or text, and `null` takes one away. They keep their type, can be undone, and are never sent to Stash |
+| `GET /scenes/{id}/captions` | Caption files (SRT, WebVTT) beside a scene's file, with the language their name gives |
+| `GET /scenes/{id}/captions/{file}` | One of them, always as WebVTT |
 | `GET /collections`, `GET /collections/{id}` | Those with a scene you see. One of them also says where you go on (`next`) |
 | `GET /collections/{id}/scenes?offset=&limit=` | Its scenes, in order, as cards |
 | `POST /collections` | Make one: `name`, and `scenes` or a `query` as for `/scenes/query`, whose order is kept |
