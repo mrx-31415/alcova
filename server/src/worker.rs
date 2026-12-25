@@ -48,13 +48,13 @@ pub enum Status {
 }
 
 /// One progress line: how far, and what the worker says it is doing and shows of it.
-pub struct Step<'a> { pub done: f64, pub note: Option<&'a str>, pub picture: Option<&'a str> }
+pub struct Step<'a> { pub done: f64, pub note: Option<&'a str>, pub picture: Option<&'a str>, /** What it saw so far, for a job that ends with tracks */ pub tracks: Option<&'a Value> }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 enum Message {
     Ready { protocol: u32 },
-    Progress { job: String, done: f64, #[serde(default)] note: Option<String>, #[serde(default)] picture: Option<String> },
+    Progress { job: String, done: f64, #[serde(default)] note: Option<String>, #[serde(default)] picture: Option<String>, #[serde(default)] tracks: Option<Value> },
     Result { job: String },
     Error { job: String, message: String },
     Cancelled { job: String },
@@ -233,11 +233,11 @@ impl Worker {
                 return broke(self, format!("a line about {}, a job it wasn't given", cut(about, 40)));
             }
             match msg {
-                Message::Progress { done, note, picture, .. } => {
+                Message::Progress { done, note, picture, tracks, .. } => {
                     if cancelling.is_some() { continue }
                     if !(0.0..=1.0).contains(&done) || done < last { return broke(self, format!("progress {done}")) }
                     last = done;
-                    if !progress(&Step { done, note: note.as_deref(), picture: picture.as_deref() }) {
+                    if !progress(&Step { done, note: note.as_deref(), picture: picture.as_deref(), tracks: tracks.as_ref() }) {
                         self.send(json!({"type": "cancel", "job": id}));
                         cancelling = Some((Status::Cancelled, Instant::now() + l.grace));
                     }

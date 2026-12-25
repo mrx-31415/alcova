@@ -60,7 +60,7 @@ pub struct Made { pub kind: String, pub id: i64, pub name: String }
 
 fn name_of(what: &str) -> String {
     match what {
-        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Delete collection" => "Deleted a collection".into(), "Custom fields" => "Changed custom fields".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), "Scene" => "Looked up a scene".into(),
+        crate::stash_copy::WHAT => "Copied from Stash".into(), crate::stash_copy::SYNC => "Synced with Stash".into(), crate::stash_send::SENT => "Sent to Stash".into(), "Find details" => "Found details".into(), crate::people_find::WHAT => "Found performer details".into(), "Edit performer" => "Edited a performer".into(), "New collection" => "Made a collection".into(), "Add to collection" => "Added to a collection".into(), "Take out of collection" => "Took scenes out of a collection".into(), "Edit collection" => "Edited a collection".into(), "Delete collection" => "Deleted a collection".into(), "Custom fields" => "Changed custom fields".into(), "Edit tag" => "Edited a tag".into(), "Edit tags" => "Edited tags".into(), "Merge tags" => "Merged tags".into(), "Delete tag" => "Deleted a tag".into(), "Link tags" => "Linked tags".into(), "Edit" => "Edited".into(), "New scenes" => "Filled in new scenes".into(), crate::found::WHAT => "Added found moments".into(), "Scene" => "Looked up a scene".into(),
         w => match w.strip_prefix("Link ") { Some(e) => format!("Linked at {}", services::name(e)), None => w.into() },
     }
 }
@@ -71,6 +71,7 @@ fn states(c: &Connection, run: i64) -> Result<BTreeMap<i64, &'static str>> {
         all.insert(s, match o.as_str() { "filled" => "undone", "suggested" => "suggested", _ => "nothing" });
     }
     for s in c.prepare_cached("SELECT DISTINCT item FROM changes WHERE run_id=?1 AND kind='scene'")?.query_map([run], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()? { all.insert(s, "changed"); }
+    for s in crate::found::scenes_of(c, run)? { all.insert(s, "changed"); }
     Ok(all)
 }
 /// Every performer a run listed, with what became of them.
@@ -231,6 +232,10 @@ fn changes(a: &App, c: &Connection, who: &Who, run: i64, kind: &str, scene: i64)
             let short = |v: Option<String>| v.map(|t| if field.starts_with(crate::custom::MARK) && t.chars().count() > 300 { t.chars().take(300).collect::<String>() + "…" } else { t });
             out.push(FieldChange { field: field_name, before: short(names(&b).pop()), after: short(names(&f).pop()), added: vec![], removed: vec![], from });
         }
+    }
+    if kind == "scene" {
+        let added = crate::found::names_of(c, run, scene)?;
+        if !added.is_empty() { out.push(FieldChange { field: "moments".into(), before: None, after: None, added, removed: vec![], from: None }); }
     }
     Ok((out, matched))
 }

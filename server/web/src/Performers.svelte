@@ -24,7 +24,7 @@
     try { const r = await api.post<Schemas['People']>('/performers/query', { ...body(), limit: 60 }); if (me === turn) { items = r.items; total = r.total; shownTurn = me; wrong = '' } } catch (e) { wrong = (e as Error).message }
   }
   let wait: ReturnType<typeof setTimeout>
-  $effect(() => { void people.sort; void people.desc; void people.loved; void people.who; void people.f; untrack(read) })
+  $effect(() => { void people.sort; void people.desc; void people.loved; void people.who; void people.f; void JSON.stringify(people.scene); untrack(read) })
   // Typing, in the bar, is asked once it pauses.
   $effect(() => { if (people.q === words) return; wait = setTimeout(read, 200); return () => clearTimeout(wait) })
   async function more() {

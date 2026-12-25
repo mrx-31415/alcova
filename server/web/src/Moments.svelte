@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte'
   import MomentCard from './MomentCard.svelte'
   import MomentEditor from './MomentEditor.svelte'
+  import Waiting from './Waiting.svelte'
   /** Every moment, filtered like the scenes: tags are the moments' own. */
   let { total = $bindable(), why = $bindable(null), visible = true }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null; visible?: boolean } = $props()
   const SORTS = [['created_at', 'Date added'], ['date', 'Release date'], ['title', 'Scene title'], ['name', 'Name'], ['seconds', 'Start time'], ['random', 'Shuffled']]
@@ -71,6 +72,7 @@
     <button class="headb" aria-label={descending ? 'Sort direction: descending' : 'Sort direction: ascending'} title="Reverse sort direction" onclick={() => { app.moments.desc = !descending; app.changed() }}><Icon name={descending ? 'down' : 'up'} /></button>
   {/if}
 </div>
+{#if app.me?.can_edit && app.me.made_by.some(m => m.kind === 'moments')}<Waiting {visible} />{/if}
 {#if gone}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone = null)}><Icon name="close" /></button></div>{/if}
 <div class="box">
   <div class="grid mgrid">{#each items as m (`${m.id}:${m.seconds}`)}<MomentCard {m} edit={app.me?.can_edit ? id => (editing = items.find(x => x.id === id) ?? null) : undefined} />{/each}</div>

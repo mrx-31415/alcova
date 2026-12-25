@@ -8,3 +8,7 @@
   function failed() { if (tries < WAITS.length) wait = window.setTimeout(() => tries++, WAITS[tries]); else none = true }
 </script>
 {#if !none}{#key `${id} ${at} ${tries}`}<img src="/api/v1/moments/{id}/picture?at={at}&w=480{tries ? `&try=${tries}` : ''}" alt="" loading="lazy" decoding="async" onerror={failed} />{/key}{:else if near}<span class="cut9" style={near}></span>{/if}
+<style>
+  /* It is replaced each time it is asked for again, and a press on something that goes away is no click. */
+  img { pointer-events: none; }
+</style>

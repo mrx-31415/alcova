@@ -24,6 +24,8 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// How long a lease holds without word from its worker. Every progress line renews it.
 pub const LEASE: i64 = 60;
+/// The most jobs a worker holds: the one it works on, and the next, whose files it fetches meanwhile.
+const AHEAD: usize = 2;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
@@ -65,7 +67,7 @@ async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
     who.must_administer()?;
     blocking(move || {
         let told = crate::wake::Told::of(&a);
-        Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id,w.hash IS NOT NULL,w.state,w.system FROM workers w LEFT JOIN job_leases l ON l.worker_id=w.id ORDER BY w.id")?
+        Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,(SELECT job_id FROM job_leases WHERE worker_id=w.id ORDER BY since,job_id LIMIT 1),w.hash IS NOT NULL,w.state,w.system FROM workers w ORDER BY w.id")?
             .query_map([], |r| {
                 let (id, name, seen_at): (i64, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(3)?);
                 let asleep = crate::wake::asleep(seen_at);
@@ -114,17 +116,17 @@ async fn again(State(a): S, who: Who, Path(worker): Path<i64>) -> R<Json<Joining
         Ok(Json(code(&a, worker, name)?))
     }).await
 }
-/// Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue
+/// Remove a worker machine: its key opens nothing, and the jobs it holds go back to the queue
 #[utoipa::path(delete, path = "/workers/{id}", tag = "Server", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
 async fn remove(State(a): S, who: Who, Path(worker): Path<i64>) -> R<StatusCode> {
     who.must_administer()?;
     blocking(move || {
         a.db.write(|c| {
-            let held: Option<i64> = c.query_row("SELECT job_id FROM job_leases WHERE worker_id=?1", [worker], |r| r.get(0)).optional()?;
-            if let Some(j) = held { c.execute("UPDATE jobs SET state='waiting' WHERE id=?1", [j])?; }
+            let held: Vec<i64> = c.prepare("SELECT job_id FROM job_leases WHERE worker_id=?1")?.query_map([worker], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            for j in &held { c.execute("UPDATE jobs SET state='waiting' WHERE id=?1", [j])?; }
             if c.execute("DELETE FROM workers WHERE id=?1", [worker])? == 0 { return Err(Problem::not_found().into()) }
             Ok(held)
-        }).map(|held| { if let Some(j) = held { a.work.now.lock().unwrap().remove(&j); } a.work.changed(); StatusCode::NO_CONTENT })
+        }).map(|held| { for j in held { a.work.now.lock().unwrap().remove(&j); } a.work.changed(); StatusCode::NO_CONTENT })
     }).await
 }
 
@@ -374,6 +376,8 @@ struct WorkJob {
 struct WorkClaim {
     /// The plugins this machine has, by id. Jobs of others aren't given to it. Left out: any that picked it
     #[serde(default)] plugins: Option<Vec<String>>,
+    /// The leases it still works on. With one, it gets the next job to fetch the files of meanwhile. Others it held are given up
+    #[serde(default)] holding: Vec<String>,
 }
 #[utoipa::path(post, path = "/work/claim", tag = "Workers", security(("worker" = [])), request_body = WorkClaim, responses((status = 200, body = WorkJob), (status = 204, description = "Nothing to do now")))]
 async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
@@ -382,9 +386,11 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
     blocking(move || {
         let (wid, name) = worker(&a, &h)?;
         lapsed(&a)?;
-        // One job at a time: a worker that asks again has given up on what it held.
-        let held: Option<String> = a.db.read(|c| Ok(c.query_row("SELECT token FROM job_leases WHERE worker_id=?1", [wid], |r| r.get(0)).optional()?))?;
-        if let Some(t) = held { let l = lease(&a, wid, &t)?; finish(&a, l, Err(anyhow!("Its worker gave it up")))?; }
+        // One job at a time, and the next one to fetch the files of: a worker has given up on what it doesn't say it holds.
+        let held: Vec<String> = a.db.read(|c| Ok(c.prepare("SELECT token FROM job_leases WHERE worker_id=?1")?.query_map([wid], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+        let (kept, given_up): (Vec<String>, Vec<String>) = held.into_iter().partition(|t| ask.holding.contains(t));
+        if kept.len() >= AHEAD { return Ok(StatusCode::NO_CONTENT.into_response()) }
+        for t in given_up { let l = lease(&a, wid, &t)?; finish(&a, l, Err(anyhow!("Its worker gave it up")))?; }
         for _ in 0..50 {
             if a.work.settings().paused { break }
             let token = crate::auth::secret();
@@ -407,7 +413,12 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             let paths: serde_json::Map<String, Value> = files.iter().map(|f| (f.name.clone(), json!(f.path))).collect();
             let until = now() + LEASE;
             a.db.write(|c| Ok(c.execute("INSERT INTO job_leases(job_id,worker_id,token,until,since,kind,ctx,files) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![id, wid, token, until, now(), kind, ctx.to_string(), Value::Object(paths).to_string()])?))?;
-            a.work.now.lock().unwrap().insert(id, work::Now { kind: "plugin", only: None, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: Some(format!("On {name}")), glimpse: None });
+            let only = work::part_of("plugin", &options);
+            work::begins(&a, "plugin", only.as_deref(), item, Some(&name));
+            let mut n = work::Now { machine: Some(name.clone()), ..work::Now::new("plugin", only, item) };
+            // Until the plugin there says something: a large video takes longer to get there than one thinks.
+            if !files.is_empty() { n.say(&format!("Copying {} to {name}", if kind == crate::found::MOMENTS { "the video" } else { "its files" })); }
+            a.work.now.lock().unwrap().insert(id, n);
             let _ = a.work.events.send(work::Event::Work);
             let files = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), hash: f.hash, bytes: f.bytes })).collect();
             let job = WorkJob { plugin: plugins::kind_plugin(&options), most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
@@ -457,6 +468,8 @@ struct WorkProgress {
     done: f64,
     /// What it is doing, in a few words
     #[serde(default)] note: Option<String>,
+    /// The tracks it has so far, with `upto`, as in the plugin's progress line
+    #[serde(default)] #[schema(value_type = Option<Object>)] tracks: Option<Value>,
 }
 #[derive(Serialize, ToSchema)]
 struct Heard { /** Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
@@ -476,9 +489,11 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
         let until = now() + LEASE;
         a.db.write(|c| Ok(c.execute("UPDATE job_leases SET until=?2,done=?3 WHERE token=?1", params![token, until, b.done])?))?;
         if let Some(n) = a.work.now.lock().unwrap().get_mut(&l.job.id) {
-            n.done = Some(b.done);
-            if let Some(note) = &b.note { n.note = Some(note.chars().filter(|c| !c.is_control()).take(120).collect()) }
+            // Nothing done yet, such as while a video is copied, says nothing about how long the rest takes.
+            if b.done > 0.0 { n.far(b.done); }
+            if let Some(note) = &b.note { n.say(note); }
         }
+        if let Some(t) = &b.tracks && l.kind == crate::found::MOMENTS { crate::tracks::so_far(&a, l.job.id, l.job.item, t); }
         if b.note.is_some() { let _ = a.work.events.send(work::Event::Work); }
         Ok(Json(Heard { cancel: false, until }))
     }).await
