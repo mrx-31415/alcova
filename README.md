@@ -30,6 +30,8 @@ If you already use Stash, you can bring everything along, and keep using both.
 
 <img src="docs/images/phone.webp" alt="On a phone: the scenes page, and choosing filters" width="520">
 
+**[How to use it](docs/guide.md)**: browsing, filtering, playing, moments, and putting things right, one task at a time.
+
 ## Speed
 
 Being quick is a main goal of Alcova, so it is measured. This is version 0.2.0 with a real library of 24,371 scenes, 2,425 performers and

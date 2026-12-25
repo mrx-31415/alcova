@@ -10,6 +10,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
 use utoipa::ToSchema;
 
+/// What doesn't change the order found stays out of the key it is kept under. `skip_serializing` would also hide it from the API description.
+fn not_in_key<T>(_: &T) -> bool { true }
 #[derive(Deserialize, Serialize, ToSchema, Clone, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct SceneQuery {
@@ -22,9 +24,10 @@ pub struct SceneQuery {
     pub desc: bool,
     /// With `random`: the same number gives the same order, so pages fit together
     pub seed: u64,
-    #[serde(skip_serializing)] pub offset: usize,
+    /// How many to pass over
+    #[serde(skip_serializing_if = "not_in_key")] pub offset: usize,
     /// At most 500; 60 if left out
-    #[serde(skip_serializing)] #[schema(example = 10)] pub limit: Option<usize>,
+    #[serde(skip_serializing_if = "not_in_key")] #[schema(example = 10)] pub limit: Option<usize>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct Page { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<Card> }
@@ -41,15 +44,20 @@ pub struct Card {
 #[derive(Serialize, ToSchema, Clone, Default)]
 pub struct Mine { #[schema(example = 80)] pub rating: Option<i64>, pub favorite: bool, pub plays: i64, pub last_played: Option<i64>, pub o: i64, /** Where to go on, in seconds */ pub resume_at: f64 }
 #[derive(Serialize, ToSchema)]
-pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet>, /** Tags of the performers in them */ pub performer_tags: Vec<Facet>,
+pub struct Facets { pub total: usize, pub tags: Vec<Facet>, pub performers: Vec<Facet>, pub studios: Vec<Facet>, /** Only those with a scene the person may see */ pub collections: Vec<Facet>, /** Tags of the performers in them */ pub performer_tags: Vec<Facet>,
+    /** For moments: the tags of the scenes they are in, where `tags` are their own */ #[serde(skip_serializing_if = "Option::is_none")] pub scene_tags: Option<Vec<Facet>>,
     /** For each field of the kind `choice` in `/fields`: the values found, lower case. Files it isn't known of are in none */ pub choices: BTreeMap<String, Vec<ChoiceCount>> }
 #[derive(Serialize, ToSchema)]
 pub struct ChoiceCount { #[schema(example = "hevc")] pub value: String, pub count: u64 }
 impl Facets {
-    pub fn new((total, [tags, performers, studios, performer_tags], choices): (usize, [Vec<index::Count>; 4], index::Choices)) -> Self {
+    pub fn new((total, [tags, performers, studios, collections, performer_tags], choices): (usize, [Vec<index::Count>; 5], index::Choices)) -> Self {
         let f = |l: Vec<index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
         let choices = choices.into_iter().map(|(field, l)| (field.into(), l.into_iter().map(|(value, count)| ChoiceCount { value, count }).collect())).collect();
-        Self { total, tags: f(tags), performers: f(performers), studios: f(studios), performer_tags: f(performer_tags), choices }
+        Self { total, tags: f(tags), performers: f(performers), studios: f(studios), collections: f(collections), performer_tags: f(performer_tags), scene_tags: None, choices }
+    }
+    pub fn of_moments((total, [tags, performers, studios, collections, performer_tags, of_scenes], choices): (usize, [Vec<index::Count>; 6], index::Choices)) -> Self {
+        let scene_tags = Some(of_scenes.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect());
+        Self { scene_tags, ..Self::new((total, [tags, performers, studios, collections, performer_tags], choices)) }
     }
 }
 #[derive(Serialize, ToSchema)]
@@ -59,8 +67,8 @@ pub struct Scene {
     #[serde(flatten)] pub card: Card,
     pub code: Option<String>, pub director: Option<String>, pub details: Option<String>, pub organized: bool, pub created_at: i64,
     pub cast: Vec<Cast>, pub tags: Vec<SceneTag>, pub moments_list: Vec<Moment>, pub links: Vec<String>,
-    /// The collections it is in, by name
-    pub collections: Vec<Ref>,
+    /// The collections it is in, by name, and what comes before and after it there
+    pub collections: Vec<crate::collections::In>,
     /// Where else this scene is known, such as StashDB
     pub services: Vec<Service>,
     /// Whether `/link-icon` has icons for the sites in `links`
@@ -87,13 +95,14 @@ pub fn fields() -> Vec<Field> {
      ("tag_count", "Number of tags on the scene itself", "number", true), ("performer_count", "Number of performers", "number", true), ("created_at", "Added", "time", true), ("updated_at", "Changed", "time", true), ("duration", "Length in seconds", "number", true), ("height", "Lines of picture", "number", true),
      ("size", "File size in bytes", "number", true), ("video_codec", "Video codec", "choice", false), ("audio_codec", "Audio codec, `none` for a file without sound", "choice", false), ("container", "Container", "choice", false), ("orientation", "`landscape`, `portrait` or `square`", "choice", false), ("file_count", "Number of files", "number", true),
      ("width", "Width of the picture", "number", true), ("frame_rate", "Frames a second", "number", true), ("bit_rate", "Bits a second", "number", true), ("moments", "Number of moments", "number", true), ("organized", "Organized", "yesno", true), ("tags", "Tags", "tags", false), ("performers", "Performers", "performers", false), ("studio", "Studio", "studios", false),
-     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("id", "Scene", "scenes", false),
-     ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.favorite_performer", "Someone who is a favourite of mine", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true)]
+     ("age_at_scene", "Age of someone in it, at the time", "number", false), ("services", "Known to a service, by its address", "choice", false), ("service_count", "Number of services that know it", "number", true), ("links", "Web links", "text", false), ("performers.tags", "Tags of the performers", "tags", false), ("folder", "Folder, with those below it if `children`", "folders", false), ("collections", "Collections", "collections", false), ("captions", "Captions beside the file, as of the last scan", "yesno", false), ("path", "File", "text", true), ("details", "Details", "text", false), ("cover", "Cover", "picture", false), ("file", "The file itself", "picture", false), ("duplicate", "Exactly the same file is there more than once", "yesno", false), ("fingerprint", "The file has a fingerprint", "yesno", false), ("looks", "Its pictures have a fingerprint", "yesno", false), ("id", "Scene", "scenes", false),
+     ("my.rating", "My rating", "number", true), ("my.favorite", "My favourites", "yesno", true), ("my.favorite_performer", "Someone who is a favourite of mine", "yesno", true), ("my.plays", "Times I watched it", "number", true), ("my.last_played", "When I last watched it", "time", true), ("my.o", "O count", "number", true), ("my.resume", "Where I stopped", "number", true), ("my.unfinished", "Stopped part-way, so there is somewhere to go on", "yesno", true),
+     ("my.watched", "Seconds I watched it, all times together", "number", true), ("my.watched_part", "The same in percent of its length: 200 is twice", "number", true)]
         .into_iter().map(|(field, label, kind, sortable)| Field { field, label, kind, sortable, ops: match kind {
             _ if field == "details" => vec!["contains", "is_null"],
             _ if field == "path" => vec!["contains", "eq"],
             _ if field == "links" => vec!["contains", "is_null"],
-            "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "folders" | "choice" => vec!["any", "is_null"],
+            "text" => vec!["contains", "eq", "is_null"], "picture" => vec!["is_null"], "scenes" => vec!["any"], "tags" | "performers" | "studios" | "folders" | "collections" | "choice" => vec!["any", "is_null"],
             _ if field == "age_at_scene" => vec!["eq", "gt", "gte", "lt", "lte", "between"], _ => vec!["eq", "gt", "gte", "lt", "lte", "between", "is_null"],
         } }).collect()
 }
@@ -177,7 +186,7 @@ pub fn one(a: &App, who: &Who, id: i64) -> Result<Option<Scene>> {
         let moments_list = c.prepare_cached("SELECT m.id,coalesce(m.title,t.name,''),m.seconds,m.end_seconds FROM markers m LEFT JOIN tags t ON t.id=m.tag_id WHERE m.scene_id=?1 ORDER BY m.seconds")?
             .query_map([id], |r| Ok(Moment { id: r.get(0)?, title: r.get(1)?, seconds: r.get(2)?, end_seconds: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?;
         let links = c.prepare_cached("SELECT url FROM links WHERE kind='scene' AND item=?1 ORDER BY position")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        let collections = crate::collections::of_scene(c, id)?;
+        let collections = crate::collections::of_scene(a, c, who, id)?;
         let services: Vec<Service> = c.prepare_cached("SELECT service,id FROM external_ids WHERE kind='scene' AND item=?1 ORDER BY service")?.query_map([id], |r| { let (service, id): (String, String) = (r.get(0)?, r.get(1)?); Ok(Service { name: crate::services::name(&service), page: crate::services::page(&service, &id), service, id }) })?.collect::<rusqlite::Result<_>>()?;
         let file = c.prepare_cached(&format!("SELECT {PATH},f.size,f.width,f.height,f.video_codec,f.audio_codec,f.frame_rate,f.bit_rate {FILE}"))?
             .query_row([id], |r| Ok(File { path: r.get(0)?, size: r.get(1)?, width: r.get(2)?, height: r.get(3)?, video_codec: r.get(4)?, audio_codec: r.get(5)?, frame_rate: r.get(6)?, bit_rate: r.get(7)? })).optional()?;

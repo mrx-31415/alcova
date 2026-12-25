@@ -9,7 +9,7 @@
 //! Files are only ever read. One that is gone is marked, and keeps everything that is known about it.
 use crate::db::{Db, now};
 use crate::media::{VIDEO, oshash};
-use crate::{scenes, system, work};
+use crate::{captions, scenes, system, work};
 use anyhow::{Context, Result, bail, ensure};
 use rayon::prelude::*;
 use regex::Regex;
@@ -55,10 +55,10 @@ pub fn skips(text: &str) -> Vec<Regex> {
 }
 
 struct Root { id: i64, path: PathBuf }
-struct Known { id: i64, size: i64, mtime: i64, inode: Option<i64>, missing: bool }
-struct File { root: i64, folder: String, name: String, size: i64, mtime: i64, inode: Option<i64>, known: Option<i64>, changed: bool, returned: bool }
+struct Known { id: i64, size: i64, mtime: i64, inode: Option<i64>, missing: bool, captions: Option<bool> }
+struct File { root: i64, folder: String, name: String, size: i64, mtime: i64, inode: Option<i64>, known: Option<i64>, changed: bool, returned: bool, captions: bool }
 #[derive(Default)]
-struct Out { found: Vec<File>, listed: HashMap<String, i64>, seen: HashSet<i64>, gone: HashSet<String>, bad: Vec<String>, waiting: usize }
+struct Out { found: Vec<File>, listed: HashMap<String, i64>, seen: HashSet<i64>, gone: HashSet<String>, bad: Vec<String>, waiting: usize, /** For each folder that was listed: the videos in it with captions */ captioned: HashMap<String, HashSet<String>> }
 
 struct Walk<'a> {
     o: &'a Options,
@@ -95,8 +95,10 @@ impl Walk<'_> {
             Err(e) => return self.bad(&rel, &e),
         };
         let known = self.folders.get(&rel);
-        if self.o.mode == Mode::Quick && known.is_some_and(|k| k.1 == time) { return; }
+        // A folder that was last listed before captions were looked for is listed once more.
+        if self.o.mode == Mode::Quick && known.is_some_and(|k| k.1 == time && !self.files.get(&k.0).is_some_and(|f| f.values().any(|f| !f.missing && f.captions.is_none()))) { return; }
         let entries = match fs::read_dir(&abs).and_then(|d| d.collect::<std::io::Result<Vec<_>>>()) { Ok(e) => e, Err(e) => return self.bad(&rel, &e) };
+        let captioned = captions::captioned(entries.iter().filter_map(|e| e.file_name().into_string().ok()).collect::<Vec<_>>().iter().map(String::as_str));
         let files = known.and_then(|k| self.files.get(&k.0));
         let (mut found, mut seen, mut waiting) = (vec![], vec![], 0);
         for e in entries {
@@ -129,7 +131,8 @@ impl Walk<'_> {
             if !same && (0..self.o.settle_s).contains(&seconds_since(mtime)) { waiting += 1; continue; }
             let returned = old.is_some_and(|o| o.missing);
             if !same || returned || old.is_some_and(|o| o.mtime != mtime || o.inode != inode) {
-                found.push(File { root: self.root.id, folder: rel.clone(), name, size, mtime, inode, known: old.map(|o| o.id), changed: !same, returned });
+                let captions = has_captions(&captioned, &name);
+                found.push(File { captions, root: self.root.id, folder: rel.clone(), name, size, mtime, inode, known: old.map(|o| o.id), changed: !same, returned });
             }
         }
         // A folder touched within the last two seconds could change again within the same timestamp.
@@ -138,9 +141,12 @@ impl Walk<'_> {
         out.found.append(&mut found);
         out.seen.extend(seen);
         out.waiting += waiting;
+        out.captioned.insert(rel.clone(), captioned);
         out.listed.insert(rel, if settled { time } else { 0 });
     }
 }
+
+fn has_captions(some: &HashSet<String>, name: &str) -> bool { !some.is_empty() && name.rsplit_once('.').is_some_and(|n| some.contains(&n.0.to_lowercase())) }
 
 /// What was found, and the scenes that look different because of it.
 pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result<(Found, Vec<i64>)> {
@@ -151,9 +157,9 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result
         let mut rows = q.query([])?;
         while let Some(r) = rows.next()? { folders.entry(r.get(0)?).or_default().insert(r.get(1)?, (r.get(2)?, r.get(3)?)); }
         let mut files: HashMap<i64, HashMap<String, Known>> = HashMap::new();
-        let mut q = c.prepare("SELECT folder_id,name,id,size,mtime_ns,inode,missing_since IS NOT NULL FROM files")?;
+        let mut q = c.prepare("SELECT folder_id,name,id,size,mtime_ns,inode,missing_since IS NOT NULL,captions FROM files")?;
         let mut rows = q.query([])?;
-        while let Some(r) = rows.next()? { files.entry(r.get(0)?).or_default().insert(r.get(1)?, Known { id: r.get(2)?, size: r.get(3)?, mtime: r.get(4)?, inode: r.get(5)?, missing: r.get(6)? }); }
+        while let Some(r) = rows.next()? { files.entry(r.get(0)?).or_default().insert(r.get(1)?, Known { id: r.get(2)?, size: r.get(3)?, mtime: r.get(4)?, inode: r.get(5)?, missing: r.get(6)?, captions: r.get(7)? }); }
         Ok((roots, folders, files))
     })?;
     // Which folder of the library it is, if only one was asked for.
@@ -163,7 +169,7 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result
     };
     let (checked, files_checked) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let mut f = Found::default();
-    let (mut found, mut missing, mut listed, mut gone) = (vec![], HashSet::new(), vec![], vec![]);
+    let (mut found, mut missing, mut listed, mut gone, mut captioned) = (vec![], HashSet::new(), vec![], vec![], vec![]);
     let mut lost: Option<(usize, usize)> = None;
     // Over a network every question is mostly waiting, so use far more threads than cores.
     let pool = rayon::ThreadPoolBuilder::new().num_threads(32).build()?;
@@ -198,6 +204,8 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result
         missing.extend(here);
         (f.waiting, f.unreadable) = (f.waiting + out.waiting, f.unreadable + unreadable);
         listed.extend(out.listed.into_iter().filter(|(p, t)| w.folders.get(p).map(|k| k.1) != Some(*t)).map(|(p, t)| (root.id, p, t)));
+        // Files that were known already and have captions since, or no longer.
+        for (p, some) in &out.captioned { for (name, f) in w.folders.get(p).and_then(|k| files.get(&k.0)).into_iter().flatten() { let has = has_captions(some, name); if out.seen.contains(&f.id) && f.captions != Some(has) { captioned.push((f.id, has, f.captions.unwrap_or(false) != has)); } } }
         gone.extend(out.gone.into_iter().map(|p| (root.id, p)));
         found.append(&mut out.found);
     }
@@ -228,21 +236,22 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result
     if let (Some((n, of)), false) = (lost, o.force || missing.len() <= 50) { bail!("{n} of {of} files are gone, so nothing was changed. Is every disk connected?"); }
 
     (f.moved, f.missing) = (moves.len(), missing.len());
-    if listed.is_empty() && found.is_empty() && missing.is_empty() && gone.is_empty() { return Ok((f, vec![])); }
+    if listed.is_empty() && found.is_empty() && missing.is_empty() && gone.is_empty() && captioned.is_empty() { return Ok((f, vec![])); }
     let scenes = db.write(|c| {
         let mut touched: BTreeSet<i64> = BTreeSet::new();
         for (root, path, time) in &listed { c.prepare_cached("INSERT INTO folders(root_id,path,mtime_ns) VALUES(?1,?2,?3) ON CONFLICT DO UPDATE SET mtime_ns=excluded.mtime_ns")?.execute(params![root, path, time])?; }
         for id in &missing { c.prepare_cached("UPDATE files SET missing_since=?2 WHERE id=?1")?.execute([*id, now()])?; touched.extend(scene_of(c, *id)?); }
+        for (id, has, other) in &captioned { c.prepare_cached("UPDATE files SET captions=?2 WHERE id=?1")?.execute(params![id, has])?; if *other { touched.extend(scene_of(c, *id)?); } }
         for (i, x) in found.iter().enumerate() {
             let folder: i64 = c.prepare_cached("SELECT id FROM folders WHERE root_id=?1 AND path=?2")?.query_row(params![x.root, x.folder], |r| r.get(0))?;
             let moved = moves.get(&i);
             if let Some(id) = x.known.or(moved.copied()) {
-                c.prepare_cached("UPDATE files SET folder_id=?2,name=?3,size=?4,mtime_ns=?5,inode=?6,missing_since=NULL WHERE id=?1")?.execute(params![id, folder, x.name, x.size, x.mtime, x.inode])?;
+                c.prepare_cached("UPDATE files SET folder_id=?2,name=?3,size=?4,mtime_ns=?5,inode=?6,captions=?7,missing_since=NULL WHERE id=?1")?.execute(params![id, folder, x.name, x.size, x.mtime, x.inode, x.captions])?;
                 if moved.is_some() || x.returned || x.changed { touched.extend(scene_of(c, id)?); }
                 f.returned += x.returned as usize;
                 if x.changed && moved.is_none() { f.changed += 1; work::add(c, &work::read(id))?; }
             } else {
-                c.prepare_cached("INSERT INTO files(folder_id,name,size,mtime_ns,inode,added_at) VALUES(?1,?2,?3,?4,?5,?6)")?.execute(params![folder, x.name, x.size, x.mtime, x.inode, now()])?;
+                c.prepare_cached("INSERT INTO files(folder_id,name,size,mtime_ns,inode,added_at,captions) VALUES(?1,?2,?3,?4,?5,?6,?7)")?.execute(params![folder, x.name, x.size, x.mtime, x.inode, now(), x.captions])?;
                 f.added += 1;
                 work::add(c, &work::read(c.last_insert_rowid()))?;
             }
