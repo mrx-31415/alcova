@@ -17,7 +17,7 @@
   let waiting: Promise<Schemas['NewScenes']> | null = null
   const news = () => (waiting ??= api.get<Schemas['NewScenes']>('/new-scenes'))
   let twice: Promise<Schemas['Duplicates']> | null = null
-  const copies = () => (twice ??= api.get<Schemas['Duplicates']>('/duplicates?kind=same&limit=0'))
+  const copies = () => (twice ??= api.get<Schemas['Duplicates']>('/duplicates?kind=same&differ=8&limit=0'))
   const GROUPS: [string, Check[]][] = [
     ['Needs you', [
       { id: 'review', title: 'New scenes to review', about: 'More than one possible match, or none found.', fine: 'No new scenes wait for you', open: () => (location.hash = '#/new'), count: async () => (await news()).scenes.filter(s => s.state === 'choice' || s.state === 'nothing').length },

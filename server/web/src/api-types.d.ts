@@ -3032,6 +3032,11 @@ export interface components {
             total: number;
         };
         DuplicateFile: {
+            /**
+             * Format: int32
+             * @description How many of the 64 bits of the fingerprint of its pictures differ from those of the group's `against`. None if either has no usable one
+             */
+            apart?: number | null;
             audio_codec?: string | null;
             /** Format: int64 */
             bit_rate?: number | null;
@@ -3377,6 +3382,11 @@ export interface components {
         Group: {
             /**
              * Format: int64
+             * @description The file the others are compared with: the one to keep, or the longest if there is none
+             */
+            against: number;
+            /**
+             * Format: int64
              * @description Bytes of all but the one to keep, or the largest if there is none
              */
             extra: number;
@@ -3390,6 +3400,11 @@ export interface components {
              * @description The file to keep. None for `other_length`, as those may be different videos
              */
             keep?: number | null;
+            /**
+             * Format: int32
+             * @description The least `differ` that finds this group: 0 is certain, 8 is a guess
+             */
+            needs: number;
             scenes: components["schemas"]["InGroup"][];
             /** @description What speaks for it, most telling first */
             why: components["schemas"]["Why"][];
@@ -6590,8 +6605,10 @@ export interface operations {
             query: {
                 /** @description Which groups */
                 kind: "same" | "alike" | "other_length";
-                /** @description How many of the 64 bits of the fingerprints of their pictures may differ, at most 8 */
+                /** @description How many of the 64 bits of the fingerprints of their pictures may differ, at most 8. For `alike`, 0 also asks for the same length within 1.5 seconds */
                 differ?: number;
+                /** @description Only groups that need more than this many to differ, to see just the less certain ones */
+                over?: number;
                 offset?: number;
                 /** @description At most 100 */
                 limit?: number;

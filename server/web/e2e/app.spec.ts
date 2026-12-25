@@ -554,13 +554,15 @@ test('duplicates are shown side by side: the same file, those that look alike, a
   const groups = page.locator('.dp-group'), kinds = page.getByRole('group', { name: 'Which duplicates' }), titles = (n: number) => groups.filter({ has: page.getByRole('link', { name: new RegExp(` ${n}$`) }) }).first()
   await expect(titles(141)).toContainText('2 files'); await expect(titles(141).getByRole('article')).toHaveCount(2); await expect(titles(141)).toContainText('142 '); await expect(page.getByRole('group', { name: 'How alike' })).toHaveCount(0); await noSideScroll(page)
   await kinds.getByRole('button', { name: /^Look alike/ }).click(); await expect(titles(143).getByRole('article')).toHaveCount(2); await expect(titles(143)).toContainText('48:04'); await expect(titles(143)).toContainText('H.264'); await expect(page.getByText(/qualities\. \d+ files .* can’t be compared this way/)).toBeVisible()
-  // One bit differs, so nothing is left when none may.
+  // One bit differs: a small difference, neither the very same pictures nor a guess.
+  await expect(titles(143).locator('.dp-sure')).toHaveText('Normal'); await expect(titles(143).locator('.dp-how-far')).toHaveText('Pictures 98 % alike · Same length')
   await page.getByRole('group', { name: 'How alike' }).getByRole('button', { name: 'Strict' }).click(); await expect(groups).toHaveCount(0); await expect(page.getByText('No two videos look alike.')).toBeVisible()
-  await page.getByRole('button', { name: 'Normal' }).click(); await kinds.getByRole('button', { name: /^Other length/ }).click(); await expect(titles(145).getByRole('article')).toHaveCount(2); await noSideScroll(page)
+  await page.getByRole('button', { name: 'Loose' }).click(); await expect(page.getByText('Only the least certain ones.')).toBeVisible(); await expect(titles(143)).toHaveCount(0); await noSideScroll(page)
+  await page.getByRole('button', { name: 'Normal' }).click(); await kinds.getByRole('button', { name: /^Cut or longer/ }).click(); await expect(titles(145).getByRole('article')).toHaveCount(2); await expect(titles(145).locator('.dp-how-far')).toHaveText(/^Pictures 98 % alike · 20 s shorter, next to the longest$|^Pictures 98 % alike · 0:20 shorter, next to the longest$/); await noSideScroll(page)
   // As long or not may be another video, so nothing is suggested there.
   await expect(titles(145)).not.toContainText('Keep this one'); await kinds.getByRole('button', { name: /^Look alike/ }).click()
   await expect(titles(143).locator('.keep')).toContainText('Keep this one'); await expect(titles(143).getByRole('article').filter({ has: page.locator('.keep') })).toContainText('143'); await expect(titles(143).locator('.keep')).toContainText('the highest resolution'); await noSideScroll(page)
-  await kinds.getByRole('button', { name: /^Other length/ }).click()
+  await kinds.getByRole('button', { name: /^Cut or longer/ }).click()
   await titles(145).getByRole('link', { name: / 146$/ }).first().click(); await expect(page.locator('.facts2 h1')).toHaveText(/ 146$/); await page.goBack(); await expect(titles(145)).toBeVisible()
   await page.getByRole('link', { name: 'Library health' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Library health')
 })

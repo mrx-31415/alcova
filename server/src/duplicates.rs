@@ -24,7 +24,8 @@ pub enum Alike { /** The very same file */ Same, /** The pictures look alike and
 #[into_params(parameter_in = Query)]
 struct Which {
     /** Which groups */ #[param(inline)] kind: Alike,
-    /** How many of the 64 bits of the fingerprints of their pictures may differ, at most 8 */ #[serde(default = "four")] #[param(default = 4, maximum = 8)] differ: u32,
+    /** How many of the 64 bits of the fingerprints of their pictures may differ, at most 8. For `alike`, 0 also asks for the same length within 1.5 seconds */ #[serde(default = "four")] #[param(default = 4, maximum = 8)] differ: u32,
+    /** Only groups that need more than this many to differ, to see just the less certain ones */ over: Option<u32>,
     #[serde(default)] offset: usize, /** At most 100 */ #[serde(default = "twenty")] #[param(default = 20)] limit: usize,
 }
 fn four() -> u32 { 4 }
@@ -41,6 +42,8 @@ struct Duplicates {
 struct Group {
     /** Bytes of all but the one to keep, or the largest if there is none */ extra: i64,
     /** The file to keep. None for `other_length`, as those may be different videos */ keep: Option<i64>,
+    /** The file the others are compared with: the one to keep, or the longest if there is none */ against: i64,
+    /** The least `differ` that finds this group: 0 is certain, 8 is a guess */ needs: u32,
     /** What speaks for it, most telling first */ why: Vec<Why>,
     /** The scene to keep if these become one, for `/scenes/merge`: the one with the most filled in. None if they are one already or can't be */ into: Option<i64>,
     scenes: Vec<InGroup>,
@@ -56,6 +59,7 @@ struct Copy1 {
     id: i64, /** Whether the scene plays this one */ plays: bool, name: String, /** The folder in the library it is in, empty for the library's own */ folder: String, library: String,
     size: i64, duration: Option<f64>, width: Option<i64>, height: Option<i64>, video_codec: Option<String>, audio_codec: Option<String>, frame_rate: Option<f64>, bit_rate: Option<i64>,
     /** Files with the same number are the very same */ same: usize,
+    /** How many of the 64 bits of the fingerprint of its pictures differ from those of the group's `against`. None if either has no usable one */ apart: Option<u32>,
 }
 
 /// What is compared of one file.
@@ -86,22 +90,28 @@ fn prints(a: &App, c: &Connection, who: &Who) -> Result<Vec<Print>> {
 }
 
 /// Which belong together, by joining two at a time.
-struct Sets(Vec<usize>);
+#[derive(Clone)]
+struct Sets(Vec<usize>, /** By the first of a set: the most that two had to differ to be joined */ Vec<u32>);
 impl Sets {
-    fn new(n: usize) -> Self { Self((0..n).collect()) }
+    fn new(n: usize) -> Self { Self((0..n).collect(), vec![0; n]) }
     fn of(&mut self, mut i: usize) -> usize { while self.0[i] != i { self.0[i] = self.0[self.0[i]]; i = self.0[i]; } i }
-    fn join(&mut self, a: usize, b: usize) { let (a, b) = (self.of(a), self.of(b)); self.0[a.max(b)] = a.min(b); }
+    /// The closest pairs have to come first, so that `needs` is the least that holds a set together.
+    fn join(&mut self, a: usize, b: usize, apart: u32) { let (a, b) = (self.of(a), self.of(b)); if a != b { self.1[a.min(b)] = self.1[a].max(self.1[b]).max(apart); self.0[a.max(b)] = a.min(b); } }
+    fn needs(&mut self, i: usize) -> u32 { let i = self.of(i); self.1[i] }
 }
 /// The same length, give or take what another way of packing it makes of it.
 pub(crate) fn as_long(a: Option<f64>, b: Option<f64>) -> bool { a.zip(b).is_some_and(|(a, b)| (a - b).abs() <= (a.max(b) * 0.005).max(1.5)) }
 
-/// The groups of each kind, as places in `all`; and for each file which are the very same.
-fn groups(all: &[Print], differ: u32, left: &Left) -> ([Vec<Vec<usize>>; 3], Vec<usize>) {
+/// Places in `all`, and the least `differ` that finds them.
+type Found = (u32, Vec<usize>);
+/// The groups of each kind; and for each file which are the very same.
+fn groups(all: &[Print], differ: u32, left: &Left) -> ([Vec<Found>; 3], Vec<usize>) {
     let n = all.len();
     let mut same = Sets::new(n);
     let mut first: HashMap<(&str, &str, i64), usize> = HashMap::new();
     // Prints of one kind only say something about each other, and a file of another size is another file.
-    for (i, p) in all.iter().enumerate() { for (kind, v) in &p.exact { match first.entry((kind, v, p.size)) { std::collections::hash_map::Entry::Occupied(e) => { if !left.has(&all[*e.get()], p) { same.join(*e.get(), i) } } std::collections::hash_map::Entry::Vacant(e) => { e.insert(i); } } } }
+    for (i, p) in all.iter().enumerate() { for (kind, v) in &p.exact { match first.entry((kind, v, p.size)) { std::collections::hash_map::Entry::Occupied(e) => { if !left.has(&all[*e.get()], p) { same.join(*e.get(), i, 0) } } std::collections::hash_map::Entry::Vacant(e) => { e.insert(i); } } } }
+    let (mut alike, mut near_long, mut any) = (same.clone(), same.clone(), same.clone());
     let same: Vec<usize> = (0..n).map(|i| same.of(i)).collect();
     // Every two different pictures are compared: a few instructions each, on all processors.
     let mut by: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
@@ -109,16 +119,30 @@ fn groups(all: &[Print], differ: u32, left: &Left) -> ([Vec<Vec<usize>>; 3], Vec
     let looks: Vec<u64> = by.keys().copied().collect();
     let mut near: Vec<(u64, u64)> = looks.par_iter().enumerate().flat_map_iter(|(i, a)| looks[i + 1..].iter().filter(move |b| (*a ^ **b).count_ones() <= differ).map(move |b| (*a, *b))).collect();
     near.extend(looks.iter().map(|l| (*l, *l)));
-    near.sort_unstable();
-    let (mut alike, mut any) = (Sets(same.clone()), Sets(same.clone()));
-    for (a, b) in &near { for i in &by[a] { for j in &by[b] { if i != j && !left.has(&all[*i], &all[*j]) { any.join(*i, *j); if as_long(all[*i].long, all[*j].long) { alike.join(*i, *j); } } } } }
-    let gather = |of: &mut dyn FnMut(usize) -> usize| { let mut m: BTreeMap<usize, Vec<usize>> = BTreeMap::new(); for i in 0..n { m.entry(of(i)).or_default().push(i); } m.into_values().filter(|g| g.len() > 1).collect::<Vec<_>>() };
-    let exact = gather(&mut |i| same[i]);
+    near.sort_unstable_by_key(|(a, b)| ((a ^ b).count_ones(), *a, *b));
+    let mut later = vec![];
+    for (a, b) in &near {
+        let apart = (a ^ b).count_ones();
+        // The same pictures at a slightly other length are nearly as certain as one bit that differs.
+        if apart > 0 { for (i, j) in later.drain(..) { alike.join(i, j, 1); } }
+        for i in &by[a] { for j in &by[b] { if i != j && !left.has(&all[*i], &all[*j]) {
+            let (x, y) = (all[*i].long, all[*j].long);
+            any.join(*i, *j, apart);
+            if !as_long(x, y) { continue; }
+            near_long.join(*i, *j, apart);
+            if apart > 0 || x.zip(y).is_some_and(|(x, y)| (x - y).abs() <= 1.5) { alike.join(*i, *j, apart); } else if differ > 0 { later.push((*i, *j)); }
+        } } }
+    }
+    for (i, j) in later { alike.join(i, j, 1); }
+    let gather = |of: &mut Sets| { let mut m: BTreeMap<usize, Vec<usize>> = BTreeMap::new(); for i in 0..n { m.entry(of.of(i)).or_default().push(i); } m.into_values().filter(|g| g.len() > 1).map(|g| (of.needs(g[0]), g)).collect::<Vec<Found>>() };
+    let mut whole: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for i in 0..n { whole.entry(same[i]).or_default().push(i); }
+    let exact = whole.into_values().filter(|g| g.len() > 1).map(|g| (0, g)).collect();
     // A group is of the closest kind that says all of it, so none is there twice.
-    let mut close = gather(&mut |i| alike.of(i));
-    close.retain(|g| g.iter().any(|i| same[*i] != same[g[0]]));
-    let mut loose = gather(&mut |i| any.of(i));
-    loose.retain(|g| { let one = alike.of(g[0]); g.iter().any(|i| alike.of(*i) != one) });
+    let mut close = gather(&mut alike);
+    close.retain(|(_, g)| g.iter().any(|i| same[*i] != same[g[0]]));
+    let mut loose = gather(&mut any);
+    loose.retain(|(_, g)| { let one = near_long.of(g[0]); g.iter().any(|i| near_long.of(*i) != one) });
     ([exact, close, loose], same)
 }
 
@@ -219,17 +243,23 @@ async fn duplicates(State(a): S, who: Who, Query(w): Query<Which>) -> R<Json<Dup
         a.db.read(|c| {
             let all = prints(&a, c, &who)?;
             let left = Left::read(c)?;
-            let (groups, same) = groups(&all, w.differ, &left);
+            let (mut groups, same) = groups(&all, w.differ, &left);
+            if let Some(over) = w.over { for g in &mut groups[1..] { g.retain(|(needs, _)| *needs > over); } }
             let [n_same, n_alike, n_other] = [0, 1, 2].map(|i| groups[i].len());
             let [exact, close, loose] = groups;
-            let mut some: Vec<(i64, Option<(usize, Vec<Why>)>, Vec<usize>)> = match w.kind { Alike::Same => exact, Alike::Alike => close, Alike::OtherLength => loose }.into_iter()
-                .map(|g| {
+            let mut some: Vec<(i64, Option<(usize, Vec<Why>)>, Found)> = match w.kind { Alike::Same => exact, Alike::Alike => close, Alike::OtherLength => loose }.into_iter()
+                .map(|(needs, g)| {
                     let keep = if w.kind == Alike::OtherLength { None } else { Some(best(&all, &g, &filled(c, &all, &g)?)) };
                     let stays = keep.as_ref().map_or_else(|| g.iter().map(|i| all[*i].size).max().unwrap_or(0), |k| all[k.0].size);
-                    Ok((g.iter().map(|i| all[*i].size).sum::<i64>() - stays, keep, g))
+                    Ok((g.iter().map(|i| all[*i].size).sum::<i64>() - stays, keep, (needs, g)))
                 }).collect::<Result<_>>()?;
-            some.sort_by_key(|(extra, _, g)| (-extra, all[g[0]].file));
-            let groups = some.into_iter().skip(w.offset).take(w.limit).map(|(extra, keep, g)| { let into = if w.kind == Alike::OtherLength { None } else { stays(&all, &g, &filled(c, &all, &g)?) }; let (keep, why) = keep.map_or((None, vec![]), |(i, why)| (Some(all[i].file), why)); Ok(Group { extra, keep, why, into, scenes: told(&a, c, &who, &all, &same, &g)? }) }).collect::<Result<_>>()?;
+            some.sort_by_key(|(extra, _, (_, g))| (-extra, all[g[0]].file));
+            let groups = some.into_iter().skip(w.offset).take(w.limit).map(|(extra, keep, (needs, g))| {
+                let against = keep.as_ref().map(|k| k.0).or_else(|| g.iter().copied().max_by(|i, j| all[*i].long.unwrap_or(0.0).total_cmp(&all[*j].long.unwrap_or(0.0)).then(j.cmp(i)))).context("a group has files")?;
+                let into = if w.kind == Alike::OtherLength { None } else { stays(&all, &g, &filled(c, &all, &g)?) };
+                let (keep, why) = keep.map_or((None, vec![]), |(i, why)| (Some(all[i].file), why));
+                Ok(Group { extra, keep, against: all[against].file, needs, why, into, scenes: told(&a, c, &who, &all, &same, &g, against)? })
+            }).collect::<Result<_>>()?;
             Ok(Json(Duplicates { same: n_same, alike: n_alike, other_length: n_other, unknown: all.iter().filter(|p| p.looks.is_none()).count(), left: left.here(&all), groups }))
         })
     }).await
@@ -254,7 +284,7 @@ async fn extra(State(a): S, who: Who) -> R<Json<Extra>> {
         let [exact, close, _] = groups;
         // Within a scene, among those that belong together. The closest kind comes last, as it holds the other.
         let mut keep: HashMap<usize, usize> = HashMap::new();
-        for g in exact.iter().chain(&close) {
+        for (_, g) in exact.iter().chain(&close) {
             let mut by: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
             for i in g { by.entry(all[*i].scene).or_default().push(*i); }
             for mine in by.into_values().filter(|m| m.len() > 1) {
@@ -264,7 +294,7 @@ async fn extra(State(a): S, who: Who) -> R<Json<Extra>> {
         }
         let mut files = vec![];
         for (i, one) in keep {
-            for mut g in told(&a, c, &who, &all, &same, &[i, one])? {
+            for mut g in told(&a, c, &who, &all, &same, &[i, one], one)? {
                 let place = g.files.iter().position(|f| f.id == all[i].file).context("a file of this scene")?;
                 let file = g.files.swap_remove(place);
                 let path = if who.admin { c.prepare_cached("SELECT r.path||'/'||iif(d.path='','',d.path||'/')||f.name FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE f.id=?1")?.query_row([file.id], |r| r.get(0)).ok() } else { None };
@@ -275,13 +305,13 @@ async fn extra(State(a): S, who: Who) -> R<Json<Extra>> {
         Ok(Json(Extra { size: files.iter().map(|f| f.file.size).sum(), files }))
     })).await
 }
-fn told(a: &App, c: &Connection, who: &Who, all: &[Print], same: &[usize], g: &[usize]) -> Result<Vec<InGroup>> {
+fn told(a: &App, c: &Connection, who: &Who, all: &[Print], same: &[usize], g: &[usize], against: usize) -> Result<Vec<InGroup>> {
     let mut ids: Vec<i64> = vec![];
     for i in g { if !ids.contains(&all[*i].scene) { ids.push(all[*i].scene); } }
     scenes::cards(a, c, who, &ids)?.into_iter().map(|scene| {
         let mut files = g.iter().filter(|i| all[**i].scene == scene.id).map(|i| Ok(c.prepare_cached("SELECT f.id,s.file_id IS f.id,f.name,d.path,l.name,f.size,f.duration,f.width,f.height,f.video_codec,f.audio_codec,f.frame_rate,f.bit_rate
             FROM files f JOIN scene_files x ON x.file_id=f.id JOIN scenes s ON s.id=x.scene_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id JOIN libraries l ON l.id=r.library_id WHERE f.id=?1")?
-            .query_row([all[*i].file], |r| Ok(Copy1 { id: r.get(0)?, plays: r.get(1)?, name: r.get(2)?, folder: r.get(3)?, library: r.get(4)?, size: r.get(5)?, duration: r.get(6)?, width: r.get(7)?, height: r.get(8)?, video_codec: r.get(9)?, audio_codec: r.get(10)?, frame_rate: r.get(11)?, bit_rate: r.get(12)?, same: same[*i] }))?)).collect::<Result<Vec<_>>>()?;
+            .query_row([all[*i].file], |r| Ok(Copy1 { id: r.get(0)?, plays: r.get(1)?, name: r.get(2)?, folder: r.get(3)?, library: r.get(4)?, size: r.get(5)?, duration: r.get(6)?, width: r.get(7)?, height: r.get(8)?, video_codec: r.get(9)?, audio_codec: r.get(10)?, frame_rate: r.get(11)?, bit_rate: r.get(12)?, same: same[*i], apart: all[*i].looks.zip(all[against].looks).map(|(x, y)| (x ^ y).count_ones()) }))?)).collect::<Result<Vec<_>>>()?;
         files.sort_by_key(|f| (!f.plays, f.id));
         Ok(InGroup { scene, files })
     }).collect()
@@ -291,6 +321,7 @@ fn told(a: &App, c: &Connection, who: &Who, all: &[Print], same: &[usize], g: &[
 mod tests {
     use super::*;
     fn print(file: i64, oshash: &str, looks: Option<u64>, long: f64) -> Print { Print { file, scene: file, library: 1, size: 10, long: Some(long), height: 720, rate: 1e6, plays: true, exact: if oshash.is_empty() { vec![] } else { vec![("oshash", oshash.into())] }, looks } }
+    fn only(all: &[Print], differ: u32, left: &Left) -> [Vec<Vec<usize>>; 3] { groups(all, differ, left).0.map(|k| k.into_iter().map(|(_, g)| g).collect()) }
     const ONE: u64 = 0x0f0f_0f0f_0f0f_0f0f;
 
     #[test]
@@ -298,19 +329,28 @@ mod tests {
         let far = !ONE;
         let all = [print(1, "a", Some(ONE), 600.0), print(2, "a", Some(ONE), 600.0), print(3, "b", Some(ONE ^ 0b111), 601.0), print(4, "c", Some(ONE ^ 0b111), 300.0),
             print(5, "d", Some(far), 60.0), print(6, "e", None, 60.0), print(7, "e", None, 60.0), print(8, "", Some(far ^ 0b11111), 60.0)];
-        let ([same, alike, other], who) = groups(&all, 4, &Left(BTreeSet::new()));
+        let ([same, alike, other], who) = (only(&all, 4, &Left(BTreeSet::new())), groups(&all, 4, &Left(BTreeSet::new())).1);
         assert_eq!((same, alike, other), (vec![vec![0, 1], vec![5, 6]], vec![vec![0, 1, 2]], vec![vec![0, 1, 2, 3]]));
         assert_eq!((who[0] == who[1], who[0] == who[2]), (true, false));
         // More may differ, and so more is found.
-        assert_eq!(groups(&all, 5, &Left(BTreeSet::new())).0[1], [vec![0, 1, 2], vec![4, 7]]); assert_eq!(groups(&all, 2, &Left(BTreeSet::new())).0[1], Vec::<Vec<usize>>::new());
+        assert_eq!(only(&all, 5, &Left(BTreeSet::new()))[1], [vec![0, 1, 2], vec![4, 7]]); assert_eq!(only(&all, 2, &Left(BTreeSet::new()))[1], Vec::<Vec<usize>>::new());
+    }
+    #[test]
+    fn a_group_says_how_much_had_to_differ() {
+        let none = Left(BTreeSet::new());
+        // In a row: 0 and 3 are four apart, but no two neighbours more than two.
+        let all = [print(1, "a", Some(ONE), 600.0), print(2, "b", Some(ONE ^ 0b11), 600.0), print(3, "c", Some(ONE ^ 0b1111), 600.0), print(4, "d", Some(!ONE), 600.0), print(5, "e", Some(!ONE), 601.0), print(6, "f", Some(!ONE), 603.0)];
+        assert_eq!(groups(&all, 8, &none).0[1], [(2, vec![0, 1, 2]), (1, vec![3, 4, 5])]);
+        // Strict is the same pictures and the same length. What is a little longer is no other length for that.
+        assert_eq!(groups(&all, 0, &none).0, [vec![], vec![(0, vec![3, 4])], vec![]]);
     }
     #[test]
     fn a_print_of_another_kind_or_size_is_not_the_same_file() {
         let mut all = [print(1, "a", None, 60.0), print(2, "", None, 60.0), print(3, "a", None, 60.0)];
         all[1].exact = vec![("md5", "a".into())]; all[2].size = 11;
-        assert!(groups(&all, 8, &Left(BTreeSet::new())).0.iter().all(Vec::is_empty));
+        assert!(only(&all, 8, &Left(BTreeSet::new())).iter().all(Vec::is_empty));
         all[0].exact.push(("md5", "a".into()));
-        assert_eq!(groups(&all, 8, &Left(BTreeSet::new())).0[0], [vec![0, 1]]);
+        assert_eq!(only(&all, 8, &Left(BTreeSet::new()))[0], [vec![0, 1]]);
     }
     #[test]
     fn the_best_picture_is_kept_and_then_the_best_kept_scene() {
@@ -332,7 +372,7 @@ mod tests {
     fn what_was_left_alone_is_no_group_but_another_copy_is() {
         let all = [print(1, "a", Some(ONE), 60.0), print(2, "b", Some(ONE), 60.0), print(3, "c", Some(ONE), 60.0), print(4, "d", None, 60.0), print(5, "d", None, 60.0)];
         let left = |p: &[(&str, &str)]| Left(p.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect());
-        assert_eq!(groups(&all, 0, &left(&[("d", "d"), ("a", "b"), ("a", "c")])).0, [vec![], vec![vec![1, 2]], vec![]]);
+        assert_eq!(only(&all, 0, &left(&[("d", "d"), ("a", "b"), ("a", "c")])), [vec![], vec![vec![1, 2]], vec![]]);
         assert_eq!(left(&[("d", "d"), ("a", "z"), ("b", "c"), ("c", "c")]).here(&all), 2);
     }
     #[test]
