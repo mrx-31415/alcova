@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { closeFilters, expect, filters, noSideScroll, open, phone, test, total } from './base'
 import { PARTS } from '../src/lib/settings'
 // What has to work on every client. The numbers follow from how fixtures/library.py makes its 150 scenes.
@@ -2013,11 +2014,12 @@ test('For you lists what one hasn’t watched, says why, and follows a new favou
   } finally { await api('DELETE', `/me/favorites/performer/${who.id}`) }
 })
 
-test('a plugin makes lists for whoever asks, and stops when they say so', async ({ page }) => {
+/** A page of lists by a plugin that isn't there: its answers are played here. What it was asked for is given back. */
+async function lister(page: Page, start: 'off' | 'ready') {
   await open(page)
   const base = await page.evaluate(async () => (await fetch('/api/v1/me/for-you?limit=40')).json()), all = base.items.map((x: { scene: object }) => x.scene)
   // The made-up library has no plugin, so its answers are played here.
-  let state = 'off', asks = 0
+  let state = start, asks = 0
   const asked: boolean[] = [], lanes = [{ id: 'for-you', name: 'For you', about: 'A bit of everything.', total: 6 }, { id: 'best-bets', name: 'Best bets', about: 'The strongest matches you haven’t watched.', total: 3 }, { id: 'dormant', name: 'Dormant', about: '', total: 0 }]
   await page.route(/\/api\/v1\/me\/for-you/, async route => {
     const r = route.request()
@@ -2034,6 +2036,11 @@ test('a plugin makes lists for whoever asks, and stops when they say so', async 
   await page.reload()
   await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Lister' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lister')
+  return asked
+}
+
+test('a plugin makes lists for whoever asks', async ({ page }) => {
+  const asked = await lister(page, 'off')
   const box = page.getByRole('region', { name: 'Lister' }), main = page.locator('#main'), cards = main.locator('.pick')
   // Nothing is made without a yes, and the simple list is there all along.
   await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); await expect(cards.first()).toBeVisible(); await noSideScroll(page); expect(asked).toEqual([])
@@ -2045,9 +2052,26 @@ test('a plugin makes lists for whoever asks, and stops when they say so', async 
   await lists.getByRole('link', { name: 'Best bets' }).click()
   await expect(cards).toHaveCount(3); await expect(main).toContainText('The strongest matches'); await expect(lists.getByRole('link', { name: 'Best bets' })).toHaveAttribute('aria-current', 'page')
   await page.goBack(); await expect(cards).toHaveCount(6)
+})
+
+test('a plugin stops making lists when they say so', async ({ page }) => {
+  const asked = await lister(page, 'ready')
+  const box = page.getByRole('region', { name: 'Lister' }), main = page.locator('#main')
   // A no is asked twice, as it deletes.
-  await main.getByRole('button', { name: 'Turn off' }).click(); expect(asked).toEqual([true])
-  await main.getByRole('button', { name: /Delete my lists/ }).click(); await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); expect(asked).toEqual([true, false])
+  await main.getByRole('button', { name: 'Turn off' }).click(); expect(asked).toEqual([])
+  await main.getByRole('button', { name: /Delete my lists/ }).click(); await expect(box.getByRole('heading')).toHaveText('Lister can make lists for you'); expect(asked).toEqual([false])
+})
+
+test('a long list keeps its length as it comes into sight', async ({ page }) => {
+  // What isn't in sight has a guessed height. A wrong guess moves everything while someone scrolls or taps.
+  for (const at of ['scenes', 'performers', 'moments']) {
+    await page.goto('/#/' + at); await expect(page.locator(at === 'performers' ? '#main .person' : '#main .card').nth(3)).toBeAttached()
+    const list = page.locator(at === 'performers' ? '#main .people:visible' : '#main .grid:visible').first(), size = () => list.evaluate(e => ({ high: e.scrollHeight, n: e.childElementCount }))
+    await expect.poll(() => list.evaluate(e => (e as HTMLElement).style.getPropertyValue('--guess'))).not.toBe('')
+    const was = await size(); await page.evaluate(() => scrollTo(0, innerHeight * 2)); await page.waitForTimeout(300); const now = await size()
+    // More are added at the end meanwhile: a card's share is what counts.
+    expect(Math.abs(now.high / now.n - was.high / was.n) / (was.high / was.n), at).toBeLessThan(0.04)
+  }
 })
 
 test('plugins are installed from a source, updated with a yes to what is new, taken back and uninstalled', async ({ page }) => {

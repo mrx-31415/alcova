@@ -4,6 +4,7 @@
   import { ask, known, saved, since } from './lib/pages'
   import { ago, num } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { steady } from './lib/steady'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
   import SceneCard from './SceneCard.svelte'
@@ -79,7 +80,7 @@
 {#if items}
   {#if lanes.length}<p class="hint2">{open1?.about}</p>{/if}
   {#if items.length}{#if !lanes.length}<p class="hint2">Scenes you haven't watched, by your favourites and ratings. Only you see this list.</p>{/if}
-    <div class="grid">{#each items as p (p.scene.id)}<div class="pick"><SceneCard scene={p.scene} />
+    <div class="grid" {@attach steady}>{#each items as p (p.scene.id)}<div class="pick"><SceneCard scene={p.scene} />
       <p class="why1">{#if p.reasons.length}{#each p.reasons as r, i (r.why + r.item.id)}{i ? ', ' : ''}{#if r.why === 'liked_before'}You liked it before{:else}{#if word(r) === 'Like'}{i ? 'like' : 'Like'}{:else if word(r)}<span title={word(r)}>{word(r) === 'Favourite' ? '♥' : '★'}</span>{/if} <a href="#/{kind(r)}/{r.item.id}" aria-label={word(r) ? `${word(r)}: ${r.item.name}` : r.item.name}>{r.item.name}</a>{/if}{/each}{:else if !lanes.length}New to you{/if}</p></div>{/each}</div>
     <div bind:this={end}></div>
   {:else if lanes.length}<Empty text="Nothing in this list right now." />
