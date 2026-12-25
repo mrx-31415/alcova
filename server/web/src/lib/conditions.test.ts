@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { find, input, look, lost, make, own, ready, step, taken, tests, unit, untested, ways, word, type Field } from './conditions'
+import { describe, expect, it, test } from 'vitest'
+import { called, find, input, inPart, look, lost, make, own, partOf, ready, search, step, taken, tests, unit, untested, ways, word, type Field } from './conditions'
 
 const f = (field: string, kind: string, ops: string[]): Field => ({ field, label: field + ' label', kind, ops, sortable: true })
 const NUM = ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'is_null']
 const FIELDS = [f('title', 'text', ['contains', 'eq', 'is_null']), f('duration', 'number', NUM), f('size', 'number', NUM), f('date', 'date', NUM),
-  f('created_at', 'time', NUM), f('cover', 'picture', ['is_null']), f('organized', 'yesno', NUM), f('services', 'text list', ['any', 'is_null']),
+  f('created_at', 'time', NUM), f('cover', 'picture', ['is_null']), f('organized', 'yesno', NUM), f('services', 'choice', ['any', 'is_null']),
   f('tags', 'tags', ['any', 'is_null']), f('path', 'text', ['contains', 'eq']), f('mystery', 'number', ['eq']), f('video_codec', 'choice', ['any', 'is_null']), f('frame_rate', 'number', NUM), f('bit_rate', 'number', NUM)]
 const by = (name: string) => FIELDS.find(x => x.field === name)!
 const way = (name: string, label: string) => ways(by(name)).find(w => w.label === label)!
@@ -32,7 +32,7 @@ describe('ways to compare', () => {
     expect(ways(by('date')).map(w => w.label)).toEqual(['on or after', 'on or before', 'between', 'on', 'is not known', 'is known'])
     expect(ways(by('organized')).map(w => w.label)).toEqual(['yes', 'no'])
     expect(ways(by('cover')).map(w => w.label)).toEqual(['is there', 'is missing'])
-    expect(ways(by('services')).map(w => w.label)).toEqual(['yes', 'no'])
+    expect(ways(by('services')).map(w => w.label)).toEqual(['yes', 'no', 'to', 'not to'])
     expect([input(by('date')), input(by('created_at')), input(by('title')), input(by('size'))]).toEqual(['date', 'date', 'text', 'number'])
   })
   it('tells half typed from ready', () => {
@@ -62,6 +62,8 @@ describe('the condition', () => {
   it('needs no value for yes, no, there and missing', () => {
     expect(make(by('cover'), way('cover', 'is there'), [])).toEqual({ field: 'cover', op: 'is_null', text: 'Cover is there', invert: true })
     expect(make(by('organized'), way('organized', 'no'), [])).toEqual({ field: 'organized', op: 'eq', value: false, text: 'Organized: no' })
+    expect(make(by('services'), way('services', 'to'), ['https://stashdb.org/graphql', 'https://box.example:9/graphql'])).toEqual({ field: 'services', op: 'any', value: ['https://stashdb.org/graphql', 'https://box.example:9/graphql'], text: 'Linked to StashDB or box.example:9' })
+    expect(make(by('services'), way('services', 'not to'), ['https://stashdb.org/graphql'])).toMatchObject({ invert: true, text: 'Not linked to StashDB' })
     expect(make(by('services'), way('services', 'no'), [])).toEqual({ field: 'services', op: 'is_null', text: 'Linked to a service: no' })
   })
   it('takes in the whole of the last day of a time', () => {
@@ -120,4 +122,17 @@ describe('custom fields', () => {
     const c = make(own('shelf', true), ways(own('shelf', true))[0], ['4'])
     expect(taken(lost(c)!, c)).toEqual({ way: 0, values: ['4'] }); expect(lost({ field: 'title', op: 'eq', value: 'x', text: '' })).toBeUndefined()
   })
+})
+
+test('fields are in parts, the common ones first, and a few more are not hidden', () => {
+  const f = (field: string, kind = 'number') => ({ field, label: field, kind, ops: ['eq'], sortable: false })
+  expect(['title', 'services', 'size', 'my.o', 'other'].map(n => partOf(f(n)))).toEqual(['Scene', 'Scene', 'Video', 'Watched and rated', 'Other'])
+  const video = [f('width'), f('path'), f('size'), f('frame_rate'), f('duration'), f('tags', 'tags')]
+  expect(inPart(video, 'Video').rows.map(x => x.field)).toEqual(['duration', 'size', 'width', 'path', 'frame_rate']); expect(inPart(video, 'Video').few).toBe(2)
+  expect(inPart(video.slice(0, 3), 'Video').few).toBe(3); expect(inPart([f('x'), f('y'), f('z')], 'Other').few).toBe(3)
+})
+test('the name of a part finds what is in it, after what fits by itself', () => {
+  const f = (field: string) => ({ field, label: field, kind: 'number', ops: ['eq'], sortable: false }), l = [f('size'), f('my.o'), f('my.plays'), f('performer_count'), f('video_codec')]
+  expect(search(l, 'watched').map(x => x.field)).toEqual(['my.plays', 'my.o']); expect(search(l, 'performers').map(x => x.field)).toEqual(['performer_count']); expect(search(l, 'video').map(x => x.field)).toEqual(['video_codec', 'size'])
+  expect([called('Tags of performers', 'perf'), called('Tags', 'ta'), called('Studios', 'dios')]).toEqual([true, false, false])
 })

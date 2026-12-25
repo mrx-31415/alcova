@@ -9,7 +9,10 @@
   import { app } from './lib/state.svelte'
   import Condition, { owned, type Place } from './Condition.svelte'
   import { tests } from './lib/conditions'
+  import { fold } from './lib/folds.svelte'
   import Chips, { onwards } from './Chips.svelte'
+  import Fold from './Fold.svelte'
+  import TheirScenes from './TheirScenes.svelte'
   import Icon from './Icon.svelte'
   /** The filters of the list of performers, where the scenes have theirs: everything about them. */
   let { total }: { total: number | null } = $props()
@@ -21,13 +24,6 @@
     const mine: string[] = GENDERS.map(([g]) => g as string).filter(g => !hidden().includes(g))
     people.who = next.length === mine.length && next.every(x => mine.includes(x)) ? null : next
     keep()
-  }
-  // Custom fields are asked about the way scenes are, when anyone has some.
-  let named = $state(false)
-  $effect(() => { void app.revision; owned('performer').then(l => (named = l.length > 0)).catch(() => {}) })
-  const own: Place = {
-    load: () => owned('performer'), key: 'custom:', list: () => people.f.custom ?? [], put: l => { people.f = { ...people.f, custom: l }; keep() },
-    count: l => api.post<Schemas['People']>('/performers/query', { ...body(), custom: tests(l), limit: 0 }).then(r => r.total),
   }
   type Ranges = 'age' | 'height_cm' | 'weight_kg' | 'bust' | 'cup' | 'waist' | 'hips' | 'scenes' | 'rating' | 'active'
   type Lists = 'breast_type' | 'breasts' | 'butt' | 'shape' | 'build' | 'hair' | 'eyes' | 'ethnicity' | 'country' | 'missing'
@@ -48,15 +44,77 @@
   function yes(k: Yes, v: boolean | undefined) { const f: Details = { ...people.f }; if (v === undefined) delete f[k]; else f[k] = v; people.f = f; keep() }
   const value = (k: Ranges, end: 'from' | 'to', times = 1) => { const v = people.f[k]?.[end]; return v == null ? '' : String(v / times) }
   const on = (k: Lists, v: string) => (people.f[k] ?? []).some(x => x.toLowerCase() === v.toLowerCase())
+  // Custom fields are asked about the way scenes are, when anyone has some.
+  let named = $state(false)
+  $effect(() => { void app.revision; owned('performer').then(l => (named = l.length > 0)).catch(() => {}) })
+  const own: Place = {
+    load: () => owned('performer'), key: 'custom:', list: () => people.f.custom ?? [], put: l => { people.f = { ...people.f, custom: l }; keep() },
+    count: l => api.post<Schemas['People']>('/performers/query', { ...body(), custom: tests(l), limit: 0 }).then(r => r.total),
+  }
+  type Item = { value: string; name: string; count?: number }
+  type Way = { range: [min: number, max: number, times?: number] } | { cups: true } | { picks: Item[] } | { three: [yes: string, no: string] } | { who: true } | { loved: true }
+  /** `as`: other words people look for it with */
+  type Control = { key: string; name: string; as?: string } & Way
+  const words = (...l: string[]): Item[] => l.map(x => ({ value: x, name: x })), counted = (l?: { value: string; count?: number }[], name = (v: string) => v): Item[] => (l ?? []).map(x => ({ ...x, name: name(x.value) }))
+  const SIZES = words('Small', 'Medium', 'Large', 'Very large')
+  /** Everything there is to choose, in the parts it is shown in. The search goes through the same list. */
+  const parts = $derived<{ name: string; has: Control[] }[]>([
+    { name: 'Who', has: [{ key: 'who', name: 'Who', as: 'gender sex', who: true }] },
+    { name: 'Tags', has: [{ key: 'tags', name: 'Tags', picks: (facets?.tags ?? []).map(t => ({ value: String(t.id), name: t.name, count: t.count })) }] },
+    { name: 'Their scenes', has: [{ key: 'scenes', name: 'How many scenes', as: 'number of', range: [0, 99999] }] },
+    { name: 'About them', has: [
+      { key: 'age', name: 'Age', as: 'years old born birthday', range: [18, 99] }, { key: 'alive', name: 'Living', as: 'dead', three: ['Alive', 'Died'] },
+      { key: 'country', name: 'Country', as: 'nationality from', picks: counted(facets?.country, country) }, { key: 'ethnicity', name: 'Ethnicity', picks: counted(facets?.ethnicity) },
+      { key: 'active', name: 'Active in', as: 'career year', range: [1950, 2100] }] },
+    { name: 'Looks', has: [
+      { key: 'height_cm', name: 'Height, cm', as: 'tall short', range: [120, 220] }, { key: 'build', name: 'Height group', picks: words('Tiny', 'Short', 'Average', 'Tall') }, { key: 'weight_kg', name: 'Weight, kg', range: [30, 200] },
+      { key: 'hair', name: 'Hair', as: 'colour color', picks: counted(facets?.hair) }, { key: 'eyes', name: 'Eyes', as: 'colour color', picks: counted(facets?.eyes) },
+      { key: 'tattoos', name: 'Tattoos', three: ['Some', 'None'] }, { key: 'piercings', name: 'Piercings', three: ['Some', 'None'] }] },
+    { name: 'Body', has: [
+      { key: 'bust', name: 'Bust, inches', as: 'measurements', range: [26, 50] }, { key: 'cup', name: 'Cup', as: 'bra breast size', cups: true }, { key: 'waist', name: 'Waist, inches', as: 'measurements', range: [18, 50] }, { key: 'hips', name: 'Hips, inches', as: 'measurements', range: [20, 60] },
+      { key: 'breast_type', name: 'Breasts', as: 'breast type', picks: words('Natural', 'Fake') }, { key: 'breasts', name: 'Breast size', picks: SIZES }, { key: 'butt', name: 'Butt', picks: SIZES },
+      { key: 'shape', name: 'Shape', as: 'figure', picks: words('Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle') }] },
+    { name: 'Favourites and rating', has: [{ key: 'loved', name: 'Favourites', as: 'favorites heart', loved: true }, { key: 'rating', name: 'My rating, out of 10', as: 'stars score', range: [0, 10, 10] }] },
+    { name: 'Details missing', has: [{ key: 'missing', name: 'Details missing', picks: LACKS.map(([value, name]) => ({ value, name })) }, { key: 'photo', name: 'Photo', as: 'picture image', three: ['Has one', 'Has none'] }, { key: 'linked', name: 'At a database', as: 'stashdb link', three: ['Linked', 'Not linked'] }] },
+  ])
+  const n = (keys: string[]) => peopleParts().filter(p => keys.includes(p.key.split(':')[0])).length
+  let typed = $state(''), hits = $state(0)
+  const text = $derived(typed.trim().toLowerCase()), said = (...l: (string | undefined)[]) => l.some(x => x?.toLowerCase().includes(text))
+  /** What fits what was typed: a filter by its name or its part's, else only the choices in it that fit. */
+  const found = $derived(!text ? [] : parts.flatMap(p => p.has.flatMap((c): Control[] => {
+    if (said(p.name, c.name, c.as)) return 'picks' in c && !c.picks.length ? [] : [c]
+    if ('who' in c) return GENDERS.some(([, t]) => said(t)) ? [c] : []
+    if ('three' in c) return said(...c.three) && !['some', 'none'].includes(text) ? [c] : []
+    const some = 'picks' in c ? c.picks.filter(x => said(x.name)) : []
+    return some.length ? [{ ...c, picks: some } as Control] : []
+  })))
+  /** Enter goes to the first result, and presses it only if it was asked for by its name. */
+  function first() {
+    const to = document.querySelector<HTMLElement>('#side .finds :is(input, select, button)'); if (!to) return
+    const row = to.closest('li') && to.querySelector('.what')?.textContent
+    if (row ? row.toLowerCase().includes(text) && to.getAttribute('aria-pressed') === 'false' : to.closest('.pchips') && to.getAttribute('aria-pressed') === 'false' && to.dataset.name?.toLowerCase().includes(text)) to.click(); else to.focus()
+  }
+  // To change something the list of parts is needed, not what was searched for.
+  $effect(() => { if (app.editing) typed = ''; if (app.editing.startsWith('custom:')) fold('Custom fields', true) })
+  const chosen = (k: string, v: string) => (k === 'tags' ? (people.f.tags ?? []).includes(+v) : on(k as Lists, v))
 </script>
-{#snippet range(k: Ranges, name: string, min: number, max: number, times = 1)}
-  <section><h4>{name}</h4><div class="two" data-edit={k}>{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<input type="number" {min} {max} step="1" inputmode="numeric" placeholder={l} aria-label="{name} {l.toLowerCase()}" value={value(k, end, times)} oninput={e => typing(k, end, e.currentTarget.value, times)} onchange={e => put(k, end, e.currentTarget.value, times)} />{/each}</div></section>
-{/snippet}
-{#snippet picks(k: Lists, name: string, items: { value: string; count?: number }[], label = (v: string) => v)}
-  {#if items.length}<section><h4>{name}</h4><div class="pchips" role="group" aria-label={name}>{#each all[k] ? items : items.slice(0, 12) as x (x.value)}<button aria-pressed={on(k, x.value)} onclick={() => flip(k, x.value)}>{label(x.value)}{#if x.count != null}<i>{num(x.count)}</i>{/if}</button>{/each}{#if items.length > 12 && !all[k]}<button class="every" onclick={() => (all[k] = true)}>All {items.length}</button>{/if}</div></section>{/if}
-{/snippet}
-{#snippet three(k: Yes, name: string, yesText: string, noText: string)}
-  <section><h4>{name}</h4><div class="seg" role="group" aria-label={name}>{#each [[undefined, 'Any'], [true, yesText], [false, noText]] as const as [v, t] (t)}<button aria-pressed={people.f[k] === v} onclick={() => yes(k, v)}>{t}</button>{/each}</div></section>
+{#snippet control(c: Control, titled = true)}
+  <section>{#if titled && !('loved' in c)}<h4>{c.name}</h4>{/if}
+    {#if 'range' in c}{@const k = c.key as Ranges}{@const [min, max, times] = c.range}
+      <div class="two" data-edit={k}>{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<input type="number" {min} {max} step="1" inputmode="numeric" placeholder={l} aria-label="{c.name} {l.toLowerCase()}" value={value(k, end, times)} oninput={e => typing(k, end, e.currentTarget.value, times)} onchange={e => put(k, end, e.currentTarget.value, times)} />{/each}</div>
+    {:else if 'cups' in c}
+      <div class="two" data-edit="cup">{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<select aria-label="Cup {l.toLowerCase()}" value={value('cup', end)} onchange={e => put('cup', end, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div>
+    {:else if 'picks' in c}
+      <div class="pchips" role="group" aria-label={c.name} data-edit={c.key}>{#each all[c.key] ? c.picks : c.picks.filter((x, i) => i < 12 || chosen(c.key, x.value)) as x (x.value)}<button data-edit="{c.key}:{x.value}" data-name={x.name} aria-pressed={chosen(c.key, x.value)} onclick={() => (c.key === 'tags' ? tag(+x.value) : flip(c.key as Lists, x.value))}>{x.name}{#if x.count != null}<i>{num(x.count)}</i>{/if}</button>{/each}{#if c.picks.length > 12 && !all[c.key]}<button class="every" onclick={() => (all[c.key] = true)}>All {num(c.picks.length)}</button>{/if}</div>
+    {:else if 'three' in c}{@const k = c.key as Yes}
+      <div class="seg" role="group" aria-label={c.name} data-edit={k}>{#each [[undefined, 'Any'], [true, c.three[0]], [false, c.three[1]]] as const as [v, t] (t)}<button aria-pressed={people.f[k] === v} onclick={() => yes(k, v)}>{t}</button>{/each}</div>
+    {:else if 'loved' in c}
+      <label class="tick" data-edit="loved"><input type="checkbox" checked={people.loved} onchange={e => { people.loved = e.currentTarget.checked; keep() }} />Favourites</label>
+    {:else}
+      <div class="whos" data-edit="who">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={shown.includes(g)} onchange={e => who(g, e.currentTarget.checked)} />{t}</label>{/each}</div>
+      <p class="hint2">{hidden().length ? 'Starts from your setting, which hides some.' : 'Those whose gender isn’t known are always shown.'} <a href="#/settings/people" onclick={() => (app.panel = false)}>Change the setting</a></p>
+    {/if}
+  </section>
 {/snippet}
 <div class="top">
   <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
@@ -65,41 +123,11 @@
   {#if peopleParts().length}<div class="picked"><div class="set"><div class="chips"><Chips parts={peopleParts()} /></div></div></div>{/if}
 </div>
 <SavedFilters page="performers" />
-<section><label class="tick"><input type="checkbox" checked={people.loved} onchange={e => { people.loved = e.currentTarget.checked; keep() }} />Only favourites</label></section>
-<section><h4>Who</h4><div class="whos">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={shown.includes(g)} onchange={e => who(g, e.currentTarget.checked)} />{t}</label>{/each}</div>
-  <p class="hint2">{hidden().length ? 'Starts from your setting, which hides some.' : 'Those whose gender isn’t known are always shown.'} <a href="#/settings/people" onclick={() => (app.panel = false)}>Change the setting</a></p></section>
-<details class="whobox" open={has('age', 'alive', 'country', 'ethnicity', 'active') || undefined}><summary>About them</summary>
-  {@render range('age', 'Age', 18, 99)}
-  {@render three('alive', 'Living', 'Alive', 'Died')}
-  {@render picks('country', 'Country', facets?.country ?? [], country)}
-  {@render picks('ethnicity', 'Ethnicity', facets?.ethnicity ?? [])}
-  {@render range('active', 'Active in', 1950, 2100)}
-</details>
-<details class="whobox" open={has('height_cm', 'weight_kg', 'build', 'hair', 'eyes') || undefined}><summary>Looks</summary>
-  {@render range('height_cm', 'Height, cm', 120, 220)}
-  {@render picks('build', 'Height group', ['Tiny', 'Short', 'Average', 'Tall'].map(value => ({ value })))}
-  {@render range('weight_kg', 'Weight, kg', 30, 200)}
-  {@render picks('hair', 'Hair', facets?.hair ?? [])}
-  {@render picks('eyes', 'Eyes', facets?.eyes ?? [])}
-</details>
-<details class="whobox" open={has('bust', 'cup', 'waist', 'hips', 'breast_type', 'breasts', 'butt', 'shape') || undefined}><summary>Body</summary>
-  {@render range('bust', 'Bust, inches', 26, 50)}
-  <section><h4>Cup</h4><div class="two" data-edit="cup">{#each [['from', 'From'], ['to', 'To']] as const as [end, l] (end)}<select aria-label="Cup {l.toLowerCase()}" value={value('cup', end)} onchange={e => put('cup', end, e.currentTarget.value)}><option value="">{l}</option>{#each CUPS as c, n (c)}<option value={String(n)}>{c}</option>{/each}</select>{/each}</div></section>
-  {@render range('waist', 'Waist, inches', 18, 50)}
-  {@render range('hips', 'Hips, inches', 20, 60)}
-  {@render picks('breast_type', 'Breasts', ['Natural', 'Fake'].map(value => ({ value })))}
-  {@render picks('breasts', 'Breast size', ['Small', 'Medium', 'Large', 'Very large'].map(value => ({ value })))}
-  {@render picks('butt', 'Butt', ['Small', 'Medium', 'Large', 'Very large'].map(value => ({ value })))}
-  {@render picks('shape', 'Shape', ['Hourglass', 'Bottom hourglass', 'Top hourglass', 'Spoon', 'Triangle', 'Inverted triangle', 'Rectangle'].map(value => ({ value })))}
-</details>
-<details class="whobox" open={has('tattoos', 'piercings', 'tags', 'scenes', 'rating', 'linked', 'photo') || undefined}><summary>More</summary>
-  {@render three('tattoos', 'Tattoos', 'Some', 'None')}
-  {@render three('piercings', 'Piercings', 'Some', 'None')}
-  {#if facets?.tags.length}<section><h4>Tags</h4><div class="pchips" role="group" aria-label="Tags">{#each all.tags ? facets.tags : facets.tags.slice(0, 12) as t (t.id)}<button aria-pressed={(people.f.tags ?? []).includes(t.id)} onclick={() => tag(t.id)}>{t.name}<i>{num(t.count)}</i></button>{/each}{#if facets.tags.length > 12 && !all.tags}<button class="every" onclick={() => (all.tags = true)}>All {facets.tags.length}</button>{/if}</div></section>{/if}
-  {@render range('scenes', 'Scenes', 0, 99999)}
-  {@render range('rating', 'My rating, out of 10', 0, 10, 10)}
-  {@render three('linked', 'At a database', 'Linked', 'Not linked')}
-  {@render three('photo', 'Photo', 'Has one', 'Has none')}
-</details>
-{#if named || has('custom')}<section><h4>Custom fields</h4><Condition at={own} /></section>{/if}
-{@render picks('missing', 'Details missing', LACKS.map(([value]) => ({ value })), v => LACKS.find(([l]) => l === v)![1])}
+<input class="ffind" type="search" placeholder="Find a filter: age, a studio…" aria-label="Find a filter" bind:value={typed}
+  onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); first() } }} />
+{#if text}
+  <div class="finds">{#each found as c (c.key)}{@render control(c)}{/each}<TheirScenes set={people.scene} changed={keep} lists={['studio', 'tags']} {text} bind:hits />{#if (named || has('custom')) && said('Custom fields')}<section><h4>Custom fields</h4><Condition at={own} /></section>{/if}{#if !found.length && !hits && !((named || has('custom')) && said('Custom fields'))}<p class="hint2" role="status">No filter, name or choice fits that</p>{/if}</div>
+{:else}
+  {#each parts as p (p.name)}{@const has = p.has.filter(c => !('picks' in c) || c.picks.length)}{#if p.name === 'Their scenes'}<TheirScenes set={people.scene} changed={keep} lists={['studio', 'tags']} also={n(['scenes'])}>{#each has as c (c.key)}{@render control(c)}{/each}</TheirScenes>{:else if has.length}<section><Fold name={p.name} n={n(p.has.map(c => c.key))}>{#each has as c (c.key)}{@render control(c, c.name !== p.name)}{/each}</Fold></section>{/if}{/each}
+  {#if named || has('custom')}<section><Fold name="Custom fields" n={people.f.custom?.length ?? 0}><Condition at={own} opens={() => fold('Custom fields', true)} /></Fold></section>{/if}
+{/if}

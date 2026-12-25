@@ -1,5 +1,7 @@
 import { test as plain, expect, type Page } from '@playwright/test'
 export { expect }
+const PARTS = ['Tags', 'Moment tags', 'Performers', 'Studios', 'Folders', 'With a performer who is…', 'Scene', 'Video', 'Watched and rated', 'Custom fields', 'The moment', 'Details missing',
+  'Who', 'Their scenes', 'Tags of the scene', 'Favourites and rating', 'Category', 'Place in the tree', 'How much it is used', 'How many scenes', 'Other names']
 /** Every test also fails on an error in the page, or if anything is asked from another site. */
 export const test = plain.extend<{ watched: void }>({
   watched: [async ({ page, baseURL }, use) => {
@@ -9,6 +11,8 @@ export const test = plain.extend<{ watched: void }>({
     page.on('pageerror', e => { if (!cutOff(e.message)) wrong.push('error in the page: ' + e.message) })
     page.on('console', m => { if (m.type() === 'error' && /Content.Security.Policy/i.test(m.text())) wrong.push('refused by the page rules: ' + m.text()) })
     page.on('request', r => { if (/^(https?|wss?):/.test(r.url()) && !r.url().startsWith(baseURL!)) wrong.push('asked another site: ' + r.url()) })
+    // The parts of the filter panel start as one line each. Here they are open, as most tests are about what is in them.
+    await page.addInitScript(l => { localStorage['alcova-open'] ??= l }, JSON.stringify(PARTS))
     await use()
     expect(wrong).toEqual([])
   }, { auto: true }],
