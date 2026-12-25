@@ -29,7 +29,7 @@
   <div class="efoot"><button class="do" onclick={close}>Cancel</button><button class="do main" disabled={busy || !s?.queued} onclick={go}>Scan {s?.queued ? scenes(s.queued) : ''}</button></div>
 </dialog>
 <style>
-  dialog#edit.scanm { height: auto; max-height: 92dvh; width: min(480px, calc(100vw - 24px)); max-width: none; margin: auto; border-radius: calc(18px * var(--rs)); }
+  dialog#edit.scanm { height: fit-content; max-height: 92dvh; width: min(480px, calc(100vw - 24px)); max-width: none; margin: auto; border-radius: calc(18px * var(--rs)); }
   .big1 { margin: 4px 0 8px; font-size: 19px; font-weight: 650; }
   .tick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
   .tick input { width: 20px; height: 20px; accent-color: var(--accent); }
