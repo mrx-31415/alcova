@@ -10125,6 +10125,13 @@
               }
             ]
           },
+          "in_scenes": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A filter as `/scenes/query` takes it: only those who are in a scene you can see that fits all of it"
+          },
           "limit": {
             "type": [
               "integer",

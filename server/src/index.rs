@@ -670,6 +670,13 @@ impl Index {
         Ok(out)
     }
 
+    /// Everyone who is in at least one matching scene.
+    pub fn in_scenes(&self, c: &Connection, who: &Viewer, filter: &Value) -> Result<std::collections::HashSet<i64>> {
+        let d = self.data();
+        let b = Ask { d: &d, c, who }.matching(Some(filter), "")?;
+        Ok(b.slots().flat_map(|s| d.people_of[s as usize].iter().copied()).collect())
+    }
+
     /// How many matching scenes each tag, performer and studio has, most first.
     pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 4], Choices)> {
         let d = self.data();
