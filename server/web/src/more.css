@@ -98,6 +98,10 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 @media(max-width:700px){.trow{padding-left:calc(var(--d) * 14px)}.tall1{display:none}.tagtop .photo{width:84px}}
 .only1{display:grid;gap:2px}.only1 .tick input{flex:none}
 @media(max-width:1079px){#bar .pages .wide1{display:none}}
+/* On a tablet not all of it fits: the names of the pages come first, the logo and Filter go without their word, and the search takes what is left. */
+@media(min-width:761px) and (max-width:1079px){#bar .pages{flex:none}#bar .pages a,#bar .menub{padding:0 10px}#bar .logo b{display:none}#bar .search{flex:1 1 0;width:auto;min-width:0}#bar #filter{flex:none}#bar #filter span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#bar #all{flex:none}}
+@media(min-width:761px) and (max-width:899px){#bar{gap:4px}#bar .pages{gap:0}#bar .pages a,#bar .menub{padding:0 8px}#bar .pages a .newn{margin-left:0}#bar .logo{margin-right:2px}#bar #all{padding:0 8px}#bar .search svg{display:none}}
+@media(min-width:1080px) and (max-width:1279px){#bar .pages{flex:none}#bar .pages a,#bar .menub{padding:0 10px}#bar #all{flex:none}#bar #all span{display:none}#bar .search{flex:1 1 0;width:auto;min-width:0}}
 @media(max-width:1599px){#bar .pages .wide2{display:none}}
 @media(min-width:1600px){#menu .narrow2{display:none}}
 .thead .tname b{font-weight:750}.thead button.tname{text-align:left}.bycat{margin:0 0 6px}
