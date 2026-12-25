@@ -53,10 +53,10 @@
 </script>
 {#if f?.plugin}
   <div class="found" aria-busy={looking} bind:this={box}>
-    {#if looking}<div class="going"><p role="status">{f.looking === 'waiting' ? `Waiting for ${f.plugin}` : f.note || `${f.plugin} is scanning the video`}{#if f.done != null}, {Math.round(f.done * 100)}%{/if}</p><span class="bar1" class:busy={!f.done} role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(100 * (f.done ?? 0))}><i style="width:{100 * (f.done || 1)}%"></i></span></div>
-    {:else if f.looking === 'failed'}<p class="wrong" role="alert">{f.plugin} couldn't scan this video: {f.error}</p>
+    {#if looking}<div class="going"><p role="status">{f.looking === 'waiting' ? `Waiting for ${f.plugin}` : f.note || `${f.plugin} is going through the video`}{#if f.done != null}, {Math.round(f.done * 100)}%{/if}</p><span class="bar1" class:busy={!f.done} role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(100 * (f.done ?? 0))}><i style="width:{100 * (f.done || 1)}%"></i></span></div>
+    {:else if f.looking === 'failed'}<p class="wrong" role="alert">{f.plugin} couldn't go through this video: {f.error}</p>
     {:else if !f.at && !rows.length}<p class="say">{f.plugin} can go through this video and make a timeline of what happens when, with the moments worth keeping.</p>{/if}
-    {#if !looking && !f.at && !rows.length}<button class="do main first1" disabled={busy} onclick={look}>{f.looking === 'failed' ? 'Try again' : 'Scan this video'}</button>{/if}
+    {#if !looking && !f.at && !rows.length}<button class="do main first1" disabled={busy} onclick={look}>{f.looking === 'failed' ? 'Try again' : `Run ${f.plugin}`}</button>{/if}
     {@render children?.()}
     {#if run || said.length || saidTags.length}<div class="strip" role="status"><span>{run ? `Added ${run.what}` : `${said.length + saidTags.length === 1 ? 'It' : 'They'} won't be proposed again`}</span><button class="do" disabled={busy} onclick={undo}>Undo</button><button class="ex" aria-label="Close" onclick={clear}><Icon name="close" /></button></div>{/if}
     {#if (f.moments.length || f.tags.length) && !looking}
@@ -73,7 +73,7 @@
         </li>{/each}</ul>
     {:else if f.looking === 'done' && !run && !said.length && !saidTags.length && !rows.length}<p class="say">{f.plugin} found nothing here.</p>{/if}
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
-    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>Scanned {ago(f.at)}</span>{/if}<button class="lnk" disabled={busy} onclick={look}>Scan again</button>{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
+    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>{f.plugin} went through this {ago(f.at)}</span>{/if}<button class="lnk" disabled={busy} onclick={look}>Run again</button>{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
   </div>
 {/if}
 <style>

@@ -10,7 +10,7 @@ adds = ["moments"]
 reads = ["scene.video"]
 ```
 
-It gets a job when someone scans a scene in its tab or many at once, and for new scenes if an administrator chose that, over the [worker protocol](plugin-media.md):
+It gets a job when someone runs it on a scene in its tab or on many at once, and for new scenes if an administrator chose that, over the [worker protocol](plugin-media.md):
 
 ```json
 {"type":"start","job":"job-7","input":{"kind":"moments","video":"/abs/scene.mp4","length":1830.5,"store":null,"out":"/abs/out/job-7/"},"settings":{}}
@@ -79,7 +79,7 @@ tag yet makes that tag, and undoing takes it away again.
 
 ## Under Background work
 
-It says which plugin scans which scene, what the plugin says it is doing, how far it is and about how long that still
+It says which plugin goes through which scene, what the plugin says it is doing, how far it is and about how long that still
 takes, and on which machine. What is done says what was found and how long each step took: each different `note` is a
 step, and one that only counts on, such as *Frame 2 of 90*, stays the same step. The log has a line when a plugin's job
 starts and one when it ends. Whom recommendations are made for is in neither.
@@ -88,16 +88,16 @@ is chosen for it, or that machine is asleep.
 
 ## Many scenes
 
-*Scan* is among what can be done with selected scenes, all that a filter finds, a studio and a collection. It first says
-how many scenes there are to scan. Those the plugin did before with the same version and settings are left out unless
-chosen. They wait behind everything else there is to do, a scene someone opens and scans goes first, and those still
+*Run*, with the plugin's name, is among what can be done with selected scenes, all that a filter finds, a studio and a collection. It first says
+how many scenes there are to go through. Those the plugin did before with the same version and settings are left out unless
+chosen. They wait behind everything else there is to do, a scene someone opens and runs it on goes first, and those still
 waiting can be stopped.
 
 `POST /moments/scan` takes `scenes`, a `query` or a `collection`, and with `count` only counts.
 
 ## New scenes, and adding without asking
 
-Both are off until an administrator turns them on for the plugin under Settings, Plugins. *Scan new scenes by itself*
+Both are off until an administrator turns them on for the plugin under Settings, Plugins. *Run on new scenes by itself*
 is for scenes that are added from then on. What it finds then waits, or what it is sure of is added (0.5 or more, or
 nothing said), or everything. Tags that aren't there yet always wait. What is added by itself within twelve hours is one
 entry under Changes, which can be undone for all of it or for one scene.

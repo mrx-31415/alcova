@@ -77,7 +77,7 @@
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span>
     {#if s.children.length}<label class="tick"><input type="checkbox" bind:checked={below} />With the studios below it</label>{/if}
     <button class="do" onclick={() => app.only({ kind: 'studio', id: s!.id, name: s!.name })}>Filter scenes</button>
-    {#if scanner && total}<button class="do" onclick={() => (scanning = true)}>Scan with {scanner}</button>{/if}</div>
+    {#if scanner && total}<button class="do" onclick={() => (scanning = true)}>Run {scanner}</button>{/if}</div>
   <Scanning turn={scans} />
   <div class="grid">{#each scenes as x (x.id)}<SceneCard scene={x} />{/each}</div>
   <div class="end" bind:this={end}>{#if counted && !total}<Empty text="No scenes yet." />{/if}</div>

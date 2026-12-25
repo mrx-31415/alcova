@@ -8,7 +8,7 @@
   const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash', plugin: 'Plugin work' }
   // What a plugin does, by its task: while it works, for one that is done, what it is done to, and what waits.
   const TASKS: Record<string, { doing: string; did: string; failed: string; unit: [string, string]; waits: string }> = {
-    moments: { doing: 'is scanning videos', did: 'scanned a video', failed: "couldn't scan a video", unit: ['scene', 'scenes'], waits: 'to scan' },
+    moments: { doing: 'is going through videos', did: 'went through a video', failed: "couldn't go through a video", unit: ['scene', 'scenes'], waits: 'to go through' },
     'portrait-clip': { doing: 'is making moving portraits', did: 'made a moving portrait', failed: "couldn't make a moving portrait", unit: ['performer', 'performers'], waits: 'to make a moving portrait for' },
     recommendations: { doing: 'is finding recommendations', did: 'found recommendations', failed: "couldn't find recommendations", unit: ['person', 'people'], waits: 'to find recommendations for' },
   }

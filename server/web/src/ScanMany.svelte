@@ -14,19 +14,19 @@
   const KEEP = { ask: 'What it finds waits in the scene until you add it.', sure: 'It adds what it is sure of. The rest waits in the scene.', all: 'It adds everything it finds. It can be undone.' }
   async function go() { if (busy) return; busy = true; wrong = ''; try { await api.post('/moments/scan', { ...what, again }); started() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
 </script>
-<dialog id="edit" class="scanm" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label="Scan with {maker?.name}">
-  <div class="ehead"><h2>Scan with {maker?.name}</h2><button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
+<dialog id="edit" class="scanm" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label="Run {maker?.name}">
+  <div class="ehead"><h2>Run {maker?.name}</h2><button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
   <div class="ebody">
     {#if s}
-      <p class="big1">{s.queued ? s.queued === n ? `${scenes(n)} to scan` : `${num(s.queued)} of ${scenes(n)} to scan` : 'Nothing left to scan here'}</p>
-      {#if s.without}<p class="hint2">{scenes(s.without)} {s.without === 1 ? 'has' : 'have'} no video that can be scanned.</p>{/if}
-      {#if s.scanned}<label class="tick"><input type="checkbox" bind:checked={again} />Also scan the {scenes(s.scanned)} it did before</label>{/if}
+      <p class="big1">{s.queued ? s.queued === n ? `On ${scenes(n)}` : `On ${num(s.queued)} of ${scenes(n)}` : 'It went through all of these before'}</p>
+      {#if s.without}<p class="hint2">{scenes(s.without)} {s.without === 1 ? 'has' : 'have'} no video it can go through.</p>{/if}
+      {#if s.scanned}<label class="tick"><input type="checkbox" bind:checked={again} />Also the {scenes(s.scanned)} it did before</label>{/if}
       <p class="hint2">{KEEP[s.keep]}{#if app.me?.administrator}{' '}<a class="lnk" href="#/settings/plugins/{maker?.plugin}">Change this</a>{/if}</p>
       {#if s.left}<p class="hint2">{scenes(s.left)} {s.left === 1 ? 'is' : 'are'} waiting already. These come after.</p>{/if}
     {:else if !wrong}<p class="hint2">Counting</p>{/if}
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>
-  <div class="efoot"><button class="do" onclick={close}>Cancel</button><button class="do main" disabled={busy || !s?.queued} onclick={go}>Scan {s?.queued ? scenes(s.queued) : ''}</button></div>
+  <div class="efoot"><button class="do" onclick={close}>Cancel</button><button class="do main" disabled={busy || !s?.queued} onclick={go}>Run{s?.queued ? ` on ${scenes(s.queued)}` : ''}</button></div>
 </dialog>
 <style>
   dialog#edit.scanm { height: fit-content; max-height: 92dvh; width: min(480px, calc(100vw - 24px)); max-width: none; margin: auto; border-radius: calc(18px * var(--rs)); }

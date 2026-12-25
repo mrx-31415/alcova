@@ -70,7 +70,7 @@
     <div class="row2">
       {#if k.next}<a class="do main" href="#/scene/{k.next.scene}/{Math.floor(k.next.at)}/play"><Icon name="play" />Continue with {num(k.next.part)}{k.next.at ? ` from ${time(k.next.at)}` : ''}</a>{/if}
       {#if k.first}<a class="do" class:main={!k.next} href="#/scene/{k.first}/0/play">{#if !k.next}<Icon name="play" />{/if}Play from the start</a>{/if}
-      {#if app.me?.can_edit}<button class="do" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if k.scenes}<button class="do" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" />Select</button>{#if scanner}<button class="do" onclick={() => (scanning = true)}><Icon name="marker" />Scan with {scanner}</button>{/if}{/if}{/if}
+      {#if app.me?.can_edit}<button class="do" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if k.scenes}<button class="do" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" />Select</button>{#if scanner}<button class="do" onclick={() => (scanning = true)}><Icon name="marker" />Run {scanner}</button>{/if}{/if}{/if}
     </div>
   </section>
   <Did changed={read} />

@@ -1336,7 +1336,7 @@ test('work of a plugin says which one, what it does, to what, how far it is, whe
     failed: [{ id: 30, kind: 'plugin', by, name: 'Blue window.mp4', title: null, scene: 5, performer: null, error: 'The video ends early' }],
     recent: [{ id: 29, kind: 'plugin', by, name: 'Silver road.mp4', title: 'Silver road', scene: 6, performer: null, machine: null, result: 'found 6 moments and 2 tags', ok: true, at: Math.floor(Date.now() / 1000) - 120, seconds: 95, parts: [{ name: 'Looking through the video', seconds: 80, note: null }, { name: 'Looking at places and clothes', seconds: 14, note: null }] }] } }))
   await page.goto('/#/settings/work'); const active = page.locator('.lines[aria-live]')
-  await expect(active).toContainText('Finder is scanning videos'); await expect(active).toContainText('3 of 10 scenes'); await expect(active).toContainText('Looking through the video'); await expect(active).toContainText('40% · about 2 min left · on Attic')
+  await expect(active).toContainText('Finder is going through videos'); await expect(active).toContainText('3 of 10 scenes'); await expect(active).toContainText('Looking through the video'); await expect(active).toContainText('40% · about 2 min left · on Attic')
   await expect(active.getByRole('link', { name: 'Paper kite' })).toHaveAttribute('href', '#/scene/4'); await expect(active).toContainText('1 person to find recommendations for'); await noSideScroll(page)
   await expect(active).toContainText('No machine is chosen to do this'); await expect(active.getByRole('link', { name: 'Choose one' })).toHaveAttribute('href', '#/settings/plugins/lister')
   // Every line has its own place, below the bar and inside its row, and the time stays in its card.
@@ -1345,7 +1345,7 @@ test('work of a plugin says which one, what it does, to what, how far it is, whe
   // It moves while the page is open, without anything else having changed.
   far = 0.8; await expect(active).toContainText('80%')
   await page.getByText('Show which').click(); await expect(page.locator('details .lines')).toContainText("Finder couldn't scan a video"); await expect(page.locator('details .lines')).toContainText('The video ends early')
-  const did = page.locator('.done1'); await expect(did).toContainText('Found 6 moments and 2 tags'); await expect(did).toContainText('Finder scanned a video'); await expect(did).toContainText('Looking at places and clothes 14 s'); await expect(did).toContainText('1 min 35 s'); await expect(did.getByRole('link', { name: 'Silver road' })).toHaveAttribute('href', '#/scene/6'); await noSideScroll(page)
+  const did = page.locator('.done1'); await expect(did).toContainText('Found 6 moments and 2 tags'); await expect(did).toContainText('Finder went through a video'); await expect(did).toContainText('Looking at places and clothes 14 s'); await expect(did).toContainText('1 min 35 s'); await expect(did.getByRole('link', { name: 'Silver road' })).toHaveAttribute('href', '#/scene/6'); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/work-${test.info().project.name}.png`, fullPage: true })
 })
 
@@ -1803,8 +1803,8 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await expect(wait.getByRole('link').first()).toHaveAttribute('href', /#\/scene\/\d+\/found$/)
   await page.goto('/#/scene/4/found')
   const box = page.locator('.found'); await expect(box).toBeInViewport()
-  await box.getByRole('button', { name: 'Scan this video' }).click()
-  await expect(box.getByRole('status')).toContainText('Finder is scanning the video, 40%'); await expect(box.getByRole('progressbar')).toBeVisible()
+  await box.getByRole('button', { name: 'Run Finder' }).click()
+  await expect(box.getByRole('status')).toContainText('Finder is going through the video, 40%'); await expect(box.getByRole('progressbar')).toBeVisible()
   await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments to look at'); await noSideScroll(page)
   // What it isn't sure of is there, but has to be chosen.
   await expect(box.getByRole('checkbox', { name: 'Add Somersault at 0:02' })).not.toBeChecked(); await expect(box).toContainText('31% sure · no tag')
@@ -2086,7 +2086,7 @@ test('each plugin is a card of its own that says whether it is on, and a setting
   const model = card('finder').getByRole('combobox', { name: 'Model' }); await expect(model).toHaveValue('Fast'); expect((await model.boundingBox())!.width, 'room for its words').toBeGreaterThan(90)
   await model.selectOption('Large'); await expect.poll(() => put).toEqual([{ settings: { model: 'Large' } }]); await expect(model).toHaveValue('Large')
   // How it goes about scenes: new ones by itself, and what happens to what it finds.
-  put.length = 0; await card('finder').getByRole('switch', { name: 'Scan new scenes by itself' }).click(); await expect(card('finder').getByRole('switch', { name: 'Scan new scenes by itself' })).toBeChecked()
+  put.length = 0; await card('finder').getByRole('switch', { name: 'Run on new scenes by itself' }).click(); await expect(card('finder').getByRole('switch', { name: 'Run on new scenes by itself' })).toBeChecked()
   const keep = card('finder').getByRole('combobox', { name: 'Moments and tags it finds' }); await expect(keep).toHaveValue('ask'); await keep.selectOption('Add what it is sure of'); await expect(card('finder')).toContainText('The rest waits in the scene'); await noSideScroll(page)
   expect(put).toEqual([{ scans: { new_scenes: true, keep: 'ask' } }, { scans: { new_scenes: true, keep: 'sure' } }]); if (process.env.SHOT) await card('finder').screenshot({ path: `${process.env.SHOT}/settings-${test.info().project.name}.png` })
 })
@@ -2104,21 +2104,21 @@ test('chosen scenes, a studio and a collection can be scanned at once, after say
     if (b && !b.count) { sent.push(b); left = queued }
     return route.fulfill({ json: { plugin: 'Finder', left, keep: 'ask', queued, scanned: b ? 1 : 0, without: b ? 1 : 0 } })
   })
-  const box = page.getByRole('dialog', { name: 'Scan with Finder' }), strip = page.getByText(/left to scan$/)
+  const box = page.getByRole('dialog', { name: 'Run Finder' }), strip = page.getByText(/left to go through$/)
   await page.goto('/#/scenes'); await page.getByRole('button', { name: 'Select several' }).click()
   for (const i of [0, 1, 2]) await page.locator('.grid .card').nth(i).click()
-  await page.locator('#bulk').getByRole('button', { name: 'Scan with Finder' }).click()
-  await expect(box).toContainText('2 of 3 scenes to scan'); await expect(box).toContainText('1 scene has no video that can be scanned'); await noSideScroll(page); expect(sent).toEqual([])
-  await box.getByRole('checkbox').check(); await expect(box).toContainText('3 scenes to scan'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/many-${test.info().project.name}.png` })
-  expect((await box.boundingBox())!.height, 'no taller than what it says').toBeLessThan(420); await box.getByRole('button', { name: 'Scan 3 scenes' }).click(); await expect(box).toHaveCount(0); await expect(page.locator('#bulk')).toHaveCount(0)
-  await expect(strip).toHaveText('Finder has 3 scenes left to scan'); expect([(sent[0].scenes as number[]).length, sent[0].again]).toEqual([3, true]); await noSideScroll(page)
-  await page.getByRole('status').filter({ hasText: 'left to scan' }).getByRole('button', { name: 'Stop' }).click(); await expect(strip).toHaveCount(0)
+  await page.locator('#bulk').getByRole('button', { name: 'Run Finder' }).click()
+  await expect(box).toContainText('On 2 of 3 scenes'); await expect(box).toContainText('1 scene has no video it can go through'); await noSideScroll(page); expect(sent).toEqual([])
+  await box.getByRole('checkbox').check(); await expect(box).toContainText('On 3 scenes'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/many-${test.info().project.name}.png` })
+  expect((await box.boundingBox())!.height, 'no taller than what it says').toBeLessThan(420); await box.getByRole('button', { name: 'Run on 3 scenes' }).click(); await expect(box).toHaveCount(0); await expect(page.locator('#bulk')).toHaveCount(0)
+  await expect(strip).toHaveText('Finder has 3 scenes left to go through'); expect([(sent[0].scenes as number[]).length, sent[0].again]).toEqual([3, true]); await noSideScroll(page)
+  await page.getByRole('status').filter({ hasText: 'left to go through' }).getByRole('button', { name: 'Stop' }).click(); await expect(strip).toHaveCount(0)
   // Everything of a studio, and a collection, each on its own page.
   const post = (path: string, data: object) => page.request.post('/api/v1' + path, { data, headers: { origin: new URL(page.url()).origin } })
   const s = await (await post('/scenes/query', { limit: 5 })).json(), studio = s.items.find((x: { studio?: { id: number } }) => x.studio)!.studio.id, k = await (await post('/collections', { name: 'To scan ' + test.info().project.name, scenes: s.items.slice(0, 2).map((x: { id: number }) => x.id) })).json()
   for (const [url, key] of [['/#/studio/' + studio, 'query'], ['/#/collection/' + k.id, 'collection']]) {
-    await page.goto(url); await page.getByRole('button', { name: 'Scan with Finder' }).click(); await box.getByRole('button', { name: 'Scan 2 scenes' }).click()
-    await expect(strip).toHaveText('Finder has 2 scenes left to scan'); expect(sent.at(-1)).toHaveProperty(key); await noSideScroll(page)
+    await page.goto(url); await page.getByRole('button', { name: 'Run Finder' }).click(); await box.getByRole('button', { name: 'Run on 2 scenes' }).click()
+    await expect(strip).toHaveText('Finder has 2 scenes left to go through'); expect(sent.at(-1)).toHaveProperty(key); await noSideScroll(page)
   }
   await page.request.delete('/api/v1/collections/' + k.id, { headers: { origin: new URL(page.url()).origin } })
 })
@@ -2144,7 +2144,7 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   await page.goto('/#/scene/4')
   const box = page.locator('.found'), rows = box.locator('.arow'), pad = box.getByRole('slider', { name: 'Go through what is in the video' })
   await page.getByRole('tab', { name: 'Finder' }).click(); await expect(box).toContainText('Finder can go through this video'); await expect(pad).toHaveCount(0); at = 16
-  await box.getByRole('button', { name: 'Scan this video' }).click()
+  await box.getByRole('button', { name: 'Run Finder' }).click()
   await expect(box.getByRole('status')).toHaveText('Looking through the video with the graphics card, 27%'); await expect(page.getByRole('tab', { name: 'Finder' })).toContainText('27%')
   await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(2); await box.getByRole('button', { name: 'All lanes' }).click(); await expect(rows).toHaveCount(2); await expect(box.locator('.tscan')).toBeVisible()
   await expect(box.getByRole('button', { name: 'Skip to…' })).toHaveCount(0); at = 40
@@ -2155,7 +2155,7 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   // (The browser only holds on to real fingers.)
   let quick = 0; await page.evaluate(() => { Element.prototype.setPointerCapture = () => {} })
   await page.route('**/api/v1/scenes/4/found/look', route => { quick = 1; return route.fulfill({ json: { ...found(), looking: 'working', done: 0, moments: [] } }) })
-  await box.getByRole('button', { name: 'Scan again' }).click(); await expect(box.locator('.tscan')).toBeVisible(); expect(quick).toBe(1)
+  await box.getByRole('button', { name: 'Run again' }).click(); await expect(box.locator('.tscan')).toBeVisible(); expect(quick).toBe(1)
   await box.getByRole('slider', { name: 'Go through what is in the video' }).dispatchEvent('pointerdown', { pointerId: 9, pointerType: 'touch', button: 0, clientX: 0, clientY: 0 })
   await expect(box.locator('.tscan')).toHaveCount(0); await expect(rows).toHaveCount(5)
   await pad.dispatchEvent('pointercancel', { pointerId: 9, pointerType: 'touch' })

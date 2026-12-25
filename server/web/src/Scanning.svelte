@@ -12,4 +12,4 @@
   $effect(() => { if (!s?.left) return; const t = setInterval(read, 3000); return () => clearInterval(t) })
   async function stop() { s = await api.remove<Schemas['Scanning']>('/moments/scan') }
 </script>
-{#if s?.left}<div class="strip" role="status"><span>{s.plugin} has {num(s.left)} {s.left === 1 ? 'scene' : 'scenes'} left to scan</span>{#if s.left > 1}<button class="do" onclick={stop}>Stop</button>{/if}</div>{/if}
+{#if s?.left}<div class="strip" role="status"><span>{s.plugin} has {num(s.left)} {s.left === 1 ? 'scene' : 'scenes'} left to go through</span>{#if s.left > 1}<button class="do" onclick={stop}>Stop</button>{/if}</div>{/if}

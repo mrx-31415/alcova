@@ -2,7 +2,7 @@ import type { Schemas } from './api'
 import { bytes } from './format'
 /** What plugins may do, in words. */
 export const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'A timeline of what is in a video, and moments from it', recommendations: 'Lists of scenes, for each person who asks for them', pages: 'Pages of its own, for each person who asks for its lists' }
-const READS: Record<string, string> = { 'performer.photo': "Performers' photos", 'scene.video': 'The video of the scenes it scans', 'person.library': 'What a person watched, rated and can see, once that person asks for lists' }
+const READS: Record<string, string> = { 'performer.photo': "Performers' photos", 'scene.video': 'The video of the scenes it goes through', 'person.library': 'What a person watched, rated and can see, once that person asks for lists' }
 export function may(p: Schemas['Permissions']) {
   return [...p.adds.map(a => `Adds ${(KINDS[a] ?? a).toLowerCase()}`), ...p.reads.map(r => `Reads ${(READS[r] ?? r).toLowerCase()}`), ...(p.store ? [`Keeps up to ${bytes(p.store)} of its own`] : []),
     ...(p.sites.length ? [`Reaches ${p.sites.join(', ')}`] : ['Reaches no other sites']), ...(p.gpu ? ['Uses the graphics card'] : [])]
