@@ -12,14 +12,18 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - **libav inside our own helper processes**, not the `ffmpeg` program. The price: building needs
   ffmpeg's headers, and a major ffmpeg upgrade means rebuilding.
 - **Phashes stay fixed and bit-identical**, since shared databases depend on them.
-- **The media library is only ever read.**
+- **The media library is only read, with one exception that is off.** An administrator can turn on a trash folder. Then files that can
+  go, because their scene has the same or a better one, are moved to `.alcova-trash` in the folder of the library, on the same disk. They
+  come back with one press, and are deleted only when someone empties the trash. Before moving and before deleting, the server checks on
+  the disk that the file to keep is there and has its size, so a scene never loses its last file. Mounted read-only, nothing can be moved.
+- **Everything else only reads the media library.**
 
 ## Work in the background
 - A durable queue with lanes per resource, priorities, leases and checkpoints. Everyone may always run
   one job per lane, so nobody blocks anybody. Playback cuts background work to one job per lane.
 - Previews are made ahead. On demand only moves them to the front.
 - The source of every value is recorded. Automation fills empty fields and never overwrites a person.
-- Only certain matches are applied; unclear ones wait for review. Unknown tags are counted, not created.
+- Only certain matches are applied; unclear ones wait for review. What a service knew nothing of is remembered, to filter on. Unknown tags are counted, not created.
 - **What makes a match certain** (the rules of the Scene Import plugin, which proved stricter than the prototype's):
   - The same MD5, if Stash had one. Then the same oshash with a length within 1 second. Then a phash within 8 bits
     with a length within 5 seconds. Only the strongest kind found is compared, and there it has to be the only one.
@@ -102,6 +106,13 @@ Three directions were tried with a real library; this is what was chosen from th
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
 - **Collections** are scenes that belong together, such as a series, in an order of their own. They are everyone's, and
   whoever may edit changes them, like studios and tags. One isn't put inside another. Groups in Stash stay there for now.
+- **Custom fields** are shown on scenes and performers, with the type they have: a number is one only if it is written like
+  one, and a text that looks like a number stays text. Changes stay here, as the sync with Stash doesn't cover them.
+  The next part starts by itself only while someone goes through the collection, and says so first. A chosen picture is the
+  cover of a scene in it, so nobody sees one of a scene that is hidden from them.
+  They are filtered on like any other field: more and less for one that holds only numbers, words for the rest.
+- **Captions** are files beside the video with its name, looked for when it is played, so a file put
+  there later is simply there. A scan only notes which videos have some, to filter by it. Those inside a video file aren't shown yet.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Themes** (Settings, Look) are chosen per device, apart from dark or light. Each has three accents: the main one, a
   second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the
@@ -192,6 +203,15 @@ release.
   that is off. When over a fifth of the files (and more than 50) are gone, nothing changes until someone confirms it.
 - **Every five minutes is the default**, as a scan where nothing changed costs a fraction of a second. After a move from Stash it starts
   as "never": Stash's list of names to skip isn't in its database, and those files would all show up as new.
+- **Duplicates** (Library health) are three different things: the very same file, videos that look alike and are as long, and
+  those that look alike at another length, which are often a cut version. They are never mixed, and a file someone can't
+  see never makes another look like a copy. Which to keep is a suggestion: the best picture first, then the smaller file
+  if they are about as good, then the scene with the most filled in. Alcova doesn't remove video files.
+- **Making one scene of duplicates** keeps what the scene that stays says itself, and fills in or adds the rest. Someone's own
+  rating of it counts over that of the other, plays are added up, and a moment both have at the same second is there once.
+  The whole scene that goes is kept with the change, so undoing it brings back every row. Only scenes in one library and of
+  the same length can be merged. In a connected Stash both stay: the one that went is no longer in step with it.
+  Files that a merged scene has too many are listed under "Can go", for a person to delete.
 - **The same file twice is one scene within a library, and two across libraries.** Otherwise one library would tell about another.
 - **Previews are made ahead**, when a file is new. About 9 seconds of film and 1 MB each.
 - **Playing comes first.** While someone watches, one file at a time is read, with a quarter of the processor.

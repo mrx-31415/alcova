@@ -80,8 +80,9 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `performers` | UI | Partial. `scene_performers`; flat API and UI membership, all-of and exclusions via Boolean groups. | Emits `performers` membership. |
 | `stash_id_endpoint`, `stash_ids_endpoint`, `stash_id_count` | UI for singular and count; plural API | Partial. `external_ids`; API/UI `services` with chosen services or none, and `service_count`. Missing ID and updated-time predicates. | Singular endpoint-only presence emits `services`; plural/count none. |
 | `url` | UI | API/UI `links`: part of an address, or none at all. No regex. | none |
-| `interactive`, `interactive_speed`, `captions` | UI | Missing data and query/UI. | none |
-| `play_duration` | UI | Missing accumulated playback seconds. Resume position and play events carry different information. | none |
+| `captions` | UI | Partial. `captions` says whether files are beside the played file, as of the last scan. Which language cannot be asked. | none |
+| `interactive`, `interactive_speed` | UI | Missing data and query/UI. | none |
+| `play_duration` | UI | Accumulated playback seconds per caller: `my.watched`, and `my.watched_part` in percent of the length. | none |
 | `date` | UI | Exact for valid date equality and inclusive bounds; UI year bins. Partial on negative/null behavior and blank values. | Emits `date`. |
 | `production_date` | UI | API/UI by day, apart from the release date. A year or month counts as its start. | Emits `production_date`. |
 | `created_at`, `updated_at` | UI | Partial. Stored as Unix seconds; API numeric comparison/sort. Missing UI predicates. | Emits field as given; typical Stash timestamp strings fail numeric comparison. |
@@ -89,14 +90,14 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `performers_filter` | API | Partial. One `performer` node correlates age, height, cup, hips and selected facts. General nested PeopleQuery, tags, relationships and full Boolean operand parity are missing. | none |
 | `studios_filter`, `tags_filter`, `markers_filter` | API | Links stored; no general nested predicate. Membership and moment counts are narrower. | none |
 | `files_filter` | UI only for Folder, emitted as `files_filter.parent_folder`; remaining nesting API | `scene_files/files/folders` stored; missing same-file nested query/UI. Played-file filters are projections. | none |
-| `custom_fields` | UI | Generic storage; missing query/UI. | none |
+| `custom_fields` | UI | Performers and scenes are filtered on them, as `custom` and `custom:` with the name. | none |
 
 ## Scene markers — 11 inputs
 
 | Stash field(s) | Stash surface | Alcova storage and runtime/UI | Saved import |
 | --- | --- | --- | --- |
 | `tags` | UI | Partial. `markers.tag_id` plus `marker_tags`; API and UI moment tags with all-descendant expansion. | Emits `tags`. |
-| `scene_tags` | UI | Scene tags stored, missing distinct moment predicate/UI. Unprefixed `tags` means moment tags. | Emits `scene.tags`; evaluator rejects it. |
+| `scene_tags` | UI | `scene.tags`; API and UI membership incl. descendants, and missing in the API. Unprefixed `tags` means moment tags. | Emits `scene.tags`. |
 | `performers`, `scenes` | UI | Partial. Parent performers via unprefixed `performers` with membership UI; parent-ID membership via API `id`. | Emits `scene.performers` (rejected at runtime); `scenes` none. |
 | `duration`, `created_at` | UI | Partial. `moment.length` is end minus start and NULL for point markers. `moment.created_at` uses numeric seconds. UI length and end presence; creation by day in UI. | Emits unprefixed names; queries parent duration/creation time when values parse. |
 | `updated_at` | UI | Missing marker update timestamp. Unprefixed field resolves to the parent scene. | Emits unprefixed `updated_at`; wrong scope. |
@@ -155,7 +156,8 @@ Stash exposes `findFiles` and `findFolders` with `FindFilterType`. Video-file cr
 | File | `duplicated`, `hashes` | API | `fingerprints` stored; no query/UI for fingerprint presence, equality groups or distance. |
 | File | `video_file_filter`, `scene_count`, `scenes_filter` | API | Video properties on files, scene association in `scene_files`. Each file can link to at most one scene in this schema. Missing nested query and count. |
 | Video file | `resolution`, `orientation`, `framerate`, `bitrate`, `format`, `video_codec`, `audio_codec`, `duration` | API nesting; several have scene-list equivalents | `files.width/height/frame_rate/bit_rate/container/video_codec/audio_codec/duration`. Played height/duration partial, others missing queries even where shown on scene detail. |
-| Video file | `captions`, `interactive`, `interactive_speed` | API nesting; scene-list equivalents | Missing data and query/UI. |
+| Video file | `captions` | API nesting; scene-list equivalent | Partial, for the played file only: with or without. |
+| Video file | `interactive`, `interactive_speed` | API nesting; scene-list equivalents | Missing data and query/UI. |
 | Folder | `AND`, `OR`, `NOT`, `path`, `basename`, `parent_folder` | API; picker browses folder paths | Path belongs to a root; ancestry and basename derived from path rather than parent FK. Settings picker is a directory browser. Missing stored-folder query. |
 | Folder | `zip_file`, `gallery_count`, `galleries_filter` | API | Out of scope. Archive and gallery entities absent. |
 | Folder | `missing_since`, `mod_time`, `created_at`, `updated_at` | API | `mtime_ns` stored; no folder missing/created/updated timestamps. Scan reachability has separate semantics. |
@@ -218,7 +220,7 @@ and `Origin: http://127.0.0.1:8631`. Compare IDs as sets unless testing sorts. I
 | Family | Query on the fresh fixture | Expected IDs, nulls and visibility |
 | --- | --- | --- |
 | Scene | POST `/scenes/query` with `{"filter":{"all":[{"field":"id","op":"any","value":[1,4,5,7,9,20,21,30]},{"field":"title","op":"is_null"}]}}` | `[7]`. In the same scope, `not(date gt "2009")` gives `[9]` because the missing date fails the positive comparison. Intersect with allowed libraries after evaluation, including negation. |
-| Scene marker | POST `/moments/query` with `{"filter":{"all":[{"field":"id","op":"any","value":[4]},{"field":"moment.length","op":"is_null"}]}}` | `[40,41,42]`. Points have no end; an explicit end at the start would have length zero. Visibility follows scene 4. A `scene.tags` leaf returns 400. |
+| Scene marker | POST `/moments/query` with `{"filter":{"all":[{"field":"id","op":"any","value":[4]},{"field":"moment.length","op":"is_null"}]}}` | `[40,41,42]`. Points have no end; an explicit end at the start would have length zero. Visibility follows scene 4. A `scene.tags` leaf asks for tags of scene 4, `tags` for those of the moment. |
 | Performer | POST `/performers/query` with `{"gender":[],"sort":"name","height_cm":{"from":180}}` | `[3,6]`. The range excludes performer 4's unknown height. With restricted libraries, only performers with a visible scene remain, and displayed counts use those scenes. |
 | Tag | GET `/tags`; select cards where `aliases` contains `Seaside`. | `[2]`. Empty aliases are an empty array, and zero uses are numeric zeros. For a restricted viewer, a tag needs a scene use either directly or below it. A scene using two descendants counts once in the parent total. |
 | File | SQL A below. GET `/files` returns 404. | `[1]`. An absent fingerprint has no matching row. Match visibility via the associated scene and allowed roots before listing or counting. File 5's pathname is absent from disk at import but its `missing_since` is initially NULL. `file is_null` in the scene scope above returns `[]` until scan/index state records the absence. |
