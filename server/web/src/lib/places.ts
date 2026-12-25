@@ -5,7 +5,7 @@ const NONE: Record<string, string> = { 'my.last_played': 'Not watched', 'my.rati
 export function called(name: string, sort: string): string {
   if (!name) return NONE[sort] ?? 'No date'
   if (sort === 'my.rating') return `Rated ${num(+name / 20)}`
-  if (sort === 'duration') return `${+name / 60}–${+name / 60 + 10} minutes`
+  if (sort === 'duration') return `${+name / 60}–${+name / 60 + 10} min`
   return sort === 'title' ? name : day(name)
 }
 /** The part that number `i` of the list is in. */

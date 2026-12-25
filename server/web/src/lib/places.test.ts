@@ -8,7 +8,7 @@ test('the part something is in', () => {
 })
 test('parts have plain names', () => {
   expect([called('2021-03', 'date'), called('2019', 'date'), called('', 'date'), called('', 'my.rating'), called('80', 'my.rating'), called('600', 'duration'), called('M', 'title')])
-    .toEqual(['Mar 2021', '2019', 'No date', 'Not rated', 'Rated 4', '10–20 minutes', 'M'])
+    .toEqual(['Mar 2021', '2019', 'No date', 'Not rated', 'Rated 4', '10–20 min', 'M'])
 })
 test('along the line are years, with room between them', () => {
   expect(marks(months, 100, 500, 'date').map(m => m.text)).toEqual(['2021', '2020', '2019', '–'])

@@ -1,13 +1,13 @@
 <script lang="ts">
   import { num } from './lib/format'
   import { called, marks, within, type Place } from './lib/places'
-  /** A handle at the edge of a long list: it says where one is while scrolling, and dragging it goes anywhere in the list. */
+  /** A handle at the edge of a long list: a thin bar shows how far down one is while scrolling. Dragging it says where that is, and goes there. */
   let { total, at, places, sort, wanted, go }: { total: number; /** The number of the first one in sight, from 0 */ at: number; places: Place[]; sort: string; /** It is about to be used */ wanted: () => void; go: (i: number) => void } = $props()
   let line = $state<HTMLElement>(), high = $state(1), seen = $state(false), drag = $state<number | null>(null), hide = 0, soon = 0, grip = 0
   const now = $derived(drag ?? at), part = $derived(within(places, now)), years = $derived(marks(places, total, high, sort))
   const share = $derived(Math.min(1, now / Math.max(1, total - 1)))
   function show() { seen = true; wanted(); clearTimeout(hide); hide = window.setTimeout(() => { if (drag == null) seen = false }, 2200) }
-  $effect(() => { const f = () => { if (scrollY > 200 || seen) show() }; addEventListener('scroll', f, { passive: true }); return () => { removeEventListener('scroll', f); clearTimeout(hide); clearTimeout(soon) } })
+  $effect(() => { const f = () => { if (drag != null || scrollY > 200) show(); else seen = false }; addEventListener('scroll', f, { passive: true }); return () => { removeEventListener('scroll', f); clearTimeout(hide); clearTimeout(soon) } })
   const here = (y: number) => { const r = line!.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (y - grip - r.top) / r.height)) * (total - 1)) }
   /** Goes there once the finger rests, so that a long way isn't loaded piece by piece. */
   function to(i: number, wait: number) { drag = i; clearTimeout(soon); soon = window.setTimeout(() => go(i), wait) }
@@ -37,9 +37,9 @@
   .puller i { width: 6px; height: 44px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 0 1px #0006; transition: width .15s; }
   .drag .puller { cursor: grabbing; } .drag .puller i, .puller:hover i { width: 10px; }
   .puller:focus-visible { outline: none; } .puller:focus-visible i { outline: 2px solid var(--ink); outline-offset: 2px; }
-  .where { position: absolute; right: 24px; display: grid; justify-items: end; padding: 7px 12px; border-radius: calc(12px * var(--rs)); background: var(--glass); backdrop-filter: blur(var(--blur)) saturate(1.5); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px #0007; color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+  .where { position: absolute; right: 64px; display: none; width: max-content; justify-items: end; padding: 7px 12px; border-radius: calc(12px * var(--rs)); background: var(--glass); backdrop-filter: blur(var(--blur)) saturate(1.5); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px #0007; color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
   .where b { font-size: 15px; font-weight: 650; }
-  /* Clear of a finger. */
-  .drag .where { right: 64px; }
+  /* Only when it is used, and clear of the finger: while reading, the bar alone is enough. */
+  .drag .where, .puller:focus-visible .where { display: grid; }
   .year { position: absolute; right: 18px; translate: 0 -50%; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--bg2) 85%, #0000); color: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; }
 </style>
