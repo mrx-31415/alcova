@@ -595,7 +595,7 @@ async fn join(c: &Client<'_>, code: &str) -> String {
 fn worker_list(a: &App) -> Vec<(String, bool, Option<String>)> {
     a.db.read(|c| Ok(c.prepare("SELECT name,hash IS NOT NULL,state FROM workers ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap()
 }
-async fn claim(c: &Client<'_>, key: &str) -> Value {
+pub(crate) async fn claim(c: &Client<'_>, key: &str) -> Value {
     let r = c.as_worker(key, "POST", "/work/claim", None).await;
     if r.status == 204 { return Value::Null }
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));

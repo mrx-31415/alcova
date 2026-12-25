@@ -470,7 +470,7 @@ async fn waiting(State(a): S, who: Who, Query(p): Query<Part>) -> R<Json<FoundWa
     }).await
 }
 
-/// Stop the plugin from looking at a scene: at once if it still waits, or at its next step. What it found before stays
+/// Stop the plugin from looking at a scene: at once if it still waits or a worker machine has it, or at its next step. What it found before stays
 #[utoipa::path(delete, path = "/scenes/{id}/found/look", tag = "Moments", params(("id" = i64, Path)), responses((status = 204, description = "It stops")))]
 async fn stop_look(State(a): S, who: Who, Path(id): Path<i64>) -> R<axum::http::StatusCode> {
     who.must_edit()?;
@@ -480,9 +480,11 @@ async fn stop_look(State(a): S, who: Who, Path(id): Path<i64>) -> R<axum::http::
         let options = options(&plugin).to_string();
         let running: Option<i64> = a.db.write(|c| {
             c.execute("DELETE FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state='waiting'", params![id, options])?;
-            Ok(c.query_row("SELECT id FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state='running'", params![id, options], |r| r.get(0)).optional()?)
+            let running = c.query_row("SELECT id FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state='running'", params![id, options], |r| r.get(0)).optional()?;
+            if let Some(j) = running { a.work.stops.lock().unwrap().insert(j); }
+            Ok(running)
         })?;
-        if let Some(j) = running && let Some(n) = a.work.now.lock().unwrap().get_mut(&j) { n.stop = true; n.result = Some("Stopped".into()); }
+        if let Some(j) = running { crate::remote::stop(&a, j)?; }
         a.work.changed();
         Ok(axum::http::StatusCode::NO_CONTENT)
     }).await

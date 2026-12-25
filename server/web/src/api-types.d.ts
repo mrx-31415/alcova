@@ -1631,7 +1631,7 @@ export interface paths {
         put?: never;
         /** Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered */
         post: operations["look"];
-        /** Stop the plugin from looking at a scene: at once if it still waits, or at its next step. What it found before stays */
+        /** Stop the plugin from looking at a scene: at once if it still waits or a worker machine has it, or at its next step. What it found before stays */
         delete: operations["stop_look"];
         options?: never;
         head?: never;
