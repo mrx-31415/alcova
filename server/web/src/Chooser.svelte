@@ -12,7 +12,7 @@
   import Icon from './Icon.svelte'
   type Item = { id: number | string; name: string; count?: number }
   /** A list of things to include or exclude. What is chosen stays at the top. */
-  let { kind, name, items, folds = false, find, more, also = 0, open, empty = false, into, pre = '' }: { /** Where choices go, if not into the filter of the scenes, and what the keys of its chips start with */ into?: { set: Choice; changed(): void }; pre?: string; kind: Kind; name: string; items: Item[]; /** One line until it is opened */ folds?: boolean; /** Only what fits this, from the search over all filters; nothing at all if nothing does */ find?: string; /** What else is in the same part, and how much of it is chosen */ more?: Snippet; also?: number; /** From the search to the part with all of it */ open?: () => void; /** What is chosen leaves nothing to offer */ empty?: boolean } = $props()
+  let { kind, name, items, all = false, folds = false, find, more, also = 0, open, empty = false, into, pre = '' }: { /** Where choices go, if not into the filter of the scenes, and what the keys of its chips start with */ into?: { set: Choice; changed(): void }; pre?: string; kind: Kind; name: string; items: Item[]; /** A short list that is always the same: all of it is shown */ all?: boolean; /** One line until it is opened */ folds?: boolean; /** Only what fits this, from the search over all filters; nothing at all if nothing does */ find?: string; /** What else is in the same part, and how much of it is chosen */ more?: Snippet; also?: number; /** From the search to the part with all of it */ open?: () => void; /** What is chosen leaves nothing to offer */ empty?: boolean } = $props()
   const set = $derived(into?.set ?? app.set), changed = () => (into ? into.changed() : app.changed()), picked = $derived(set.chips.filter(c => c.kind === kind)), text = $derived((find ?? typed[pre + kind] ?? '').trim().toLowerCase())
   const rest = $derived(items.filter(x => !picked.some(c => c.id === x.id) && x.name.toLowerCase().includes(text))), counts = $derived(new Map(items.map(x => [x.id, x.count])))
   const pick = (x: Item, not: boolean) => { choose(set, { kind, id: x.id, name: x.name }, not); changed() }
@@ -31,11 +31,11 @@
   {#if !alwaysAny(kind) && within(set, kind).length > 1}
     <div class="seg small">{#each [[false, 'All of these'], [true, 'Any of these']] as const as [any, t] (t)}<button aria-pressed={!!set.any[kind] === any} onclick={() => { set.any[kind] = any; changed() }}>{t}</button>{/each}</div>
   {/if}
-  {#if items.length > 7 || text}<input type="search" placeholder="Find {name.toLowerCase()}" aria-label="Find {name.toLowerCase()}" bind:value={typed[pre + kind]} />{/if}
+  {#if !all && items.length > 7 || text}<input type="search" placeholder="Find {name.toLowerCase()}" aria-label="Find {name.toLowerCase()}" bind:value={typed[pre + kind]} />{/if}
   <ul>
     {#each picked as c (c.id)}{@render row(c, c)}{/each}
-    {#each rest.slice(0, text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
-    {@render left(rest.length - (text ? 20 : 7), text ? 'Type more of the name' : 'Type above to find them')}
+    {#each rest.slice(0, all ? undefined : text ? 20 : 7) as x (x.id)}{@render row(x)}{/each}
+    {#if !all}{@render left(rest.length - (text ? 20 : 7), text ? 'Type more of the name' : 'Type above to find them')}{/if}
     {#if text && !rest.length}<li class="none">Nothing found</li>{:else if empty && !items.length && !picked.length}<li class="none">Nothing among what is shown</li>{/if}
   </ul>
 {/snippet}

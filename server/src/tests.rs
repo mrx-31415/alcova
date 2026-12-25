@@ -508,6 +508,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("delete", "/collections/{id}", "/collections/X", ""),
+    ("get", "/custom/{kind}", "/custom/scene", ""), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
@@ -552,6 +553,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         INSERT OR REPLACE INTO ratings VALUES(2,'scene',2,50),(2,'scene',5,50);
         INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
         INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
+        INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0); INSERT INTO collection_scenes VALUES(1,2,0),(1,5,1);
         INSERT INTO external_ids(kind,item,service,id) VALUES('scene',2,'https://one.example','x'),('scene',5,'https://one.example','y');
         INSERT INTO links(kind,item,position,url) VALUES('scene',2,0,'https://one.example/2'),('scene',5,0,'https://two.example/5');
         INSERT OR IGNORE INTO performer_tags SELECT performer_id,7 FROM scene_performers WHERE scene_id=2; INSERT INTO favorites SELECT 2,'performer',performer_id FROM scene_performers WHERE scene_id=5;
@@ -588,6 +590,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "details" => ("s.details", json!("PAPER")),
                 "path" => ("iif(d.path='', '', d.path||'/')||f.name", json!("2X.MP4")),
                 "folder" => ("(d.root_id||iif(d.path='','','/'||d.path))", json!(["1"])),
+                "collections" => ("(SELECT collection_id FROM collection_scenes WHERE scene_id=s.id)", json!([1])),
                 "cover" => ("s.cover", Value::Null),
                 "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
                 "date" => ("CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)", json!("2020")),
@@ -1065,7 +1068,9 @@ async fn collections_keep_their_order_and_can_be_undone() {
     assert_eq!((r.status, &r.json()["scenes"]), (StatusCode::CREATED, &json!(3)), "a scene is in it once");
     let (made, id) = (r.json()["run"].clone(), r.json()["id"].as_i64().unwrap());
     assert_eq!(order(id).await.unwrap(), [7, 3, 9]);
-    assert_eq!(one.ask("GET", "/scenes/3", None).await.json()["collections"], json!([{"id": id, "name": "Paper kites"}]));
+    assert_eq!(one.ask("GET", "/scenes/3", None).await.json()["collections"], json!([{"id": id, "name": "Paper kites", "part": 2, "of": 3, "previous": 7, "next": 9}]));
+    let ends = async |scene: i64| { let k = one.ask("GET", &format!("/scenes/{scene}"), None).await.json()["collections"][0].clone(); (k["previous"].clone(), k["next"].clone()) };
+    assert_eq!((ends(7).await, ends(9).await), ((Value::Null, json!(3)), (json!(3), Value::Null)), "the first and the last");
     // Names are told apart without looking at capitals, and have to be there.
     for name in ["paper KITES", "  "] { assert_eq!(one.ask("POST", "/collections", Some(json!({"name": name}))).await.json()["error"]["field"], "name", "{name}"); }
     // Adding goes to the end, and says how many were new.
@@ -1135,10 +1140,31 @@ async fn a_collection_shows_only_scenes_you_see_and_where_you_go_on() {
     let k = two.ask("GET", &at(&mixed), None).await.json();
     assert_eq!((&k["scenes"], &k["first"], &k["duration"], &k["next"]), (&json!(2), &json!(1), &json!(200.0), &Value::Null));
     assert_eq!(two.ask("GET", &at(&theirs), None).await.status, 404);
+    // Before and after a scene come those this person sees: 5 is skipped for two, and there is nothing after 2.
+    let around = async |who: &Client<'_>, scene: i64| { let k = who.ask("GET", &format!("/scenes/{scene}"), None).await.json()["collections"][0].clone(); json!([k["part"], k["of"], k["previous"], k["next"]]) };
+    assert_eq!((around(&one, 1).await, around(&two, 1).await), (json!([2, 4, 5, 2]), json!([1, 2, null, 2])));
+    assert_eq!((around(&one, 2).await, around(&two, 2).await), (json!([3, 4, 1, 10]), json!([2, 2, 1, null])));
+    // As a filter: found and counted by what each may see. Scenes 1 and 2 have moments of their own.
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM markers; INSERT INTO markers(id,scene_id,seconds,created_at) VALUES(900,1,5,0),(901,1,9,0),(902,5,5,0),(903,3,5,0)")?)).unwrap();
+    a.names_changed().unwrap();
+    let find = async |who: &Client<'_>, path: &str, filter: Value| { let mut v: Vec<i64> = who.ask("POST", path, Some(json!({"filter": filter, "limit": 500}))).await.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect(); v.sort(); v };
+    let within = |k: &[&Value]| json!({"field": "collections", "op": "any", "value": k.iter().map(|k| k["id"].clone()).collect::<Vec<_>>()});
+    assert_eq!((find(&one, "/scenes/query", within(&[&mixed])).await, find(&two, "/scenes/query", within(&[&mixed, &theirs])).await), (vec![1, 2, 5, 10], vec![1, 2]));
+    assert_eq!((find(&two, "/scenes/query", within(&[&theirs])).await, find(&two, "/scenes/query", within(&[&empty])).await), (vec![], vec![]));
+    assert_eq!((find(&one, "/moments/query", within(&[&mixed])).await, find(&two, "/moments/query", within(&[&mixed])).await), (vec![900, 901, 902], vec![900, 901]));
+    let none = find(&one, "/scenes/query", json!({"field": "collections", "op": "is_null"})).await;
+    assert!(none.contains(&3) && [1, 2, 5, 10].iter().all(|s| !none.contains(s)));
+    let counts = async |who: &Client<'_>, path: &str, filter: Value| who.ask("POST", path, Some(json!({"filter": filter}))).await.json()["collections"].as_array().unwrap().iter().map(|k| (k["name"].as_str().unwrap().to_string(), k["count"].as_u64().unwrap())).collect::<Vec<_>>();
+    let is = |l: &[(&str, u64)]| l.iter().map(|(n, c)| (n.to_string(), *c)).collect::<Vec<_>>();
+    assert_eq!(counts(&one, "/scenes/facets", Value::Null).await, is(&[("Mixed", 4), ("hidden ones", 2)]));
+    assert_eq!(counts(&two, "/scenes/facets", Value::Null).await, is(&[("Mixed", 2)]));
+    assert_eq!(counts(&one, "/scenes/facets", json!({"field": "id", "op": "any", "value": [1, 3]})).await, is(&[("Mixed", 1)]));
+    assert_eq!((counts(&one, "/moments/facets", Value::Null).await, counts(&two, "/moments/facets", Value::Null).await), (is(&[("Mixed", 3), ("hidden ones", 1)]), is(&[("Mixed", 2)])));
     // Changing it leaves the scenes they don't see, and they can't delete it or undo what they don't see.
     assert_eq!(two.ask("POST", &format!("{}/add", at(&mixed)), Some(json!({"scenes": [5]}))).await.status, 404);
     assert_eq!(two.ask("POST", &format!("{}/remove", at(&mixed)), Some(json!({"scenes": [1]}))).await.json()["scenes"], 1);
     assert_eq!(one.ask("GET", &at(&mixed), None).await.json()["scenes"], 3);
+    assert_eq!(find(&two, "/scenes/query", within(&[&mixed])).await, [2], "taken out, it is no longer found");
     assert_eq!(two.ask("DELETE", &at(&mixed), None).await.code(), "forbidden");
     for k in [&mixed, &theirs] {
         assert_eq!(two.ask("POST", &format!("/runs/{}/undo", k["run"]), Some(json!({}))).await.status, 404);
@@ -1631,6 +1657,40 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+#[tokio::test]
+async fn custom_fields_keep_their_type_and_stay_with_what_is_seen() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE people SET can_edit=1 WHERE id=2; INSERT INTO custom_fields VALUES('scene',1,'shelf',4),('scene',1,'Lent to','Edda'),('scene',1,'weight',1.5),('scene',1,'code','5'),('scene',5,'secret','hidden'),('scene',2,'shelf',NULL)")?)).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let of = async |scene: i64| one.ask("GET", &format!("/custom/scene/{scene}"), None).await.json();
+    let start = json!([{"field": "code", "value": "5"}, {"field": "Lent to", "value": "Edda"}, {"field": "shelf", "value": 4}, {"field": "weight", "value": 1.5}]);
+    assert_eq!((of(1).await, of(2).await, of(3).await), (start.clone(), json!([{"field": "shelf", "value": null}]), json!([])));
+    // Names only of what someone sees. 5 is in a library person two doesn't have.
+    assert_eq!(one.ask("GET", "/custom/scene", None).await.json().as_array().unwrap().iter().map(|n| (n["field"].as_str().unwrap().to_string(), n["count"].as_u64().unwrap())).collect::<Vec<_>>()[0], ("shelf".into(), 2));
+    assert!(!String::from_utf8_lossy(&two.ask("GET", "/custom/scene", None).await.body).contains("secret"));
+    for m in ["GET", "PATCH"] { assert_eq!(two.ask(m, "/custom/scene/5", (m == "PATCH").then(|| json!({"fields": {"a": 1}}))).await.status, 404, "{m}"); }
+    // Changed, added and taken away in one go, each with its type, and back.
+    let r = one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"shelf": "4", "weight": 2, " place ": "attic", "code": null, "Lent to": "Edda"}}))).await.json();
+    assert_eq!(r["fields"], json!([{"field": "Lent to", "value": "Edda"}, {"field": "place", "value": "attic"}, {"field": "shelf", "value": "4"}, {"field": "weight", "value": 2}]));
+    let said = one.ask("GET", &format!("/runs/{}", r["run"]), None).await.json();
+    assert_eq!((said["scenes"][0]["changes"].as_array().unwrap().len(), &said["run"]["name"]), (4, &json!("Changed custom fields")), "{said}");
+    // Changed again since: that one stays when the first is undone.
+    one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"place": "cellar"}}))).await;
+    assert_eq!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status, 200);
+    assert_eq!(of(1).await, json!([{"field": "code", "value": "5"}, {"field": "Lent to", "value": "Edda"}, {"field": "place", "value": "cellar"}, {"field": "shelf", "value": 4}, {"field": "weight", "value": 1.5}]));
+    assert_eq!(one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"shelf": 4}}))).await.json()["run"], Value::Null, "nothing changed");
+    for bad in [json!({"": 1}), json!({"x": [1]}), json!({"x": true}), json!({"x": 18446744073709551615u64}), json!({"n".repeat(65): 1})] { assert_eq!(one.ask("PATCH", "/custom/scene/1", Some(json!({"fields": bad}))).await.json()["error"]["field"], "fields"); }
+    // The same for a performer, whose change is listed as theirs.
+    let r = one.ask("PATCH", "/custom/performer/1", Some(json!({"fields": {"agent": "Birch"}}))).await.json();
+    let said = one.ask("GET", &format!("/runs/{}", r["run"]), None).await.json();
+    assert_eq!((&said["people"][0]["changes"][0]["field"], &said["people"][0]["changes"][0]["after"]), (&json!("custom:agent"), &json!("Birch")), "{said}");
+    assert_eq!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status, 200);
+    assert_eq!(one.ask("GET", "/custom/performer/1", None).await.json(), json!([]));
+    a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
+    assert_eq!((two.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"a": 1}}))).await.status, two.ask("GET", "/custom/scene/1", None).await.status), (StatusCode::FORBIDDEN, StatusCode::OK));
 }
 
 #[tokio::test]

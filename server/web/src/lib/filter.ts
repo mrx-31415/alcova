@@ -1,5 +1,5 @@
 /** What is chosen in the filter panel, and the question to the server it becomes. */
-export type Kind = 'tags' | /** Of the scene a moment is in */ 'scene.tags' | 'performers' | /** Tags of someone in the scene */ 'performers.tags' | 'studio' | 'folder' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
+export type Kind = 'tags' | /** Of the scene a moment is in */ 'scene.tags' | 'performers' | /** Tags of someone in the scene */ 'performers.tags' | 'studio' | 'folder' | 'collections' | 'missing' | 'm.has' | 'w.type' | 'w.breasts' | 'w.butt' | 'w.shape' | 'w.hair'
 /** `off` is switched off for a moment, to see what a filter does without it. It is never saved. */
 export type Chip = { kind: Kind; id: number | string; name: string; not: boolean; off?: boolean }
 export type RangeKey = 'min' | 'year' | 'stars' | 'wage' | 'wcm' | 'wcup' | 'whips' | 'mlen' | 'mat'
@@ -27,7 +27,7 @@ export const span = (name: string, unit: string, a: string | number, b: string |
 export const CUPS = ['AA', 'A', 'B', 'C', 'D', 'DD / E', 'DDD / F', 'G', 'H', 'I', 'J', 'K', 'L', 'M']
 /** What a moment has of its own. */
 export const MOMENT_HAS: Chip[] = [['end', 'An end'], ['title', 'A title']].map(([id, name]) => ({ kind: 'm.has', id, name, not: false }))
-export const LACKS: Chip[] = [['studio', 'Studio'], ['performers', 'Performers'], ['tags', 'Tags'], ['date', 'Date'], ['production_date', 'Production date'], ['director', 'Director'], ['code', 'Code'], ['file', 'File']].map(([id, name]) => ({ kind: 'missing', id, name, not: false }))
+export const LACKS: Chip[] = [['studio', 'Studio'], ['performers', 'Performers'], ['tags', 'Tags'], ['date', 'Date'], ['production_date', 'Production date'], ['director', 'Director'], ['code', 'Code'], ['file', 'File'], ['collections', 'Collection']].map(([id, name]) => ({ kind: 'missing', id, name, not: false }))
 
 // A scene has one studio, its file is in one folder, and a person one hair colour, so several of those always mean any of them.
 export const alwaysAny = (kind: Kind) => kind === 'studio' || kind === 'folder' || kind === 'missing' || kind.startsWith('w.')
@@ -42,7 +42,7 @@ export function parts(s: Choice): Part[] {
   const out: Part[] = s.chips.map(c => ({
     off: !!c.off, turn: () => { c.off = !c.off },
     key: c.kind + ':' + c.id,
-    text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'folder' ? 'Folder: ' : c.kind === 'scene.tags' ? 'Scene: ' : c.kind === 'performers.tags' ? 'Performer with ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
+    text: (c.kind.startsWith('w.') ? 'Performer: ' : c.kind === 'missing' ? 'Missing: ' : c.kind === 'folder' ? 'Folder: ' : c.kind === 'collections' ? 'Collection: ' : c.kind === 'scene.tags' ? 'Scene: ' : c.kind === 'performers.tags' ? 'Performer with ' : c.kind === 'm.has' ? 'Moment with ' + c.name.toLowerCase() : '') + (c.kind === 'm.has' ? '' : c.name), not: c.not,
     edit: true, of: s, drop: () => { s.chips = s.chips.filter(x => x !== c) },
   }))
   if (s.saved) out.unshift({ ...single('saved'), text: s.saved.name, not: false, drop: () => { gone('saved'); delete s.saved } })
@@ -110,8 +110,8 @@ export function node(all: Choice, skip?: Kind, but?: Choice): Node {
   const units: Node[][] = [], add = (...n: (Node | false | 0 | '')[]) => { const some = n.filter(Boolean) as Node[]; if (some.length) units.push(some) }
   const is = (field: string, op: string, value: unknown): Node => ({ field, op, value })
   if (s.saved) add(s.saved.filter)
-  const ids = (field: Kind, value: unknown[]) => ({ field, op: 'any', value, children: field !== 'performers' })
-  for (const kind of ['tags', 'scene.tags', 'performers', 'performers.tags', 'studio', 'folder'] as const) {
+  const ids = (field: Kind, value: unknown[]) => ({ field, op: 'any', value, children: field !== 'performers' && field !== 'collections' })
+  for (const kind of ['tags', 'scene.tags', 'performers', 'performers.tags', 'studio', 'folder', 'collections'] as const) {
     const a = within(s, kind).map(c => c.id)
     if (a.length && kind !== skip) isAny(s, kind) ? add(ids(kind, a)) : a.forEach(i => add(ids(kind, [i])))
     without(s, kind).forEach(c => add({ not: ids(kind, [c.id]) }))

@@ -49,10 +49,10 @@ const LOOK: Record<string, Look> = {
 }
 
 export const look = (f: Field): Look => LOOK[f.field] ?? { name: f.label, group: 'Other' }
-// Tags, performers, studios and folders have lists of their own in the panel.
+// Tags, performers, studios, folders and collections have lists of their own in the panel.
 /** A moment's own, which only the page of moments can ask for. */
 export const ADDED: Field = { field: 'moment.created_at', label: 'When the moment was added', kind: 'time', ops: ['gte', 'lte', 'between', 'eq'], sortable: false }
-export const usable = (f: Field) => !['tags', 'performers', 'studios', 'folders', 'scenes'].includes(f.kind)
+export const usable = (f: Field) => !['tags', 'performers', 'studios', 'folders', 'collections', 'scenes'].includes(f.kind)
 
 /** The fields that fit what was typed, by group. Every word has to be found in the name or what it is also called. */
 export function find(fields: Field[], typed: string): [string, Field[]][] {
