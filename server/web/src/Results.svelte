@@ -51,7 +51,7 @@
   }
   const back = (i: Item) => act(i, async () => {
     const d = did[i.scene.id]
-    if (d.run) await api.post(`/runs/${d.run}/undo`, { scenes: [i.scene.id] }); else await api.post(`/scenes/${i.scene.id}/found`, { reopen: d.refuse, reopen_tags: d.refuse_tags })
+    if (d.run) await api.post(`/runs/${d.run}/undo`, { scenes: [i.scene.id], changed: true }); else await api.post(`/scenes/${i.scene.id}/found`, { reopen: d.refuse, reopen_tags: d.refuse_tags })
     delete did[i.scene.id]; put(i, d.was)
   })
   /** What an earlier run added here: that is asked anew, as it wasn't on this page. */
