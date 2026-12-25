@@ -45,10 +45,10 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(status)).routes(routes!(set_up)).routes(routes!(sign_in, sessions)).routes(routes!(sign_out))
         .routes(routes!(me, change_me)).routes(routes!(keys, make_key)).routes(routes!(remove_key))
         .routes(routes!(rate, unrate)).routes(routes!(favorite, unfavorite)).routes(routes!(watched)).routes(routes!(unfinished)).routes(routes!(history))
-        .routes(routes!(filters, save_filter)).routes(routes!(remove_filter))
+        .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::captions::routes())
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::found::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::captions::routes()).merge(crate::performers::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::found::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
     let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::frames::routes()).merge(crate::plugins::media()).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();
@@ -462,7 +462,7 @@ async fn remove_filter(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCo
 )), responses((status = 200, body = Page)))]
 async fn find_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Page>> { blocking(move || scenes::page(&a, &who, &q)).await.map(Json) }
 
-/// Count tags, performers and studios within a filter
+/// Count tags, performers, studios and collections within a filter
 #[utoipa::path(post, path = "/scenes/facets", tag = "Scenes", request_body(content = SceneQuery, example = json!({"filter": {"field": "duration", "op": "gte", "value": 1800}, "limit": 20})), responses((status = 200, body = Facets)))]
 async fn count_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> { blocking(move || scenes::facets(&a, &who, &q)).await.map(Json) }
 /// Count the folders scenes are in, each with what is below it, within a filter
