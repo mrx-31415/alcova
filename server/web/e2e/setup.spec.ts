@@ -359,7 +359,7 @@ test('saved filters open imported scenes and keep each page separate', async ({ 
   await page.goto('/')
   await button('Saved filters').click(); await button('At the beach').click()
   await expect(side.getByRole('button', { name: 'Remove At the beach' })).toBeVisible()
-  for (const [path, label] of [['performers', 'Only favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
+  for (const [path, label] of [['performers', 'Favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
     await page.goto('/#/' + path)
     const choice = side.getByLabel(label, { exact: true })
     await choice.check()

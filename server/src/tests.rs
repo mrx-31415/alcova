@@ -210,6 +210,10 @@ fn the_index_agrees_with_sql_for_two_people() {
             let want: Vec<i64> = c.prepare(&text)?.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let got = a.index.query(c, &who, Some(&f), "", "id", false)?;
             assert_eq!(got, want, "round {round}, {f}\n{text}");
+            // Performers are found by the scenes they are in with the same filters.
+            let mut cast: Vec<i64> = a.index.in_scenes(c, &who, &f)?.into_iter().collect(); cast.sort();
+            let there: Vec<i64> = c.prepare_cached("SELECT DISTINCT performer_id FROM scene_performers WHERE scene_id IN (SELECT value FROM json_each(?1)) ORDER BY 1")?.query_map([serde_json::to_string(&want)?], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            assert_eq!(cast, there, "round {round}, {f}");
             let sort = ["date", "my.rating", "my.plays", "title", "duration"][round as usize % 5];
             let mut sorted = a.index.query(c, &who, Some(&f), "", sort, round % 3 == 0)?;
             sorted.sort();
@@ -1306,6 +1310,33 @@ fn stash_files_it_may_not_read_are_missing() {
     assert_eq!(a.made.get().unwrap().contains("markers/0123456789abcdef/30.mp4"), root);
     check();
     assert!(crate::scenes::preview_file(&a, "0123456789abcdef").is_some());
+}
+
+/// Performers by the scenes they are in: one scene has to fit all of it, and only scenes the person sees count.
+#[tokio::test(flavor = "multi_thread")]
+async fn performers_in_scenes_that_fit() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 60);
+    // Person 1 is in a scene of studio 2 and in another with tag 9, person 2 in one with both. Person 3 is only in a hidden one.
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM scene_performers; DELETE FROM scene_tags; UPDATE scenes SET studio_id=NULL; UPDATE scenes SET studio_id=2 WHERE id IN (1,3,5); UPDATE scenes SET studio_id=7 WHERE id=4;
+        INSERT INTO scene_tags VALUES(2,9),(3,9),(5,9); INSERT INTO scene_performers VALUES(1,1),(2,1),(3,2),(5,3),(4,4)")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let studio = json!({"field": "studio", "op": "any", "value": [2]}); let tag = json!({"field": "tags", "op": "any", "value": [9]});
+    let of = |v: Value| { let mut i: Vec<i64> = v["items"].as_array().unwrap().iter().map(|p| p["id"].as_i64().unwrap()).collect(); i.sort(); assert_eq!(v["total"], i.len()); i };
+    for (filter, first, second) in [(studio.clone(), vec![1, 2, 3], vec![1, 2]), (tag.clone(), vec![1, 2, 3], vec![1, 2]), (json!({"all": [studio, tag]}), vec![2, 3], vec![2]),
+        // A studio below it counts if asked, as among scenes.
+        (json!({"field": "studio", "op": "any", "value": [2], "children": true}), vec![1, 2, 3, 4], vec![1, 2, 4])] {
+        let ask = json!({"in_scenes": filter, "limit": 500});
+        assert_eq!((of(one.ask("POST", "/performers/query", Some(ask.clone())).await.json()), of(two.ask("POST", "/performers/query", Some(ask)).await.json())), (first, second), "{filter}");
+    }
+    // Together with the rest, and in a saved filter. One that makes no sense is refused in both.
+    assert_eq!(of(one.ask("POST", "/performers/query", Some(json!({"in_scenes": {"field": "tags", "op": "any", "value": [9]}, "q": "person2"}))).await.json()), vec![2]);
+    let bad = json!({"in_scenes": {"field": "shoes", "op": "eq", "value": 1}});
+    assert_eq!(one.ask("POST", "/performers/query", Some(bad.clone())).await.status, 400);
+    let save = |q: &Value| json!({"page": "performers", "name": "By scenes", "query": q});
+    assert_eq!(one.ask("POST", "/me/filters", Some(save(&bad))).await.status, 400);
+    assert_eq!(one.ask("POST", "/me/filters", Some(save(&json!({"in_scenes": {"field": "studio", "op": "any", "value": [2]}})))).await.status, 201);
 }
 
 /// Performers who lack something, compared with plain SQL, for someone who sees everything and someone who doesn't.
