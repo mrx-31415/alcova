@@ -199,7 +199,8 @@ release.
   as "never": Stash's list of names to skip isn't in its database, and those files would all show up as new.
 - **Duplicates** (Library health) are three different things: the very same file, videos that look alike and are as long, and
   those that look alike at another length, which are often a cut version. They are never mixed, and a file someone can't
-  see never makes another look like a copy.
+  see never makes another look like a copy. Which to keep is a suggestion: the best picture first, then the smaller file
+  if they are about as good, then the scene with the most filled in. Alcova doesn't remove video files.
 - **The same file twice is one scene within a library, and two across libraries.** Otherwise one library would tell about another.
 - **Previews are made ahead**, when a file is new. About 9 seconds of film and 1 MB each.
 - **Playing comes first.** While someone watches, one file at a time is read, with a quarter of the processor.

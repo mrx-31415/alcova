@@ -536,7 +536,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
-    ("get", "/duplicates", "/duplicates?kind=same", ""),
+    ("get", "/duplicates", "/duplicates?kind=same", ""), ("post", "/duplicates/leave", "", r#"{"files":[1,2],"leave":true}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/moments/found", "", ""), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
@@ -1712,7 +1712,7 @@ async fn folders_with_what_is_below_them() {
 async fn files_that_are_there_twice_are_found_among_what_is_seen() {
     let t = tempfile::tempdir().unwrap();
     let a = library(t.path(), 30);
-    a.db.write(|c| Ok(c.execute_batch("DELETE FROM fingerprints; UPDATE files SET missing_since=NULL,size=1000+id,duration=600;
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM fingerprints; UPDATE files SET missing_since=NULL,size=1000+id,duration=600,height=720,bit_rate=NULL,video_codec=NULL;
         INSERT INTO scene_files SELECT f.id,s.id FROM scenes s JOIN files f ON f.id=s.file_id WHERE NOT EXISTS(SELECT 1 FROM scene_files WHERE file_id=f.id)")?)).unwrap();
     // Two files of scenes in the library both see, and one in the other.
     let of = |library: &str| a.db.read(|c| Ok(c.prepare(&format!("SELECT s.id,f.id FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE r.library_id{library} ORDER BY s.id"))?.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)).unwrap();
@@ -1735,8 +1735,20 @@ async fn files_that_are_there_twice_are_found_among_what_is_seen() {
     let mut three = vec![seen[0].0, seen[1].0, seen[2].0]; three.sort();
     assert_eq!((ids(&ask(&two, "alike").await), ids(&ask(&two, "other_length").await)), (vec![pair], vec![three]));
     let g = ask(&two, "alike").await["groups"][0].clone();
-    assert_eq!(g["extra"], 1000 + seen[1].1, "all but the largest");
+    assert_eq!(g["extra"], 1000 + seen[1].1, "all but the one to keep");
     assert!(g["scenes"].as_array().unwrap().iter().all(|s| s["files"][0]["plays"] == true && s["files"][0]["library"].is_string()));
+    assert_eq!((&g["keep"], &g["why"]), (&json!(seen[0].1), &json!(["quality"])), "{g}");
+    // Left alone it is gone for everyone, until it is brought back. A file someone doesn't see can't be named.
+    let leave = async |who: &Client, b: Value| who.ask("POST", "/duplicates/leave", Some(b)).await.status;
+    assert_eq!(leave(&two, json!({"files": [seen[0].1, hidden[0].1], "leave": true})).await, StatusCode::NOT_FOUND);
+    for bad in [json!({"files": [seen[0].1], "leave": true}), json!({"leave": true})] { assert_eq!(leave(&two, bad).await, StatusCode::BAD_REQUEST); }
+    print(seen[1].1, "oshash", "bb");
+    assert_eq!(leave(&two, json!({"files": [seen[1].1, seen[0].1], "leave": true})).await, StatusCode::NO_CONTENT);
+    assert_eq!(leave(&one, json!({"files": [hidden[0].1, seen[0].1], "leave": true})).await, StatusCode::NO_CONTENT);
+    assert_eq!((ids(&ask(&two, "alike").await).len(), ids(&ask(&one, "same").await).len(), &ask(&two, "same").await["left"], &ask(&one, "same").await["left"]), (0, 0, &json!(1), &json!(2)));
+    assert_eq!(leave(&two, json!({"leave": false})).await, StatusCode::NO_CONTENT);
+    assert_eq!((ids(&ask(&two, "alike").await).len(), ids(&ask(&one, "same").await).len()), (1, 0), "what they can't see stays left alone");
+    assert_eq!(leave(&one, json!({"files": [hidden[0].1, seen[0].1], "leave": false})).await, StatusCode::NO_CONTENT);
     // One that isn't there any more isn't a copy, and pages go on where the last ended.
     a.db.write(|c| Ok(c.execute("UPDATE files SET missing_since=1 WHERE id=?1", [seen[1].1])?)).unwrap();
     assert!(ids(&ask(&two, "alike").await).is_empty());

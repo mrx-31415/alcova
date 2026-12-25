@@ -542,8 +542,23 @@ test('duplicates are shown side by side: the same file, those that look alike, a
   // One bit differs, so nothing is left when none may.
   await page.getByRole('group', { name: 'How alike' }).getByRole('button', { name: 'Strict' }).click(); await expect(groups).toHaveCount(0); await expect(page.getByText('No two videos look alike.')).toBeVisible()
   await page.getByRole('button', { name: 'Normal' }).click(); await kinds.getByRole('button', { name: /^Other length/ }).click(); await expect(titles(145).getByRole('article')).toHaveCount(2); await noSideScroll(page)
+  // As long or not may be another video, so nothing is suggested there.
+  await expect(titles(145)).not.toContainText('Keep this one'); await kinds.getByRole('button', { name: /^Look alike/ }).click()
+  await expect(titles(143).locator('.keep')).toContainText('Keep this one'); await expect(titles(143).getByRole('article').filter({ has: page.locator('.keep') })).toContainText('143'); await expect(titles(143).locator('.keep')).toContainText('the highest resolution'); await noSideScroll(page)
+  await kinds.getByRole('button', { name: /^Other length/ }).click()
   await titles(145).getByRole('link', { name: / 146$/ }).first().click(); await expect(page.locator('.facts2 h1')).toHaveText(/ 146$/); await page.goBack(); await expect(titles(145)).toBeVisible()
   await page.getByRole('link', { name: 'Library health' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Library health')
+})
+
+test('files that are no duplicates are left alone, and brought back', async ({ page }) => {
+  // The others look at the same list meanwhile, so here the answers are made up.
+  const calls: unknown[] = []; let left = false
+  await page.route('**/api/v1/duplicates/leave', async r => { calls.push(r.request().postDataJSON()); left = (calls.at(-1) as { leave: boolean }).leave; await r.fulfill({ status: 204 }) })
+  await page.route('**/api/v1/duplicates?*', async r => { const a = await r.fetch(), v = await a.json(); await r.fulfill({ response: a, json: left ? { ...v, alike: 0, left: 1, groups: [] } : { ...v, left: 0 } }) })
+  await open(page); await page.goto('/#/health/duplicates/alike'); const group = page.locator('.dp-group').first(), alone = page.getByRole('button', { name: 'Not duplicates' }).first()
+  await alone.click(); await expect(group).toHaveCount(0); await expect(page.getByRole('status').filter({ hasText: '2 files are left alone' })).toBeVisible(); await expect(page.getByText('1 pair is left alone.')).toBeVisible(); await noSideScroll(page)
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect(group).toBeVisible(); expect(calls).toEqual([{ files: [143, 144], leave: true }, { files: [143, 144], leave: false }])
+  await alone.click(); await page.getByRole('button', { name: 'Bring it back' }).click(); await expect(group).toBeVisible(); expect(calls.at(-1)).toEqual({ leave: false })
 })
 
 test('the search in the bar looks through the list on the page, and each keeps its own words', async ({ page }) => {
