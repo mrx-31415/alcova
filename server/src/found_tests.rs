@@ -371,3 +371,31 @@ fn what_a_plugin_says_becomes_steps_and_counting_on_is_one_step() {
     n.since -= 80; n.far(0.0); n.far(0.25); n.began.as_mut().unwrap().0 -= std::time::Duration::from_secs(20);
     assert!((60..=62).contains(&n.left().unwrap()));
 }
+
+#[tokio::test]
+async fn a_scene_says_why_it_waits_can_be_stopped_and_knows_when_the_plugin_changed() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; UPDATE files SET duration=100 WHERE id IN (1,3)")?)).unwrap();
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    // The first of two is next; the other waits after it.
+    for s in [1, 3] { one.ask("POST", &format!("/scenes/{s}/found/look"), None).await; }
+    let of = async |s: i64| one.ask("GET", &format!("/scenes/{s}/found"), None).await.json();
+    assert_eq!((of(1).await["ahead"].clone(), of(3).await["ahead"].clone(), of(3).await["held"].clone()), (json!(0), json!(1), Value::Null));
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET place='away'", [])?)).unwrap();
+    assert_eq!(of(1).await["held"], "no_machine");
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET place='here'", [])?)).unwrap();
+    a.work.settings.lock().unwrap().paused = true; assert_eq!(of(1).await["paused"], true); a.work.settings.lock().unwrap().paused = false;
+    // Only who may edit stops it, and only that scene.
+    assert_eq!(two.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(one.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!((of(1).await["looking"].clone(), of(3).await["looking"].clone(), of(3).await["ahead"].clone()), (json!("no"), json!("waiting"), json!(0)));
+    run(&a);
+    let f = of(3).await; assert_eq!((&f["looking"], &f["changed"]), (&json!("done"), &json!(false)));
+    // A second look that is stopped keeps what was found, and isn't a change of the plugin. Other settings are.
+    one.ask("POST", "/scenes/3/found/look", None).await; one.ask("DELETE", "/scenes/3/found/look", None).await;
+    let f = of(3).await; assert_eq!((&f["looking"], &f["changed"], f["at"].is_i64(), starts(&f)), (&json!("no"), &json!(false), true, vec![10.0]));
+    look(&a, &one, 3).await; says(&one, json!([{"label": "tag3", "start": 20}])).await;
+    let f = of(3).await; assert_eq!((&f["looking"], &f["changed"]), (&json!("no"), &json!(true)));
+}

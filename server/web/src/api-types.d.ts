@@ -1462,7 +1462,8 @@ export interface paths {
         put?: never;
         /** Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered */
         post: operations["look"];
-        delete?: never;
+        /** Stop the plugin from looking at a scene: at once if it still waits, or at its next step. What it found before stays */
+        delete: operations["stop_look"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3116,9 +3117,16 @@ export interface components {
         FoundMoments: {
             /**
              * Format: int64
+             * @description How many scenes wait before this one
+             */
+            ahead: number;
+            /**
+             * Format: int64
              * @description When it last looked
              */
             at?: number | null;
+            /** @description The plugin has another version or other settings than when it last looked */
+            changed: boolean;
             /**
              * Format: double
              * @description How far it is, from 0 to 1
@@ -3126,11 +3134,14 @@ export interface components {
             done?: number | null;
             /** @description Why it didn't work */
             error?: string | null;
+            held?: components["schemas"]["Held"] | null;
             looking: components["schemas"]["Looking"];
             /** @description What waits for an answer, in order */
             moments: components["schemas"]["FoundMoment"][];
             /** @description What the plugin says it is doing */
             note?: string | null;
+            /** @description All work in the background is paused */
+            paused: boolean;
             /** @description The plugin that looks for moments. Without one there is nothing to ask */
             plugin?: string | null;
             /** @description Tags for the whole scene that wait for one */
@@ -3193,7 +3204,7 @@ export interface components {
             };
         };
         Heard: {
-            /** @description Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */
+            /** @description Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */
             cancel: boolean;
             /** Format: int64 */
             until: number;
@@ -9273,6 +9284,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FoundMoments"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It stops */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

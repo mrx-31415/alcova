@@ -103,7 +103,8 @@ is chosen for it, or that machine is asleep.
 *Run*, with the plugin's name, is among what can be done with selected scenes, all that a filter finds, a studio and a collection. It first says
 how many scenes there are to go through. Those the plugin did before with the same version and settings are left out unless
 chosen. They wait behind everything else there is to do, a scene someone opens and runs it on goes first, and those still
-waiting can be stopped.
+waiting can be stopped. The scene's own page says what it waits for, and has a *Stop*. One that is running is told to `cancel` at its
+next `progress`, and what it found before stays.
 
 `POST /moments/scan` takes `scenes`, a `query` or a `collection`, and with `count` only counts. With `limit` it takes only the first so many that it hasn't gone through and that aren't waiting.
 

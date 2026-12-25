@@ -472,7 +472,7 @@ struct WorkProgress {
     #[serde(default)] #[schema(value_type = Option<Object>)] tracks: Option<Value>,
 }
 #[derive(Serialize, ToSchema)]
-struct Heard { /** Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
+struct Heard { /** Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
 /// Say how far the job is. This keeps the lease
 #[utoipa::path(post, path = "/work/{lease}/progress", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkProgress, responses((status = 200, body = Heard), (status = 410, description = "The lease is gone")))]
 async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkProgress>) -> R<Json<Heard>> {
@@ -484,6 +484,7 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
             finish(&a, l, Err(anyhow!("{why}")))?;
             return Err(Problem::field("done", why).into());
         }
+        if plugins::stopped(&a, l.job.id) { finish(&a, l, Ok(()))?; return Ok(Json(Heard { cancel: true, until: now() })) }
         let wanted: bool = a.db.read(|c| Ok(c.query_row("SELECT state='on' AND place<>'here' AND EXISTS(SELECT 1 FROM plugin_workers WHERE plugin=p.id AND worker=?2) FROM plugins p WHERE id=?1", params![l.plugin, wid], |r| r.get(0)).optional()?.unwrap_or(false)))?;
         if !wanted { finish(&a, l, Err(anyhow!("It was cancelled")))?; return Ok(Json(Heard { cancel: true, until: now() })) }
         let until = now() + LEASE;

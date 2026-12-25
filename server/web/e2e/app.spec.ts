@@ -2149,6 +2149,29 @@ test('tracks a plugin made show below the player, and the intro is skipped to wh
   const again = page.locator('.player').getByRole('button', { name: 'Play the intro' }); await again.click(); await expect.poll(at).toBeLessThan(8); await expect(again).toHaveCount(0)
 })
 
+test('a scene says why it waits for a plugin, can be stopped, and tells when the plugin has changed', async ({ page }) => {
+  let state: Record<string, unknown> = { looking: 'no' }, stopped = 0
+  const found = () => ({ plugin: 'Finder', looking: 'no', changed: false, paused: false, ahead: 0, done: null, note: null, error: null, at: null, moments: [], tags: [], ...state })
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } }) })
+  await page.route('**/api/v1/scenes/4/tracks', route => route.fulfill({ json: { plugin: 'Finder', spacing: 4, skip: null, by_hand: false, rows: [], upto: null } }))
+  await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: found() }))
+  await page.route('**/api/v1/scenes/4/found/look', route => {
+    if (route.request().method() === 'DELETE') { stopped++; if (state.looking === 'waiting') state = { looking: 'no', at: 1 }; return route.fulfill({ status: 204 }) }
+    state = { looking: 'waiting', ahead: 3 }; return route.fulfill({ json: found() })
+  })
+  await page.goto('/#/scene/4'); await page.getByRole('tab', { name: 'Finder' }).click()
+  const box = page.locator('.found'), says = box.locator('.going').getByRole('status'), stop = box.getByRole('button', { name: 'Stop' })
+  await box.getByRole('button', { name: 'Run Finder' }).click(); await expect(says).toHaveText('Waiting for 3 other scenes')
+  state = { looking: 'waiting', held: 'asleep', ahead: 3 }; await expect(says).toHaveText('The machine that runs Finder is asleep or off, so this waits'); await expect(box.getByRole('progressbar')).toHaveCount(0); await expect(page.getByRole('tab', { name: 'Finder' })).not.toContainText('%'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/waits-${test.info().project.name}.png` })
+  state = { looking: 'waiting', paused: true }; await expect(says).toHaveText('Work in the background is paused, so this waits')
+  await stop.click(); await expect(box.locator('.going')).toHaveCount(0); expect(stopped).toBe(1); await expect(box.locator('.fend')).not.toContainText('has changed since')
+  // One that is running ends at its next step, and says so until then.
+  await box.getByRole('button', { name: 'Run again' }).click(); await expect(stop).toBeVisible(); state = { looking: 'working', done: 0.4, note: 'Looking' }; await expect(says).toHaveText('Looking')
+  await stop.click(); await expect(box.getByRole('button', { name: 'Stopping' })).toBeDisabled(); state = { looking: 'no', at: 1, changed: true }
+  await expect(box.locator('.going')).toHaveCount(0); await expect(box.locator('.fend')).toContainText('has changed since'); await noSideScroll(page)
+})
+
 test('For you lists what one hasn’t watched, says why, and follows a new favourite', async ({ page }) => {
   await open(page)
   // Whoever is in the most scenes that weren't watched, asked of the server itself.
@@ -2417,9 +2440,9 @@ test('a scan shows what it finds as it goes, each thing has its colour, and goin
   const box = page.locator('.found'), rows = box.locator('.arow'), pad = box.getByRole('slider', { name: 'Go through what is in the video' })
   await page.getByRole('tab', { name: 'Finder' }).click(); await expect(box).toContainText('Finder can go through this video'); await expect(pad).toHaveCount(0); at = 16
   await box.getByRole('button', { name: 'Run Finder' }).click()
-  await expect(box.getByRole('status')).toHaveText('Looking through the video with the graphics card, 27%'); await expect(page.getByRole('tab', { name: 'Finder' })).toContainText('27%')
+  await expect(box.getByRole('status')).toHaveText('Looking through the video with the graphics card'); await expect(box.locator('.far')).toHaveText('27%'); await expect(page.getByRole('tab', { name: 'Finder' })).toContainText('27%')
   await expect(box.getByRole('button', { name: /^Play / })).toHaveCount(2); await box.getByRole('button', { name: 'All lanes' }).click(); await expect(rows).toHaveCount(2); await expect(box.locator('.tscan')).toBeVisible()
-  await expect(box.getByRole('button', { name: 'Skip to…' })).toHaveCount(0); at = 40
+  await expect(box.getByRole('button', { name: 'Intro…' })).toHaveCount(0); at = 40
   await expect(rows).toHaveCount(4); await expect(box.locator('.ahead p')).toHaveText('4 found so far'); await noSideScroll(page)
   looking = 'done'
   await expect(rows).toHaveCount(5); await expect(box.locator('.tscan')).toHaveCount(0); await expect(box.getByRole('heading', { level: 3 })).toHaveText('6 moments to look at'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/found-${test.info().project.name}.png`, fullPage: true })

@@ -153,6 +153,9 @@ fn base(m: &Manifest, settings: &Map<String, Value>) -> String {
     Sha256::digest(all.to_string().as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
+/// Whether someone stopped this job.
+pub fn stopped(a: &App, job: i64) -> bool { a.work.now.lock().unwrap().get(&job).is_some_and(|n| n.stop) }
+
 /// The settings a plugin runs with: its defaults, with what the administrator changed on top.
 fn settings_of(m: &Manifest, chosen: &Map<String, Value>) -> Map<String, Value> {
     let mut s = m.settings.clone();
@@ -645,9 +648,10 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
         if let Some(t) = s.tracks && kind_of(options) == found::MOMENTS { crate::tracks::so_far(a, job, item, t); }
         // Pages look again for what they show; a bare number they read with the next look.
         if s.note.is_some() || s.picture.is_some() { let _ = a.work.events.send(work::Event::Work); }
-        on(a)
+        !stopped(a, job) && on(a)
     });
     drop(w);
+    if matches!(status, Status::Cancelled) && stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
     if matches!(status, Status::Cancelled) && a.plugins.is_changing(&id) { let _ = std::fs::remove_dir_all(&out); return make(a, job, item, options) }
     let kept = match status {
         Status::Done(v) => accept(a, &id, item, kind_of(options), &ctx, &v, &out),
