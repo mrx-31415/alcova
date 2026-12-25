@@ -1750,7 +1750,7 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
 
 test('what a scene is takes little room below the video on a phone', async ({ page, browserName }) => {
   await open(page)
-  await page.route('**/api/v1/scenes/4', async route => { const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, my: { ...j.my, resume_at: 21 } } }) })
+  await page.route('**/api/v1/scenes/4', async route => { const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, my: { ...j.my, plays: 0, resume_at: 21 } } }) })
   await page.goto('/#/scene/4'); const facts = page.locator('.facts2'), on = page.locator('.player').getByRole('button', { name: 'Resume at 0:21' }), who = facts.locator('.cast a')
   await expect(on).toBeVisible(); await expect(who.first()).toContainText(/\d at the time$/); await expect(facts.getByRole('button', { name: 'Edit' })).toBeVisible(); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/head-${test.info().project.name}.png` })
