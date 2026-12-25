@@ -1,0 +1,172 @@
+# Using Alcova
+
+One task per heading: where to start, what to press, what you should see, and how to undo it. Names in bold are what the screen
+says.
+
+On a phone the pages are at the bottom of the screen, and the rest is behind **Menu**. On a wide screen they are at the top.
+You can also type what you're after in **Search everything**, also the name of a setting.
+
+- [Before you start](#before-you-start): who may do what, and what leaves your computer
+- For everyone: [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
+- For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [undo a change](#undo-a-change)
+- For the administrator: [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details)
+
+## Before you start
+
+**Who may do what.** Whoever set Alcova up is its administrator, and can do everything here. Alcova also knows people who may edit,
+and people who can only look: they browse, filter, play and rate, and don't see the buttons they can't use. There is no screen
+yet to add those people, so for now you are most likely the administrator. Unless **Ask for a password** is on, under Settings →
+**Signing in**, everyone who can reach the server uses it as you.
+
+**What leaves your computer.** Of the tasks here, only looking up details asks other sites, such as StashDB, and only once an
+administrator has added a key for one. With a key, **Tidy up** also reads that database's list of tags. Apart from that the server
+gets the small icons of sites your scenes link to, once each; Settings → **Metadata** has a switch for it.
+
+**Your video files** are only ever read. Nothing in this guide changes, moves or deletes one.
+
+## Browse
+
+Start at **Scenes**.
+
+1. Scroll. More scenes load by themselves.
+2. Choose another order with **Sort**, such as **Date added** or **Shuffled**. The arrow beside it turns the order around.
+3. Type in the search at the top to find words in titles, names, studios and files.
+4. Open a scene by pressing its picture. On its page, press a performer, the studio or a tag to see more like it.
+   **♡** makes it a favourite, and the stars are your own rating.
+
+You should see the number beside the title change as you search. **Back** brings you to the same place in the list.
+
+**Undo:** empty the search, press **♡** again, or press the rating you gave once more to take it away.
+
+## Filter
+
+Start at **Scenes**, and press **Filter** if the filters aren't at the side already.
+
+Press **Tags**, **Performers** or another line to open it. A number on it says how much is chosen there.
+
+1. Press a tag, performer or studio to see only scenes with it. The minus beside it leaves those scenes out instead.
+2. Choose more. Everything has to fit, and the numbers show how many scenes each choice would leave.
+3. To say "or", press **Or something else…** and choose again: a scene now has to fit the first choices or the second.
+4. To find anything by name, such as the codec of the file or a tag, type it in **Find a filter** at the top.
+
+What you chose is shown above the list. Press one to change it. If nothing is left, **See why** shows which choice keeps the most away.
+
+**Undo:** the cross on a choice takes it away, and **Clear** takes all of them away.
+
+## Save a filter
+
+Start with a filter you like.
+
+1. Press **Save** beside **Saved filters**, give it a name, and press **Save** again. Your search and the order are kept with it.
+2. To use it, press **Saved filters** and then its name. It is there on all your devices, and only for you.
+3. To change it, use it, change what you like, press ••• beside its name, and then **Update**.
+
+You should see its name where it said **Saved filters**, and **Edited** once you change something.
+
+**Undo:** press •••, then **Delete**. That can't be undone, but no scene changes.
+
+## Play
+
+Start by opening a scene.
+
+1. Press the picture to play, and press it again to pause.
+2. To skip, press twice at the left or right side on a touch screen, or use **Back 10 seconds** and **Forward 10 seconds**. Drag the
+   line to go anywhere; small pictures show where you are, once Alcova has made them.
+3. With a keyboard: space plays, the arrows skip, `m` is the sound, `f` is full screen, and `n` and `p` go to the next and previous moment.
+
+You should see **Resume** with a time when you come back to a scene you didn't finish. It counts as watched after a minute, or 10% of
+a short video.
+
+**Undo:** that you watched something can't be taken back yet.
+
+If it says **Couldn't play this**, the reason is behind it. A disk that is off is the most common one.
+
+## Add a moment
+
+*Needs someone who may edit.* A moment is a place in a scene with a tag, such as a song that starts.
+
+1. Open the scene, and play up to the place.
+2. Press the marker in the player, or `a`. The video waits.
+3. Type the start of a tag, and press Enter or **Save**.
+
+You should see the moment under **Moments** on the scene's page, and as a mark on the line of the player.
+
+For an end, a title or more tags, press **More…** there, or **Add a moment** under **Moments** below the video. **Here** takes the time the video is at. The
+pen on a moment changes it later.
+
+**Undo:** press the pen, then **Remove**. **Undo** right after puts it back.
+
+## Fix a match
+
+*Needs someone who may edit, and a key that an administrator [has added](#let-alcova-look-up-details). This asks other sites.*
+
+**Alcova isn't sure what a file is.** Go to **New scenes**.
+
+1. Under **Is this it?** you see your file, and what it may be. If that is right, press **Yes, use it**.
+2. If a name could be someone you already have, say so first. The button waits for your answer.
+3. If it is wrong, press **Show the other match**, or **No, search myself** and type other words or paste a link to the scene.
+4. If nothing is right, press **Keep it without details**.
+
+You should see the scene under **Filled in**, with **Undo** beside it.
+
+**Alcova filled in the wrong scene.** First [undo it](#undo-a-change). Then open the scene, press **Edit**, type better words or paste a
+link, press **Find details**, and **Use this** at the right one. Check what it says, then press **Save**.
+
+You should see the new details on the scene's page. What you typed yourself is never replaced.
+
+**Undo:** **Undo** where it says so, or later under **Changes**.
+
+## Tidy up tags
+
+*Needs someone who may edit.*
+
+1. Go to **Tags**, and press **Tidy up**. **Library health** in the menu brings you there too, and lists other things that may need work.
+2. Every heading is one kind of untidiness, such as tags that look alike or are used only once.
+3. Choose some, and press what should happen, such as **Merge** or **Delete**. A window says what that means before it is done, unless
+   you merge several pairs at once.
+
+You should see a line that says what was done, with **See what changed** and **Undo**.
+
+**Undo:** press **Undo** in that line, or later under **Changes**. Scenes get the tags back as they were.
+
+## Undo a change
+
+*Needs someone who may edit.* This works for details that were filled in, edits, merged and deleted tags, collections, and scenes copied
+from Stash. It doesn't bring back a library folder that was removed.
+
+1. Go to **Changes** in the menu. The latest is at the top.
+2. Open one to see what became of everything in it, before and after.
+3. Press **Undo** beside one scene, or **Undo all**.
+
+You should see **Undone** where it said **Changed**. What someone changed again since then stays.
+
+An undo can't be undone itself.
+
+## Add videos and look for new ones
+
+*Needs an administrator.*
+
+1. Go to Settings → **Libraries**, and press **Add folder**.
+2. Open the folders until you see the right one, and press **Use this folder**.
+3. Choose how often to **Look for new files**, or press **Look now**.
+4. If some files shouldn't be in Alcova, name them under **Skip files and folders named**.
+
+You should see the number of scenes grow while the files are read. Pictures come a little later; **Background work** in Settings shows how
+far that is.
+
+A file that is gone keeps its scene and details, in case its disk was off.
+
+**Undo:** press **Remove** beside the folder. Read what it says first: its scenes go **with their ratings and history**, and that can't be
+undone. The files stay where they are.
+
+## Let Alcova look up details
+
+*Needs an administrator. This asks other sites:* they get fingerprints of your new files, and words from a file's name if the file isn't known.
+
+1. Go to Settings → **Metadata**. Beside a database press **Add key**, paste the key from your account page there, and press **Save key**.
+2. Under **When a scan finds new files**, choose what happens: **Fill in** what is certain, **Ask me** first, or **Do nothing**.
+3. For scenes you have already, go to **Scenes**, press **Select several**, choose some, and press **Find details**, then **Start**.
+
+You should see how far it is above the list, and then what was found.
+
+**Undo:** **Undo** in that line, or later under **Changes**. The key itself stays until you press **Remove** beside it.

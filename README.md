@@ -25,10 +25,12 @@ If you already use Stash, you can bring everything along, and keep using both.
 - **Fits every screen.** One app for phone, tablet, desktop and TV remotes, dark or light.
 - **Is yours.** Ratings, favourites and history are personal, and sign-in is optional if you live alone. One switch makes
   the screen safe for work.
-- **Keeps its hands off.** Your video files are only ever read, and nothing is sent anywhere unless you ask for it.
+- **Keeps its hands off.** Your video files are only read, unless you turn on the trash folder for duplicates, and nothing is sent anywhere unless you ask for it.
 - **Is open to your own scripts.** Everything the app does goes through a described API, which you can try out at `/api`.
 
 <img src="docs/images/phone.webp" alt="On a phone: the scenes page, and choosing filters" width="520">
+
+**[How to use it](docs/guide.md)**: browsing, filtering, playing, moments, and putting things right, one task at a time.
 
 ## Speed
 
@@ -94,6 +96,8 @@ docker run -d --name alcova -p 8600:8600 --user 1000:1000 \
   -v ~/alcova:/data -v /mnt/videos:/mnt/videos:ro ghcr.io/mrx-31415/alcova
 docker logs alcova    # prints the link to set it up
 ```
+
+`:ro` lets Alcova only read the videos. Leave it out if you want to use the trash folder for duplicates.
 </details>
 
 <details>

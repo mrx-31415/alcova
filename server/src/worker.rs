@@ -119,6 +119,16 @@ impl Worker {
         else { tracing::info!("stopped the worker {} ({why}); it last said: {}", self.program.display(), said.join(" / ")); }
     }
 
+    /// Stops the program until its next job, so another plugin has the machine's memory and graphics card to itself.
+    /// It did nothing wrong, so starting it again doesn't count towards the limit.
+    pub fn rest(&mut self) {
+        self.stop("another plugin's job is next");
+        self.started.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_running(&self) -> bool { self.running.is_some() }
+
     fn spawn(&mut self) -> Result<(), String> {
         let now = Instant::now();
         while self.started.front().is_some_and(|t| now.duration_since(*t) > self.limits.window) { self.started.pop_front(); }

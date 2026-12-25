@@ -164,7 +164,7 @@
         "tags": [
           "Collections"
         ],
-        "summary": "Changes a collection's name or description. What is left out stays",
+        "summary": "Changes a collection's name, description or picture. What is left out stays",
         "operationId": "change",
         "parameters": [
           {
@@ -233,6 +233,57 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Which"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collections/{id}/move": {
+      "post": {
+        "tags": [
+          "Collections"
+        ],
+        "summary": "Gives a scene another place in a collection. Numbers count the scenes you can see",
+        "operationId": "move_to",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Move"
               }
             }
           },
@@ -457,6 +508,325 @@
               }
             }
           },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/custom/{kind}": {
+      "get": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "The names in use on scenes or performers you can see, most used first",
+        "operationId": "names",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomName"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/custom/{kind}/{id}": {
+      "get": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "The custom fields of a scene or performer, by name",
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomField"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "Sets custom fields of a scene or performer. All of it can be undone at once. It stays here: nothing is sent to Stash",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duplicates": {
+      "get": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Files that are there more than once",
+        "description": "Only files you can see count, and only those that are there. `same` compares fingerprints of the file itself,\nthe other two those of its pictures.",
+        "operationId": "duplicates",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Which groups",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "same",
+                "alike",
+                "other_length"
+              ]
+            }
+          },
+          {
+            "name": "differ",
+            "in": "query",
+            "description": "How many of the 64 bits of the fingerprints of their pictures may differ, at most 8. For `alike`, 0 also asks for the same length within 1.5 seconds",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 4,
+              "maximum": 8,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "over",
+            "in": "query",
+            "description": "Only groups that need more than this many to differ, to see just the less certain ones",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Duplicates"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duplicates/extra": {
+      "get": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Files of scenes that have a better one, or the same one, and can be deleted",
+        "description": "Only scenes that are one already: duplicates that are still scenes of their own would leave one without a file. Alcova\ndeletes nothing itself. One that is gone from the disk leaves this list with the next scan.",
+        "operationId": "extra",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extra"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duplicates/leave": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Leave files alone that look like duplicates but aren't, or that are wanted twice",
+        "description": "Everyone's list of duplicates goes without them. No file is changed.",
+        "operationId": "leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Leave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
           "default": {
             "description": "It didn't work. `code` says why",
             "content": {
@@ -1891,7 +2261,7 @@
         "tags": [
           "Moments"
         ],
-        "summary": "Count tags (the moments' own), performers and studios within a filter of moments",
+        "summary": "Count tags (the moments' own), performers, studios and collections within a filter of moments",
         "operationId": "facets",
         "requestBody": {
           "content": {
@@ -3899,7 +4269,7 @@
         "tags": [
           "Scenes"
         ],
-        "summary": "Count tags, performers and studios within a filter",
+        "summary": "Count tags, performers, studios and collections within a filter",
         "operationId": "count_scenes",
         "requestBody": {
           "content": {
@@ -4125,6 +4495,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HowMany"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/merge": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Make one scene of several that are the same video",
+        "description": "Tags, performers, links, moments, plays, collections and what is empty in the one that stays come from the others,\nand it gets their files. No file is moved or removed. It can be undone.",
+        "operationId": "merge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeScenes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenesMerged"
                 }
               }
             }
@@ -4371,6 +4782,97 @@
                   "$ref": "#/components/schemas/Edited"
                 }
               }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/captions": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "The captions beside a scene's file. Its folder is read, so ask when it is played",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Captions"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/captions/{file}": {
+      "get": {
+        "tags": [
+          "Playing"
+        ],
+        "summary": "One of them, always as WebVTT",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "`file` from the list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The captions",
+            "content": {
+              "text/vtt": {}
             }
           },
           "default": {
@@ -6349,6 +6851,157 @@
         }
       }
     },
+    "/api/v1/trash": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What is in the trash",
+        "description": "Only for administrators, as are the three below.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trash"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Move files that can go to the trash",
+        "description": "Only those in `/duplicates/extra`, and only with the setting `trash` on. The file to keep has to be there. Each is moved to a\nfolder `.alcova-trash` in the folder of its library, where it stays until someone empties the trash.",
+        "operationId": "put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/empty": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Delete files in the trash for good",
+        "description": "This can't be undone. One stays if its scene has no other file any more.",
+        "operationId": "empty",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/restore": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Put files from the trash back where they were",
+        "operationId": "restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/work/claim": {
       "post": {
         "tags": [
@@ -7534,6 +8187,33 @@
           }
         }
       },
+      "Captions": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "example": "film.en.srt"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As in the file's name, if it says so",
+            "example": "en"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What else the name says, such as `forced`"
+          }
+        }
+      },
       "Card": {
         "type": "object",
         "required": [
@@ -7962,6 +8642,7 @@
         "required": [
           "id",
           "name",
+          "picture_chosen",
           "scenes",
           "duration"
         ],
@@ -8008,6 +8689,10 @@
               "string",
               "null"
             ]
+          },
+          "picture_chosen": {
+            "type": "boolean",
+            "description": "The picture was chosen, so it isn't simply its first scene's"
           },
           "scenes": {
             "type": "integer",
@@ -8095,6 +8780,13 @@
               "string",
               "null"
             ]
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cover of a scene in it, by its hash. Empty is that of its first scene again"
           }
         },
         "additionalProperties": false,
@@ -8290,6 +8982,167 @@
           }
         }
       },
+      "CustomChanged": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomField"
+            }
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`. Nothing if nothing changed"
+          }
+        }
+      },
+      "CustomEdit": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "By name: a number or text, and `null` takes the field away. What is left out stays",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CustomValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "fields": {
+            "lent to": "Edda",
+            "old": null,
+            "shelf": 4
+          }
+        }
+      },
+      "CustomField": {
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "shelf"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomValue",
+                "description": "A number or text; nothing if it is empty"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CustomName": {
+        "type": "object",
+        "required": [
+          "field",
+          "count",
+          "numbers"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many have it, of those you can see",
+            "minimum": 0
+          },
+          "field": {
+            "type": "string",
+            "example": "shelf"
+          },
+          "numbers": {
+            "type": "boolean",
+            "description": "It holds nothing but numbers there, so more and less can be asked"
+          }
+        }
+      },
+      "CustomTest": {
+        "type": "object",
+        "description": "Something asked of a custom field.",
+        "required": [
+          "field",
+          "op"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "agent"
+          },
+          "not": {
+            "type": "boolean",
+            "description": "Those it doesn't fit"
+          },
+          "op": {
+            "type": "string",
+            "description": "`contains`, `eq`, `gt`, `gte`, `lt`, `lte`, `between` or `is_null`",
+            "example": "contains"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomWant",
+                "description": "A number or text, or for `between` two numbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomValue": {
+        "oneOf": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "What a field holds."
+      },
+      "CustomWant": {
+        "oneOf": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "description": "What a field is compared with."
+      },
       "Done": {
         "type": "object",
         "description": "A piece of background work that ended.",
@@ -8407,6 +9260,146 @@
           }
         }
       },
+      "DuplicateFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "plays",
+          "name",
+          "folder",
+          "library",
+          "size",
+          "same"
+        ],
+        "properties": {
+          "apart": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many of the 64 bits of the fingerprint of its pictures differ from those of the group's `against`. None if either has no usable one",
+            "minimum": 0
+          },
+          "audio_codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bit_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "duration": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "folder": {
+            "type": "string",
+            "description": "The folder in the library it is in, empty for the library's own"
+          },
+          "frame_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "library": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plays": {
+            "type": "boolean",
+            "description": "Whether the scene plays this one"
+          },
+          "same": {
+            "type": "integer",
+            "description": "Files with the same number are the very same",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "video_codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "Duplicates": {
+        "type": "object",
+        "required": [
+          "same",
+          "alike",
+          "other_length",
+          "unknown",
+          "left",
+          "groups"
+        ],
+        "properties": {
+          "alike": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "description": "The groups asked for, those with most to save first"
+          },
+          "left": {
+            "type": "integer",
+            "description": "Pairs of files someone said to leave alone. They aren't in any group for that",
+            "minimum": 0
+          },
+          "other_length": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "same": {
+            "type": "integer",
+            "description": "Groups of each kind",
+            "minimum": 0
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "Files whose pictures have no fingerprint yet, or one that says nothing, so only the very same file is found",
+            "minimum": 0
+          }
+        }
+      },
       "Edited": {
         "type": "object",
         "required": [
@@ -8443,6 +9436,59 @@
           }
         }
       },
+      "Extra": {
+        "type": "object",
+        "required": [
+          "files",
+          "size"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraFile"
+            },
+            "description": "Files that can go, the largest first"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many bytes that would free"
+          }
+        }
+      },
+      "ExtraFile": {
+        "type": "object",
+        "required": [
+          "file",
+          "scene",
+          "title",
+          "keep"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/DuplicateFile"
+          },
+          "keep": {
+            "type": "string",
+            "description": "The file of the same scene to keep instead"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it is on the server, for administrators"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Facet": {
         "type": "object",
         "required": [
@@ -8472,6 +9518,7 @@
           "tags",
           "performers",
           "studios",
+          "collections",
           "performer_tags",
           "choices"
         ],
@@ -8489,6 +9536,13 @@
               "type": "string"
             }
           },
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "Only those with a scene the person may see"
+          },
           "performer_tags": {
             "type": "array",
             "items": {
@@ -8501,6 +9555,16 @@
             "items": {
               "$ref": "#/components/schemas/Facet"
             }
+          },
+          "scene_tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Facet"
+            },
+            "description": "For moments: the tags of the scenes they are in, where `tags` are their own"
           },
           "studios": {
             "type": "array",
@@ -8593,7 +9657,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "Operand kind: `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of"
+            "description": "Operand kind: `lookup` (how far looking up got: `waiting`, `linked`, `nothing`, `unknown`), `number`, `date`, `time`, `text`, `choice` (one of a short list, see `/scenes/facets`), `yesno`, `picture`, or what the ids are of"
           },
           "label": {
             "type": "string"
@@ -9292,6 +10356,63 @@
           }
         }
       },
+      "Group": {
+        "type": "object",
+        "required": [
+          "extra",
+          "against",
+          "needs",
+          "why",
+          "scenes"
+        ],
+        "properties": {
+          "against": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The file the others are compared with: the one to keep, or the longest if there is none"
+          },
+          "extra": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes of all but the one to keep, or the largest if there is none"
+          },
+          "into": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene to keep if these become one, for `/scenes/merge`: the one with the most filled in. None if they are one already or can't be"
+          },
+          "keep": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The file to keep. None for `other_length`, as those may be different videos"
+          },
+          "needs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The least `differ` that finds this group: 0 is certain, 8 is a guess",
+            "minimum": 0
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InGroup"
+            }
+          },
+          "why": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Why"
+            },
+            "description": "What speaks for it, most telling first"
+          }
+        }
+      },
       "Heard": {
         "type": "object",
         "required": [
@@ -9470,6 +10591,114 @@
           "tags": [
             1
           ]
+        }
+      },
+      "In": {
+        "type": "object",
+        "description": "A collection a scene is in, and its place there among the scenes this person sees.",
+        "required": [
+          "id",
+          "name",
+          "part",
+          "of"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene after it"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Scenes you can see in it",
+            "minimum": 0
+          },
+          "part": {
+            "type": "integer",
+            "description": "Its number in the collection, from 1",
+            "minimum": 0
+          },
+          "previous": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene before it"
+          }
+        }
+      },
+      "InGroup": {
+        "type": "object",
+        "required": [
+          "scene",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateFile"
+            },
+            "description": "Its files that are in this group, the one that plays first"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "InTrash": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path",
+          "size",
+          "at",
+          "scene"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was moved here"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where it was, and goes back to"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The scene it is a file of, if that is still there"
+          }
         }
       },
       "Inside": {
@@ -10001,6 +11230,30 @@
             ]
           }
         }
+      },
+      "Leave": {
+        "type": "object",
+        "required": [
+          "leave"
+        ],
+        "properties": {
+          "files": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Two to a hundred files, each pair of which is meant. Without it all that were left alone, to bring them back"
+          },
+          "leave": {
+            "type": "boolean",
+            "description": "False brings them back"
+          }
+        },
+        "additionalProperties": false
       },
       "Library": {
         "type": "object",
@@ -10559,6 +11812,43 @@
           ]
         }
       },
+      "MergeScenes": {
+        "type": "object",
+        "required": [
+          "into",
+          "scenes"
+        ],
+        "properties": {
+          "into": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The scene that stays"
+          },
+          "play": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The file it plays from now on, one of any of these scenes. The one it plays already if left out"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Those that go into it, at most twenty"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "into": 2,
+          "scenes": [
+            7
+          ]
+        }
+      },
       "Merges": {
         "type": "object",
         "required": [
@@ -10846,6 +12136,29 @@
               "$ref": "#/components/schemas/Theirs"
             }
           }
+        }
+      },
+      "Move": {
+        "type": "object",
+        "required": [
+          "scene",
+          "to"
+        ],
+        "properties": {
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to": {
+            "type": "integer",
+            "description": "The number it gets, from 1. Past the last one is the end",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "scene": 3,
+          "to": 1
         }
       },
       "MyPage": {
@@ -11197,6 +12510,26 @@
           "state": {
             "type": "string",
             "description": "`refused`, `missing`, `unsure` or `waiting`"
+          }
+        }
+      },
+      "NotTrashed": {
+        "type": "object",
+        "required": [
+          "file",
+          "name",
+          "why"
+        ],
+        "properties": {
+          "file": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
           }
         }
       },
@@ -12024,6 +13357,13 @@
                 "type": "null"
               }
             ]
+          },
+          "custom": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomTest"
+            },
+            "description": "All of these have to fit"
           },
           "desc": {
             "type": [
@@ -13635,6 +14975,7 @@
           "state",
           "added",
           "removed",
+          "moved",
           "changes"
         ],
         "properties": {
@@ -13653,6 +14994,10 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "moved": {
+            "type": "boolean",
+            "description": "The same scenes, in another order"
           },
           "name": {
             "type": "string"
@@ -14219,9 +15564,9 @@
               "collections": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Ref"
+                  "$ref": "#/components/schemas/In"
                 },
-                "description": "The collections it is in, by name"
+                "description": "The collections it is in, by name, and what comes before and after it there"
               },
               "created_at": {
                 "type": "integer",
@@ -14415,6 +15760,21 @@
             ],
             "description": "A condition, or a tree of them. Leave it out for everything"
           },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "At most 500; 60 if left out",
+            "example": 10,
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many to pass over",
+            "default": 0,
+            "minimum": 0
+          },
           "q": {
             "type": "string",
             "description": "Words in the title, names, studio, details or file name. The start of a word is enough",
@@ -14498,6 +15858,19 @@
           "scenes": [
             1
           ]
+        }
+      },
+      "ScenesMerged": {
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`"
+          }
         }
       },
       "Scope": {
@@ -14754,6 +16127,11 @@
             "type": "boolean",
             "description": "Make the pictures for the timeline",
             "default": true
+          },
+          "trash": {
+            "type": "boolean",
+            "description": "Files that can go may be moved to a trash folder. While it is off, no video file is ever touched",
+            "default": false
           }
         },
         "additionalProperties": false
@@ -16214,6 +17592,78 @@
           }
         }
       },
+      "Trash": {
+        "type": "object",
+        "required": [
+          "on",
+          "files",
+          "size"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InTrash"
+            },
+            "description": "The last one first"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Whether the setting `trash` is on"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes that emptying it would free"
+          }
+        }
+      },
+      "TrashFiles": {
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "At most a thousand"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "files": [
+            7
+          ]
+        }
+      },
+      "Trashed": {
+        "type": "object",
+        "required": [
+          "files",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotTrashed"
+            },
+            "description": "The others, and why not"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Those it worked for"
+          }
+        }
+      },
       "Undo": {
         "type": "object",
         "properties": {
@@ -16520,6 +17970,17 @@
             2
           ]
         }
+      },
+      "Why": {
+        "type": "string",
+        "enum": [
+          "resolution",
+          "quality",
+          "smaller",
+          "filled",
+          "plays",
+          "first"
+        ]
       },
       "Words": {
         "type": "object",

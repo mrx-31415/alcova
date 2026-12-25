@@ -37,7 +37,9 @@ See [development notes](docs/development.md) for the file map, commands, WebKit 
   Any error in the page, or request to another site, fails the test.
 
 ## Product rules
-- The media library and Stash's folders are only ever read. Nothing is sent to other sites unless the person asked for it.
+- The media library and Stash's folders are only ever read. The one exception is `server/src/trash.rs`, for administrators and
+  off until one turns it on: it moves files that can go to a trash folder, and deletes them only when someone empties that.
+  Nothing else may write there, and it never takes the last file of a scene. Nothing is sent to other sites unless the person asked for it.
   Adding a key is asking that database; the one exception is the icons of linked sites, which the server loads once
   unless the setting `link_icons` is off. Tests never ask other sites: the made-up library turns that off.
 - What someone can't see doesn't exist: 404, and no count includes it. `my.` fields always mean the person asking.

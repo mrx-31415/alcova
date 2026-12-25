@@ -59,6 +59,26 @@ fn an_unchanged_library_costs_next_to_nothing() {
 }
 
 #[test]
+fn captions_beside_a_video_are_noted() {
+    let t = setup();
+    for (p, s) in [("a/1.mp4", 1), ("a/2.mp4", 2), ("b/3.mp4", 3)] { t.put(p, s); }
+    let with = || t.n("SELECT coalesce(sum(captions*CAST(name AS INT)),-1) FROM files");
+    t.put("a/1.en.srt", 9); t.age(500);
+    t.scan(Mode::Quick); t.pretend();
+    assert_eq!((with(), t.n("SELECT count(*) FROM files WHERE captions IS NULL")), (1, 0));
+    // Put there later, and taken away: only the folder changed, and the scene is shown again.
+    t.put("a/2.VTT", 9); fs::remove_file(t.lib.join("a/1.en.srt")).unwrap(); t.age(400);
+    let (f, scenes) = scan::run(&t.a.db, &t.options(Mode::Quick), &|_, _| {}).unwrap();
+    assert_eq!((counts(&f), scenes.len(), with()), ([0; 5], 2, 2));
+    // From before captions were looked for: a quick scan lists those folders once, and then no more.
+    t.a.db.write(|c| Ok(c.execute("UPDATE files SET captions=NULL", [])?)).unwrap();
+    assert_eq!((t.scan(Mode::Quick).files, with(), t.scan(Mode::Quick).files), (3, 2, 0));
+    // A renamed video no longer has the captions of its old name.
+    t.hashes(); fs::rename(t.lib.join("a/2.mp4"), t.lib.join("b/4.mp4")).unwrap(); t.age(300);
+    assert_eq!((t.scan(Mode::Quick).moved, with()), (1, 0));
+}
+
+#[test]
 fn added_moved_rewritten_deleted_and_back() {
     let t = setup();
     for i in 1..=4 { t.put(&format!("a/{i}.mp4"), i); }
@@ -74,7 +94,7 @@ fn added_moved_rewritten_deleted_and_back() {
     assert_eq!(counts(&t.scan(Mode::Quick)), [1, 0, 1, 1, 0]);
     assert_eq!(t.n("SELECT f.id FROM files f JOIN folders d ON d.id=f.folder_id WHERE d.path='c' AND f.name='one.mp4'"), one, "it keeps everything known about it");
     assert_eq!(t.n("SELECT count(*) FROM scenes_fts WHERE scenes_fts MATCH 'one'"), 1, "and is found by its new name");
-    let who = crate::index::Viewer { person: 1, libraries: None };
+    let who = crate::index::Viewer { person: 1, libraries: None, edits: false };
     let gone = |t: &T| t.a.db.read(|c| t.a.index.query(c, &who, Some(&json!({"field": "file", "op": "is_null"})), "", "id", false)).unwrap();
     assert_eq!(gone(&t), [two]);
     // Back again, and another one rewritten in place, which only a full scan sees.
