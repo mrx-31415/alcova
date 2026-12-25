@@ -1755,7 +1755,7 @@ test('what a scene is takes little room below the video on a phone', async ({ pa
   await expect(on).toBeVisible(); await expect(who.first()).toContainText(/\d at the time$/); await expect(facts.getByRole('button', { name: 'Edit' })).toBeVisible(); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/head-${test.info().project.name}.png` })
   if (!phone(page)) return
-  // The date and the length share a line, and so do going on and who is in it.
+  // The date and the length share a line, and so do two performers, with a portrait one can recognise.
   const y = async (l: typeof on) => { const b = (await l.boundingBox())!; return Math.round(b.y + b.height / 2) }
-  expect(Math.abs((await y(facts.locator('.from'))) - (await y(facts.locator('.quick'))))).toBeLessThan(4); expect(await y(on)).toBe(await y(who.first())); expect((await facts.boundingBox())!.height).toBeLessThan(240)
+  expect(Math.abs((await y(facts.locator('.from'))) - (await y(facts.locator('.quick'))))).toBeLessThan(4); expect(await y(who.nth(1))).toBe(await y(who.first())); expect((await who.first().locator('.photo').boundingBox())!.height).toBeGreaterThan(64); expect((await facts.boundingBox())!.height).toBeLessThan(300)
 })
