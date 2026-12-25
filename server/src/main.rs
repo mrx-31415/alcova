@@ -6,6 +6,7 @@ mod body;
 mod collections;
 mod custom;
 mod db;
+mod duplicates;
 mod edit;
 mod log;
 mod performers;

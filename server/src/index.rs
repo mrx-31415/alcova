@@ -396,6 +396,26 @@ impl Ask<'_> {
         if !limits.contains_key("age") { return Ok(self.from_sets(fits.keys().filter_map(|i| self.d.people.get(i)))); }
         Ok(Bits::filter(self.n(), |s| self.d.dates[s].as_deref().is_some_and(|at| self.d.people_of[s].iter().any(|p| fits.get(p).and_then(|p| age(p.born.as_deref()?, at)).is_some_and(|a| within("age", a))))))
     }
+    /// The scenes in any of these collections, or in one at all. Read as it is asked: collections change without the scenes being read again.
+    fn collected(&self, which: Option<&[i64]>) -> Result<Bits> {
+        let mut b = Bits::new(self.n(), false);
+        let mut q = self.c.prepare_cached("SELECT DISTINCT scene_id FROM collection_scenes WHERE ?1 IS NULL OR collection_id IN (SELECT value FROM json_each(?1))")?;
+        let mut rows = q.query([which.map(serde_json::to_string).transpose()?])?;
+        while let Some(r) = rows.next()? { if let Some(s) = self.d.slot(r.get(0)?) { b.set(s); } }
+        Ok(b)
+    }
+    /// How much each collection has, most first, where each scene weighs this much. Those with nothing aren't in it.
+    fn collections(&self, weigh: impl Fn(u32) -> u64, limit: usize) -> Result<Vec<Count>> {
+        let mut n: HashMap<i64, u64> = HashMap::new();
+        let mut q = self.c.prepare_cached("SELECT collection_id,scene_id FROM collection_scenes")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? { let w = self.d.slot(r.get(1)?).map_or(0, &weigh); if w > 0 { *n.entry(r.get(0)?).or_default() += w; } }
+        let mut out: Vec<Count> = self.c.prepare_cached("SELECT id,name FROM collections ORDER BY name")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(i64, String)>>>()?
+            .into_iter().filter_map(|(id, name)| Some(Count { id, name, count: *n.get(&id)? })).collect();
+        out.sort_by_key(|x| std::cmp::Reverse(x.count));
+        out.truncate(limit);
+        Ok(out)
+    }
     fn leaf(&self, o: &Map<String, Value>) -> Result<Bits> {
         let (d, n) = (self.d, self.n());
         if let Some(k) = o.keys().find(|k| !["field", "op", "value", "children"].contains(&k.as_str())) { bail!("unknown key {k:?} in a condition"); }
@@ -416,6 +436,7 @@ impl Ask<'_> {
             return Ok(match field {
                 "studio" => Bits::filter(n, |i| d.studio[i] == 0),
                 "folder" => Bits::filter(n, |i| d.folder[i] == 0),
+                "collections" => self.collected(None)?.not(),
                 f if CHOICES.contains(&f) => { let v = d.choice(f).unwrap(); Bits::filter(n, |i| v[i] == 0) }
                 "performers" => Bits::filter(n, |i| d.people_of[i].is_empty()),
                 "tags" => self.from_sets(d.tags.values()).not(),
@@ -431,6 +452,7 @@ impl Ask<'_> {
             "tags" => { let set = Data::family(&d.tag_children, &ids()?, children); return Ok(self.from_sets(set.iter().filter_map(|i| d.tags.get(i)))); }
             "performers.tags" => return self.people_tagged(Some(&Data::family(&d.tag_children, &ids()?, children))),
             "performers" => return Ok(self.from_sets(ids()?.iter().collect::<HashSet<_>>().into_iter().filter_map(|i| d.people.get(i)))),
+            "collections" => return self.collected(Some(&ids()?)),
             "id" => { let set: HashSet<i64> = ids()?.into_iter().collect(); return Ok(Bits::filter(n, |i| set.contains(&d.ids[i]))); }
             "services" => {
                 ensure!(op == "any", "services supports \"any\" and \"is_null\", not {op:?}");
@@ -565,7 +587,7 @@ impl Ask<'_> {
     }
     /// The moments of these scenes.
     fn moments_of(&self, scenes: &Bits) -> Bits { let m = &self.d.moments; Bits::filter(m.len(), |i| scenes.has(m[i].slot)) }
-    /// Like `eval`, for moments: tags are the moment's own, everything else is its scene's.
+    /// Like `eval`, for moments: tags are the moment's own, `scene.tags` those of its scene, and everything else is its scene's.
     fn eval_moments(&self, v: &Value, depth: usize) -> Result<Bits> {
         ensure!(depth < 20, "the filter is nested too deeply");
         let o = v.as_object().ok_or_else(|| anyhow!("a filter must be an object, got {v}"))?;
@@ -582,6 +604,8 @@ impl Ask<'_> {
             return Ok(out);
         }
         let field = o.get("field").and_then(Value::as_str).unwrap_or("");
+        // The tags of the scene it is in, which can be others than its own.
+        if field == "scene.tags" { let mut own = o.clone(); own.insert("field".into(), "tags".into()); return Ok(self.moments_of(&self.leaf(&own)?)); }
         if field != "tags" && !field.starts_with("moment.") { return Ok(self.moments_of(&self.eval(v, depth)?)); }
         if let Some(k) = o.keys().find(|k| !["field", "op", "value", "children"].contains(&k.as_str())) { bail!("unknown key {k:?} in a condition"); }
         // The moment's own: where it is in the scene, how long it lasts, its title.
@@ -679,10 +703,11 @@ impl Index {
         Ok(b.slots().flat_map(|s| d.people_of[s as usize].iter().copied()).collect())
     }
 
-    /// How many matching scenes each tag, performer and studio has, most first.
-    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 4], Choices)> {
+    /// How many matching scenes each tag, performer, studio and collection has, most first.
+    pub fn facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, limit: usize) -> Result<(usize, [Vec<Count>; 5], Choices)> {
         let d = self.data();
-        let b = Ask { d: &d, c, who }.matching(filter, words)?;
+        let ask = Ask { d: &d, c, who };
+        let b = ask.matching(filter, words)?;
         let total = b.count();
         let set: Option<RoaringBitmap> = (total < d.ids.len()).then(|| b.slots().collect());
         let count = |sets: &HashMap<i64, RoaringBitmap>| -> HashMap<i64, u64> { sets.par_iter().map(|(id, s)| (*id, set.as_ref().map_or(s.len(), |set| s.intersection_len(set)))).filter(|x| x.1 > 0).collect() };
@@ -693,7 +718,7 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios), top("tags", d.people_tags(c, b.slots())?)], d.choices(b.slots())))
+        Ok((total, [top("tags", count(&d.tags)), top("performers", count(&d.people)), top("studio", studios), ask.collections(|s| b.has(s) as u64, limit)?, top("tags", d.people_tags(c, b.slots())?)], d.choices(b.slots())))
     }
 
     /// How many matching scenes, or moments, each folder has with what is below it, most first. Only folders with something
@@ -756,12 +781,14 @@ impl Index {
         Ok(out.into_iter().map(|i| m[i].id).collect())
     }
     /// How many matching moments each tag (their own), performer and studio has, most first.
-    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 4], Choices)> {
+    pub fn moment_facets(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, q: &str, limit: usize) -> Result<(usize, [Vec<Count>; 6], Choices)> {
         let d = self.data();
-        let b = Ask { d: &d, c, who }.matching_moments(filter, q)?;
-        let (mut tags, mut people, mut studios): (HashMap<i64, u64>, HashMap<i64, u64>, HashMap<i64, u64>) = Default::default();
+        let ask = Ask { d: &d, c, who };
+        let b = ask.matching_moments(filter, q)?;
+        let (mut tags, mut people, mut studios, mut scenes): (HashMap<i64, u64>, HashMap<i64, u64>, HashMap<i64, u64>, HashMap<u32, u64>) = Default::default();
         for i in b.slots() {
             let m = &d.moments[i as usize];
+            *scenes.entry(m.slot).or_default() += 1;
             for t in m.tags.iter() { *tags.entry(*t).or_default() += 1; }
             for p in d.people_of[m.slot as usize].iter() { *people.entry(*p).or_default() += 1; }
             let s = d.studio[m.slot as usize];
@@ -772,7 +799,8 @@ impl Index {
             v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
             v.iter().take(limit).map(|(x, n)| Count { id: x.id, name: x.name.clone(), count: *n }).collect()
         };
-        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios), top("tags", d.people_tags(c, b.slots().map(|i| d.moments[i as usize].slot))?)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
+        let of_scenes: HashMap<i64, u64> = d.tags.par_iter().map(|(t, s)| (*t, s.iter().map(|s| scenes.get(&s).copied().unwrap_or(0)).sum())).filter(|x| x.1 > 0).collect();
+        Ok((b.count(), [top("tags", tags), top("performers", people), top("studio", studios), ask.collections(|s| scenes.get(&s).copied().unwrap_or(0), limit)?, top("tags", d.people_tags(c, b.slots().map(|i| d.moments[i as usize].slot))?), top("tags", of_scenes)], d.choices(b.slots().map(|i| d.moments[i as usize].slot))))
     }
     /// The scene of a moment, if this person can see it.
     pub fn moment_scene(&self, who: &Viewer, moment: i64) -> Option<i64> {

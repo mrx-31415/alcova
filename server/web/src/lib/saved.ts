@@ -15,9 +15,9 @@ const theirs = (scene: Choice) => (filled(scene) ? { in_scenes: node(scene) } : 
 export function current(page: Page) {
   if (page === 'performers') return { query: body(), ...editor(people.scene) }
   if (page === 'tags') {
-    const { q, sort, group, cats, only, under, above, view, bycat } = look, uses = Object.fromEntries(Object.entries(look.uses).filter(([, s]) => !open(s)))
+    const { q, sort, desc, group, cats, only, under, above, view, bycat } = look, uses = Object.fromEntries(Object.entries(look.uses).filter(([, s]) => !open(s)))
     // What isn't chosen is left out, so filters saved before there was such a choice stay the same.
-    return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}), ...theirs(look.scene) }, ...editor(look.scene) }
+    return { query: { q, sort, group, cats, only, view, bycat, ...(desc == null ? {} : { desc }), ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}), ...theirs(look.scene) }, ...editor(look.scene) }
   }
   if (page === 'studios') return { query: { q: app.studio, sort: studios.sort, only: studios.only, uses: Object.fromEntries(Object.entries(studios.uses).filter(([, s]) => !open(s))), ...theirs(studios.scene) }, ...editor(studios.scene) }
   // What is only switched off to look around is saved as it is with it on.
@@ -62,9 +62,9 @@ export async function prepare(row: Saved) {
     if (filter && JSON.stringify(filter) !== '{"all":[]}') return unsupported()
     if (!strings(cats) || !strings(only) || !only.every(v => v in ONLY) || !ids(under) || !ids(above) || !spans(uses) || typeof group !== 'string' ||
       (view !== 'groups' && view !== 'tree') || typeof bycat !== 'boolean' || !tagSorts.some(([k]) => k === sort) ||
-      (desc != null && desc !== (sort !== 'name')) || Object.keys(rest).some(k => !['group','cats','only','under','above','uses','view','bycat'].includes(k))) return unsupported()
+      (desc != null && typeof desc !== 'boolean') || Object.keys(rest).some(k => !['group','cats','only','under','above','uses','view','bycat'].includes(k))) return unsupported()
     await tried(in_scenes); const scene = sceneOf(row, in_scenes)
-    return () => { Object.assign(look, { scene, q, sort, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
+    return () => { Object.assign(look, { scene, q, sort, desc: desc === (sort !== 'name') ? undefined : desc ?? undefined, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
   }
   if (page === 'studios') {
     const { only = [], uses = {} } = rest

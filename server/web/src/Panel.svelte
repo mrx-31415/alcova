@@ -3,13 +3,14 @@
   import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
   import { api, type Schemas } from './lib/api'
-  import { around, cleared, isAny, LACKS, MOMENT_HAS, none, parts, RANGES, say, type RangeKey } from './lib/filter'
+  import { around, cleared, isAny, LACKS, MOMENT_HAS, none, parts, question, RANGES, say, type RangeKey } from './lib/filter'
   import { ADDED, called, inPart, lost, partOf, search, taken, type Field } from './lib/conditions'
   import { fold } from './lib/folds.svelte'
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import Chips, { onwards } from './Chips.svelte'
   import Chooser from './Chooser.svelte'
+  import Collect from './Collect.svelte'
   import Condition, { load, owned } from './Condition.svelte'
   import Fold from './Fold.svelte'
   import Group from './Group.svelte'
@@ -20,8 +21,8 @@
   import WithPerformer from './WithPerformer.svelte'
   let { total, trouble }: { total: number | null; trouble: Trouble | null } = $props()
   type Counts = Schemas['Facets']
-  type Got = [Counts['tags'], Counts['performers'], Counts['studios'], ReturnType<typeof named>, Counts['tags']]
-  let tags = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([]), folders = $state<ReturnType<typeof named>>([]), theirs = $state<Counts['tags']>([])
+  type Got = [Counts['tags'], Counts['performers'], Counts['studios'], ReturnType<typeof named>, Counts['collections'], Counts['tags'], Counts['tags']]
+  let tags = $state<Counts['tags']>([]), inScene = $state<Counts['tags']>([]), performers = $state<Counts['performers']>([]), studios = $state<Counts['studios']>([]), folders = $state<ReturnType<typeof named>>([]), theirs = $state<Counts['tags']>([]), collections = $state<Counts['collections']>([]), collecting = $state(false)
   const view = $derived(app.view), set = $derived(app.set), some = $derived(view.sets.some(s => parts(s).length || s.groups?.length)), many = $derived(view.sets.length > 1)
   // The last counts of each page, so coming back to it shows them at once.
   // Folders stay in the panel when what is chosen leaves one or none, and an empty list says why once the counts are here.
@@ -33,18 +34,18 @@
   // Counts follow what is chosen. In a list where any one is enough, the others are counted as if nothing in it was chosen.
   $effect(() => {
     const page = app.page, revision = app.revision
-    const ask = (skip?: 'tags' | 'performers' | 'performers.tags' | 'studio' | 'folder') => JSON.stringify({ filter: around(view, skip), q: view.q, limit: 5000 })
-    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), theirs: ask(isAny(set, 'performers.tags') ? 'performers.tags' : undefined), studio: ask('studio'), folder: ask('folder').replace(/5000}$/, '10000}') }
+    const ask = (skip?: 'tags' | 'scene.tags' | 'performers' | 'performers.tags' | 'studio' | 'folder' | 'collections') => JSON.stringify({ filter: around(view, skip), q: view.q, limit: 5000 })
+    const want = { tags: ask(isAny(set, 'tags') ? 'tags' : undefined), performers: ask(isAny(set, 'performers') ? 'performers' : undefined), theirs: ask(isAny(set, 'performers.tags') ? 'performers.tags' : undefined), studio: ask('studio'), collections: ask(isAny(set, 'collections') ? 'collections' : undefined), scene: page === 'moments' ? ask(isAny(set, 'scene.tags') ? 'scene.tags' : undefined) : ask(isAny(set, 'tags') ? 'tags' : undefined), folder: ask('folder').replace(/5000}$/, '10000}') }
     // Counting is the heaviest question: only while the counts can be seen, and only again when something changed.
     if (page !== 'scenes' && page !== 'moments') return
     const key = JSON.stringify([revision, edits(), want]), was = counted.get(page)
-    if (was?.key === key) { if (was.got) here = true, [tags, performers, studios, folders, theirs] = was.got; return }
+    if (was?.key === key) { if (was.got) here = true, [tags, performers, studios, folders, collections, inScene, theirs] = was.got; return }
     const it: { key: string; got?: Got } = { key }
     counted.set(page, it)
     const me = ++turn
     const made = new Map<string, Promise<Counts>>()
     const get = (q: string) => made.get(q) ?? made.set(q, api.post<Counts>(app.page === 'moments' ? '/moments/facets' : '/scenes/facets', JSON.parse(q))).get(q)!
-    Promise.all([get(want.tags), get(want.performers), get(want.studio), api.post<Folder[]>(page === 'moments' ? '/moments/folders' : '/scenes/folders', JSON.parse(want.folder)), get(want.theirs)]).then(([t, p, s, f, o]) => { it.got = [t.tags, p.performers, s.studios, named(f), o.performer_tags]; if (me === turn) here = true, [tags, performers, studios, folders, theirs] = it.got }).catch(() => { if (counted.get(page) === it) counted.delete(page) })
+    Promise.all([get(want.tags), get(want.performers), get(want.studio), api.post<Folder[]>(page === 'moments' ? '/moments/folders' : '/scenes/folders', JSON.parse(want.folder)), get(want.collections), get(want.scene), get(want.theirs)]).then(([t, p, s, f, k, x, o]) => { it.got = [t.tags, p.performers, s.studios, named(f), k.collections, x.scene_tags ?? [], o.performer_tags]; if (me === turn) here = true, [tags, performers, studios, folders, collections, inScene, theirs] = it.got }).catch(() => { if (counted.get(page) === it) counted.delete(page) })
   })
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
   const count = (kind: string) => set.chips.filter(c => c.kind.startsWith(kind)).length, ranges = (...of: RangeKey[]) => of.filter(k => set.r[k]?.some(v => v !== '')).length
@@ -73,8 +74,8 @@
   const quicks = (name: string) => (name === 'Scene' ? ranges('year') : name === 'Video' ? ranges('min') + (set.height ? 1 : 0) : name === 'Watched and rated' ? ranges('stars') + (set.unplayed ? 1 : 0) + (set.fav ? 1 : 0) : 0)
   // To change something the list of parts is needed, not what was searched for.
   $effect(() => { if (app.editing) typed = '' })
-  const lists = $derived<{ kind: 'tags' | 'performers' | 'performers.tags' | 'studio' | 'folder' | 'missing'; name: string; items: { id: number | string; name: string; count?: number }[] }[]>([
-    { kind: 'tags', name: app.page === 'moments' ? 'Moment tags' : 'Tags', items: tags }, { kind: 'performers', name: 'Performers', items: performers }, { kind: 'performers.tags', name: 'Tags of performers', items: theirs }, { kind: 'studio', name: 'Studios', items: studios }, { kind: 'folder', name: 'Folders', items: folders }, { kind: 'missing', name: 'Details missing', items: LACKS },
+  const lists = $derived<{ kind: 'tags' | 'scene.tags' | 'performers' | 'performers.tags' | 'studio' | 'folder' | 'missing' | 'collections'; name: string; items: { id: number | string; name: string; count?: number }[] }[]>([
+    { kind: 'tags', name: app.page === 'moments' ? 'Moment tags' : 'Tags', items: tags }, ...(app.page === 'moments' ? [{ kind: 'scene.tags' as const, name: 'Tags of the scene', items: inScene }] : []), { kind: 'performers', name: 'Performers', items: performers }, { kind: 'performers.tags', name: 'Tags of performers', items: theirs }, { kind: 'studio', name: 'Studios', items: studios }, { kind: 'collections', name: 'Collections', items: collections }, { kind: 'folder', name: 'Folders', items: folders }, { kind: 'missing', name: 'Details missing', items: LACKS },
   ])
   const nothing = $derived(!!words && !hits.length && !lists.some(l => l.items.length && called(l.name, words) || l.items.some(x => x.name.toLowerCase().includes(words.toLowerCase()))))
 </script>
@@ -110,6 +111,8 @@
 </div>
 {#if !app.grouping}<div class="comb"><button class="addor" onclick={() => app.group()}>Add a group…</button>{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}</div>{/if}
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
+{#if app.page === 'scenes' && app.me?.can_edit && total && (some || view.q) && !app.grouping}<button class="do putall" onclick={() => (collecting = true)}><Icon name="plus" />Put {total === 1 ? 'this scene' : `all ${num(total)}`} in a collection…</button>{/if}
+{#if collecting && total}<Collect n={total} what={{ query: question(view) }} close={() => (collecting = false)} done={() => { collecting = false; app.panel = false }} />{/if}
 <SavedFilters page={app.page === 'moments' ? 'markers' : 'scenes'} />
 <input class="ffind" type="search" placeholder="Find a filter: codec, a tag, a name…" aria-label="Find a filter" bind:value={typed}
   onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); first() } }} />
@@ -124,6 +127,7 @@
   <Chooser kind="tags" name="Moment tags" folds {empty} items={tags} />
   <section class="mown"><Fold name="The moment" n={count('m.') + ranges('mlen', 'mat') + conds('The moment')}>{@render ranged('mlen', 0, 3600)}{@render ranged('mat', 0, 600)}<Chooser kind="m.has" name="With" items={MOMENT_HAS} /><Condition rows={inPart(fields, 'The moment').rows} opens={() => fold('The moment', true)} /></Fold></section>
   <h3 class="sub1">The scene it is in</h3>
+  <Chooser kind="scene.tags" name="Tags of the scene" folds {empty} items={inScene} />
 {:else}<Chooser kind="tags" name="Tags" folds {empty} items={tags} />{/if}
 <Chooser kind="performers" name="Performers" folds {empty} items={performers} also={count('w.') + count('performers.tags') + ranges('wage', 'wcm', 'wcup', 'whips') + conds('People')}>
   {#snippet more()}{@const p = inPart(fields, 'People')}
@@ -134,10 +138,13 @@
 </Chooser>
 <Chooser kind="studio" name="Studios" folds {empty} items={studios} />
 {#if several || set.chips.some(c => c.kind === 'folder')}<Chooser kind="folder" name="Folders" folds {empty} items={folders} />{/if}
+{#if collections.length || set.chips.some(c => c.kind === 'collections')}<Chooser kind="collections" name="Collections" folds {empty} items={collections} />{/if}
 {@render part('Scene')}{@render part('Video')}{@render part('Watched and rated')}{@render part('Custom fields')}{@render part('Other')}
-<Chooser kind="missing" name="Details missing" folds items={LACKS} />
+<Chooser kind="missing" name="Details missing" folds items={LACKS} all />
 {/if}
 <style>
   .ffind { margin: 10px 0 6px; }
   .comb { display: flex; flex-wrap: wrap; gap: 0 12px; }
+  /* What can be done with all that was found is a button, unlike what changes the filter. */
+  .putall { width: 100%; min-height: 44px; margin: 6px 0 10px; } .putall :global(svg) { color: var(--accent); } .putall:hover :global(svg) { color: inherit; }
 </style>

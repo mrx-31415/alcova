@@ -37,7 +37,7 @@ export interface paths {
         delete: operations["delete"];
         options?: never;
         head?: never;
-        /** Changes a collection's name or description. What is left out stays */
+        /** Changes a collection's name, description or picture. What is left out stays */
         patch: operations["change"];
         trace?: never;
     };
@@ -52,6 +52,23 @@ export interface paths {
         put?: never;
         /** Adds scenes at the end. Those in it already stay where they are */
         post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gives a scene another place in a collection. Numbers count the scenes you can see */
+        post: operations["move_to"];
         delete?: never;
         options?: never;
         head?: never;
@@ -160,6 +177,27 @@ export interface paths {
         head?: never;
         /** Sets custom fields of a scene or performer. All of it can be undone at once. It stays here: nothing is sent to Stash */
         patch: operations["change"];
+        trace?: never;
+    };
+    "/api/v1/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Files that are there more than once
+         * @description Only files you can see count, and only those that are there. `same` compares fingerprints of the file itself,
+         *     the other two those of its pictures.
+         */
+        get: operations["duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/events": {
@@ -661,7 +699,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count tags (the moments' own), performers and studios within a filter of moments */
+        /** Count tags (the moments' own), performers, studios and collections within a filter of moments */
         post: operations["facets"];
         delete?: never;
         options?: never;
@@ -1294,7 +1332,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count tags, performers and studios within a filter */
+        /** Count tags, performers, studios and collections within a filter */
         post: operations["count_scenes"];
         delete?: never;
         options?: never;
@@ -2669,6 +2707,8 @@ export interface components {
             name: string;
             next?: components["schemas"]["Next"] | null;
             picture?: string | null;
+            /** @description The picture was chosen, so it isn't simply its first scene's */
+            picture_chosen: boolean;
             /** @description Scenes you can see */
             scenes: number;
         };
@@ -2710,6 +2750,8 @@ export interface components {
             /** @description Empty takes it away */
             details?: string | null;
             name?: string | null;
+            /** @description The cover of a scene in it, by its hash. Empty is that of its first scene again */
+            picture?: string | null;
         };
         ConfigFile: {
             /** @description Where it is */
@@ -2882,6 +2924,42 @@ export interface components {
              */
             total: number;
         };
+        DuplicateFile: {
+            audio_codec?: string | null;
+            /** Format: int64 */
+            bit_rate?: number | null;
+            /** Format: double */
+            duration?: number | null;
+            /** @description The folder in the library it is in, empty for the library's own */
+            folder: string;
+            /** Format: double */
+            frame_rate?: number | null;
+            /** Format: int64 */
+            height?: number | null;
+            /** Format: int64 */
+            id: number;
+            library: string;
+            name: string;
+            /** @description Whether the scene plays this one */
+            plays: boolean;
+            /** @description Files with the same number are the very same */
+            same: number;
+            /** Format: int64 */
+            size: number;
+            video_codec?: string | null;
+            /** Format: int64 */
+            width?: number | null;
+        };
+        Duplicates: {
+            alike: number;
+            /** @description The groups asked for, those with most to save first */
+            groups: components["schemas"]["Group"][];
+            other_length: number;
+            /** @description Groups of each kind */
+            same: number;
+            /** @description Files whose pictures have no fingerprint yet, or one that says nothing, so only the very same file is found */
+            unknown: number;
+        };
         Edited: {
             /**
              * Format: int64
@@ -2908,9 +2986,13 @@ export interface components {
             choices: {
                 [key: string]: components["schemas"]["ChoiceCount"][];
             };
+            /** @description Only those with a scene the person may see */
+            collections: components["schemas"]["Facet"][];
             /** @description Tags of the performers in them */
             performer_tags: components["schemas"]["Facet"][];
             performers: components["schemas"]["Facet"][];
+            /** @description For moments: the tags of the scenes they are in, where `tags` are their own */
+            scene_tags?: components["schemas"]["Facet"][] | null;
             studios: components["schemas"]["Facet"][];
             tags: components["schemas"]["Facet"][];
             total: number;
@@ -3164,6 +3246,14 @@ export interface components {
         };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
+        Group: {
+            /**
+             * Format: int64
+             * @description Bytes of all but the largest file
+             */
+            extra: number;
+            scenes: components["schemas"]["InGroup"][];
+        };
         Heard: {
             /** @description Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */
             cancel: boolean;
@@ -3222,6 +3312,31 @@ export interface components {
             performers?: number[];
             studios?: number[];
             tags?: number[];
+        };
+        /** @description A collection a scene is in, and its place there among the scenes this person sees. */
+        In: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description The scene after it
+             */
+            next?: number | null;
+            /** @description Scenes you can see in it */
+            of: number;
+            /** @description Its number in the collection, from 1 */
+            part: number;
+            /**
+             * Format: int64
+             * @description The scene before it
+             */
+            previous?: number | null;
+        };
+        InGroup: {
+            /** @description Its files that are in this group, the one that plays first */
+            files: components["schemas"]["DuplicateFile"][];
+            scene: components["schemas"]["Card"];
         };
         Inside: {
             /** @description Whole addresses */
@@ -3758,6 +3873,18 @@ export interface components {
             links: string[];
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
+        };
+        /**
+         * @example {
+         *       "scene": 3,
+         *       "to": 1
+         *     }
+         */
+        Move: {
+            /** Format: int64 */
+            scene: number;
+            /** @description The number it gets, from 1. Past the last one is the end */
+            to: number;
         };
         /** @description A page a plugin made for you */
         MyPage: {
@@ -4607,6 +4734,8 @@ export interface components {
             changes: components["schemas"]["FieldChange"][];
             /** Format: int64 */
             id: number;
+            /** @description The same scenes, in another order */
+            moved: boolean;
             name: string;
             /** @description Scenes it took out */
             removed: number;
@@ -4809,8 +4938,8 @@ export interface components {
         Scene: components["schemas"]["Card"] & {
             cast: components["schemas"]["Cast"][];
             code?: string | null;
-            /** @description The collections it is in, by name */
-            collections: components["schemas"]["Ref"][];
+            /** @description The collections it is in, by name, and what comes before and after it there */
+            collections: components["schemas"]["In"][];
             /** Format: int64 */
             created_at: number;
             details?: string | null;
@@ -5983,6 +6112,40 @@ export interface operations {
             };
         };
     };
+    move_to: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Move"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     take_out: {
         parameters: {
             query?: never;
@@ -6222,6 +6385,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomChanged"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    duplicates: {
+        parameters: {
+            query: {
+                /** @description Which groups */
+                kind: "same" | "alike" | "other_length";
+                /** @description How many of the 64 bits of the fingerprints of their pictures may differ, at most 8 */
+                differ?: number;
+                offset?: number;
+                /** @description At most 100 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Duplicates"];
                 };
             };
             /** @description It didn't work. `code` says why */
