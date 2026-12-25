@@ -4,9 +4,12 @@
   import { CUPS } from './lib/filter'
   import { num } from './lib/format'
   import { GENDERS, hidden } from './lib/people'
-  import { keep, LACKS, people, type Details, type Range } from './lib/people.svelte'
+  import { body, has, keep, LACKS, people, type Details, type Range } from './lib/people.svelte'
   import { clearPeople, country, peopleParts, tagNames } from './lib/picked.svelte'
   import { app } from './lib/state.svelte'
+  import Condition, { owned, type Place } from './Condition.svelte'
+  import { tests } from './lib/conditions'
+  import { fold } from './lib/folds.svelte'
   import Chips, { onwards } from './Chips.svelte'
   import Fold from './Fold.svelte'
   import TheirScenes from './TheirScenes.svelte'
@@ -41,6 +44,13 @@
   function yes(k: Yes, v: boolean | undefined) { const f: Details = { ...people.f }; if (v === undefined) delete f[k]; else f[k] = v; people.f = f; keep() }
   const value = (k: Ranges, end: 'from' | 'to', times = 1) => { const v = people.f[k]?.[end]; return v == null ? '' : String(v / times) }
   const on = (k: Lists, v: string) => (people.f[k] ?? []).some(x => x.toLowerCase() === v.toLowerCase())
+  // Custom fields are asked about the way scenes are, when anyone has some.
+  let named = $state(false)
+  $effect(() => { void app.revision; owned('performer').then(l => (named = l.length > 0)).catch(() => {}) })
+  const own: Place = {
+    load: () => owned('performer'), key: 'custom:', list: () => people.f.custom ?? [], put: l => { people.f = { ...people.f, custom: l }; keep() },
+    count: l => api.post<Schemas['People']>('/performers/query', { ...body(), custom: tests(l), limit: 0 }).then(r => r.total),
+  }
   type Item = { value: string; name: string; count?: number }
   type Way = { range: [min: number, max: number, times?: number] } | { cups: true } | { picks: Item[] } | { three: [yes: string, no: string] } | { who: true } | { loved: true }
   /** `as`: other words people look for it with */
@@ -85,7 +95,7 @@
     if (row ? row.toLowerCase().includes(text) && to.getAttribute('aria-pressed') === 'false' : to.closest('.pchips') && to.getAttribute('aria-pressed') === 'false' && to.dataset.name?.toLowerCase().includes(text)) to.click(); else to.focus()
   }
   // To change something the list of parts is needed, not what was searched for.
-  $effect(() => { if (app.editing) typed = '' })
+  $effect(() => { if (app.editing) typed = ''; if (app.editing.startsWith('custom:')) fold('Custom fields', true) })
   const chosen = (k: string, v: string) => (k === 'tags' ? (people.f.tags ?? []).includes(+v) : on(k as Lists, v))
 </script>
 {#snippet control(c: Control, titled = true)}
@@ -116,7 +126,8 @@
 <input class="ffind" type="search" placeholder="Find a filter: age, a studio…" aria-label="Find a filter" bind:value={typed}
   onkeydown={e => { if (e.key === 'Escape' && typed) { e.preventDefault(); typed = '' } else if (e.key === 'Enter') { e.preventDefault(); first() } }} />
 {#if text}
-  <div class="finds">{#each found as c (c.key)}{@render control(c)}{/each}<TheirScenes set={people.scene} changed={keep} lists={['studio', 'tags']} {text} bind:hits />{#if !found.length && !hits}<p class="hint2" role="status">No filter, name or choice fits that</p>{/if}</div>
+  <div class="finds">{#each found as c (c.key)}{@render control(c)}{/each}<TheirScenes set={people.scene} changed={keep} lists={['studio', 'tags']} {text} bind:hits />{#if (named || has('custom')) && said('Custom fields')}<section><h4>Custom fields</h4><Condition at={own} /></section>{/if}{#if !found.length && !hits && !((named || has('custom')) && said('Custom fields'))}<p class="hint2" role="status">No filter, name or choice fits that</p>{/if}</div>
 {:else}
   {#each parts as p (p.name)}{@const has = p.has.filter(c => !('picks' in c) || c.picks.length)}{#if p.name === 'Their scenes'}<TheirScenes set={people.scene} changed={keep} lists={['studio', 'tags']} also={n(['scenes'])}>{#each has as c (c.key)}{@render control(c)}{/each}</TheirScenes>{:else if has.length}<section><Fold name={p.name} n={n(p.has.map(c => c.key))}>{#each has as c (c.key)}{@render control(c, c.name !== p.name)}{/each}</Fold></section>{/if}{/each}
+  {#if named || has('custom')}<section><Fold name="Custom fields" n={people.f.custom?.length ?? 0}><Condition at={own} opens={() => fold('Custom fields', true)} /></Fold></section>{/if}
 {/if}

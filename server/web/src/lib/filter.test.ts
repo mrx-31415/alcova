@@ -17,6 +17,9 @@ describe('a set as a question', () => {
     expect(node(s).all).toEqual([{ field: 'performers', op: 'any', value: [3], children: false }, { field: 'studio', op: 'any', value: [1, 2], children: true }])
     const f = make(s => (s.chips = [{ kind: 'folder', id: '1/films', name: 'films', not: false }, { kind: 'folder', id: '1/new', name: 'new', not: false }, { kind: 'folder', id: '2', name: 'more', not: true }]))
     expect(node(f).all).toEqual([{ field: 'folder', op: 'any', value: ['1/films', '1/new'], children: true }, { not: { field: 'folder', op: 'any', value: ['2'], children: true } }]); expect(parts(f)[0].text).toBe('Folder: films')
+    // A scene can be in several collections, so two mean both, unless any is enough.
+    const k = make(s => (s.chips = [{ kind: 'collections', id: 4, name: 'Kites', not: false }, { kind: 'collections', id: 5, name: 'Tides', not: false }])), in1 = (value: number[]) => ({ field: 'collections', op: 'any', value, children: false })
+    expect(node(k).all).toEqual([in1([4]), in1([5])]); k.any.collections = true; expect(node(k).all).toEqual([in1([4, 5])]); expect(parts(k)[0].text).toBe('Collection: Kites')
   })
   it('includes the last minute, year and half star of a range', () => {
     const s = make(s => (s.r = { min: ['10', '20'], year: ['2019', '2020'], stars: ['7', '9'] }))
@@ -189,5 +192,15 @@ describe('switching parts off', () => {
   it('knows dates that are the wrong way round too', () => {
     const s = none(); s.conds = [{ field: 'date', op: 'between', value: ['2021-01-01', '2020-01-01'], text: 'Date' }, { field: 'date', op: 'between', value: ['2020-01-01', '2020-01-01'], text: 'Day' }]
     expect(parts(s).map(p => !!p.wrong)).toEqual([true, false])
+  })
+})
+
+describe('the tags of the scene a moment is in', () => {
+  it('are asked for apart from its own', () => {
+    const s = none(); s.chips = [{ kind: 'tags', id: 1, name: 'Kite', not: false }, { kind: 'scene.tags', id: 2, name: 'Sunset', not: false }, { kind: 'scene.tags', id: 1, name: 'Kite', not: true }]
+    const is = (field: string, id: number) => ({ field, op: 'any', value: [id], children: true })
+    expect(node(s)).toEqual({ all: [is('tags', 1), is('scene.tags', 2), { not: is('scene.tags', 1) }] })
+    expect(node(s, 'scene.tags')).toEqual({ all: [is('tags', 1), { not: is('scene.tags', 1) }] })
+    expect(parts(s).map(p => p.text)).toEqual(['Kite', 'Scene: Sunset', 'Scene: Kite'])
   })
 })
