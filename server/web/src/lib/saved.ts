@@ -4,8 +4,10 @@ import { app } from './state.svelte'
 import { body, keep as keepPeople, people, SORTS as peopleSorts, type Details } from './people.svelte'
 import { keep as keepTags, look, SORTS as tagSorts } from './tags.svelte'
 import { ONLY, open, USES, type Span } from './tag-filter'
+import * as studio from './studio-filter'
+import { keep as keepStudios, look as studios } from './studios.svelte'
 
-export type Page = 'scenes' | 'markers' | 'performers' | 'tags'
+export type Page = 'scenes' | 'markers' | 'performers' | 'tags' | 'studios'
 export type Saved = Schemas['SavedFilter']
 
 export function current(page: Page) {
@@ -15,6 +17,7 @@ export function current(page: Page) {
     // What isn't chosen is left out, so filters saved before there was such a choice stay the same.
     return { query: { q, sort, group, cats, only, view, bycat, ...(under.length ? { under } : {}), ...(above.length ? { above } : {}), ...(Object.keys(uses).length ? { uses } : {}) } }
   }
+  if (page === 'studios') return { query: { q: app.studio, sort: studios.sort, only: studios.only, uses: Object.fromEntries(Object.entries(studios.uses).filter(([, s]) => !open(s))) } }
   // What is only switched off to look around is saved as it is with it on.
   const all = whole(app.view)
   return { query: question(all), editor: all }
@@ -24,7 +27,7 @@ const unsupported = () => { throw new Error('This filter uses choices that this 
 const strings = (a: unknown): a is string[] => Array.isArray(a) && a.every(x => typeof x === 'string')
 
 const ids = (a: unknown): a is number[] => Array.isArray(a) && a.every(x => Number.isInteger(x))
-const spans = (a: unknown): a is Record<string, Span> => !!a && typeof a === 'object' && Object.entries(a).every(([k, s]) => k in USES && s && typeof s === 'object' && Object.entries(s).every(([e, n]) => (e === 'from' || e === 'to') && typeof n === 'number'))
+const spans = (a: unknown, known: object = USES): a is Record<string, Span> => !!a && typeof a === 'object' && Object.entries(a).every(([k, s]) => k in known && s && typeof s === 'object' && Object.entries(s).every(([e, n]) => (e === 'from' || e === 'to') && typeof n === 'number'))
 
 const choice = (s: unknown): s is Choice => {
   const c = s as Choice
@@ -46,6 +49,12 @@ export async function prepare(row: Saved) {
       (view !== 'groups' && view !== 'tree') || typeof bycat !== 'boolean' || !tagSorts.some(([k]) => k === sort) ||
       (desc != null && desc !== (sort !== 'name')) || Object.keys(rest).some(k => !['group','cats','only','under','above','uses','view','bycat'].includes(k))) return unsupported()
     return () => { Object.assign(look, { q, sort, group, cats, only, under, above, uses, view, bycat, open: [] }); keepTags() }
+  }
+  if (page === 'studios') {
+    const { only = [], uses = {} } = rest
+    if ((filter && JSON.stringify(filter) !== '{"all":[]}') || (sort !== 'scenes' && sort !== 'name') || (desc != null && desc !== (sort !== 'name')) || !strings(only) || !only.every(v => v in studio.ONLY) || !spans(uses, studio.USES) ||
+      Object.keys(rest).some(k => !['only', 'uses'].includes(k))) return unsupported()
+    return () => { app.studio = q; Object.assign(studios, { sort, only, uses }); keepStudios() }
   }
   if (page === 'performers') {
     const { favorites = false, gender, limit, offset, ...f } = rest

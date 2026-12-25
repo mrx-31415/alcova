@@ -82,7 +82,7 @@
 {#snippet quick(f: Field)}
   {#if f.field === 'duration'}{@render ranged('min', 0, 999)}{:else if f.field === 'date'}{@render ranged('year', 1950, 2100)}{:else if f.field === 'my.rating'}{@render ranged('stars', 0, 10, 1)}
   {:else if f.field === 'my.plays'}<label class="tick" data-edit="unplayed"><input type="checkbox" checked={set.unplayed} onchange={e => { set.unplayed = e.currentTarget.checked; app.changed() }} />Not watched yet</label>
-  {:else if f.field === 'my.favorite'}<label class="tick" data-edit="fav"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />Favourites</label>
+  {:else if f.field === 'my.favorite'}<label class="tick" data-edit="fav"><input type="checkbox" checked={set.fav} onchange={e => { set.fav = e.currentTarget.checked; app.changed() }} />{app.page === 'moments' ? 'Favourite scenes' : 'Favourites'}</label>
   {:else}<section><h4>Quality</h4><div class="seg" data-edit="height">{#each [[0, 'Any'], [720, '720p'], [1080, '1080p'], [2000, '4K']] as const as [h, t] (h)}<button aria-pressed={set.height === h} onclick={() => { set.height = h; app.changed() }}>{t}</button>{/each}</div></section>{/if}
 {/snippet}
 {#snippet part(name: string)}{@const p = inPart(fields, name)}

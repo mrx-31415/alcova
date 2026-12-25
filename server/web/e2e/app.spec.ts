@@ -312,13 +312,14 @@ for (const at of ['scenes', 'moments']) test(`a filter is changed by tapping it,
 
 for (const at of ['scenes', 'moments']) test(`tapping a tag or a tick shows where it was chosen, and never turns it around, on ${at}`, async ({ page }) => {
   await page.goto('/#/' + at); await expect(page.locator('#main .head:visible h1 .n').first()).toHaveText(/\d/); await filters(page)
+  const loved = at === 'moments' ? 'Favourite scenes' : 'Favourites'
   const side = page.locator('#side'), chips = page.locator('#main .head:visible .chip'), list = side.locator('section', { has: page.getByRole('heading', { name: 'Performers', exact: true }) }), row = list.locator('li').first(), name = (await row.locator('.what').textContent())!
-  await row.locator('.yes').click(); await side.getByLabel('Favourites', { exact: true }).check(); await expect(chips).toHaveText([name, 'Favourites']); await closeFilters(page)
-  await chips.getByRole('button', { name, exact: true }).click(); await expect(row.locator('.yes')).toBeFocused(); await expect(row).toBeInViewport(); await expect(chips).toHaveText([name, 'Favourites'])
+  await row.locator('.yes').click(); await side.getByLabel(loved, { exact: true }).check(); await expect(chips).toHaveText([name, loved]); await closeFilters(page)
+  await chips.getByRole('button', { name, exact: true }).click(); await expect(row.locator('.yes')).toBeFocused(); await expect(row).toBeInViewport(); await expect(chips).toHaveText([name, loved])
   // Leaving it out is the button beside it, and there it opens the next time.
-  await row.getByRole('button', { name: 'Exclude ' + name }).click(); await expect(chips).toHaveText(['Not ' + name, 'Favourites']); await closeFilters(page)
-  await chips.getByRole('button', { name: 'Not ' + name, exact: true }).click(); await expect(row.getByRole('button', { name: 'Exclude ' + name })).toBeFocused(); await expect(chips).toHaveText(['Not ' + name, 'Favourites']); await closeFilters(page)
-  await chips.getByRole('button', { name: 'Favourites', exact: true }).click(); await expect(side.getByLabel('Favourites', { exact: true })).toBeFocused(); await expect(side.getByLabel('Favourites', { exact: true })).toBeChecked()
+  await row.getByRole('button', { name: 'Exclude ' + name }).click(); await expect(chips).toHaveText(['Not ' + name, loved]); await closeFilters(page)
+  await chips.getByRole('button', { name: 'Not ' + name, exact: true }).click(); await expect(row.getByRole('button', { name: 'Exclude ' + name })).toBeFocused(); await expect(chips).toHaveText(['Not ' + name, loved]); await closeFilters(page)
+  await chips.getByRole('button', { name: loved, exact: true }).click(); await expect(side.getByLabel(loved, { exact: true })).toBeFocused(); await expect(side.getByLabel(loved, { exact: true })).toBeChecked()
 })
 
 test('ages of performers and scenes of studios are changed by tapping them too', async ({ page }) => {
@@ -1388,7 +1389,7 @@ test('performers are listed, found and rated, and each has a page with their sce
   }
   if ((await heart.getAttribute('aria-pressed')) === 'false') await Promise.all([page.waitForResponse(r => r.url().includes('/me/favorites')), heart.click()])
   await page.reload(); await expect(rating).toHaveValue('80'); await expect(page.locator('.rate .score')).toHaveText('8/10'); await expect(heart).toHaveAttribute('aria-pressed', 'true')
-  await page.goto('/#/performers'); await page.getByRole('searchbox', { name: 'Find a performer' }).fill(''); await filters(page); await page.locator('#side').getByRole('checkbox', { name: 'Only favourites' }).check(); await closeFilters(page)
+  await page.goto('/#/performers'); await page.getByRole('searchbox', { name: 'Find a performer' }).fill(''); await filters(page); await page.locator('#side').getByRole('checkbox', { name: 'Favourites' }).check(); await closeFilters(page)
   await expect(page.locator('.person', { hasText: name! }).locator('.stars')).toHaveText('★ 8')
 })
 
@@ -1396,7 +1397,7 @@ test('Filter is in the same place on every page, and opens the filters of what i
   await page.goto('/#/performer/3'); await expect(page.locator('.id h1')).toBeVisible()
   const button = () => page.locator(phone(page) ? '#dfilter' : '#filter')
   if (page.viewportSize()!.width < 1080 || phone(page)) { await button().click(); await expect(page).toHaveURL(/#\/scenes$/); await expect(page.locator('#side h2')).toBeInViewport() }
-  await page.goto('/#/performers'); await filters(page); await expect(page.locator('#side')).toContainText('Only favourites'); await closeFilters(page)
+  await page.goto('/#/performers'); await filters(page); await expect(page.locator('#side')).toContainText('Favourites'); await closeFilters(page)
 })
 
 test('performer sort reversal keeps the filter and can be reopened', async ({ page }, info) => {
@@ -1431,6 +1432,36 @@ test('performer sort reversal keeps the filter and can be reopened', async ({ pa
   await expect(direction).toHaveAccessibleName('Sort direction: descending')
   await expect(sort).toHaveValue('name')
   await expect(names).toHaveText(reversed)
+})
+
+test('the filters of performers are found by typing, show how much is chosen, and a tap on a choice goes to it', async ({ page }) => {
+  await page.goto('/#/performers'); const people = page.locator('.person'); await expect(people.first()).toBeVisible(); await filters(page)
+  const side = page.locator('#side'), find = side.getByLabel('Find a filter'), finds = side.locator('.finds'), chip = side.locator('.picked .chip'), part = (name: string) => side.locator('details').filter({ has: page.locator('summary', { hasText: new RegExp('^\\s*' + name) }) })
+  // By its name, by another word for it, by its part, and by what can be chosen in it.
+  await find.fill('height'); await expect(finds.getByLabel('Height, cm from')).toBeVisible(); await find.fill('bra'); await expect(finds.getByLabel('Cup from')).toBeVisible(); await find.fill('looks'); await expect(finds.getByRole('group', { name: 'Tattoos' })).toBeVisible()
+  await find.fill('fak'); await expect(finds.getByRole('button')).toHaveText(['Fake']); await noSideScroll(page)
+  await find.press('Enter'); await expect(chip).toHaveText(['Breasts: Fake']); await find.press('Enter'); await expect(chip).toHaveCount(1)
+  // Enter chooses nothing that wasn't named.
+  await find.fill('butt'); await find.press('Enter'); await expect(chip).toHaveCount(1)
+  await find.fill('nothing like this'); await expect(finds.getByRole('status')).toBeVisible(); await find.press('Escape'); await expect(finds).toHaveCount(0)
+  await expect(part('Body').getByLabel('1 chosen')).toBeVisible(); const fake = side.getByRole('group', { name: 'Breasts', exact: true, includeHidden: true }).getByRole('button', { name: 'Fake', includeHidden: true }); await expect(fake).toBeHidden()
+  await chip.getByRole('button', { name: 'Breasts: Fake', exact: true }).click(); await expect(fake).toBeFocused(); await expect(chip).toHaveCount(1)
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(part('Body').getByLabel('1 chosen')).toHaveCount(0); await closeFilters(page)
+})
+
+test('filters of studios are saved, and come back with the search and the order', async ({ page }, info) => {
+  await open(page); await page.goto('/#/studios'); const names = page.locator('.stl-card b:visible'), side = page.locator('#side'), chip = side.locator('.picked .chip'), sort = page.locator('#main .head:visible').getByRole('combobox', { name: 'Sort' }), box = page.locator('#q')
+  await expect(names.first()).toBeVisible(); const title = `Studios ${info.project.name} ${info.retry}`, saved = side.getByRole('group', { name: 'Saved filters' }), button = (name: string) => saved.getByRole('button', { name, exact: true })
+  await sort.selectOption('name'); await box.fill('a'); await filters(page); await side.getByLabel('Not linked to a database').check(); await side.getByLabel('Its own scenes from').fill('1'); await expect(chip).toHaveCount(2); const was = await names.allInnerTexts()
+  await button('Save current filter').click(); await saved.getByLabel('Filter name').fill(title); await button('Save').click(); await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+  await side.getByRole('button', { name: 'Clear', exact: true }).click(); await closeFilters(page); await box.fill(''); await sort.selectOption('scenes'); await page.reload(); await expect(names.first()).toBeVisible()
+  await filters(page); await button('Saved filters').click(); await button(title).click()
+  await expect(box).toHaveValue('a'); await expect(sort).toHaveValue('name'); await expect(names).toHaveText(was)
+  await filters(page); await expect(chip).toHaveText(['Not linked to a database', 'Its own scenes 1 or more']); await noSideScroll(page)
+  // One from elsewhere that this page can't show leaves what is chosen alone.
+  const headers = { origin: new URL(page.url()).origin }; expect((await page.request.post('/api/v1/me/filters', { headers, data: { page: 'studios', name: 'Unknown ' + title, query: { only: ['something else'] } } })).status()).toBe(201)
+  await page.reload(); await expect(names.first()).toBeVisible(); await filters(page); await button('Saved filters').click(); await button('Unknown ' + title).click(); await expect(saved.getByRole('alert')).toContainText('unchanged'); await expect(chip).toHaveCount(2)
+  for (const f of (await (await page.request.get('/api/v1/me/filters')).json() as { id: number; name: string }[]).filter(f => f.name.endsWith(title))) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
 })
 
 test('performers are filtered by anything about them', async ({ page }) => {
@@ -1478,7 +1509,7 @@ test('tags are shown in groups and as a tree, filtered, and each has a page', as
   await page.locator('.crumbs a', { hasText: 'Place' }).click(); await expect(page.locator('.tline h1')).toHaveText('Place')
   await expect(page.locator('.trel')).toContainText('Forest')
   // Filter on a tag's page opens the filters of the tags.
-  await page.locator(phone(page) ? '#dfilter' : '#filter').click(); await expect(page).toHaveURL(/#\/tags$/); await expect(page.locator('#side')).toContainText('Show only')
+  await page.locator(phone(page) ? '#dfilter' : '#filter').click(); await expect(page).toHaveURL(/#\/tags$/); await expect(page.locator('#side')).toContainText('Place in the tree')
   await closeFilters(page); await page.goBack(); await expect(page.locator('.tline h1')).toHaveText('Place')
   const all = Number(await page.locator('.head .n').last().innerText())
   await page.getByLabel('With the tags below it').uncheck(); await expect(page.locator('.head .n').last()).not.toHaveText(String(all))
@@ -1560,8 +1591,8 @@ test('moments are listed and filtered by their own tags, and open their scene at
 
 for (const [at, first, second, chips, sort, other] of [
   ['scenes', 'Not watched yet', 'Favourites', ['Not watched yet', 'Favourites'], 'title', 'scenes'],
-  ['moments', 'Not watched yet', 'Favourites', ['Not watched yet', 'Favourites'], 'title', 'markers'],
-  ['performers', 'Only favourites', 'Men', ['Favourites', 'Not men'], 'name', 'performers'],
+  ['moments', 'Not watched yet', 'Favourite scenes', ['Not watched yet', 'Favourite scenes'], 'title', 'markers'],
+  ['performers', 'Favourites', 'Men', ['Favourites', 'Not men'], 'name', 'performers'],
   ['tags', 'Used once', 'Without a category', ['Used once', 'Without a category'], 'name', 'tags'],
 ] as const) test(`filters are removed, cleared and saved the same way on ${at}`, async ({ page }, info) => {
   await open(page); await page.goto('/#/' + at)
