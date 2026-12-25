@@ -50,7 +50,8 @@ browsers() { say "Every kind of client"; modules; ( cd server/web && ALCOVA="$me
 reach() {
   say "How much of the server the tests reach"
   # Raise the floor when it has grown; never lower it to get a change through.
-  CARGO_TARGET_DIR="$measured" cargo llvm-cov report -p alcova --ignore-filename-regex 'tests\.rs$' --fail-under-lines "$(cat scripts/coverage-floor)"
+  ( export CARGO_TARGET_DIR="$measured"; eval "$(cargo llvm-cov show-env --sh 2>/dev/null)"
+    cargo llvm-cov report -p alcova --ignore-filename-regex 'tests\.rs$' --fail-under-lines "$(cat scripts/coverage-floor)" )
 }
 
 case "${1:-}" in
