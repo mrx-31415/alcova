@@ -121,20 +121,37 @@ test('a tap on the video plays or pauses once, two at a side skip, and nothing c
   expect(before).not.toContain('play')
 })
 
-test('a finger turns through the video: finer the closer to the middle, and it goes there on release', async ({ page }) => {
+test('a finger turns through the video: finer near the middle, and it goes there on release', async ({ page }) => {
   await open(page); await page.goto('/#/scene/4'); const player = page.locator('.player'), hud = page.locator('.jhud'), video = player.locator('video'); await expect(player).toBeVisible()
   const b = (await player.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2
   await video.evaluate((v: HTMLVideoElement) => { let at = 50; Object.defineProperty(v, 'currentTime', { get: () => at, set: (t: number) => { at = t }, configurable: true }) })
   const at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime), send = (type: string, r: number, part: number) => video.dispatchEvent(type, { ...touch, pointerId: 9, clientX: x + r * Math.cos(part * 2 * Math.PI), clientY: y + r * Math.sin(part * 2 * Math.PI) })
   /** A quarter turn at this distance, and how many seconds that was. */
   const quarter = async (r: number, name: string, end = 'pointerup') => {
-    const from = await at(); await send('pointerdown', 0, 0); await send('pointermove', r, 0); await expect(page.locator('.jring i')).toHaveCount(3); for (let i = 1; i <= 5; i++) await send('pointermove', r, i / 20)
+    const from = await at(); await send('pointerdown', 0, 0); await send('pointermove', r, 0); await expect(page.locator('.jring i')).toHaveCount(2); for (let i = 1; i <= 5; i++) await send('pointermove', r, i / 20)
     await expect(hud).toContainText(name); await expect(page.locator('.jring i.on')).toHaveAttribute('data-said', name)
     await send(end, r, 0.25); await expect(page.locator('.jring')).toBeHidden(); await expect(hud).toBeHidden(); return (await at()) - from
   }
-  expect(await quarter(30, 'Fine')).toBeCloseTo(2.5, 1); expect(await quarter(65, 'Medium')).toBeCloseTo(11.25, 0); expect(await quarter(115, 'Fast')).toBeCloseTo(22.5, 0)
+  expect(await quarter(25, 'Fine')).toBeCloseTo(2.5, 1); expect(await quarter(60, 'Coarse')).toBeCloseTo(11.25, 0)
+  // All of the wheel fits in the video, also on a phone held upright.
+  await send('pointerdown', 0, 0); await send('pointermove', 30, 0); const wheel = (await page.locator('.jring i').first().boundingBox())!; expect(wheel.y).toBeGreaterThan(b.y); expect(wheel.y + wheel.height + 10).toBeLessThan(b.y + b.height); await send('pointercancel', 30, 0)
   // Taken away by the browser it goes nowhere, and only resting neither.
-  expect(await quarter(115, 'Fast', 'pointercancel')).toBe(0)
+  expect(await quarter(60, 'Coarse', 'pointercancel')).toBe(0)
   const still = await at(); await send('pointerdown', 0, 0); await expect(hud).toContainText('Turn around here'); await send('pointerup', 0, 0); await expect(hud).toBeHidden(); expect(await at()).toBe(still)
   await noSideScroll(page)
+})
+
+test('dragging along the line shows the frame there as large as the video, and it goes there on release', async ({ page }) => {
+  const asked: URL[] = []; page.on('request', r => { if (r.url().includes('/frame?')) asked.push(new URL(r.url())) })
+  await open(page); await page.goto('/#/scene/4'); const player = page.locator('.player'), video = player.locator('video'), line = player.getByRole('slider', { name: 'Position' }), frame = player.locator('.jreal'), shot = player.locator('.tip .shot'); await expect(line).toBeVisible()
+  await video.evaluate((v: HTMLVideoElement) => { let at = 5; Object.defineProperty(v, 'currentTime', { get: () => at, set: (t: number) => { at = t }, configurable: true }) })
+  await line.evaluate(e => { e.setPointerCapture = () => {} })
+  const b = (await line.boundingBox())!, end = Number(await line.getAttribute('aria-valuemax')), at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime), send = (type: string, part: number) => line.dispatchEvent(type, { ...touch, pointerId: 9, clientX: b.x + b.width * part, clientY: b.y + b.height / 2 })
+  await send('pointerdown', 0.2); await send('pointermove', 0.4); await send('pointermove', 0.5); await expect(frame).toBeVisible(); await expect(shot).toBeHidden(); await expect(player.locator('.big')).toBeHidden(); await expect(player.locator('.tip')).toBeVisible(); await expect(player.locator('.jring')).toBeHidden()
+  const [f, p] = [(await frame.boundingBox())!, (await player.boundingBox())!]; expect(Math.abs(f.width - p.width)).toBeLessThan(2); expect(Math.abs(f.height - p.height)).toBeLessThan(2)
+  // Once it rests, the exact one. The video itself hasn't moved until it is let go.
+  await expect.poll(() => asked.at(-1)?.searchParams.get('exact')).toBe('true'); expect(Number(asked.at(-1)!.searchParams.get('at'))).toBeCloseTo(end / 2, 0); expect(await at()).toBe(5)
+  await send('pointerup', 0.5); expect(await at()).toBeCloseTo(end / 2, 0); await expect(player.locator('.tip')).toBeHidden(); await video.dispatchEvent('seeked'); await expect(frame).toBeHidden()
+  // Taken away by the browser it goes nowhere.
+  const was = await at(); await send('pointerdown', 0.8); await send('pointermove', 0.9); await expect(frame).toBeVisible(); await send('pointercancel', 0.9); await expect(frame).toBeHidden(); expect(await at()).toBe(was); await noSideScroll(page)
 })

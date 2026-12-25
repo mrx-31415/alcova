@@ -2,16 +2,14 @@
 import { el } from './dom'
 import { time } from './format'
 const within = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x))
-/** How far from the middle each circle reaches. A fingertip has to fit in the smallest. */
-export const RINGS = [{ name: 'Fine', to: 44 }, { name: 'Medium', to: 88 }, { name: 'Fast', to: 134 }] as const
+/** How far from the middle each circle reaches. A fingertip has to fit in the small one, and both in a video on a phone held upright. */
+export const RINGS = [{ name: 'Fine', to: 36 }, { name: 'Coarse', to: 72 }] as const
 export type Speed = '' | (typeof RINGS)[number]['name']
-/** Seconds for one turn. Nothing right at the middle, where a finger only trembles.
-    `was` is how it turned until now: an edge has to be crossed clearly, so that a turn along it doesn't switch back and forth. */
-export function lap(len: number, r: number, was: Speed = ''): { seconds: number; name: Speed } {
-  if (r < 14) return { seconds: 0, name: '' }
-  const now = RINGS.findIndex(x => x.name === was), past = (i: number) => r >= RINGS[i].to + (now < 0 ? 0 : now <= i ? 8 : -8)
-  if (past(1)) return { seconds: within(len / 4, 90, 900), name: 'Fast' }
-  return past(0) ? { seconds: 45, name: 'Medium' } : { seconds: 10, name: 'Fine' }
+/** Seconds for one turn. Nothing right at the middle, where a finger only trembles. Far away is for the line below the video.
+    `was` is how it turned until now: the edge has to be crossed clearly, so that a turn along it doesn't switch back and forth. */
+export function lap(r: number, was: Speed = ''): { seconds: number; name: Speed } {
+  if (r < 12) return { seconds: 0, name: '' }
+  return r >= RINGS[0].to + (was === 'Fine' ? 8 : was === 'Coarse' ? -8 : 0) ? { seconds: 45, name: 'Coarse' } : { seconds: 10, name: 'Fine' }
 }
 /** The shorter way round between two angles, as a part of a turn. */
 export const turned = (a: number, b: number) => { const d = (b - a) / (2 * Math.PI); return d - Math.round(d) }
@@ -44,20 +42,28 @@ type With = {
 }
 const TILES = 81, HOLD = 280
 export function jumping({ box, video, frame, len, aim, go, forget }: With) {
-  let sheet: Sheet = null, at = 0, start = 0, on = false, id = -1, x0 = 0, y0 = 0, hold = 0, angle: number | null = null, speed: Speed = '', began = 0, ended = -Infinity, settling = 0, url = ''
+  let sheet: Sheet = null, at = 0, start = 0, on = false, id = -1, x0 = 0, y0 = 0, hold = 0, angle: number | null = null, speed: Speed = '', began = 0, ended = -Infinity, settling = 0, url = '', looking = false
   const small = el('span', { class: 'shot' }), real = el('img', { class: 'jreal', alt: '', hidden: true }) as HTMLImageElement, big = el('b'), word = el('span'), hud = el('div', { class: 'jhud', hidden: true }, small, big, word)
   // The largest first, so that the smaller ones lie on it.
   const rings = [...RINGS].reverse().map(({ name, to }) => { const i = el('i', { 'data-said': name }); i.style.width = i.style.height = 2 * to + 'px'; return i })
   const dot = el('b'), ring = el('div', { class: 'jring', hidden: true, 'aria-hidden': 'true' }, ...rings, dot)
   // The frame fills the player, as if the video itself moved along. It stays until the video is there too.
   const clear = () => { clearTimeout(settling); settling = 0; real.hidden = true; video.removeEventListener('seeked', clear) }
-  const frames = frame && follow(frame, b => { const old = url; real.src = url = URL.createObjectURL(b); real.decode().catch(() => {}).then(() => { if (on) { real.hidden = false; small.hidden = true } if (old) URL.revokeObjectURL(old) }) })
+  const frames = frame && follow(frame, b => { const old = url; real.src = url = URL.createObjectURL(b); real.decode().catch(() => {}).then(() => { if (looking) { real.hidden = false; small.hidden = true } if (old) URL.revokeObjectURL(old) }) })
+  /** Shows where a finger is. */
+  const look = (t: number, near: boolean) => { if (!looking) clear(); looking = true; frames?.to(Math.round(t * 10) / 10, near) }
+  /** The finger is gone: on to there, or back to the video. */
+  const settle = (t: number | null) => {
+    looking = false; frames?.stop()
+    if (t == null) return clear()
+    video.addEventListener('seeked', clear); settling = window.setTimeout(clear, 2500); go(t)
+  }
   const show = () => {
     hud.hidden = false
     // Small pictures only while there is no frame.
     small.hidden = !sheet || !real.hidden
     if (sheet && !small.hidden) { const i = Math.min(TILES - 1, Math.floor((TILES * at) / (len() || 1))), k = 130 / sheet.w; small.style.cssText = `width:130px;height:${sheet.h * k}px;background-size:900% 900%;background-image:url(${sheet.url});background-position:${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%` }
-    big.textContent = time(at); word.textContent = [at === start ? '' : signed(at - start), speed || 'Turn around here'].filter(Boolean).join(' · '); frames?.to(Math.round(at * 10) / 10, speed !== 'Fast'); aim(at)
+    big.textContent = time(at); word.textContent = [at === start ? '' : signed(at - start), speed || 'Turn around here'].filter(Boolean).join(' · '); look(at, true); aim(at)
   }
   const begin = () => {
     clearTimeout(hold); on = true; at = start = video.currentTime; clear(); box.classList.add('jumping'); forget()
@@ -69,12 +75,11 @@ export function jumping({ box, video, frame, len, aim, go, forget }: With) {
     if (!on) return
     on = false; angle = null; speed = ''
     if (at !== start || performance.now() - began > 450) ended = performance.now()
-    frames?.stop(); hud.hidden = ring.hidden = true; box.classList.remove('jumping'); aim(null)
-    if (!keep || at === start) return clear()
-    video.addEventListener('seeked', clear); settling = window.setTimeout(clear, 2500); go(at)
+    hud.hidden = ring.hidden = true; box.classList.remove('jumping'); aim(null)
+    settle(keep && at !== start ? at : null)
   }
   const turn = (px: number, py: number) => {
-    const dx = px - x0, dy = py - y0, l = lap(len(), Math.hypot(dx, dy), speed), now = Math.atan2(dy, dx)
+    const dx = px - x0, dy = py - y0, l = lap(Math.hypot(dx, dy), speed), now = Math.atan2(dy, dx)
     if (speed && l.name && l.name !== speed) navigator.vibrate?.(10)
     speed = l.name
     if (!l.seconds) angle = null
@@ -106,5 +111,5 @@ export function jumping({ box, video, frame, len, aim, go, forget }: With) {
   // The click that follows a turn isn't a tap.
   box.addEventListener('click', e => { if (performance.now() - ended < 80) e.stopImmediatePropagation() }, { capture: true })
   video.after(real); box.append(ring, hud)
-  return { sheet(s: Sheet) { sheet = s }, close() { over(false); clear(); if (url) URL.revokeObjectURL(url) } }
+  return { sheet(s: Sheet) { sheet = s }, look, settle, close() { over(false); settle(null); if (url) URL.revokeObjectURL(url) } }
 }
