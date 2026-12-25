@@ -1970,7 +1970,11 @@ test('a scene’s page shows one part at a time, and opens where one was', async
   await open(page); await page.goto('/#/scene/4')
   const tab = (name: string | RegExp) => page.getByRole('tab', { name }), part = page.getByRole('tabpanel')
   await expect(tab('About')).toHaveAttribute('aria-selected', 'true'); await expect(part).toHaveCount(1); await expect(page.locator('.marks')).toHaveCount(0); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/about-${test.info().project.name}.png`, fullPage: true })
-  await tab(/^Moments/).click(); await expect(part).toHaveAccessibleName(/^Moments/); await expect(page.locator('.marks .mk').first()).toBeVisible(); await expect(page.locator('.tagged')).toHaveCount(0); await noSideScroll(page)
+  await tab(/^Moments/).click(); await expect(part).toHaveAccessibleName(/^Moments/); await expect(page.locator('.marks .mk').first()).toBeVisible();
+  // They fill rows, and none is out of sight at the side.
+  const boxes = await page.locator('.marks .mk').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top } })); expect(boxes.length).toBeGreaterThan(1); expect(boxes[1].t).toBe(boxes[0].t); for (const x of boxes) { expect(x.l).toBeGreaterThanOrEqual(0); expect(x.r).toBeLessThanOrEqual(page.viewportSize()!.width) }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/grid-${test.info().project.name}.png`, fullPage: true })
+  await expect(page.locator('.tagged')).toHaveCount(0); await noSideScroll(page)
   // The arrow keys go through them, and round; the video doesn't move with it.
   const at = () => page.locator('.player video').evaluate((v: HTMLVideoElement) => v.currentTime), was = await at()
   await page.keyboard.press('ArrowRight'); await expect(tab('About')).toBeFocused(); await expect(part).toHaveAccessibleName('About'); await expect(part.locator('.file')).toBeVisible()
