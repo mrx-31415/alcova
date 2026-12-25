@@ -1294,6 +1294,9 @@ test('a collection is put in another order, gets another picture, and plays on',
   const rows = page.locator('li[data-row]'), row = (i: number) => page.locator(`li[data-row="${i}"]`), shown = () => rows.evaluateAll(l => l.map(x => +(x as HTMLElement).dataset.row!)); await expect(rows).toHaveCount(4); await noSideScroll(page)
   // With a number, with the keys, and by dragging. Each is saved, and the last can be undone.
   const number = row(d).getByRole('spinbutton'); await number.fill('1'); await number.press('Enter'); await number.blur(); await expect.poll(saved).toEqual([d, a, b, c]); await expect.poll(shown).toEqual([d, a, b, c])
+  // What can be changed is one line, and so are what was done and Undo, on a phone too.
+  const tops = await page.getByRole('group', { name: 'Change this collection' }).getByRole('button').evaluateAll(l => l.map(b => Math.round(b.getBoundingClientRect().top))); expect(tops.length).toBeGreaterThan(2); expect(new Set(tops).size).toBe(1)
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to 1' })).toBeVisible(); expect((await page.getByRole('status').filter({ hasText: 'Moved to 1' }).boundingBox())!.height).toBeLessThan(75); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/coll-${project.name}.png` })
   await row(d).locator('.grip').focus(); await page.keyboard.press('ArrowDown'); await expect.poll(saved).toEqual([a, d, b, c]); await expect(row(d).locator('.grip')).toBeFocused()
   await row(c).scrollIntoViewIfNeeded(); await row(a).evaluate(e => e.scrollIntoView({ block: 'center' })); const from = (await row(a).locator('.grip').boundingBox())!, to = (await row(d).boundingBox())!
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(from.x + 20, to.y + to.height / 2, { steps: 4 }); await expect.poll(shown).toEqual([d, a, b, c]); await page.mouse.up()
