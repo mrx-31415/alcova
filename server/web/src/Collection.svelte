@@ -9,6 +9,8 @@
   import Did from './Did.svelte'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
+  import ScanMany from './ScanMany.svelte'
+  import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
   import Wash from './Wash.svelte'
   /** One collection: its scenes in order, and where to go on. */
@@ -53,6 +55,9 @@
   async function takeOut() {
     try { const r = await api.post<Schemas['CollectionChanged']>(`/collections/${me}/remove`, { scenes: picked }); stop(); did(r.run, `Took out ${num(r.scenes)} ${r.scenes === 1 ? 'scene' : 'scenes'}`); read() } catch (e) { wrong = (e as Error).message }
   }
+  // Letting the plugin that finds moments go through all of it.
+  let scanning = $state(false), scans = $state(0)
+  const scanner = $derived(app.me?.made_by.find(m => m.kind === 'moments')?.name)
 </script>
 <div class="head"><a class="back" href="#/collections"><Icon name="back" />Collections</a></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
@@ -65,10 +70,11 @@
     <div class="row2">
       {#if k.next}<a class="do main" href="#/scene/{k.next.scene}/{Math.floor(k.next.at)}/play"><Icon name="play" />Continue with {num(k.next.part)}{k.next.at ? ` from ${time(k.next.at)}` : ''}</a>{/if}
       {#if k.first}<a class="do" class:main={!k.next} href="#/scene/{k.first}/0/play">{#if !k.next}<Icon name="play" />{/if}Play from the start</a>{/if}
-      {#if app.me?.can_edit}<button class="do" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if k.scenes}<button class="do" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" />Select</button>{/if}{/if}
+      {#if app.me?.can_edit}<button class="do" onclick={() => (editing = true)}><Icon name="pen" />Edit</button>{#if k.scenes}<button class="do" aria-pressed={choosing} onclick={() => (choosing ? stop() : (choosing = true))}><Icon name="check" />Select</button>{#if scanner}<button class="do" onclick={() => (scanning = true)}><Icon name="marker" />Run {scanner}</button>{/if}{/if}{/if}
     </div>
   </section>
   <Did changed={read} />
+  <Scanning turn={scans} />
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="grid kin" onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>
   <div class="end" bind:this={end}>{#if total === 0}<Empty text="No scenes in it yet. Add them from a scene’s own page, or choose several under Scenes with Select."><a class="do main start" href="#/scenes">Go to Scenes</a></Empty>{/if}</div>
@@ -76,6 +82,7 @@
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{picked.length ? `${num(picked.length)} selected` : 'Tap the scenes you want'}</b>
   <div>{#if picked.length}<button class="do main" onclick={takeOut}><Icon name="minus" />Take out</button>{/if}</div>
   <button class="ex" aria-label="Stop selecting" onclick={stop}><Icon name="close" /></button></div>{/if}
+{#if scanning && k}<ScanMany n={k.scenes} what={{ collection: k.id }} close={() => (scanning = false)} started={() => { scanning = false; scans++ }} />{/if}
 {#if editing && k}<CollectionEdit {k} close={() => (editing = false)} done={read} />{/if}
 <style>
   .khead { margin: 4px 0 24px; }

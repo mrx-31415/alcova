@@ -61,12 +61,12 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `details` | UI | Partial. Stored; FTS and API contains/NULL. Equality is unsupported and has been removed from the advertised operators by #46. | Emits `details`; eq fails preflight. |
 | `oshash`, `checksum`, `phash`, `phash_distance` | UI for oshash, checksum and distance; legacy phash API | `fingerprints` (checksum is MD5 in Stash); missing query/UI. | none |
 | `path` | UI | Partial. API played-file path eq/contains; FTS includes file words. Missing direct criterion, alternate files, and a path NULL predicate. #46 removed that unsupported operator from the catalog. | Emits `path`, subject to these differences. |
-| `file_count` | UI | `scene_files`; missing count query/UI. | none |
+| `file_count` | UI | API/UI `file_count`: files the person can see, also missing ones. | none |
 | `rating100`, `o_counter`, `play_count`, `last_played_at`, `resume_time` | UI | Partial. `ratings/history/progress` are per caller. API `my.rating/my.o/my.plays/my.last_played/my.resume`. UI rating range and zero plays. Last-played and resume defaults/units differ from a Stash translation. | Emits all except `resume_time`. Timestamp strings require conversion. |
 | `organized` | UI | Exact for explicit booleans. Stored; API `organized eq`; missing UI. | Emits `organized eq`. |
 | `duplicated` | UI | Fingerprints, title, links and external IDs stored; missing duplicate query/UI and visible-only duplicate grouping. | none |
 | `resolution` | UI | Partial. Played file height numeric filter and minimum height UI. Missing Stash buckets and short-side computation. | none |
-| `orientation` | UI | Width/height stored; missing computed query/UI. | none |
+| `orientation` | UI | API/UI `orientation` for the file that plays: any of `landscape`, `portrait` and `square`, or not known. | none |
 | `framerate`, `bitrate`, `video_codec`, `audio_codec` | UI | API/UI for the file that plays: `frame_rate`, `bit_rate`, and codecs chosen whole from those there are. A silent file is `none`, one that wasn't read is unknown. | Emits bitrate ranges, and codecs that equal a word. Frame rate and part of a codec's name none. |
 | `duration` | UI | Partial. Played-file seconds API, minute bins in UI; alternate files and Stash integer operand handling can differ. | Emits `duration`. |
 | `has_markers` | UI | Partial. API `moments eq 0` or `gt 0` on count, missing UI. | none |
@@ -75,11 +75,11 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `movies`, `groups`, `galleries` | UI including legacy movies option | Out of scope. Missing entity tables and pages. | none |
 | `tags` | UI | Partial. `scene_tags/tag_parents`; API and UI membership incl. descendants. Missing finite depth and Stash set equality. | Emits `tags` membership. |
 | `tag_count`, `performer_count` | UI | API/UI ranges over direct links; tags below aren't counted. | Emits both. |
-| `performer_tags`, `performer_favorite` | UI | Performer tag links and private favorites stored; missing scene-traversal predicates/UI. | none |
+| `performer_tags`, `performer_favorite` | UI | API/UI `performers.tags`, with all below them or not, and private `my.favorite_performer`. No finite depth. | none |
 | `performer_age` | UI | Partial. API `age_at_scene` and UI same-performer age range use release date. Stash prefers production date when present, and compares whole years. | Emits `age_at_scene`; no null operand. |
 | `performers` | UI | Partial. `scene_performers`; flat API and UI membership, all-of and exclusions via Boolean groups. | Emits `performers` membership. |
-| `stash_id_endpoint`, `stash_ids_endpoint`, `stash_id_count` | UI for singular and count; plural API | Partial. `external_ids`; API `services any/is_null` checks endpoint or no links. Missing ID/count/updated-time predicates and UI. | Singular endpoint-only presence emits `services`; plural/count none. |
-| `url` | UI | `links` stored; missing query/UI. | none |
+| `stash_id_endpoint`, `stash_ids_endpoint`, `stash_id_count` | UI for singular and count; plural API | Partial. `external_ids`; API/UI `services` with chosen services or none, and `service_count`. Missing ID and updated-time predicates. | Singular endpoint-only presence emits `services`; plural/count none. |
+| `url` | UI | API/UI `links`: part of an address, or none at all. No regex. | none |
 | `interactive`, `interactive_speed`, `captions` | UI | Missing data and query/UI. | none |
 | `play_duration` | UI | Accumulated playback seconds per caller: `my.watched`, and `my.watched_part` in percent of the length. | none |
 | `date` | UI | Exact for valid date equality and inclusive bounds; UI year bins. Partial on negative/null behavior and blank values. | Emits `date`. |
@@ -98,7 +98,7 @@ For a specific operand, check its handler before interpreting the shared enum. T
 | `tags` | UI | Partial. `markers.tag_id` plus `marker_tags`; API and UI moment tags with all-descendant expansion. | Emits `tags`. |
 | `scene_tags` | UI | Scene tags stored, missing distinct moment predicate/UI. Unprefixed `tags` means moment tags. | Emits `scene.tags`; evaluator rejects it. |
 | `performers`, `scenes` | UI | Partial. Parent performers via unprefixed `performers` with membership UI; parent-ID membership via API `id`. | Emits `scene.performers` (rejected at runtime); `scenes` none. |
-| `duration`, `created_at` | UI | Partial. `moment.length` is end minus start and NULL for point markers. `moment.created_at` uses numeric seconds. UI length and end presence; no creation predicate in UI. | Emits unprefixed names; queries parent duration/creation time when values parse. |
+| `duration`, `created_at` | UI | Partial. `moment.length` is end minus start and NULL for point markers. `moment.created_at` uses numeric seconds. UI length and end presence; creation by day in UI. | Emits unprefixed names; queries parent duration/creation time when values parse. |
 | `updated_at` | UI | Missing marker update timestamp. Unprefixed field resolves to the parent scene. | Emits unprefixed `updated_at`; wrong scope. |
 | `scene_date`, `scene_created_at`, `scene_updated_at` | UI | Partial. API inherited unprefixed `date/created_at/updated_at`; UI year range only. | none |
 | `scene_filter` | API | Partial parent predicates via unprefixed leaves and `performer`; no explicit nested parent scope that can include parent tags. Boolean nodes are native to Alcova moments. | none |
