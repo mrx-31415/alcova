@@ -10,6 +10,8 @@
   import Did from './Did.svelte'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
+  import ScanMany from './ScanMany.svelte'
+  import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
   import Wash from './Wash.svelte'
   /** One collection: its scenes in order, and where to go on. */
@@ -62,6 +64,9 @@
   async function takeOut() {
     try { const r = await api.post<Schemas['CollectionChanged']>(`/collections/${me}/remove`, { scenes: picked }); stop(); did(r.run, `Took out ${num(r.scenes)} ${r.scenes === 1 ? 'scene' : 'scenes'}`); read() } catch (e) { wrong = (e as Error).message }
   }
+  // Letting the plugin that finds moments go through all of it.
+  let scanning = $state(false), scans = $state(0)
+  const scanner = $derived(app.me?.made_by.find(m => m.kind === 'moments')?.name)
 </script>
 <div class="head"><a class="back" href="#/collections"><Icon name="back" />Collections</a></div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
@@ -79,9 +84,11 @@
       {#if k.scenes}<button aria-pressed={choosing} onclick={() => { ordering = false; choosing ? stop() : (choosing = true) }}><Icon name="check" />Select</button>{/if}
       {#if k.scenes > 1}<button aria-pressed={ordering} onclick={() => { stop(); ordering = !ordering }}><Icon name="sort" />{ordering ? 'Done' : 'Order'}</button>{/if}
       <button onclick={() => (editing = true)}><Icon name="pen" />Edit</button>
+      {#if k.scenes && scanner}<button onclick={() => (scanning = true)}><Icon name="marker" />Run {scanner}</button>{/if}
     </div>{/if}
   </section>
   <Did changed={read} />
+  <Scanning turn={scans} />
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   {#if ordering}<CollectionOrder collection={me} {items} total={total ?? items.length} put={l => (items = l)} {hold} done={() => { held = false; read() }} />
   {:else}<div class="grid kin" onclickcapture={pick}>{#each items as x, i (x.id)}<SceneCard scene={x} part={i + 1} />{/each}</div>{/if}
@@ -90,6 +97,7 @@
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{picked.length ? `${num(picked.length)} selected` : 'Tap the scenes you want'}</b>
   <div>{#if one?.cover}<button class="do" onclick={() => usePicture(one!.cover!)}>Use as picture</button>{/if}{#if picked.length}<button class="do main" onclick={takeOut}><Icon name="minus" />Take out</button>{/if}</div>
   <button class="ex" aria-label="Stop selecting" onclick={stop}><Icon name="close" /></button></div>{/if}
+{#if scanning && k}<ScanMany n={k.scenes} what={{ collection: k.id }} close={() => (scanning = false)} started={() => { scanning = false; scans++ }} />{/if}
 {#if editing && k}<CollectionEdit {k} close={() => (editing = false)} done={read} plain={() => { editing = false; usePicture('') }} />{/if}
 <style>
   .khead { margin: 4px 0 24px; }

@@ -126,7 +126,7 @@ the machine, takes back the job it holds.
 | `POST /work/join` | `{"code": "…", "system": {…}}`: the machine's key, in exchange for the code |
 | `POST /work/hello` | `{"system": {…}, "state": "Ready"}`. The answer lists the plugins that picked it and are on, each with its version, package hash, runtime and setup, and the hash of the server's program |
 | `GET /work/plugins/{id}` | A plugin's package, as a zip: its folder without `venv`, `models`, `work`, `store`, `media`, `cache`, hidden files and links |
-| `POST /work/claim` | `{"plugins": ["moving-portraits"]}`, the plugins this machine has. The next job of those that picked it, or 204: a lease token, the plugin, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. One at a time: asking again gives up the one it holds |
+| `POST /work/claim` | `{"plugins": ["moving-portraits"]}`, the plugins this machine has. The next job of those that picked it, or 204: a lease token, the plugin, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. `"holding": ["…"]` names the lease it still works on, and gets it the next job, to fetch the files of meanwhile: two at most. Asking again gives up what it doesn't name |
 | `GET /work/{lease}/files/{name}` | A file the job names, and nothing else of the library. Ranges are answered, so a large one comes in parts |
 | `POST /work/{lease}/progress` | `{"done": 0.4, "note": "…"}`. Renews the lease and shows under Background work. The answer says `cancel` when the plugin was turned off or set to run here |
 | `PUT /work/{lease}/files/{name}` | A file the plugin made. More than the kind allows in all (1.5 MB for a clip) ends the job |
@@ -148,28 +148,30 @@ the machine, takes back the job it holds.
 
 ## Permissions
 
+`/#/settings/plugins/<id>` opens the settings at one plugin, so a guide or another page can link to where it is turned on.
+
 A plugin asks for what it needs in its manifest, and the administrator sees the list when installing it. The badge
 manifest's `reads` ([findings 14](../findings.md#14-a-badge-plugin-with-least-privilege)) is the first part of this.
 For this kind of plugin the list grows:
 
 | Permission | Example in the manifest | Says |
 |---|---|---|
-| Read | `reads = ["performer.photo"]` | What the job's input may hold |
-| Add | `adds = ["portrait-clip"]` | Which kinds it may add |
+| Read | `reads = ["performer.photo"]`, `["scene.video"]`, `["person.library"]` | What the job's input may hold |
+| Add | `adds = ["portrait-clip"]`, `["moments"]` ([plugin moments](plugin-moments.md)), `["recommendations"]` ([lists](plugin-recommendations.md)) | Which kinds it may add |
 | Store | `store = "50 GB"` | That it keeps a store, and its most |
 | Sites | `sites = ["models.example.org"]` | Which sites it may reach, and only those. None by default |
 | Graphics card | `gpu = true` | That it may use one when there is one |
 
 Settings are a `[settings]` table of defaults. A `[help]` table may give each one a short line, shown under it on the
 plugin's page: `strength = "0 is still, 2 moves the most"`. Help for a setting that doesn't exist, or longer than
-120 characters, makes the manifest invalid.
+120 characters, makes the manifest invalid. A `[choices]` table gives a setting that is one of a few its values, shown
+as a list to pick from: `model = ["Fast", "Accurate"]`. They are 2 to 20 different texts, and the default is one of them.
 
-- **Installing** shows the list in plain words. Turning a plugin on gives all of it, or it stays off. Until
-  [X3](https://github.com/mrx-31415/alcova/issues/39), installing is putting its folder in `data/plugins/<id>/`, where
-  it shows under Settings, Plugins, off. Optional permissions, such as a graphics card that only makes it faster, can
-  come later.
-- **Upgrading** to a version that asks for something new waits for the administrator. The new version's files have
-  replaced the old ones, so nothing can keep running meanwhile: the plugin is off, and what it made isn't shown,
+- **Installing** shows the list in plain words. Turning a plugin on gives all of it, or it stays off. A plugin is
+  installed from a [source](plugin-sources.md), or by putting its folder in `data/plugins/<id>/`; either way it shows
+  under Settings, Plugins, off. Optional permissions, such as a graphics card that only makes it faster, can come later.
+- **Upgrading** to a version that asks for something new needs the administrator's yes. From a source that is asked
+  before anything changes. Where someone replaced the folder by hand, the plugin is off, and what it made isn't shown,
   until the administrator agrees. A version that asks for less goes ahead by itself.
 - **Taking permissions back** is turning the plugin off.
 - **Enforcement.** For WebAssembly plugins the server enforces every permission itself, as the badge trial shows. For
@@ -178,8 +180,7 @@ plugin's page: `strength = "0 is still, 2 moves the most"`. Help for a setting t
   ([findings 15](../findings.md#15-plugin-work-in-a-supervised-process)). Until that is in place, installing a worker
   plugin says so, and sites are a promise, not a wall.
 
-This covers the plugins of this document. Installing and updating in general, and where plugins come from, are
-[X3](https://github.com/mrx-31415/alcova/issues/39)'s.
+This covers the plugins of this document. Where plugins come from and how they are updated is in [sources](plugin-sources.md).
 
 ## Which performers
 
