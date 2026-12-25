@@ -2609,6 +2609,15 @@ export interface components {
             /** @description `used`: it filled in details. `found`: it suggests something. `nothing`: it was asked and knew nothing. `linked`: the scene was tied to it already */
             state: string;
         };
+        At: {
+            /** @example /media/videos/Harbour.mp4 */
+            path: string;
+            /**
+             * @description What `print` in machine.rs makes of the right file
+             * @example 5f1c…
+             */
+            print: string;
+        };
         BTreeMap: {
             [key: string]: string;
         };
@@ -3501,6 +3510,10 @@ export interface components {
         /** @enum {string} */
         Held: "off" | "no_machine" | "asleep";
         Hello: {
+            /** @description The folders it was told of, and whether it finds each */
+            folders?: {
+                [key: string]: boolean;
+            };
             /**
              * @description What it is doing, in a few words
              * @example Ready
@@ -5517,6 +5530,14 @@ export interface components {
              */
             trash: boolean;
         };
+        Shared: {
+            /** @description Whether the machine finds it. Null: it hasn't said yet */
+            found?: boolean | null;
+            /** @example /mnt/videos */
+            here: string;
+            /** @example /media/videos */
+            there: string;
+        };
         SharedTheme: {
             /** @description Who shared it */
             by: string;
@@ -6156,6 +6177,8 @@ export interface components {
             watched?: number;
         };
         Welcome: {
+            /** @description Folders where it is to find files of the library itself, by their paths on the machine */
+            folders?: string[];
             /** @description The plugins that picked it and are on */
             plugins: components["schemas"]["Wanted"][];
             /** @description The hash of this server's program. A machine with another one fetches it and starts again */
@@ -6247,6 +6270,8 @@ export interface components {
             asleep: boolean;
             /** Format: int64 */
             created_at: number;
+            /** @description Folders of this server that the machine has too, from `workers.toml`: it reads files there instead of copying them */
+            folders: components["schemas"]["Shared"][];
             /** Format: int64 */
             id: number;
             /**
