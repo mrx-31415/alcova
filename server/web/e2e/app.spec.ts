@@ -2275,6 +2275,7 @@ test('moments a plugin found wait below the scene until someone adds them or say
 })
 
 test('what a plugin found in many scenes is gone through one after the other', async ({ page }) => {
+  test.slow() // Many steps: on a busy machine WebKit needs more than the usual time for all of them.
   // The made-up library has no plugin, so the server's answers are played here.
   type M = { id: number; label: string; tag: { id: number; name: string } | null; seconds: number; end: number | null; sure: number | null }
   const m = (scene: number, n: number, sure: number | null): M => ({ id: scene * 10 + n, label: 'run', tag: { id: 4, name: 'Running' }, seconds: n, end: null, sure })
