@@ -136,7 +136,7 @@ pub fn part_of(kind: &str, options: &Value) -> Option<String> {
 /// The same in SQL, for a row of `jobs`.
 pub const PART: &str = "CASE kind WHEN 'plugin' THEN json_extract(options,'$.plugin')||':'||coalesce(json_extract(options,'$.kind'),'portrait-clip') ELSE json_extract(options,'$.only') END";
 /// The kind whose items this work is about: a plugin that looks at videos is about scenes, as making pictures is.
-pub fn like<'a>(kind: &'a str, only: Option<&str>) -> &'a str { if kind == "plugin" && only.is_some_and(|o| o.ends_with(":moments")) { "pictures" } else { kind } }
+pub fn like<'a>(kind: &'a str, only: Option<&str>) -> &'a str { if kind == "plugin" && only.is_some_and(|o| o.ends_with(":moments") || o.ends_with(":frame-embeddings")) { "pictures" } else { kind } }
 /// A small WebP, kept in memory only while its job runs. `n` counts them, so a page knows a new one came.
 pub struct Glimpse { pub webp: Vec<u8>, pub n: u64 }
 #[derive(Clone, serde::Serialize, utoipa::ToSchema)]
@@ -245,7 +245,7 @@ fn tell(a: &App, j: &Job, seconds: f64, n: Now, done: &Result<()>) -> String {
 fn plugin_work(a: &App, only: Option<&str>, item: i64, machine: Option<&str>) -> String {
     let (id, task) = only.and_then(|o| o.split_once(':')).unwrap_or_default();
     let name = a.db.read(|c| match task {
-        crate::found::MOMENTS => Ok(file_of(c, "pictures", item)?.map(|f| f.0)),
+        crate::found::MOMENTS | crate::visual::KIND => Ok(file_of(c, "pictures", item)?.map(|f| f.0)),
         crate::plugins::PORTRAIT => Ok(c.prepare_cached("SELECT name FROM performers WHERE id=?1")?.query_row([item], |r| r.get(0)).optional()?),
         _ => Ok(None),
     }).ok().flatten();

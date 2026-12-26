@@ -2446,6 +2446,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visual/frames/{id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a frame looks like: exactly that one, cut from the video when asked for. If it can't be had there is none, never another */
+        get: operations["picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visual/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The models there are vectors of */
+        get: operations["profiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visual/scenes/{id}/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The frames of a scene that have vectors */
+        get: operations["frames_of"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visual/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Which frames are most like another, or lie furthest in a direction, scene by scene */
+        post: operations["search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visual/vectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The vectors of frames, such as to train something with */
+        post: operations["vectors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/claim": {
         parameters: {
             query?: never;
@@ -2710,6 +2795,46 @@ export interface components {
             /** @description False also deletes what it kept about you */
             on: boolean;
         };
+        Alike: {
+            /**
+             * @description Like this frame
+             * @example 812-45
+             */
+            frame?: string | null;
+            /**
+             * @description To tell the answers apart
+             * @example like this
+             */
+            name: string;
+            /** @description Or in this direction, such as what a classifier learned. Its length doesn't count */
+            vector?: number[] | null;
+        };
+        AlikeFrame: {
+            /** @example 812-45 */
+            id: string;
+            /**
+             * Format: float
+             * @description From −1 to 1: how alike, not how sure
+             * @example 0.81
+             */
+            score: number;
+            /**
+             * Format: double
+             * @example 453.5
+             */
+            seconds: number;
+        };
+        AlikeScene: {
+            /** @description The best first */
+            frames: components["schemas"]["AlikeFrame"][];
+            /** Format: int64 */
+            scene: number;
+        };
+        AlikeScenes: {
+            name: string;
+            /** @description The most alike first */
+            scenes: components["schemas"]["AlikeScene"][];
+        };
         /**
          * @example {
          *       "add": [
@@ -2753,6 +2878,8 @@ export interface components {
             run?: number | null;
             tags: number;
         };
+        /** @enum {string} */
+        As: "numbers" | "base64";
         /** @description What one service did for a new scene. */
         Asked: {
             /** @example StashDB */
@@ -3712,6 +3839,18 @@ export interface components {
             tags: number;
             /** @description Scenes with some */
             total: number;
+        };
+        FrameAt: {
+            /**
+             * @description For the other requests. It never comes to mean another frame: when the video is replaced or looked at again, there is nothing under it any more
+             * @example 812-45
+             */
+            id: string;
+            /**
+             * Format: double
+             * @example 453.5
+             */
+            seconds: number;
         };
         GaveTags: {
             /** @description Moments added before, without a tag, for these words */
@@ -5648,6 +5787,26 @@ export interface components {
             tags?: components["schemas"]["Pick"][] | null;
             title?: string | null;
         };
+        SceneFrames: {
+            /** @description In order */
+            frames: components["schemas"]["FrameAt"][];
+            /**
+             * @description Windows that have none, and why
+             * @example [
+             *       {
+             *         "from": 90,
+             *         "to": 90,
+             *         "why": "no picture"
+             *       }
+             *     ]
+             */
+            missed: Record<string, never>[];
+            /**
+             * Format: int64
+             * @description Seconds in a window, which has at most one frame
+             */
+            spacing: number;
+        };
         SceneQuery: {
             /** @default false */
             desc: boolean;
@@ -5750,6 +5909,12 @@ export interface components {
         };
         /** @enum {string} */
         Scope: "read" | "edit" | "admin";
+        SearchAnswer: {
+            /** @description Scenes that were compared, of those you can see */
+            compared: number;
+            /** @description In the order of the queries */
+            results: components["schemas"]["AlikeScenes"][];
+        };
         Seen: {
             /** Format: int64 */
             at: number;
@@ -6532,6 +6697,100 @@ export interface components {
             count: number;
             value: string;
         };
+        Vectors: {
+            /**
+             * Format: int64
+             * @description None if none of them is there
+             */
+            profile?: number | null;
+            /**
+             * @description In the order asked for. `null` for a frame that isn't there, or that you can't see
+             * @example [
+             *       "f4EA…",
+             *       null
+             *     ]
+             */
+            vectors: Record<string, never>[];
+        };
+        /** @description A model that frames were turned into vectors with */
+        VisualProfile: {
+            /** @description Whether the plugin, as it is installed now, makes these. One that isn't current is from a version before */
+            current: boolean;
+            /** @description Numbers in a vector */
+            dims: number;
+            /** Format: int64 */
+            frames: number;
+            /**
+             * Format: int64
+             * @description For the other requests. Vectors of two profiles can't be compared
+             */
+            id: number;
+            /** @example example-b16 */
+            model: string;
+            /** @description The plugin that made them */
+            plugin: string;
+            /** @description How pictures are prepared for it */
+            preparation: string;
+            /** @description Scenes you can see that have vectors */
+            scenes: number;
+            /** @description SHA-256 of the model's weights */
+            weights: string;
+        };
+        /**
+         * @example {
+         *       "exclude": [
+         *         812
+         *       ],
+         *       "filter": {
+         *         "field": "tags",
+         *         "op": "any",
+         *         "value": [
+         *           12
+         *         ]
+         *       },
+         *       "limit": 24,
+         *       "profile": 1,
+         *       "queries": [
+         *         {
+         *           "frame": "812-45",
+         *           "name": "like this"
+         *         }
+         *       ],
+         *       "views": 3
+         *     }
+         */
+        VisualSearch: {
+            /**
+             * Format: double
+             * @description Seconds between two frames of a scene, at least
+             */
+            apart?: number;
+            /** @description Not these scenes, such as the one the frame is from, or those seen before */
+            exclude?: number[];
+            /** @description Only scenes this finds, as in `/scenes/query` */
+            filter?: Record<string, never> | null;
+            /**
+             * Format: double
+             * @description Only frames from this second on
+             */
+            from?: number | null;
+            /** @description Scenes for each query, 1 to 100 */
+            limit?: number;
+            offset?: number;
+            /** Format: int64 */
+            profile: number;
+            /** @description At most 8, answered apart. Together they take little longer than one */
+            queries: components["schemas"]["Alike"][];
+            /** @description Only these scenes */
+            scenes?: number[] | null;
+            /**
+             * Format: double
+             * @description Only frames before this second
+             */
+            to?: number | null;
+            /** @description The most frames of each scene, 1 to 5 */
+            views?: number;
+        };
         Waiting: {
             by?: components["schemas"]["By"] | null;
             /**
@@ -6564,6 +6823,20 @@ export interface components {
             fields?: string[];
             /** @description Also bring up to date what came from that database before. What someone typed always stays */
             refresh?: boolean;
+        };
+        /**
+         * @example {
+         *       "as": "base64",
+         *       "frames": [
+         *         "812-45",
+         *         "812-46"
+         *       ]
+         *     }
+         */
+        WantVectors: {
+            as?: components["schemas"]["As"];
+            /** @description At most 1,000, all of one profile */
+            frames: string[];
         };
         /** @description A plugin a machine is to have ready: its package and how to prepare it. */
         Wanted: {
@@ -12409,6 +12682,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Trashed"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    picture: {
+        parameters: {
+            query?: {
+                size?: "preview" | "review";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The frame. `X-Frame-Seconds` says when it is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description The video doesn't give this frame any more */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    profiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisualProfile"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    frames_of: {
+        parameters: {
+            query: {
+                /** @description See `/visual/profiles` */
+                profile: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneFrames"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisualSearch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchAnswer"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    vectors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WantVectors"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vectors"];
                 };
             };
             /** @description It didn't work. `code` says why */
