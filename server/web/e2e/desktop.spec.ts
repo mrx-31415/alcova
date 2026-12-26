@@ -59,7 +59,7 @@ test('what was watched is remembered', async ({ page, browserName }) => {
 })
 
 test('an API key works until it is removed', async ({ page, playwright, baseURL }) => {
-  await open(page); await page.goto('/#/settings/keys')
+  await open(page); await page.goto('/#/settings/api')
   const name = 'Test ' + Math.random()
   await page.getByLabel('Name of the key').fill(name); await page.getByRole('button', { name: 'Make key' }).click()
   const key = await page.locator('.newkey code').textContent()

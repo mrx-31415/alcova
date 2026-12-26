@@ -49,7 +49,7 @@
   <div class="buttons"><button class="do main" disabled={busy}>{busy ? 'Trying it…' : 'Save key'}</button><button class="do" type="button" onclick={() => { open = key = '' }}>Cancel</button></div></form>{/snippet}
 {#snippet seg(id: string, label: string, help: string, opts: readonly (readonly [string, string])[], now: string, f: (v: string) => void)}<div class="set1 tall" id="s-{id}"><div><h3>{label}</h3><p>{help}</p></div><div class="seg" role="group" aria-label={label}>{#each opts as [v, t] (v)}<button aria-pressed={v === now} onclick={() => f(v)}>{t}</button>{/each}</div></div>{/snippet}
 {#snippet flip(id: string, label: string, help: string, on: boolean, f: (v: boolean) => void)}<div class="set1" id="s-{id}"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => f(!on)}><i></i></button></div>{/snippet}
-<h2>Metadata</h2>
+<h2>Metadata</h2><p class="scope">For everyone on this server</p>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if all && set}
   <div class="sets keys1"><div class="set1 tall" id="s-databases"><div><h3>Databases</h3><p>The first with a certain match fills in the details, the others what it leaves empty. You find your key on your account page there.</p></div>

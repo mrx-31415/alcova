@@ -48,7 +48,7 @@
   }
   const CHECK = [['often', 'Every 5 minutes'], ['hourly', 'Hourly'], ['nightly', 'Nightly'], ['never', 'Never']] as const
 </script>
-<h2>Libraries</h2>
+<h2>Folders and files</h2><p class="scope">For everyone on this server</p>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if all && set}
   <div class="sets" id="s-folders">

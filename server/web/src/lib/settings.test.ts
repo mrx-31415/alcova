@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { findSettings, PARTS, type Need } from './settings'
+import { findSettings, moved, PARTS, type Need } from './settings'
 const ALL: Need[] = ['administrator', 'portraits', 'signing-in'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
 const pages = Object.values(import.meta.glob('../*.svelte', { query: '?raw', import: 'default', eager: true })) as string[]
 const sections = PARTS.flatMap(p => p.sections)
@@ -8,7 +8,7 @@ describe('finding a setting', () => {
   test('by its name, its help or what else it is called', () => {
     expect(keys('dark')[0]).toBe('look/colours')
     expect(keys('cpu')).toEqual(['work/power'])
-    expect(keys('password').slice(0, 2)).toEqual(['account/password', 'access/ask'])
+    expect(keys('password').slice(0, 2)).toEqual(['account/password', 'system/ask'])
     expect(keys('scan')).toContain('libraries/check')
     expect(keys('  ONLY  nïght ')).toEqual(['work/night'])
   })
@@ -35,6 +35,13 @@ describe('finding a setting', () => {
     expect(keys('sign out', [])).not.toContain('account/sign-out')
     expect(keys('sign out')[0]).toBe('account/sign-out')
   })
+})
+
+test('pages that moved are found by their old address', () => {
+  expect(moved(['settings', 'log'])).toEqual(['settings', 'system', 'log'])
+  expect(moved(['settings', 'access', 'ask'])).toEqual(['settings', 'system'])
+  expect(moved(['settings', 'look', 'autoplay'])).toEqual(['settings', 'playback', 'autoplay'])
+  for (const right of [['settings'], ['settings', 'look'], ['settings', 'look', 'theme'], ['settings', 'system', 'log'], ['people']]) expect(moved(right)).toBeNull()
 })
 
 test('sections and settings have names of their own, and every row is on a page', () => {

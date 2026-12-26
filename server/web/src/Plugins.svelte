@@ -62,6 +62,7 @@
 {#snippet tile(name: string)}<i class="ptile" aria-hidden="true">{name.trim()[0]?.toUpperCase()}</i>{/snippet}
 <div class="ptop"><h2>Plugins</h2>
   {#if from?.sources.length}<span aria-live="polite">{looking ? 'Looking for updates' : newer ? `${newer} ${newer === 1 ? 'update' : 'updates'}` : looked ? `${all?.length ? 'Up to date, looked' : 'Looked'} ${ago(looked)}` : ''}</span><button class="do" disabled={looking} onclick={look}>Check for updates</button>{/if}</div>
+<p class="scope">For everyone on this server</p>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if all}
   {#if !all.length}<div class="sets"><div class="set1 tall"><div><h3>No plugins yet</h3><p>{others.length ? 'Pick one below. It stays off until you turn it on.' : 'Name a source below to pick from its plugins, or put a plugin’s folder in the plugins folder of the server’s data.'}</p></div></div></div>{/if}

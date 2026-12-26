@@ -196,7 +196,7 @@ async fn list(State(a): S, who: Who) -> R<Json<Trash>> {
 async fn put(State(a): S, who: Who, Json(b): Json<TrashFiles>) -> R<Json<Trashed>> {
     who.must_administer()?;
     blocking(move || {
-        ensure!(a.work.settings().trash, "the trash is off. Turn it on under Settings, Libraries");
+        ensure!(a.work.settings().trash, "the trash is off. Turn it on under Settings, Folders and files");
         let want = some(&b)?;
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         // Asked again here: what was on the screen may be long gone.

@@ -124,7 +124,7 @@
   function toggle(plugin: string, on: boolean) { const t = leaveText(plugin); leave = on ? [...leave.filter(x => x !== t), t] : leave.filter(x => x !== t) }
 </script>
 
-<h2 tabindex="-1" bind:this={heading}>Connect to Stash</h2>
+<h2 tabindex="-1" bind:this={heading}>Connect to Stash</h2><p class="scope">For everyone on this server</p>
 <p class="copyHelp">Alcova makes a complete copy of a Stash library, so you can try Alcova and keep using Stash. Stash is only read: nothing in it changes, and no video is copied.</p>
 {#if error}<p class="wrong" role="alert">{error}</p>{/if}
 

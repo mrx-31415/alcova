@@ -59,7 +59,7 @@ test('dragging a cover, SFW and disabled previews leave the preview idle', async
   await expect(cover).toHaveCount(0)
   await page.goto('/#/settings/sfw')
   await page.getByRole('switch', { name: 'SFW mode', exact: true }).click()
-  await page.goto('/#/settings/look')
+  await page.goto('/#/settings/playback')
   await page.getByRole('switch', { name: 'Enable scene previews' }).click()
   await open(page, '/#/scenes')
   await expect(cover).toHaveCount(0)

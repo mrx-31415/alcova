@@ -157,7 +157,7 @@ Three directions were tried with a real library; this is what was chosen from th
   and F. The band is left out here; the breast size groups include it.
 - **One editor for scenes and performers, which lookups fill in.** Empty fields are filled and marked with where the
   value came from, each with an undo. Where a value exists, the other one is offered beside it, never put in.
-- **What a scan does with new files is a setting**, shown under Libraries and on the New scenes page: add details when
+- **What a scan does with new files is a setting**, shown under Metadata and on the New scenes page: add details when
   the match is certain (the start value), look them up but ask first, or only list the files. With the last two,
   all or some can be looked up and added in one go, and that can be undone in one go.
 - **New scenes have their own page** with three parts: which one is it, nothing found, and filled in. Only the first
@@ -174,7 +174,8 @@ Three directions were tried with a real library; this is what was chosen from th
   videos, names and tags, turns the sound off, keeps titles out of the browser tab, and all open tabs follow. It's a
   choice of the device, set before the page is drawn, so nothing shows first. It hides what is on the screen; it is
   not a lock.
-- **Settings are in three parts:** this device, you, and the server (only for administrators). They are described as
+- **Settings are in three parts:** yours, the library, and the server (the last two only for administrators). Each page
+  says whom it counts for: this device, all your devices, or everyone. A page that moves keeps its old address. They are described as
   data, so one search finds them all, and plugins' settings can join. Phones show the list first, then one part.
 - **The menu is grouped by what a line is for:** pages to browse that the bar has no room for, one line for each plugin
   under its own name, Library (new scenes, health and changes, as tabs), and a strip of quick settings that leaves
