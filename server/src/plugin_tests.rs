@@ -990,6 +990,88 @@ async fn a_worker_machine_runs_one_plugins_program_at_a_time() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_reads_what_it_has_itself_and_copies_what_is_not_the_same() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    // The server's pictures are on the machine too, in a folder of another name.
+    let (here, there, home) = (a.data.join("pictures"), t.path().join("shared"), t.path().join("machine"));
+    std::fs::write(a.data.join("workers.toml"), format!("[Upstairs.folders]\n{} = {}\n", json!(here), json!(there))).unwrap();
+    let base = served(&a).await;
+    let m = std::sync::Arc::new(std::sync::Mutex::new(crate::machine::Machine::new(&home, crate::machine::Server::new(&base, &key))));
+    let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
+    let folder = || async { admin.ask("GET", "/workers", None).await.json()[0]["folders"][0].clone() };
+    assert_eq!(folder().await["found"], Value::Null);
+    round(0).await.unwrap();
+    assert_eq!(folder().await, json!({"here": here, "there": there, "found": false}));
+    std::fs::create_dir_all(&there).unwrap();
+    round(0).await.unwrap();
+    assert_eq!(folder().await["found"], true);
+    let photo: String = a.db.read(|c| Ok(c.query_row("SELECT p.picture FROM jobs j JOIN performers p ON p.id=j.item WHERE j.kind='plugin'", [], |r| r.get(0))?)).unwrap();
+    let original = crate::stash::picture(&here, &photo);
+    let copy = there.join(original.strip_prefix(&here).unwrap());
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    let fetched = home.join(format!("cache/files/{photo}"));
+    let mut other = std::fs::read(&original).unwrap();
+    *other.last_mut().unwrap() ^= 1;
+    // The right file is used where it is and stays there. Another one of the same size, or none, means it is copied.
+    for (content, copied) in [(Some(std::fs::read(&original).unwrap()), false), (Some(other), true), (None, true)] {
+        a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; DELETE FROM plugin_media")?)).unwrap();
+        plugins::passes(&a).unwrap();
+        let _ = (std::fs::remove_file(&fetched), std::fs::remove_file(&copy));
+        if let Some(c) = &content { std::fs::write(&copy, c).unwrap(); }
+        assert_eq!((round(1).await.unwrap(), failures(&a)), (1, vec![]));
+        assert_eq!((fetched.exists(), copy.exists()), (copied, content.is_some()));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_says_how_busy_it_is_as_long_as_it_is_awake() {
+    use crate::{load::{CardLoad, MachineLoad}, machine::Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    let base = served(&a).await;
+    let say = |key: &str| { let s = Server::new(&base, key); tokio::task::spawn_blocking(move || s.busy(&MachineLoad { cpu: 0.25, memory_used: 1 << 30, memory_total: 4 << 30, gpu: Some(CardLoad { busy: 2.0, memory_used: 5, memory_total: 8 }), at: 1 })) };
+    let first = || async { admin.ask("GET", "/workers", None).await.json()[0]["load"].clone() };
+    assert!(first().await.is_null());
+    assert!(say(&key).await.unwrap());
+    let l = first().await;
+    // The time is the server's, and nothing is more than full.
+    assert_eq!((&l["cpu"], &l["memory_total"], &l["gpu"]["busy"], l["at"].as_i64().unwrap() > 1), (&json!(0.25), &json!(4i64 << 30), &json!(1.0), true));
+    // Asleep, or silent for a while, what it said last no longer counts.
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET seen_at=1", [])?)).unwrap();
+    assert!(first().await.is_null());
+    assert!(say(&key).await.unwrap() && first().await.is_object());
+    a.machines.lock().unwrap().values_mut().for_each(|s| s.load.as_mut().unwrap().at = 1);
+    assert!(first().await.is_null());
+    // A machine that was removed stops saying it; a server that is away is tried again.
+    assert!(!say("alcova-worker-wrong").await.unwrap());
+    let away = Server::new("http://127.0.0.1:1", "x");
+    assert!(tokio::task::spawn_blocking(move || away.busy(&MachineLoad::default())).await.unwrap());
+    // The server says the same of itself.
+    assert!(admin.ask("GET", "/server/load", None).await.json()["load"].is_null());
+    *a.load.lock().unwrap() = Some(MachineLoad { cpu: 0.5, ..MachineLoad::default() }.sane());
+    assert_eq!(admin.ask("GET", "/server/load", None).await.json()["load"]["cpu"], 0.5);
+}
+
+#[test]
+fn a_file_is_found_in_the_closest_folder_the_way_that_machine_writes_paths() {
+    let f = |all: &[(&str, &str)], file: &str| crate::wake::there(&all.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(), std::path::Path::new(file));
+    let two = [("/mnt/videos", "/media/v/"), ("/mnt/videos/new", "/fast/new")];
+    assert_eq!(f(&two, "/mnt/videos/a/Boat.mp4").as_deref(), Some("/media/v/a/Boat.mp4"));
+    assert_eq!(f(&two, "/mnt/videos/new/Boat.mp4").as_deref(), Some("/fast/new/Boat.mp4"));
+    assert_eq!(f(&two, "/mnt/videos2/Boat.mp4"), None);
+    assert_eq!(f(&two, "/mnt/videos/../secret"), None);
+    assert_eq!(f(&[("/mnt/videos", "V:")], "/mnt/videos/a/Boat.mp4").as_deref(), Some("V:\\a\\Boat.mp4"));
+    assert_eq!(f(&[("/mnt/videos", "\\\\nas\\videos")], "/mnt/videos/a/Boat.mp4").as_deref(), Some("\\\\nas\\videos\\a\\Boat.mp4"));
+}
+
 /// The app on a port of its own, for the worker program, which speaks HTTP. Its address.
 pub(crate) async fn served(a: &Arc<App>) -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -1810,6 +1810,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How busy this server is, over the last minute */
+        get: operations["here"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server/sign-in": {
         parameters: {
             query?: never;
@@ -2437,6 +2454,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how busy the machine is. It also counts as a sign of life */
+        post: operations["busy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/plugins/{id}": {
         parameters: {
             query?: never;
@@ -2669,6 +2703,15 @@ export interface components {
             /** @description `used`: it filled in details. `found`: it suggests something. `nothing`: it was asked and knew nothing. `linked`: the scene was tied to it already */
             state: string;
         };
+        At: {
+            /** @example /media/videos/Harbour.mp4 */
+            path: string;
+            /**
+             * @description What `print` in machine.rs makes of the right file
+             * @example 5f1c…
+             */
+            print: string;
+        };
         BTreeMap: {
             [key: string]: string;
         };
@@ -2806,6 +2849,17 @@ export interface components {
             studio?: components["schemas"]["Ref"] | null;
             /** @description The file name if it has no title */
             title: string;
+        };
+        CardLoad: {
+            /**
+             * Format: float
+             * @description From 0 to 1, over the last minute
+             */
+            busy: number;
+            /** Format: int64 */
+            memory_total: number;
+            /** Format: int64 */
+            memory_used: number;
         };
         Cast: {
             /**
@@ -3599,6 +3653,10 @@ export interface components {
         /** @enum {string} */
         Held: "off" | "no_machine" | "asleep";
         Hello: {
+            /** @description The folders it was told of, and whether it finds each */
+            folders?: {
+                [key: string]: boolean;
+            };
             /**
              * @description What it is doing, in a few words
              * @example Ready
@@ -4047,6 +4105,26 @@ export interface components {
         };
         /** @enum {string} */
         Looking: "no" | "waiting" | "working" | "failed" | "done";
+        MachineLoad: {
+            /**
+             * Format: int64
+             * @description When it was said, by the server's clock
+             */
+            at?: number;
+            /**
+             * Format: float
+             * @description The part of all its processors in use, from 0 to 1, over the last minute
+             */
+            cpu: number;
+            gpu?: components["schemas"]["CardLoad"] | null;
+            /** Format: int64 */
+            memory_total: number;
+            /**
+             * Format: int64
+             * @description Memory in use that can't be given to another program at once
+             */
+            memory_used: number;
+        };
         Made: {
             /** Format: int64 */
             id: number;
@@ -5531,6 +5609,10 @@ export interface components {
              */
             since?: number | null;
         };
+        /** @description How busy this server is */
+        ServerLoad: {
+            load?: components["schemas"]["MachineLoad"] | null;
+        };
         Service: {
             id: string;
             /** @example StashDB */
@@ -5621,6 +5703,14 @@ export interface components {
              * @default false
              */
             trash: boolean;
+        };
+        Shared: {
+            /** @description Whether the machine finds it. Null: it hasn't said yet */
+            found?: boolean | null;
+            /** @example /mnt/videos */
+            here: string;
+            /** @example /media/videos */
+            there: string;
         };
         SharedTheme: {
             /** @description Who shared it */
@@ -6265,6 +6355,8 @@ export interface components {
             watched?: number;
         };
         Welcome: {
+            /** @description Folders where it is to find files of the library itself, by their paths on the machine */
+            folders?: string[];
             /** @description The plugins that picked it and are on */
             plugins: components["schemas"]["Wanted"][];
             /** @description The hash of this server's program. A machine with another one fetches it and starts again */
@@ -6361,6 +6453,8 @@ export interface components {
             asleep: boolean;
             /** Format: int64 */
             created_at: number;
+            /** @description Folders of this server that the machine has too, from `workers.toml`: it reads files there instead of copying them */
+            folders: components["schemas"]["Shared"][];
             /** Format: int64 */
             id: number;
             /**
@@ -6370,6 +6464,7 @@ export interface components {
             job?: number | null;
             /** @description Whether it has joined with its setup line */
             joined: boolean;
+            load?: components["schemas"]["MachineLoad"] | null;
             /** @example Upstairs */
             name: string;
             /**
@@ -10487,6 +10582,34 @@ export interface operations {
             };
         };
     };
+    here: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLoad"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     require_sign_in: {
         parameters: {
             query?: never;
@@ -11925,6 +12048,37 @@ export interface operations {
             };
             /** @description Used or too old */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    busy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineLoad"];
+            };
+        };
+        responses: {
+            /** @description Shown until the next one */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

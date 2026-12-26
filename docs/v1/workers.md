@@ -53,6 +53,30 @@ wake = "wakeonlan 00:00:5e:00:53:01"
 - The file is edited on the server only. The app shows that there is a command, never the command, and can't change
   it: otherwise whoever reaches the app as an administrator could run programs on the server.
 
+### How busy they are
+
+Under Background work, **Machines** shows this server and each machine that is awake: how much of the processor, the
+memory and the graphics card is in use. They measure every five seconds and say it every ten; the processor and the
+graphics card are averaged over the last minute. It is kept in memory only. A graphics card is shown when
+`nvidia-smi` answers. A server in Docker shows the whole computer, not only its container.
+
+### A machine that has the library itself
+
+A worker fetches a job's files from Alcova. A machine that has the library too, such as over a network share, can read
+them there. Say where in the same `workers.toml`, the path on the server first:
+
+```toml
+["Upstairs".folders]
+"/mnt/videos" = "/media/videos"
+```
+
+- Several folders can be listed, and the closest one counts. On Windows a path is written with single quotes, as in
+  `'V:\videos'`. The paths are the ones each side sees: with Docker, the server's are those in the container.
+- The worker compares the file's size and a little of its start, middle and end with the server's. If they differ, or
+  the folder is missing or takes over ten seconds to answer, it copies the file as before, and the job's line says why.
+- Background work shows whether the machine finds each folder. A change is used from the next job on.
+- A file there is only read. A plugin gets its path, as it does on the server, so sharing the folder read-only is best.
+
 What can't be automatic is said plainly, never failed on silently:
 - **A graphics driver.** Without one the worker says "The graphics card needs its driver" and works on the
   processor meanwhile.
@@ -93,8 +117,8 @@ it stops that program: two sets of models seldom fit on one graphics card.
 
 A job lists its files by name. The worker fetches each one by its hash, in parts and resumable, and keeps it in a
 cache, so a model or a photo is sent once. A large file such as a scene's video is read in ranges, so work starts
-before all of it arrived. The plugin gets local paths, made by the worker in its own system's form: the server never
-sends a path.
+before all of it arrived. The plugin gets local paths, made by the worker in its own system's form. The server sends a
+path only for a folder that `workers.toml` says the machine has, and never one of its own.
 
 What a job may have is what its grant says: `reads = ["scene.video"]` is that scene's file, and nothing else of
 the library. Results come back the same way: files by name, then the plugin's result line, which the kind checks.
