@@ -40,6 +40,8 @@ as a check: every count matched, no reference was broken, and it took about 2 se
 - **Every value has a source.** Automation fills empty fields, and may replace what the same source gave
   earlier, but never what a person entered.
 - **Pictures** are files named by their hash, so equal ones are stored once.
+- **Vectors of videos** are in files below `visual/`, with one row for each video in `visual_sets`: the database is copied before
+  every step, and they can take gigabytes ([how](visual-index.md)).
 - **Secrets aren't here.** Keys for StashDB and others are in `secrets.toml`, readable only by the server.
 - **Changes to the tables** are numbered steps, run at start-up after an automatic backup.
 

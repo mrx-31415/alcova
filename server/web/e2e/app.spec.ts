@@ -1500,6 +1500,8 @@ test('a collection is put in another order, gets another picture, and plays on',
 })
 
 test('a row dragged while the list is read again stays where it was put', async ({ page, baseURL }) => {
+  // High enough that no row is near the edge, where the page moves along with a drag.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 1000 })
   const headers = { origin: baseURL! }; await open(page)
   const [a, b, c, d] = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
   const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name: 'Tides ' + Math.random().toString(36).slice(2, 8), scenes: [d, a, b, c] } })).json()
@@ -1633,11 +1635,23 @@ test('a handle beside a long list goes anywhere in it, and what is in sight stay
   await handle.blur(); await page.evaluate(() => scrollTo(0, 0)); await expect(page.locator('.jumps')).toHaveCSS('opacity', '0')
   await page.getByLabel('Sort', { exact: true }).selectOption('duration'); await expect.poll(() => page.evaluate(() => scrollY)).toBe(0); await page.evaluate(() => scrollTo(0, 900)); await handle.focus(); await page.keyboard.press('ArrowDown')
   await expect(label).toContainText(' min'); expect(await label.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
-  const h = (await handle.boundingBox())!, had = await handle.getAttribute('aria-valuenow'); await page.mouse.move(h.x + 30, h.y + h.height / 2); await page.mouse.down(); await page.mouse.move(h.x + 30, h.y + h.height / 2 + 60, { steps: 3 }); await expect(handle).not.toHaveAttribute('aria-valuenow', had!)
+  const h = (await handle.boundingBox())!, had = await handle.getAttribute('aria-valuenow'); await page.mouse.move(h.x + 22, h.y + h.height / 2); await page.mouse.down(); await page.mouse.move(h.x + 22, h.y + h.height / 2 + 60, { steps: 3 }); await expect(handle).not.toHaveAttribute('aria-valuenow', had!)
   if (process.env.SHOT) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOT}/long-${test.info().project.name}.png` }) } await page.mouse.up()
   // Another order starts at its top.
   await handle.blur()
   await page.evaluate(() => scrollTo(0, 0)); await page.getByLabel('Sort', { exact: true }).selectOption('title'); await expect.poll(() => page.evaluate(() => scrollY)).toBe(0); await expect(handle).toHaveAttribute('aria-valuenow', '1')
+})
+
+// On a Mac the scrollbar shows for a moment after scrolling, on top of the page. Tried there before a release.
+test('with a mouse, the bar of the handle can be taken right after scrolling', async ({ browser, baseURL }, { project }) => {
+  test.skip(project.name !== 'iphone', 'once, in the engine of Safari')
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1, userAgent: undefined }), page = await context.newPage()
+  await open(page); const handle = page.getByRole('slider', { name: 'Place in the list' }); await page.evaluate(() => scrollTo(0, 900)); await expect(handle).not.toHaveAttribute('aria-valuenow', '1')
+  // Without the phone's settings, which a new page would take over from the project.
+  expect(await page.evaluate(() => matchMedia('(hover:hover)').matches)).toBe(true)
+  const b = (await handle.locator('i').boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, had = Number(await handle.getAttribute('aria-valuenow'))
+  await page.evaluate(() => scrollBy(0, 1)); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 90, { steps: 3 }); await expect.poll(async () => Number(await handle.getAttribute('aria-valuenow'))).toBeGreaterThan(had); await page.mouse.up()
+  await noSideScroll(page); await context.close()
 })
 
 test('work of one kind shows as a bar that moves while it works, and waiting work as a line', async ({ page }) => {

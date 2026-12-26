@@ -55,6 +55,11 @@ What the tests and discussions settled, and why. Change them when there's a reas
   slot, and the built-in way is always the fallback.
 - **Interface described as data** (badges, actions, forms, settings), drawn by each client. Meanings
   such as "good" or "bad", not colours, so themes keep working.
+- **Vectors of videos are in Alcova's own files, without a vector database (2026-12-26).** Plugins make them, Alcova keeps and
+  searches them, so searching works while a worker machine sleeps and hidden scenes are left out before anything is compared.
+  Comparing every vector took 9 ms for 262,000 frames on eight threads, and 158 ms for 4.4 million (the same ones, 17 times).
+  Qdrant would be a second program to install, secure and back up. An index can come behind the same requests if
+  a larger library needs one ([how](v1/visual-index.md)).
 - The server makes a plugin's changes, limited to the scene it was asked about.
 - No public index before there is a sandbox. **Alcova's own plugins are the exception (2026-12-26):** their lists are
   built into the program, so they can be found without editing a file. Nobody else can add to them, installing one is
