@@ -106,9 +106,9 @@ struct Job { id: i64, kind: &'static str, item: i64, options: Value, attempts: i
 #[derive(Clone)]
 pub struct Now { pub kind: &'static str, /** A part of the kind's work only, such as `cards` */ pub only: Option<String>, pub item: i64, pub since: i64, pub done: Option<f64>, /** Files a scan has looked at */ pub files: Option<i64>, pub pictures: Option<PictureProgress>, /** Steps so far, for the log */ pub parts: Vec<crate::log::Part>,
     /** What a plugin says it is doing */ pub note: Option<String>, /** The last picture a plugin showed of it */ pub glimpse: Option<std::sync::Arc<Glimpse>>, /** What a plugin saw of a video so far */ pub tracks: Option<std::sync::Arc<crate::tracks::Said>>,
-    /** The worker machine that does it */ pub machine: Option<String>, /** When a plugin's note began to say this */ pub noted: Option<Instant>, /** What came of it, for the log */ pub result: Option<String>, /** When it first said how far it was, and what: what came before, such as copying a video, says nothing about the rest */ pub began: Option<(Instant, f64)> }
+    /** The worker machine that does it */ pub machine: Option<String>, /** Someone stopped it: it ends at its next step, and that is no failure */ pub stop: bool, /** When a plugin's note began to say this */ pub noted: Option<Instant>, /** What came of it, for the log */ pub result: Option<String>, /** When it first said how far it was, and what: what came before, such as copying a video, says nothing about the rest */ pub began: Option<(Instant, f64)> }
 impl Now {
-    pub fn new(kind: &'static str, only: Option<String>, item: i64) -> Self { Now { kind, only, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: None, glimpse: None, tracks: None, machine: None, noted: None, result: None, began: None } }
+    pub fn new(kind: &'static str, only: Option<String>, item: i64) -> Self { Now { kind, only, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: None, glimpse: None, tracks: None, machine: None, stop: false, noted: None, result: None, began: None } }
     /// How far it is, from 0 to 1.
     pub fn far(&mut self, done: f64) { if self.began.is_none() { self.began = Some((Instant::now(), done)); } self.done = Some(done); }
     /// What a plugin says it is doing. Each thing it says is a step for the log; one that only counts on is the same step.
@@ -144,13 +144,13 @@ pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
+pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
-        Ok(Self { wake: Default::default(), now: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
+        Ok(Self { wake: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -202,8 +202,11 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     let kind = j.kind;
     let mut n = a.work.now.lock().unwrap().remove(&j.id).unwrap_or_else(|| Now::new(kind, only.clone(), j.item));
     n.end_step();
+    if n.result.is_none() && done.is_ok() && a.work.stops.lock().unwrap().contains(&j.id) { n.result = Some("Stopped".into()); }
     let what = tell(a, j, seconds, n, &done);
     a.db.write(|c| {
+        // While nothing else is written: the next job may get this one's number.
+        a.work.stops.lock().unwrap().remove(&j.id);
         match &done {
             Ok(()) => { c.prepare_cached("DELETE FROM jobs WHERE id=?1")?.execute([j.id])?; }
             // Disks and networks have bad moments, so it gets another chance, unless the same is asked for again already.
@@ -290,6 +293,7 @@ pub fn start(a: &Arc<App>) {
     let a = a.clone();
     std::thread::spawn(move || for round in 0u64.. {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
+        a.plugins.rest_after(crate::worker::REST);
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
         if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
         else if let Err(e) = crate::recommend::passes(&a) { tracing::error!("recommendations: {e:#}"); }

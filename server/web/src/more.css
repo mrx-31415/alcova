@@ -171,6 +171,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 @media(max-width:760px){.set1.plugged{margin:0 -14px;padding-right:14px;padding-left:11px}}
 .key1{word-break:break-all;user-select:all;font-size:13px}
 /* A row whose control may take a line of its own, on a narrow screen. */
+.busy1{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 18px;flex:1 1 100%;width:100%;margin:4px 0;color:var(--dim)}.busy1>span{display:flex;flex-direction:column;gap:4px;min-width:0}.busy1 b{color:var(--ink)}.busy1 small{font-size:13.5px;display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
 .lines>.wrap1{flex-wrap:wrap}.lines>.wrap1>.seg{flex:1 1 100%}
 /* Look: each theme card shows its own colours */
 .tpick{display:flex;flex-direction:column;gap:8px}.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:6px}.set1 .tgroup{font-size:13px;font-weight:600;color:var(--dim);margin:4px 0 -2px;padding:0}

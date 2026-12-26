@@ -772,10 +772,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The scenes where moments a plugin found wait for an answer, those looked at last first */
+        /** The scenes where moments or tags a plugin found wait for an answer, those looked at last first */
         get: operations["waiting"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/found/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give words of the plugin that finds moments a tag. Only words without one: an administrator changes the others */
+        post: operations["give_tags"];
         delete?: never;
         options?: never;
         head?: never;
@@ -804,6 +821,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every scene the plugin that finds moments went through, those it looked at last first, with what came of it */
+        get: operations["results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/scan": {
         parameters: {
             query?: never;
@@ -818,6 +852,23 @@ export interface paths {
         post: operations["scan_many"];
         /** Take back the scenes that still wait. One that is being scanned is finished */
         delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The words the plugin that finds moments has used so far, to choose which of them end the intro */
+        get: operations["words"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1597,7 +1648,8 @@ export interface paths {
         put?: never;
         /** Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered */
         post: operations["look"];
-        delete?: never;
+        /** Stop the plugin from looking at a scene: at once if it still waits or a worker machine has it, or at its next step. What it found before stays */
+        delete: operations["stop_look"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1613,6 +1665,23 @@ export interface paths {
         /** A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time */
         get: operations["frame"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/intro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say where a scene's intro ends, for everyone. That stays when a plugin looks again */
+        put: operations["set_intro"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1751,6 +1820,23 @@ export interface paths {
         };
         /** Look around in the folders of the computer Alcova runs on, to choose one */
         get: operations["look_in_folder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How busy this server is, over the last minute */
+        get: operations["here"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2386,6 +2472,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how busy the machine is. It also counts as a sign of life */
+        post: operations["busy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/plugins/{id}": {
         parameters: {
             query?: never;
@@ -2582,12 +2685,21 @@ export interface components {
             add?: number[];
             /** @description The same for tags of the whole scene, by their labels */
             add_tags?: string[];
+            /** @description Corrections to moments that are added, by their id */
+            change?: {
+                [key: string]: components["schemas"]["MomentEdit"];
+            };
             /** @description Not these: they aren't proposed again */
             refuse?: number[];
             refuse_tags?: string[];
             /** @description Take back a no */
             reopen?: number[];
             reopen_tags?: string[];
+            /**
+             * Format: int64
+             * @description Your run from an answer before, to keep several scenes together. One that was undone starts anew
+             */
+            run?: number | null;
         };
         Answered: {
             /** @description Moments */
@@ -2608,6 +2720,15 @@ export interface components {
             page?: string | null;
             /** @description `used`: it filled in details. `found`: it suggests something. `nothing`: it was asked and knew nothing. `linked`: the scene was tied to it already */
             state: string;
+        };
+        At: {
+            /** @example /media/videos/Harbour.mp4 */
+            path: string;
+            /**
+             * @description What `print` in machine.rs makes of the right file
+             * @example 5f1c…
+             */
+            print: string;
         };
         BTreeMap: {
             [key: string]: string;
@@ -2746,6 +2867,17 @@ export interface components {
             studio?: components["schemas"]["Ref"] | null;
             /** @description The file name if it has no title */
             title: string;
+        };
+        CardLoad: {
+            /**
+             * Format: float
+             * @description From 0 to 1, over the last minute
+             */
+            busy: number;
+            /** Format: int64 */
+            memory_total: number;
+            /** Format: int64 */
+            memory_used: number;
         };
         Cast: {
             /**
@@ -3402,6 +3534,8 @@ export interface components {
             /** @description How many moments wait there */
             found: number;
             scene: components["schemas"]["Card"];
+            /** @description And how many tags for the scene */
+            tags: number;
         };
         FoundMoment: {
             /** Format: double */
@@ -3410,6 +3544,8 @@ export interface components {
             id: number;
             /** @description The plugin's own word for it */
             label: string;
+            /** @description More words for it, such as of which kind it is. Those that are tags are added with it */
+            more: components["schemas"]["MoreWord"][];
             /** Format: double */
             seconds: number;
             /**
@@ -3422,9 +3558,16 @@ export interface components {
         FoundMoments: {
             /**
              * Format: int64
+             * @description How many scenes wait before this one
+             */
+            ahead: number;
+            /**
+             * Format: int64
              * @description When it last looked
              */
             at?: number | null;
+            /** @description The plugin has another version or other settings than when it last looked */
+            changed: boolean;
             /**
              * Format: double
              * @description How far it is, from 0 to 1
@@ -3432,11 +3575,14 @@ export interface components {
             done?: number | null;
             /** @description Why it didn't work */
             error?: string | null;
+            held?: components["schemas"]["Held"] | null;
             looking: components["schemas"]["Looking"];
             /** @description What waits for an answer, in order */
             moments: components["schemas"]["FoundMoment"][];
             /** @description What the plugin says it is doing */
             note?: string | null;
+            /** @description All work in the background is paused */
+            paused: boolean;
             /** @description The plugin that looks for moments. Without one there is nothing to ask */
             plugin?: string | null;
             /** @description Tags for the whole scene that wait for one */
@@ -3453,15 +3599,51 @@ export interface components {
             tag?: components["schemas"]["Ref"] | null;
         };
         FoundWaiting: {
+            /**
+             * Format: int64
+             * @description When it last found some of these
+             */
+            at?: number | null;
+            /** @description All of the scenes in this order, if asked for */
+            ids?: number[] | null;
             moments: number;
             /** @description The plugin that found them */
             plugin?: string | null;
             scenes: components["schemas"]["FoundInScene"][];
+            /** @description Tags for whole scenes */
+            tags: number;
             /** @description Scenes with some */
             total: number;
         };
+        GaveTags: {
+            /** @description Moments added before, without a tag, for these words */
+            before: number;
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`, if a tag was made
+             */
+            run?: number | null;
+        };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
+        /**
+         * @example {
+         *       "added": true,
+         *       "words": {
+         *         "Somersault": null
+         *       }
+         *     }
+         */
+        GiveTags: {
+            /** @description Also give them to moments that were added with only the word as their title */
+            added?: boolean;
+            /** @description Change nothing, only count those */
+            count?: boolean;
+            /** @description Tag ids by the plugin's word. `null` makes a tag with the word as its name */
+            words: {
+                [key: string]: number | null;
+            };
+        };
         Group: {
             /**
              * Format: int64
@@ -3493,7 +3675,7 @@ export interface components {
             why: components["schemas"]["Why"][];
         };
         Heard: {
-            /** @description Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */
+            /** @description Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */
             cancel: boolean;
             /** Format: int64 */
             until: number;
@@ -3501,6 +3683,10 @@ export interface components {
         /** @enum {string} */
         Held: "off" | "no_machine" | "asleep";
         Hello: {
+            /** @description The folders it was told of, and whether it finds each */
+            folders?: {
+                [key: string]: boolean;
+            };
             /**
              * @description What it is doing, in a few words
              * @example Ready
@@ -3619,6 +3805,13 @@ export interface components {
             source: string;
             /** @description The version that was shown, so that nothing else is installed than what was agreed to */
             version: string;
+        };
+        Intro: {
+            /**
+             * Format: double
+             * @description Where it ends, in seconds. 0 is no intro, and `null` leaves it to the plugin again
+             */
+            seconds?: number | null;
         };
         Jobs: {
             /** @description At most 100 */
@@ -3942,6 +4135,26 @@ export interface components {
         };
         /** @enum {string} */
         Looking: "no" | "waiting" | "working" | "failed" | "done";
+        MachineLoad: {
+            /**
+             * Format: int64
+             * @description When it was said, by the server's clock
+             */
+            at?: number;
+            /**
+             * Format: float
+             * @description The part of all its processors in use, from 0 to 1, over the last minute
+             */
+            cpu: number;
+            gpu?: components["schemas"]["CardLoad"] | null;
+            /** Format: int64 */
+            memory_total: number;
+            /**
+             * Format: int64
+             * @description Memory in use that can't be given to another program at once
+             */
+            memory_used: number;
+        };
         Made: {
             /** Format: int64 */
             id: number;
@@ -4167,6 +4380,11 @@ export interface components {
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
         };
+        MoreWord: {
+            /** @description The plugin's own word */
+            label: string;
+            tag?: components["schemas"]["Ref"] | null;
+        };
         /**
          * @example {
          *       "scene": 3,
@@ -4334,6 +4552,12 @@ export interface components {
         Order: {
             /** @description Addresses of services with a key, the first asked first */
             endpoints: string[];
+        };
+        Outcome: {
+            added: number;
+            /** @description Waiting for an answer */
+            open: number;
+            refused: number;
         };
         Page: {
             items: components["schemas"]["Card"][];
@@ -5035,6 +5259,17 @@ export interface components {
         RequireSignIn: {
             required: boolean;
         };
+        Results: {
+            items: components["schemas"]["SceneResult"][];
+            moments: components["schemas"]["Outcome"];
+            plugin?: string | null;
+            scenes: components["schemas"]["ScenesBy"];
+            tags: components["schemas"]["Outcome"];
+            /** @description Scenes that fit what was asked for */
+            total: number;
+            /** @description The words there are, those in most scenes first */
+            words: components["schemas"]["WordCount"][];
+        };
         /** @description What a run did with one collection. */
         RunCollection: {
             /** @description Scenes it put in */
@@ -5334,6 +5569,35 @@ export interface components {
              */
             sort: string;
         };
+        SceneResult: {
+            /**
+             * Format: int64
+             * @description When it last looked
+             */
+            at?: number | null;
+            /** @description Why it didn't work the last time */
+            error?: string | null;
+            /** @description What there is most of at each time */
+            line: components["schemas"]["Stretch"][];
+            moments: components["schemas"]["Outcome"];
+            /**
+             * Format: int64
+             * @description The last run that added something here, for `/runs/{id}/undo`
+             */
+            run?: number | null;
+            scene: components["schemas"]["Card"];
+            /** @description The moments that wait and that it is sure of, to add all of them */
+            sure: number[];
+            /** @description The tags that wait and that it is sure of */
+            sure_tags: string[];
+            tags: components["schemas"]["Outcome"];
+            /** @description The others that wait */
+            unsure: number[];
+            /** @description The others that wait */
+            unsure_tags: string[];
+            /** @description What it found, most often first */
+            words: components["schemas"]["WordCount"][];
+        };
         SceneTag: {
             /** @description Its kind, from a service, such as "Hair color" */
             category?: string | null;
@@ -5356,6 +5620,14 @@ export interface components {
          */
         Scenes: {
             scenes: number[];
+        };
+        /** @description How many scenes each choice of `show` has. */
+        ScenesBy: {
+            added: number;
+            all: number;
+            failed: number;
+            nothing: number;
+            waiting: number;
         };
         ScenesMerged: {
             /**
@@ -5425,6 +5697,10 @@ export interface components {
              * @description Plays and Os newer than this go to Stash: from when sending was turned on
              */
             since?: number | null;
+        };
+        /** @description How busy this server is */
+        ServerLoad: {
+            load?: components["schemas"]["MachineLoad"] | null;
         };
         Service: {
             id: string;
@@ -5516,6 +5792,14 @@ export interface components {
              * @default false
              */
             trash: boolean;
+        };
+        Shared: {
+            /** @description Whether the machine finds it. Null: it hasn't said yet */
+            found?: boolean | null;
+            /** @example /mnt/videos */
+            here: string;
+            /** @example /media/videos */
+            there: string;
         };
         SharedTheme: {
             /** @description Who shared it */
@@ -5681,6 +5965,16 @@ export interface components {
             sign_in: boolean;
             signed_in: boolean;
             version: string;
+        };
+        /** @description A stretch of a scene's line. */
+        Stretch: {
+            color?: string | null;
+            /** Format: double */
+            from: number;
+            /** @description The tag's name, or the plugin's word */
+            name: string;
+            /** Format: double */
+            to: number;
         };
         Studio: {
             aliases: string[];
@@ -5990,6 +6284,8 @@ export interface components {
             ][];
             /** @description Its colour, as `#rrggbb` */
             color?: string | null;
+            /** @description Something seen beside what happens, such as clothes. Between its blocks it may be there as well */
+            detail: boolean;
             /**
              * Format: double
              * @description When it is first clearly seen
@@ -6004,12 +6300,14 @@ export interface components {
             tag?: components["schemas"]["Ref"] | null;
         };
         Tracks: {
+            /** @description Someone said where it ends, or that it has none */
+            by_hand: boolean;
             /** @description The plugin they are from. None while no such plugin is on */
             plugin?: string | null;
             rows: components["schemas"]["Track"][];
             /**
              * Format: double
-             * @description Where the intro ends, if it has one
+             * @description Where to skip the intro to, if it has one: a little before it ends
              */
             skip?: number | null;
             /**
@@ -6053,6 +6351,8 @@ export interface components {
         };
         /** @example {} */
         Undo: {
+            /** @description Also take back found moments that were changed after they were added, to answer them again */
+            changed?: boolean;
             /** @description Only for these performers */
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
@@ -6156,6 +6456,8 @@ export interface components {
             watched?: number;
         };
         Welcome: {
+            /** @description Folders where it is to find files of the library itself, by their paths on the machine */
+            folders?: string[];
             /** @description The plugins that picked it and are on */
             plugins: components["schemas"]["Wanted"][];
             /** @description The hash of this server's program. A machine with another one fetches it and starts again */
@@ -6178,6 +6480,17 @@ export interface components {
         };
         /** @enum {string} */
         Why: "resolution" | "quality" | "smaller" | "filled" | "plays" | "first";
+        Word: {
+            /** @description The plugin's own word */
+            label: string;
+            tag?: components["schemas"]["Ref"] | null;
+        };
+        /** @description A word of the plugin, and in how many scenes or how often it is. */
+        WordCount: {
+            label: string;
+            n: number;
+            tag?: components["schemas"]["Ref"] | null;
+        };
         /**
          * @example {
          *       "words": "golden morning"
@@ -6247,6 +6560,8 @@ export interface components {
             asleep: boolean;
             /** Format: int64 */
             created_at: number;
+            /** @description Folders of this server that the machine has too, from `workers.toml`: it reads files there instead of copying them */
+            folders: components["schemas"]["Shared"][];
             /** Format: int64 */
             id: number;
             /**
@@ -6256,6 +6571,7 @@ export interface components {
             job?: number | null;
             /** @description Whether it has joined with its setup line */
             joined: boolean;
+            load?: components["schemas"]["MachineLoad"] | null;
             /** @example Upstairs */
             name: string;
             /**
@@ -8031,6 +8347,8 @@ export interface operations {
                 offset?: number;
                 /** @description At most 100 */
                 limit?: number;
+                /** @description With the ids of all those scenes, to go through them */
+                ids?: boolean;
             };
             header?: never;
             path?: never;
@@ -8044,6 +8362,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FoundWaiting"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    give_tags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiveTags"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GaveTags"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -8091,6 +8441,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MomentPage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    results: {
+        parameters: {
+            query?: {
+                show?: "all" | "waiting" | "added" | "nothing" | "failed";
+                /** @description Only scenes with this word of the plugin, unless someone said no to it there */
+                label?: string | null;
+                offset?: number;
+                /** @description At most 60 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Results"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -8179,6 +8564,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Scanning"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    words: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Word"][];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -9975,6 +10388,35 @@ export interface operations {
             };
         };
     };
+    stop_look: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It stops */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     frame: {
         parameters: {
             query: {
@@ -10001,6 +10443,43 @@ export interface operations {
                 content: {
                     "image/jpeg": unknown;
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    set_intro: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "seconds": 95.5
+                 *     }
+                 */
+                "application/json": components["schemas"]["Intro"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -10261,6 +10740,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Inside"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    here: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLoad"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -11712,6 +12219,37 @@ export interface operations {
             };
             /** @description Used or too old */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    busy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineLoad"];
+            };
+        };
+        responses: {
+            /** @description Shown until the next one */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

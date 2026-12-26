@@ -11,6 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const PROTOCOL: u32 = 1;
+/// A program that had no job for this long is stopped. It keeps its models loaded for the next one, which takes memory and the
+/// graphics card from everything else on the computer, and may keep it from going to sleep.
+pub const REST: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug)]
 pub struct Limits {
@@ -82,6 +85,8 @@ pub struct Worker {
     /// The last lines of its stderr, cut short, for the log.
     pub stderr: Arc<Mutex<VecDeque<String>>>,
     pub starts: usize,
+    /// When its last job ended.
+    used: Instant,
 }
 
 fn cut(s: &str, n: usize) -> String { s.chars().take(n).collect() }
@@ -103,7 +108,7 @@ impl Worker {
     /// `dir` is where the program starts. It gets no environment and no arguments but `args`.
     pub fn new(program: &Path, args: &[String], dir: &Path, limits: Limits) -> Worker {
         Worker { program: program.into(), args: args.to_vec(), dir: dir.into(), limits, running: None, next: 1, ended: VecDeque::new(), started: VecDeque::new(),
-            stderr: Default::default(), starts: 0 }
+            stderr: Default::default(), starts: 0, used: Instant::now() }
     }
 
     /// Stops the program and whatever it started.
@@ -121,10 +126,12 @@ impl Worker {
 
     /// Stops the program until its next job, so another plugin has the machine's memory and graphics card to itself.
     /// It did nothing wrong, so starting it again doesn't count towards the limit.
-    pub fn rest(&mut self) {
-        self.stop("another plugin's job is next");
+    pub fn rest(&mut self, why: &str) {
+        self.stop(why);
         self.started.clear();
     }
+    /// Rests if it had nothing to do for this long.
+    pub fn rest_after(&mut self, idle: Duration) { if self.running.is_some() && self.used.elapsed() >= idle { self.rest("it had nothing to do") } }
 
     #[cfg(test)]
     pub(crate) fn is_running(&self) -> bool { self.running.is_some() }
@@ -199,6 +206,7 @@ impl Worker {
         let status = self.work(&id, input, settings, progress);
         if self.ended.len() >= 1000 { self.ended.pop_front(); }
         self.ended.push_back(id);
+        self.used = Instant::now();
         status
     }
 

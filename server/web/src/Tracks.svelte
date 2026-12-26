@@ -1,31 +1,33 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
   import Icon from './Icon.svelte'
+  import Intro from './Intro.svelte'
   import { flip } from 'svelte/animate'
   import { colour, marks, mostly, next, on, score, type Row } from './lib/acts'
   import { api, type Schemas } from './lib/api'
   import { time } from './lib/format'
   import { follow } from './lib/jump'
   import type { Player } from './lib/player'
-  import { app } from './lib/state.svelte'
   /** What a plugin saw over the whole video: one line that stays with the video, and more of it wherever the page wants that,
    *  with a row for each thing in its own colour. Going over it shows that place, and letting go goes there. While the plugin looks, it fills in behind a line that carries the frame it is at. */
-  let { scene, length, player, frame, exact, seek, skip, again, on: has = true, live = false, lit = null, rows = $bindable([]), children }: {
+  let { scene, length, player, frame, exact, seek, skip, again, done = true, on: has = true, live = false, lit = null, rows = $bindable([]), children }: {
     /** Something here can make them */ on?: boolean; /** The page, which gets the line and the rest to put where they belong */ children: Snippet<[Snippet, Snippet]>
     scene: number; length: number; player: Player | null; /** A picture near a time, as a style */ frame?: (t: number) => string; /** Where the frame at a time is */ exact?: (t: number, exact: boolean, near: boolean) => string
-    seek: (t: number) => void; /** Hears where the intro ends */ skip: (t: number | null) => void; /** Changes when the plugin has looked again */ again: number; /** It is looking right now */ live?: boolean
+    seek: (t: number) => void; /** Hears where the intro ends */ skip: (t: number | null) => void; /** Changes when the plugin stopped looking */ again: number; /** It got to the end then: someone may have stopped it, or it failed */ done?: boolean; /** It is looking right now */ live?: boolean
     /** A stretch to point out */ lit?: { label: string; from: number; to: number } | null; /** What there is, for whoever shows the same things */ rows?: Row[]
   } = $props()
   type Tracks = Schemas['Tracks']
   const EVERY = 1000
-  let t = $state.raw<Tracks | null>(null), all = $state(localStorage.lanes === 'on'), choosing = $state(false), wrong = $state(''), busy = $state(false), at = $state(0), width = $state(0), wide = $state(0), fresh = $state(false)
+  let t = $state.raw<Tracks | null>(null), all = $state(localStorage.lanes === 'on'), choosing = $state(false), at = $state(0), width = $state(0), wide = $state(0), fresh = $state(false)
   const read = async () => {
     if (!has) return
     try {
       const x = await api.get<Tracks>(`/scenes/${untrack(() => scene)}/tracks`)
+      // Asked before it ended, answered after.
+      if (x.upto != null && watched && !live) return
       t = x
       if (x.upto != null) sweep(x.upto, 1200)
-      else if (watched && !live) { watched = false; if (x.rows.length) sweep(length, 300 + 2400 * (1 - (edge ?? 0) / length), true); else edge = null }
+      else if (watched && !live) { watched = false; if (x.rows.length && done) sweep(length, 300 + 2400 * (1 - (edge ?? 0) / length), true); else { cancelAnimationFrame(raf); raf = 0; edge = null } }
       if (x.upto == null) skip(x.skip ?? null)
     } catch { /* the page works without them */ }
   }
@@ -52,11 +54,13 @@
   $effect(() => { void again; void has; untrack(read) })
   $effect(() => { if (!live) return; const i = setInterval(read, EVERY); return () => clearInterval(i) })
   // Those with something to see, in the order they come.
-  const every = $derived((t?.rows ?? []).filter(r => r.blocks.length || r.first != null).sort((a, b) => (a.first ?? 1e9) - (b.first ?? 1e9)))
+  const some = $derived((t?.rows ?? []).filter(r => r.blocks.length || r.first != null).sort((a, b) => (a.first ?? 1e9) - (b.first ?? 1e9)))
+  // What happens makes the line. What is seen beside it, such as clothes, has lanes and names of its own below.
+  const every = $derived(some.filter(r => !r.detail)), details = $derived(some.filter(r => r.detail))
   $effect(() => { rows = every })
   const upto = $derived(edge), seen = $derived(edge == null ? every : every.filter(r => (r.blocks[0]?.[0] ?? r.first ?? 0) <= edge!))
-  // One line for the whole video, or a lane for each thing in it. Choosing where to skip to needs the lanes.
-  const lanes = $derived(all || choosing), shown = $derived(lanes ? seen : [])
+  // One line for the whole video, or a lane for each thing in it.
+  const lanes = $derived(all), shown = $derived(lanes ? [...seen, ...details] : [])
   const spread = () => { all = !all; localStorage.lanes = all ? 'on' : 'off' }
   const parts = $derived(mostly(every, t?.spacing ?? 0, t?.upto ?? length))
   $effect(() => { player?.acts(parts.map(p => ({ from: p.from, to: p.to, color: every[p.row]?.color ?? '#cdb8ff' }))) })
@@ -76,8 +80,9 @@
   }
 
   // Going over it. The frame follows; the video goes there when one lets go.
-  // On the line that is with the video the frame shows in the video itself, as on the player's own.
-  let peek = $state.raw<{ line: boolean; t: number; x: number; y: number; below: boolean; row: Row | null } | null>(null), held = $state<number | null>(null), real = $state('')
+  // On the line that is with the video the frame shows in the video itself, as on the player's own. So it does for a
+  // finger on the lanes while the player is in sight: a picture beside the finger would be small and half covered.
+  let peek = $state.raw<{ line: boolean; /** The player shows the frame */ there: boolean; t: number; x: number; y: number; below: boolean; row: Row | null } | null>(null), held = $state<number | null>(null), real = $state('')
   let ahead: ReturnType<typeof follow> | null = null
   const drop = () => { if (real) URL.revokeObjectURL(real); real = '' }
   function look(e: PointerEvent, line: boolean) {
@@ -85,10 +90,10 @@
     const i = [...pad.parentElement!.querySelectorAll('.alane')].findIndex(l => { const r = l.getBoundingClientRect(); return y >= r.top - 2 && y <= r.bottom + 2 })
     // Above the finger, unless the bar on top or the player, which stays in sight on a phone, is there.
     const p = player?.box.getBoundingClientRect(), roof = Math.max(76, p && p.top < 40 && p.bottom < y ? p.bottom : 0)
-    const was = peek?.t
+    const was = peek?.t, there = held != null && !!p && (line || e.pointerType !== 'mouse' && p.bottom > 120 && p.top < innerHeight - 120)
     // A finger hides what is below it, so on the line with the video what is there shows above, over the video.
-    peek = { line, t: (x / b.width) * length, x, y: y - b.top, below: line ? e.pointerType === 'mouse' : y - roof < 205, row: line ? null : shown[i] ?? null }
-    if (line && held != null) { player?.look(peek.t, was != null && Math.abs(peek.t - was) < 10); return }
+    peek = { line, there, t: (x / b.width) * length, x, y: y - b.top, below: line ? e.pointerType === 'mouse' : y - roof < 205, row: line ? null : shown[i] ?? null }
+    if (there) { player?.look(peek.t, was != null && Math.abs(peek.t - was) < 10); return }
     if (!exact) return
     ahead ??= follow(exact, f => { drop(); real = URL.createObjectURL(f) })
     // In small steps the closest frame counts; a sweep takes the quick one.
@@ -97,36 +102,34 @@
   function leave() { peek = null; held = null; ahead?.stop(); drop() }
   function down(e: PointerEvent, line: boolean) { if (e.button || held != null) return; e.preventDefault(); settle(); ahead?.stop(); drop(); held = e.pointerId; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); look(e, line) }
   const other = (e: PointerEvent) => held != null && held !== e.pointerId
-  function up(e: PointerEvent) { if (other(e)) return; if (held != null && peek) { const to = peek.t; at = to; if (peek.line) player?.settle(to); else seek(to) } leave() }
-  function lost(e: PointerEvent) { if (other(e)) return; if (held != null && peek?.line) player?.settle(null); leave() }
+  function up(e: PointerEvent) { if (other(e)) return; if (held != null && peek) { const to = peek.t; at = to; if (player) player.settle(to); else seek(to) } leave() }
+  function lost(e: PointerEvent) { if (other(e)) return; if (held != null && peek?.there) player?.settle(null); leave() }
   $effect(() => leave)
   function keys(e: KeyboardEvent) {
+    // The middle button of a remote.
+    if (e.key === 'Enter' && player) { e.preventDefault(); const v = player.video; if (v.paused) void v.play().catch(() => {}); else v.pause(); return }
     const by = { ArrowLeft: -10, ArrowRight: 10, PageDown: -60, PageUp: 60 }[e.key]
     if (!by) return
-    e.preventDefault(); e.stopPropagation(); seek(Math.max(0, Math.min(length - 1, at + by)))
+    e.preventDefault(); e.stopPropagation(); at = Math.max(0, Math.min(length - 1, at + by)); seek(at) // the next press counts from there, also before the video is there
   }
   const there = $derived.by(() => {
     if (!peek) return []
     const step = t?.spacing ?? 0, p = peek
-    return seen.filter(r => r === p.row || on(r, p.t)).map(r => ({ r, s: score(r, p.t, step), on: on(r, p.t) })).filter(x => x.on || x.s >= 0).sort((a, b) => +(b.r === p.row) - +(a.r === p.row) || b.s - a.s).slice(0, 3)
+    return [...seen, ...details].filter(r => r === p.row || on(r, p.t)).map(r => ({ r, s: score(r, p.t, step), on: on(r, p.t) })).filter(x => x.on || x.s >= 0).sort((a, b) => +(b.r === p.row) - +(a.r === p.row) || b.s - a.s).slice(0, 3)
   })
   const film = $derived(frame ? Math.max(3, Math.floor(wide / 64)) : 0)
 
-  async function choose(to: string[] | null) {
-    if (busy) return
-    busy = true; wrong = ''
-    try { await api.patch('/me', { settings: { skip_to: to } }); if (app.me) (app.me.settings as Record<string, unknown>).skip_to = to; await read() } catch (e) { wrong = (e as Error).message } finally { busy = false }
-  }
-  // Labels chosen on other scenes that this one doesn't have stay chosen.
-  const flipped = (label: string) => { const own = (app.me?.settings as Record<string, unknown> | undefined)?.skip_to, had = Array.isArray(own) ? (own as string[]) : (t?.rows ?? []).filter(r => r.skip_to).map(r => r.label); return choose(had.includes(label) ? had.filter(l => l !== label) : [...had, label]) }
 </script>
 {#snippet pad(line: boolean)}
-  {@const w = line ? wide : width}{@const p = peek?.line === line ? peek : null}
+  {@const w = line ? wide : width}{@const p = peek && (peek.line === line || (line && peek.there)) ? peek : null}{@const x = p ? (p.line === line ? p.x : (w * pct(p.t)) / 100) : 0}{@const below = !!p?.below && p.line === line}
   {#if upto == null}<i class="tnow" style="transform:translateX({(w * pct(at)) / 100}px)"></i>
   {:else}<div class="tscan" style="transform:translateX({(w * pct(upto)) / 100}px)">{#if frame && line}<span class="pic" style="{frame(upto)};translate:{-pct(upto)}% 0"></span>{/if}</div>{/if}
-  {#if p}<i class="tcross" style="transform:translateX({p.x}px)"></i>
-    <div class="tpeek" class:below={p.below} aria-hidden="true" style="left:{Math.max(92, Math.min(w - 92, p.x))}px;top:{line && !p.below ? -24 : p.y + (p.below ? 34 : -26)}px">{#if !(line && held != null)}<span class="pic" style={frame?.(p.t)}>{#if real}<img src={real} alt="" />{/if}</span>{/if}<b>{time(p.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}
+  {#if p}<i class="tcross" style="transform:translateX({x}px)"></i>
+    <!-- With the frame in the player what is there shows over it, away from the finger. -->
+    {#if line || !p.there}<div class="tpeek" class:below aria-hidden="true" style="left:{Math.max(92, Math.min(w - 92, x))}px;top:{line && !below ? -24 : p.y + (below ? 34 : -26)}px">{#if !p.there}<span class="pic" style={frame?.(p.t)}>{#if real}<img src={real} alt="" />{/if}</span>{/if}<b>{time(p.t)}</b>{#each there as x (x.r.label)}<small class:off={!x.on} style="--c:{colour(x.r)}"><i></i>{name(x.r)}{x.s >= 0 ? ` ${x.s}%` : ''}</small>{/each}</div>{/if}{/if}
 {/snippet}
+{#snippet key(r: Row)}<button class={{ is: upto == null && on(r, at), lit: lit?.label === r.label }} style="--c:{colour(r)}" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span>{#if r.blocks.length > 1}<small>{r.blocks.length}×</small>{/if}</button>{/snippet}
+{#snippet also()}<p class="talso">Also seen<small>It may be there at other times too</small></p>{/snippet}
 {#snippet line()}{#if t && (every.length || upto != null)}
   <div class="tracks vline" class:live={upto != null} class:fresh style="--upto:{pct(upto ?? length)}%">
     <div class="tband">{#if film}<div class="tfilm" aria-hidden="true">{#each { length: film } as _, i (i)}{@const mid = ((i + 0.5) / film) * length}<span class="pic" class:later={upto != null && mid > upto} style={frame!(mid)}></span>{/each}</div>{/if}
@@ -139,18 +142,17 @@
   <div class="tracks vmore" class:live={upto != null} class:lanes style="--upto:{pct(upto ?? length)}%">
     <div class="ahead">
       <p class="tnowis" style="--c:{colour(now)}">{#if upto != null}<b>{seen.length || 'Nothing'}</b> found so far{:else if now}{#key now.label}<i></i><b>{name(now)}</b>{/key}{:else}<span>{seen.length} found</span>{/if}</p>
-      {#if upto == null && lanes}<button class="do slim" aria-pressed={choosing} onclick={() => (choosing = !choosing)}>{choosing ? 'Done' : 'Skip to…'}</button>{/if}
-      {#if !choosing}<button class="do slim" aria-expanded={lanes} onclick={spread}>{lanes ? 'Hide lanes' : 'All lanes'}<span class="tcaret" class:up={lanes}><Icon name="down" /></span></button>{/if}
+      {#if upto == null}<button class="do slim" aria-haspopup="dialog" onclick={() => (choosing = true)}>Intro…</button>{/if}
+      <button class="do slim" aria-expanded={lanes} onclick={spread}>{lanes ? 'Hide lanes' : 'All lanes'}<span class="tcaret" class:up={lanes}><Icon name="down" /></span></button>
     </div>
-    {#if choosing}<p class="hint2">The intro ends at the first of those chosen. This is your own choice, for every scene. <button class="lnk" disabled={busy} onclick={() => choose(null)}>Use {t.plugin}'s choice</button></p>{/if}
     {#if lanes}<div class="tgrid">
       <div class="trows">
         {#each shown as r (r.label)}
-          <div class="arow" class:is={upto == null && on(r, at)} class:lit={lit?.label === r.label} style="--c:{colour(r)}" animate:flip={{ duration: 260 }}>
-            {#if choosing}<label class="aname"><input type="checkbox" checked={r.skip_to} disabled={busy} onchange={() => flipped(r.label)} /><span>{name(r)}</span></label>
-            {:else}<button class="aname" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span><small>{time(r.first ?? r.blocks[0][0])}</small></button>{/if}
+          <div class="tone" animate:flip={{ duration: 260 }}>{#if r === details[0]}{@render also()}{/if}
+          <div class="arow" class:is={upto == null && on(r, at)} class:lit={lit?.label === r.label} style="--c:{colour(r)}">
+            <button class="aname" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span><small>{time(r.first ?? r.blocks[0][0])}</small></button>
             <div class="alane"><svg viewBox="0 0 {length} 100" preserveAspectRatio="none" aria-hidden="true">{#if r.scores.length}<path class="low" d={shape(r, t.spacing)} />{/if}{#each r.blocks as [a, b] (a)}<rect x={a} width={b - a} height="100" />{#if r.scores.length}<path d={shape(r, t.spacing, a, b)} />{/if}{/each}</svg>{#if lit?.label === r.label}<i class="tlit" style="left:{pct(lit.from)}%;width:{Math.max(1.2, pct(lit.to - lit.from))}%"></i>{/if}</div>
-          </div>
+          </div></div>
         {/each}
       </div>
       <div class="tside"></div>
@@ -158,8 +160,9 @@
       <div class="tpad" class:held={held != null} bind:clientWidth={width} role="slider" tabindex="0" aria-label="Go through what is in the video" aria-valuemin="0" aria-valuemax={Math.round(length)} aria-valuenow={Math.round(at)} aria-valuetext={time(at) + (now ? `, ${name(now)}` : '')}
         onpointermove={e => { if (!other(e) && (held != null || e.pointerType === 'mouse')) look(e, false) }} onpointerdown={e => down(e, false)} onpointerup={up} onpointercancel={lost} onpointerleave={() => { if (held == null) leave() }} onkeydown={keys}>{@render pad(false)}</div>
     </div>{/if}
-    {#if !lanes && seen.length}<div class="tkeys" role="group" aria-label="What is in it">{#each seen as r (r.label)}<button class={{ is: upto == null && on(r, at), lit: lit?.label === r.label }} style="--c:{colour(r)}" aria-label="Play {name(r)} at {time(next(r, at))}" onclick={() => { settle(); seek(next(r, at)) }}><i></i><span>{name(r)}</span>{#if r.blocks.length > 1}<small>{r.blocks.length}×</small>{/if}</button>{/each}</div>{/if}
-    {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
+    {#if !lanes && seen.length}<div class="tkeys" role="group" aria-label="What is in it">{#each seen as r (r.label)}{@render key(r)}{/each}</div>{/if}
+    {#if !lanes && details.length}{@render also()}<div class="tkeys" role="group" aria-label="Also seen">{#each details as r (r.label)}{@render key(r)}{/each}</div>{/if}
+    {#if choosing}<Intro {scene} plugin={t.plugin ?? ''} {at} skip={t.skip ?? null} hand={t.by_hand} mine={t.rows.filter(r => r.skip_to).map(r => r.label)} changed={read} close={() => (choosing = false)} />{/if}
   </div>
 {/if}{/snippet}
 {@render children(line, more)}
@@ -172,6 +175,7 @@
   .tnowis i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
   .vline { position: relative; margin-top: 8px; }
   .tgrid { position: relative; display: grid; align-items: center; margin-top: 4px; --names: clamp(112px, 24%, 190px); --gap: 12px; grid-template-columns: var(--names) minmax(0, 1fr); gap: 4px var(--gap); }
+  .talso { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 10px 0 2px; font-size: 14px; font-weight: 620; } .talso small { color: var(--dim); font-size: 12.5px; font-weight: 450; }
   .trows { grid-column: 1 / -1; display: grid; gap: 2px; } .arow { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: var(--gap); align-items: center; }
   .tside { overflow: hidden; color: var(--dim); font-size: 12.5px; white-space: nowrap; }
   /* The pictures and what there is most of are one band. */
@@ -184,7 +188,6 @@
   .aname { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .aname > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); transition: box-shadow .2s; }
   .aname > span { position: relative; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .aname small { flex: none; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .aname input { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
   .arow.is .aname > i { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent), 0 0 10px var(--c); } .arow.is .aname > span { font-weight: 650; }
   .alane { position: relative; height: 16px; overflow: hidden; border-radius: calc(4px * var(--rs)); background: color-mix(in srgb, var(--up) 55%, transparent); transition: background .2s; }
   .arow.is .alane { background: color-mix(in srgb, var(--c) 16%, var(--up)); }
@@ -202,7 +205,6 @@
   .tpeek small { display: flex; align-items: center; gap: 6px; overflow: hidden; font-size: 13px; white-space: nowrap; } .tpeek small.off { color: var(--dim); } .tpeek small i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
   .tscan { position: absolute; top: 0; bottom: 18px; left: -1px; width: 2px; background: var(--accent2); box-shadow: 0 0 12px var(--accent2); pointer-events: none; }
   .tscan .pic { position: absolute; top: -4px; left: 0; width: 116px; border-radius: calc(8px * var(--rs)); box-shadow: 0 0 0 2px var(--accent2), 0 8px 24px #000a; }
-  .lnk { min-height: 36px; }
   /* What the colours are. A tap goes to the next place it is at. */
   .tkeys { display: flex; gap: 6px; margin: 6px -4px 0; padding: 0 4px 4px; overflow-x: auto; scrollbar-width: none; }
   .tkeys button { flex: none; display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 11px; border-radius: 99px; background: var(--up); font-size: 13.5px; font-weight: 550; white-space: nowrap; }

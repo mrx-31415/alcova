@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, picture, type Schemas } from './lib/api'
-  import { ago, num } from './lib/format'
+  import { ago, bytes, num } from './lib/format'
   import { app } from './lib/state.svelte'
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
@@ -29,11 +29,17 @@
   // A line with this computer's own name in it would only work here.
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
   const system = (w: Schemas['Worker']) => { const s = w.system as { os?: string; arch?: string; gpu?: string | null }; return s.os ? [s.os[0].toUpperCase() + s.os.slice(1), s.arch, s.gpu ?? 'no graphics card'].join(', ') : '' }
-  const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.asleep ? `${w.waking ?? 'Asleep or off'} · seen ${ago(w.seen_at!)}` : w.job ? 'Working on a job' : `${w.state ?? 'Joined'} · ${w.seen_at ? `seen ${ago(w.seen_at)}` : 'not seen yet'}`
-  const readMachines = async () => { machines = await api.get<Schemas['Worker'][]>('/workers') }
+  const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.asleep ? `${w.waking ?? 'Asleep or off'} · seen ${ago(w.seen_at!)}` : `Awake · ${w.job ? 'working on a job' : w.state ?? 'joined'}`
+  // How busy this server is, and each machine: they say it every ten seconds, as a mean over the last minute.
+  let load = $state<Schemas['MachineLoad'] | null>(null)
+  const readMachines = async () => { const [m, h] = await Promise.all([api.get<Schemas['Worker'][]>('/workers'), api.get<Schemas['ServerLoad']>('/server/load')]); machines = m; load = h.load ?? null }
+  const meters = (l: Schemas['MachineLoad']) => [
+    { name: 'Processor', part: l.cpu, says: '' }, { name: 'Memory', part: l.memory_total ? l.memory_used / l.memory_total : 0, says: `${bytes(l.memory_used)} of ${bytes(l.memory_total)}` },
+    ...(l.gpu ? [{ name: 'Graphics card', part: l.gpu.busy, says: '' }, { name: 'Card memory', part: l.gpu.memory_total ? l.gpu.memory_used / l.gpu.memory_total : 0, says: `${bytes(l.gpu.memory_used)} of ${bytes(l.gpu.memory_total)}` }] : []),
+  ]
   readMachines().catch(e => (wrong = e.message))
   // One falls asleep without telling, so ask now and then. A failed question leaves what was there.
-  $effect(() => { const t = setInterval(() => readMachines().catch(() => {}), 15_000); return () => clearInterval(t) })
+  $effect(() => { const t = setInterval(() => { if (!document.hidden) readMachines().catch(() => {}) }, 5000); return () => clearInterval(t) })
   const addMachine = () => save(async () => { made = await api.post<Schemas['Joining']>('/workers', { name: machine }); machine = ''; await readMachines() })
   const again = (w: Schemas['Worker']) => save(async () => { made = await api.post<Schemas['Joining']>(`/workers/${w.id}/join`, {}) })
   const removeMachine = (w: Schemas['Worker']) => save(async () => { await api.delete(`/workers/${w.id}`); if (made?.id === w.id) made = null; await readMachines(); note = `${w.name} was removed` })
@@ -66,6 +72,7 @@
   const make = () => save(async () => { const n = (await api.post<Schemas['HowMany']>('/scenes/make-pictures', {})).scenes; note = n ? `${num(n)} ${n === 1 ? 'scene gets its' : 'scenes get their'} pictures, after anything new` : 'Every scene has its pictures' })
 </script>
 {#snippet flip(id: string, label: string, help: string, on: boolean, f: (v: boolean) => void)}<div class="set1" id="s-{id}"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => f(!on)}><i></i></button></div>{/snippet}
+{#snippet busy(name: string, l: Schemas['MachineLoad'])}<span class="busy1" role="group" aria-label="How busy {name} is">{#each meters(l) as m (m.name)}<span><small>{m.name}<b>{Math.round(m.part * 100)}%</b></small><i class="meter" role="meter" aria-label={m.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(m.part * 100)}><i style:width="{m.part * 100}%"></i></i>{#if m.says}<small>{m.says}</small>{/if}</span>{/each}</span>{/snippet}
 <h2>Background work</h2><p class="scope">For everyone on this server</p>
 {#if wrong || app.jobsError}<p class="wrong" role="alert">{wrong || app.jobsError}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if jobs && set}
@@ -113,10 +120,11 @@
     <div class="set1 tall" id="s-power"><div><h3>Use the computer</h3><p>Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="Use the computer">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>
     {@render flip('night', 'Only at night', 'Makes pictures between 1 and 7 o’clock.', set.night_only, v => change({ night_only: v }))}
   </div>
-  <h2>Worker machines</h2>
+  <h2>Machines</h2>
   <div class="sets">
+    <div class="set1 tall" id="s-busy"><div><h3>This server</h3><p>How busy it is, over the last minute.</p></div>{#if load}{@render busy('this server', load)}{/if}</div>
     <div class="set1 tall" id="s-machines"><div><h3>Other computers</h3><p>They take plugins' heavy jobs, such as ones for a graphics card. Each plugin picks the machines it uses.</p></div>
-      {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div class="wrap1"><span><b>{w.name}</b><small>{status(w)}</small>{#if system(w)}<small>{system(w)}</small>{/if}{#if w.wakes}<small>Alcova wakes it when a job needs it</small>{/if}</span><span class="buttons"><button class="do" onclick={() => again(w)}>Set up again</button><button class="do" onclick={() => removeMachine(w)}>Remove</button></span></div>{/each}</div>{/if}
+      {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div class="wrap1"><span><b>{w.name}</b><small>{status(w)}</small>{#if system(w)}<small>{system(w)}</small>{/if}{#if w.wakes}<small>Alcova wakes it when a job needs it</small>{/if}{#each w.folders as f (f.here)}<small class="path" class:held={f.found === false}>{f.found === false ? `Can't find ${f.there}, so files are copied` : f.found ? `Reads ${f.there} itself` : `Has ${f.there} itself, not checked yet`}</small>{/each}</span><span class="buttons"><button class="do" onclick={() => again(w)}>Set up again</button><button class="do" onclick={() => removeMachine(w)}>Remove</button></span>{#if w.load}{@render busy(w.name, w.load)}{/if}</div>{/each}</div>{/if}
       <form class="mkkey" onsubmit={e => { e.preventDefault(); addMachine() }}><input aria-label="Name" placeholder="Name" required bind:value={machine} /><button class="do">Add worker machine</button></form>
       {#if made}<div class="mock" role="status"><p>On {made.name}, run this in a terminal within 10 minutes. It works once:</p><code class="key1">{line(made)}</code>{#if local}<p>This page was opened as {location.hostname}, which only works on this computer: open Alcova by its address on the network to get a line for another one.</p>{/if}</div>{/if}
     </div>

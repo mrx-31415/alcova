@@ -1,5 +1,5 @@
 //! Moments a plugin finds: the same fake plugin program as in `plugin_tests`, playing one that looks at videos.
-use crate::plugin_tests::{failures, install, run};
+use crate::plugin_tests::{claim, failures, install, new_worker, run};
 use crate::tests::{Client, library};
 use crate::{App, found, plugins};
 use axum::http::StatusCode;
@@ -112,6 +112,16 @@ async fn found_moments_wait_are_added_once_and_can_be_undone() {
     let report = one.ask("GET", &format!("/runs/{run_id}"), None).await.json();
     assert_eq!((&report["run"]["undone"], &report["scenes"][0]["state"]), (&json!(true), &json!("undone")));
 
+    // Someone who takes back their answer gets it to answer again also if they changed or removed the moment meanwhile.
+    for gone in [false, true] {
+        let r = one.ask("POST", "/scenes/1/found", Some(json!({"add": [id(0)]}))).await.json();
+        let s = one.ask("GET", "/scenes/1", None).await.json();
+        let at = format!("/moments/{}", s["moments_list"].as_array().unwrap().iter().find(|m| m["title"] != "Mine").unwrap()["id"]);
+        if gone { assert_eq!(one.ask("DELETE", &at, None).await.status, StatusCode::OK); } else { assert_eq!(one.ask("PUT", &at, Some(json!({"seconds": 11.5, "title": "Moved", "tags": []}))).await.status, StatusCode::OK); }
+        assert_eq!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({"scenes": [1], "changed": true}))).await.status, StatusCode::OK);
+        assert_eq!((starts(&one.ask("GET", "/scenes/1/found", None).await.json()), count(&a, "SELECT count(*) FROM markers")), (vec![10.0, 90.0], 1));
+    }
+
     // A no can be taken back.
     let r = one.ask("POST", "/scenes/1/found", Some(json!({"reopen": [id(1)]}))).await.json();
     assert_eq!((&r["run"], starts(&r["found"])), (&Value::Null, vec![10.0, 40.0, 90.0]));
@@ -220,7 +230,7 @@ async fn tags_for_a_scene_wait_are_added_with_the_moments_and_can_be_undone() {
     let one = Client::signed_in(&a, "One").await;
     a.db.write(|c| Ok(c.execute_batch("DELETE FROM scene_tags WHERE scene_id=1; INSERT INTO scene_tags(scene_id,tag_id) VALUES(1,2)")?)).unwrap(); a.library_changed(&[1]).unwrap();
     let said = json!({"moments": [{"label": "tag3", "start": 10}], "tags": [{"label": "tag2"}, {"label": "Other4", "sure": 0.8}, {"label": "Lantern room"}, {"label": "tag5"}]});
-    says(&one, said).await;
+    says(&one, said.clone()).await;
     let f = look(&a, &one, 1).await;
     // One the scene has already isn't proposed.
     assert_eq!((labels_of(&f), &f["tags"][1]["tag"]["id"], &f["tags"][0]["tag"]), (vec!["Lantern room", "Other4", "tag5"], &json!(4), &Value::Null));
@@ -229,6 +239,20 @@ async fn tags_for_a_scene_wait_are_added_with_the_moments_and_can_be_undone() {
     let made = count(&a, "SELECT id FROM tags WHERE name='Lantern room'");
     assert_eq!(tags_on(&a, 1), [2, 4, made]);
     assert_eq!(count(&a, "SELECT count(DISTINCT run_id) FROM changes WHERE field IN ('found','tags')"), 1, "one run for all of it");
+    // A scene where only tags wait is listed as well.
+    says(&one, json!({"moments": [], "tags": [{"label": "Lighthouse"}]})).await; look(&a, &one, 5).await;
+    let wait = one.ask("GET", "/moments/found?limit=0&ids=true", None).await.json();
+    assert_eq!((&wait["total"], &wait["moments"], &wait["tags"], &wait["ids"], &wait["scenes"], wait["at"].is_i64()), (&json!(1), &json!(0), &json!(1), &json!([5]), &json!([]), true));
+    assert_eq!(one.ask("GET", "/moments/found", None).await.json()["ids"], Value::Null);
+    // Going through several scenes is one run, of which one scene can be undone.
+    let go = |b: Value| { let one = &one; async move { one.ask("POST", "/scenes/5/found", Some(b)).await.json()["run"].clone() } };
+    assert_eq!(go(json!({"add_tags": ["Lighthouse"], "run": r["run"]})).await, r["run"]);
+    assert!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({"scenes": [5]}))).await.status.is_success());
+    assert_eq!((count(&a, "SELECT count(*) FROM runs WHERE undone_at IS NULL AND what='Add found moments'"), tags_on(&a, 1)), (1, vec![2, 4, made]));
+    // Nobody adds to a run that isn't theirs.
+    a.db.write(|c| Ok(c.execute("UPDATE runs SET person_id=2", [])?)).unwrap(); let other = go(json!({"add_tags": ["Lighthouse"], "run": r["run"]})).await; assert_ne!(other, r["run"]);
+    a.db.write(|c| Ok(c.execute("UPDATE runs SET person_id=1", [])?)).unwrap(); assert!(one.ask("POST", &format!("/runs/{other}/undo"), Some(json!({}))).await.status.is_success());
+    says(&one, said).await;
     // Not waiting any more, so not a second time; and what was answered isn't proposed again.
     assert_eq!(one.ask("POST", "/scenes/1/found", Some(json!({"add_tags": ["Other4"]}))).await.status, StatusCode::BAD_REQUEST);
     assert_eq!(labels_of(&look(&a, &one, 1).await), Vec::<&str>::new());
@@ -238,6 +262,35 @@ async fn tags_for_a_scene_wait_are_added_with_the_moments_and_can_be_undone() {
     assert_eq!((tags_on(&a, 1), count(&a, "SELECT count(*) FROM tags WHERE name='Lantern room'"), count(&a, "SELECT count(*) FROM markers")), (vec![2], 0, 0));
     let f = one.ask("GET", "/scenes/1/found", None).await.json();
     assert_eq!((labels_of(&f), starts(&f)), (vec!["Lantern room", "Other4", "tag5"], vec![10.0]));
+}
+
+#[tokio::test]
+async fn what_was_found_is_corrected_as_it_is_added_and_its_words_get_tags() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    says(&one, json!([{"label": "tag3", "start": 10, "end": 20}, {"label": "Somersault", "start": 40}, {"label": "Somersault", "start": 70}])).await;
+    let f = look(&a, &one, 1).await; let id = |i: usize| f["moments"][i]["id"].to_string();
+    let answer = |b: Value| { let one = &one; async move { one.ask("POST", "/scenes/1/found", Some(b)).await } };
+    // A correction follows the same rules as a moment made by hand, and nothing is added when it breaks them.
+    for bad in [json!({"seconds": -1}), json!({"seconds": 9, "end": 5}), json!({"seconds": 9, "tags": [999]})] { assert_eq!(answer(json!({"add": [f["moments"][0]["id"]], "change": {id(0): bad}})).await.status, StatusCode::BAD_REQUEST); }
+    assert_eq!(count(&a, "SELECT count(*) FROM markers"), 0);
+    let r = answer(json!({"add": [f["moments"][0]["id"], f["moments"][1]["id"]], "change": {id(0): {"seconds": 12.5, "end": 18, "tags": [4, 5]}}})).await.json();
+    let saved = |sql: &str| a.db.read(|c| Ok(c.query_row(sql, [], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, Option<f64>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<i64>>(3)?)))?)).unwrap();
+    assert_eq!(saved("SELECT seconds,end_seconds,title,tag_id FROM markers ORDER BY seconds LIMIT 1"), (12.5, Some(18.0), None, Some(4)));
+    assert_eq!((count(&a, "SELECT tag_id FROM marker_tags"), &r["added"]), (5, &json!(2)));
+    // A word without a tag gets one, also on what was added before. Only those who may edit, and only words without one.
+    let give = |b: Value| { let one = &one; async move { one.ask("POST", "/moments/found/tags", Some(b)).await } };
+    assert_eq!(two.ask("POST", "/moments/found/tags", Some(json!({"words": {"Somersault": null}}))).await.status, StatusCode::FORBIDDEN);
+    for bad in [json!({"words": {"tag3": 4}}), json!({"words": {"never said": null}}), json!({"words": {"Somersault": 999}})] { assert_eq!(give(bad).await.status, StatusCode::BAD_REQUEST); }
+    assert_eq!(give(json!({"words": {"Somersault": null}, "count": true})).await.json(), json!({"run": null, "before": 1}));
+    assert_eq!(count(&a, "SELECT count(*) FROM tags WHERE name='Somersault'"), 0, "counting makes nothing");
+    let g = give(json!({"words": {"Somersault": null}, "added": true})).await.json(); let made = count(&a, "SELECT id FROM tags WHERE name='Somersault'");
+    assert_eq!((&g["before"], g["run"].is_i64(), saved("SELECT seconds,end_seconds,title,tag_id FROM markers ORDER BY seconds DESC LIMIT 1")), (&json!(1), true, (40.0, None, None, Some(made))));
+    assert_eq!(one.ask("GET", "/scenes/1/found", None).await.json()["moments"][0]["tag"]["id"], json!(made));
+    // Undone, both are gone and wait again as they were found.
+    assert!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status.is_success());
+    assert_eq!((count(&a, "SELECT count(*) FROM markers"), starts(&one.ask("GET", "/scenes/1/found", None).await.json())), (0, vec![10.0, 40.0, 70.0]));
 }
 
 #[tokio::test]
@@ -360,4 +413,140 @@ fn what_a_plugin_says_becomes_steps_and_counting_on_is_one_step() {
     // Copying took a minute; since it began, a quarter took 20 seconds.
     n.since -= 80; n.far(0.0); n.far(0.25); n.began.as_mut().unwrap().0 -= std::time::Duration::from_secs(20);
     assert!((60..=62).contains(&n.left().unwrap()));
+}
+
+#[tokio::test]
+async fn a_scene_says_why_it_waits_can_be_stopped_and_knows_when_the_plugin_changed() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; UPDATE files SET duration=100 WHERE id IN (1,3)")?)).unwrap();
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    // The first of two is next; the other waits after it.
+    for s in [1, 3] { one.ask("POST", &format!("/scenes/{s}/found/look"), None).await; }
+    let of = async |s: i64| one.ask("GET", &format!("/scenes/{s}/found"), None).await.json();
+    assert_eq!((of(1).await["ahead"].clone(), of(3).await["ahead"].clone(), of(3).await["held"].clone()), (json!(0), json!(1), Value::Null));
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET place='away'", [])?)).unwrap();
+    assert_eq!(of(1).await["held"], "no_machine");
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET place='here'", [])?)).unwrap();
+    a.work.settings.lock().unwrap().paused = true; assert_eq!(of(1).await["paused"], true); a.work.settings.lock().unwrap().paused = false;
+    // Only who may edit stops it, and only that scene.
+    assert_eq!(two.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(one.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!((of(1).await["looking"].clone(), of(3).await["looking"].clone(), of(3).await["ahead"].clone()), (json!("no"), json!("waiting"), json!(0)));
+    run(&a);
+    let f = of(3).await; assert_eq!((&f["looking"], &f["changed"]), (&json!("done"), &json!(false)));
+    // A second look that is stopped keeps what was found, and isn't a change of the plugin. Other settings are.
+    one.ask("POST", "/scenes/3/found/look", None).await; one.ask("DELETE", "/scenes/3/found/look", None).await;
+    let f = of(3).await; assert_eq!((&f["looking"], &f["changed"], f["at"].is_i64(), starts(&f)), (&json!("no"), &json!(false), true, vec![10.0]));
+    look(&a, &one, 3).await; says(&one, json!([{"label": "tag3", "start": 20}])).await;
+    let f = of(3).await; assert_eq!((&f["looking"], &f["changed"]), (&json!("no"), &json!(true)));
+}
+
+#[tokio::test]
+async fn results_list_every_scene_it_went_through_with_what_came_of_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let get = async |q: &str| one.ask("GET", &format!("/moments/results{q}"), None).await.json();
+    assert_eq!((get("").await["plugin"].clone(), get("").await["total"].clone()), (Value::Null, json!(0)));
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100 WHERE id=3; DELETE FROM scene_tags WHERE scene_id IN (1,3,5)")?)).unwrap(); a.library_changed(&[1, 3, 5]).unwrap();
+    let ids = |r: &Value| { let mut v: Vec<i64> = r["items"].as_array().unwrap().iter().map(|i| i["scene"]["id"].as_i64().unwrap()).collect(); v.sort(); v };
+    // One with something, one with nothing, and one that didn't work.
+    says(&one, json!({"moments": [{"label": "tag3", "start": 10, "sure": 0.9}, {"label": "tag3", "start": 30}, {"label": "Leap", "start": 60, "sure": 0.2}], "tags": [{"label": "tag5"}], "tracks": {"spacing": 10, "rows": [{"label": "tag3", "blocks": [[10, 40]], "color": "#ff8800"}]}})).await;
+    look(&a, &one, 1).await;
+    says(&one, json!([])).await; look(&a, &one, 5).await;
+    says(&one, json!([{"label": "x", "start": -1}])).await; look(&a, &one, 3).await;
+    let r = get("").await;
+    assert_eq!((ids(&r), &r["scenes"]), (vec![1, 3, 5], &json!({"all": 3, "waiting": 1, "added": 0, "nothing": 1, "failed": 1})), "{r}");
+    let of = |r: &Value, id: i64| r["items"].as_array().unwrap().iter().find(|i| i["scene"]["id"] == id).unwrap().clone();
+    let s = of(&r, 1);
+    assert_eq!((&s["moments"], &s["tags"]["open"], s["sure"].as_array().unwrap().len(), s["unsure"].as_array().unwrap().len(), &s["sure_tags"]), (&json!({"open": 3, "added": 0, "refused": 0}), &json!(1), 2, 1, &json!(["tag5"])));
+    assert_eq!((&s["line"], &s["words"][0]["n"], &s["words"][0]["tag"]["id"]), (&json!([{"from": 10.0, "to": 40.0, "name": "tag3", "color": "#ff8800"}]), &json!(2), &json!(3)));
+    assert!(of(&r, 3)["error"].as_str().unwrap().contains("outside the video"), "{r}");
+    for (q, want) in [("?show=waiting", vec![1]), ("?show=nothing", vec![5]), ("?show=failed", vec![3]), ("?show=added", vec![]), ("?label=Leap", vec![1]), ("?label=Gone", vec![])] { assert_eq!(ids(&get(q).await), want, "{q}"); }
+    assert_eq!((ids(&get("?limit=1").await).len(), ids(&get("?offset=2").await).len(), get("?limit=1").await["total"].clone()), (1, 1, json!(3)));
+    // What was added knows its run, and undoing that leaves it waiting again.
+    let run = one.ask("POST", "/scenes/1/found", Some(json!({"add": s["sure"], "refuse": s["unsure"], "add_tags": ["tag5"]}))).await.json()["run"].clone();
+    let r = get("?show=added").await;
+    assert_eq!((&of(&r, 1)["run"], &of(&r, 1)["moments"], &r["words"].as_array().unwrap().iter().any(|w| w["label"] == "Leap")), (&run, &json!({"open": 0, "added": 2, "refused": 1}), &false));
+    one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({"scenes": [1]}))).await;
+    assert_eq!((ids(&get("?show=waiting").await), ids(&get("?show=added").await)), (vec![1], vec![]));
+    assert_eq!(two.ask("GET", "/moments/results", None).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_moment_gets_the_tags_of_its_further_words_and_keeps_them_through_a_merge() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    a.db.write(|c| Ok(c.execute("UPDATE files SET duration=100 WHERE id=3", [])?)).unwrap();
+    // One that is a tag with two kinds, of which one is a tag, and one that isn't a tag but whose kind is.
+    says(&one, json!([{"label": "tag3", "start": 10, "more": ["tag4", "Unheard of"]}, {"label": "Leap", "start": 40, "more": ["tag5"]}])).await;
+    let f = look(&a, &one, 3).await;
+    assert_eq!(failures(&a), Vec::<String>::new());
+    let more = |f: &Value, i: usize| f["moments"][i]["more"].as_array().unwrap().iter().map(|m| (m["label"].as_str().unwrap().to_string(), m["tag"]["id"].as_i64())).collect::<Vec<_>>();
+    let want = [("tag4".to_string(), Some(4)), ("Unheard of".to_string(), None)];
+    assert_eq!((more(&f, 0), more(&f, 1)), (want.to_vec(), vec![("tag5".to_string(), Some(5))]));
+    // Part of another scene and back: what waits still knows its further words.
+    let merged = one.ask("POST", "/scenes/merge", Some(json!({"into": 1, "scenes": [3]}))).await.json()["run"].as_i64().unwrap();
+    assert_eq!(one.ask("POST", &format!("/runs/{merged}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    let f = one.ask("GET", "/scenes/3/found", None).await.json();
+    assert_eq!(more(&f, 0), want);
+    let run = one.ask("POST", "/scenes/3/found", Some(json!({"add": [f["moments"][0]["id"], f["moments"][1]["id"]]}))).await.json()["run"].clone();
+    let rows: String = a.db.read(|c| Ok(c.query_row("SELECT json_group_array(json_array(tag_id,title,(SELECT group_concat(tag_id) FROM marker_tags WHERE marker_id=m.id))) FROM (SELECT * FROM markers ORDER BY seconds) m", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(rows, r#"[[3,null,"4"],[5,"Leap",null]]"#);
+    one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await;
+    assert_eq!((more(&one.ask("GET", "/scenes/3/found", None).await.json(), 0), count(&a, "SELECT count(*) FROM markers")), (want.to_vec(), 0));
+    for (bad, why) in [(json!(["tag3"]), "twice"), (json!(["a", "a"]), "twice"), (json!([""]), "label"), (json!(["a", "b", "c", "d", "e", "f"]), "more than 5")] {
+        let e = found::check(&json!({"moments": [{"label": "tag3", "start": 5, "more": bad}]}), 100.0).unwrap_err().to_string(); assert!(e.contains(why), "{e}");
+    }
+}
+
+#[tokio::test]
+async fn a_look_on_a_worker_machine_stops_at_once() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    look(&a, &one, 1).await;
+    let key = new_worker(&one, "finder", "box").await;
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"place": "away"}))).await.status, StatusCode::OK);
+    let of = async || one.ask("GET", "/scenes/1/found", None).await.json();
+    let w = Client::new(&a);
+    let say = async |job: &Value, what: &str, b: Value| w.as_worker(&key, "POST", &format!("/work/{}/{what}", job["lease"].as_str().unwrap()), Some(b.to_string().into_bytes())).await.status;
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    let job = claim(&w, &key).await;
+    assert_eq!((say(&job, "progress", json!({"done": 0.4})).await, of().await["looking"].clone()), (StatusCode::OK, json!("working")));
+    // The page needn't wait for the machine's next word, and what was found before stays.
+    assert_eq!(one.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::NO_CONTENT);
+    let f = of().await; assert_eq!((&f["looking"], starts(&f), count(&a, "SELECT count(*) FROM jobs")), (&json!("no"), vec![10.0], 0));
+    // The machine hears that the job is gone, also if it was done just then: that result isn't kept.
+    assert_eq!(say(&job, "progress", json!({"done": 0.5})).await, StatusCode::GONE);
+    assert_eq!(say(&job, "result", json!({"moments": [{"label": "tag3", "start": 50}]})).await, StatusCode::GONE);
+    assert_eq!((starts(&of().await), failures(&a)), (vec![10.0], vec![]));
+    // Asked again, it runs again: the stop was for that one only.
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    let job = claim(&w, &key).await;
+    assert_eq!(say(&job, "result", json!({"moments": [{"label": "tag3", "start": 50}]})).await, StatusCode::NO_CONTENT);
+    assert_eq!((of().await["looking"].clone(), starts(&of().await)), (json!("done"), vec![50.0]));
+}
+
+#[tokio::test]
+async fn a_look_that_is_stopped_as_it_begins_does_not_run() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    says(&one, json!([{"label": "tag3", "start": 10}])).await;
+    one.ask("POST", "/scenes/1/found/look", None).await;
+    // Taken from the queue, and not among what is being done yet.
+    let (id, options): (i64, String) = a.db.write(|c| Ok(c.query_row("UPDATE jobs SET state='running' RETURNING id,options", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
+    assert!(a.work.now.lock().unwrap().is_empty());
+    assert_eq!(one.ask("DELETE", "/scenes/1/found/look", None).await.status, StatusCode::NO_CONTENT);
+    let options: Value = serde_json::from_str(&options).unwrap();
+    plugins::make(&a, id, 1, &options).unwrap();
+    assert_eq!(count(&a, "SELECT count(*) FROM plugin_looks"), 0);
+    crate::work::close_taken(&a, crate::work::Taken { id, item: 1, options, attempts: 1 }, 0.0, Ok(())).unwrap();
+    assert!(!plugins::stopped(&a, id) && failures(&a).is_empty());
+    assert_eq!(starts(&look(&a, &one, 1).await), [10.0]);
 }
