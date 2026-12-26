@@ -46,7 +46,7 @@ function remote() {
     dialog: false,
     controls: [] as (typeof body)[],
     querySelector(selector: string) {
-      return (selector === '.player' ? this.player : this.dialog) ? {} : null
+      return (selector === '.player' ? this.player : this.dialog) ? { getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 60 }) } : null
     },
     querySelectorAll() { return this.controls },
   }
@@ -122,8 +122,10 @@ it('leaves shortcuts and horizontal input controls to their owners', () => {
 
 it('leaves an open dialog or player alone until the viewer moves down from the player', () => {
   const { page, press } = remote()
-  const button = control(0, ['main a,main button'])
-  page.controls = [button]
+  // The first scene of the page is further down than what is right below the player.
+  const button = control(0, []), scene = control(0, ['.card .cover'])
+  button.getBoundingClientRect = () => ({ left: 0, top: 70, right: 10, bottom: 80 }); scene.getBoundingClientRect = () => ({ left: 0, top: 300, right: 10, bottom: 310 })
+  page.controls = [scene, button]
   page.dialog = true
   expect(press('ArrowDown')).toBe(false)
   page.dialog = false
@@ -134,7 +136,7 @@ it('leaves an open dialog or player alone until the viewer moves down from the p
   expect(press('ArrowRight')).toBe(false)
   expect(button.focus).not.toHaveBeenCalled()
   expect(press('ArrowDown')).toBe(true)
-  expect(button.focus).toHaveBeenCalledOnce()
+  expect(button.focus).toHaveBeenCalledOnce(); expect(scene.focus).not.toHaveBeenCalled()
 
   page.activeElement = control(20, [])
   expect(press('ArrowLeft')).toBe(true)

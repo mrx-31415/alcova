@@ -63,6 +63,9 @@ in memory only, and ones that break the rules are left out while the job goes on
 They show as one line under the video, whichever part of the page is open, with the rest in a tab of the plugin's own. Everyone who sees the scene sees them, and they need no review: they change nothing in the library. Each
 look replaces them.
 
+Going over the line or the lanes with a finger shows the frame in the player, and the video goes there when one lets go.
+On a TV the arrow keys lead from the player down to the line: left and right move along it, and the middle button plays.
+
 **Skip intro** is a button in the player, and the key *s*, until three seconds before the first of the rows that count as
 the start. Under *Intro…* each person can choose their own rows, from all the words the plugin has used, for every scene at
 once, and no video is looked at again for it. An intro shorter than five seconds has no button.
