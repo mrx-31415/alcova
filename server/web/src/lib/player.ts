@@ -55,7 +55,7 @@ export function player({title,poster,duration,ratio,markers,sprite,back,frame=nu
   const sideOf=e=>{const r=box.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;return x<.35?-1:x>.65?1:0},forget=()=>{clearTimeout(late);late=0;twice=false}
   const jumpBy=s=>{sum=hide&&Math.sign(sum)===s?sum+10*s:10*s;skip(10*s);jump.textContent=(s>0?'+':'−')+Math.abs(sum)+' s';jump.className='jump '+(s>0?'r':'l');jump.hidden=false;clearTimeout(hide);hide=setTimeout(()=>{jump.hidden=true;hide=0;sum=0},700)}
   const note=t=>{jump.textContent=t;jump.className='jump mid';jump.hidden=false;clearTimeout(hide);hide=0;sum=0;clearTimeout(noted);noted=setTimeout(()=>{if(!hide)jump.hidden=true},1200)};let noted=0
-  box.onpointerdown=e=>{kind=e.pointerType;if(kind!=='touch')return;const s=surface(e)?sideOf(e):0,again=s&&s===side&&(late||hide);forget();twice=!!again;shown=box.classList.contains('show');from=[e.clientX,e.clientY]}
+  let touched=-Infinity;box.onpointerdown=e=>{kind=e.pointerType;if(kind!=='touch')return;touched=performance.now();const s=surface(e)?sideOf(e):0,again=s&&s===side&&(late||hide);forget();twice=!!again;shown=box.classList.contains('show');from=[e.clientX,e.clientY]}
   box.onpointercancel=()=>{forget();from=null}
   box.onclick=e=>{if(!surface(e))return;if(kind!=='touch'){toggle();return wake()}
     if(!from||Math.hypot(e.clientX-from[0],e.clientY-from[1])>12)return forget()
@@ -65,7 +65,9 @@ export function player({title,poster,duration,ratio,markers,sprite,back,frame=nu
   box.ondblclick=e=>{if(surface(e)&&kind!=='touch')full()};box.onpointermove=e=>{if(e.pointerType==='mouse')wake()};box.onpointerleave=()=>{if(!video.paused&&drag==null&&kind==='mouse')box.classList.remove('show')}
   jumps=jumping({box,video,frame,len,aim:t=>{drag=t;paint();wake()},go:position,forget});jumps.sheet(sprite)
   const state=()=>{pp.replaceChildren(icon(video.paused?'play':'pause'));box.classList.toggle('paused',video.paused);big.hidden=!video.paused||!msg.hidden;if(video.paused)box.classList.add('show');else wake()},sound=()=>{mute.replaceChildren(icon(video.muted||!video.volume?'mute':'sound'));vol.value=video.muted?0:video.volume}
-  video.onplay=video.onpause=state;video.addEventListener('playing',itself);video.onvolumechange=sound;video.ontimeupdate=video.onprogress=paint;video.onended=state;let slow=0;video.onwaiting=video.onseeking=()=>{clearTimeout(slow);slow=setTimeout(()=>wait.hidden=false,350)};video.onplaying=video.onseeked=video.oncanplay=()=>{clearTimeout(slow);wait.hidden=true}
+  video.onplay=()=>{jumps.hint(false);state()};
+  // Not at the end, nor when something else paused it, such as a window that opens over it.
+  video.onpause=()=>{state();if(kind==='touch'&&!gone&&!video.ended&&!document.querySelector('dialog[open]')&&performance.now()-touched<1000)jumps.remind()};video.addEventListener('playing',itself);video.onvolumechange=sound;video.ontimeupdate=video.onprogress=paint;video.onended=state;let slow=0;video.onwaiting=video.onseeking=()=>{clearTimeout(slow);slow=setTimeout(()=>wait.hidden=false,350)};video.onplaying=video.onseeked=video.oncanplay=()=>{clearTimeout(slow);wait.hidden=true}
   const step=d=>{const t=video.currentTime,m=d>0?markers.find(m=>m.seconds>t+1):markers.filter(m=>m.seconds<t-3).at(-1);if(m)seek(m.seconds)}
   const keys=e=>{if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||e.target.matches('input,select,textarea'))return;const onButton=e.target.closest('button,a'),k={' ':toggle,k:toggle,ArrowLeft:()=>skip(-10),ArrowRight:()=>skip(10),j:()=>skip(-10),l:()=>skip(10),f:full,m:()=>video.muted=!video.muted,n:()=>step(1),p:()=>step(-1),...(intro!=null&&{s:over}),...own}[e.key];if(!k||e.key===' '&&onButton)return;e.preventDefault();k();wake()}
   addEventListener('keydown',keys);state();sound();paint()

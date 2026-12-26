@@ -72,6 +72,7 @@ Start by opening a scene.
 1. Press the picture to play, and press it again to pause.
 2. To skip, press twice at the left or right side on a touch screen, or use **Back 10 seconds** and **Forward 10 seconds**. Drag the
    line to go anywhere; small pictures show where you are, once Alcova has made them.
+   On a touch screen, hold the picture and turn around your finger for small steps: near it is finer, further out is faster.
 3. With a keyboard: space plays, the arrows skip, `m` is the sound, `f` is full screen, and `n` and `p` go to the next and previous moment.
 
 You should see **Resume** with a time when you come back to a scene you didn't finish. It counts as watched after a minute, or 10% of
