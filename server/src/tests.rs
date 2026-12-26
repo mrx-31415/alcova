@@ -46,6 +46,8 @@ pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
         c.execute("INSERT INTO studios(id,name,parent_id,created_at,updated_at) VALUES(?1,?2,?3,0,0)", params![i, name("studio"), (i > 6 && i < 11).then(|| i - 5)]).unwrap();
     }
     c.execute_batch("INSERT INTO tag_parents VALUES(1,2),(2,3),(3,1),(4,5),(4,6)").unwrap(); // with a loop
+    // All at once: on a real disk each commit waits for it, and thousands of scenes would take minutes.
+    c.execute_batch("BEGIN").unwrap();
     for i in 1..=scenes {
         let own = i % 5 == 0; // in the hidden library
         let maybe = |r: &mut StdRng, n: i64| r.random_bool(0.7).then(|| r.random_range(0..n));
@@ -72,6 +74,7 @@ pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
         c.execute("INSERT INTO new_scenes(scene_id,state,at) VALUES(?1,'looked',0)", [i]).unwrap();
         c.execute("INSERT INTO matches(id,kind,item,service,external_id,score,data,at) VALUES(?1,'scene',?1,'https://example.com/graphql','x',1,?2,0)", params![i, json!({"id": "x", "title": name, "performers": [{"id": "p", "name": name}]}).to_string()]).unwrap();
     }
+    c.execute_batch("COMMIT").unwrap();
     drop(c);
     App::open(dir, serve::Config::default(), false).unwrap()
 }
