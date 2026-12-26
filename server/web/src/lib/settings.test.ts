@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { findSettings, moved, PARTS, type Need } from './settings'
+import type { Schemas } from './api'
+import { rows } from './plugins'
+import { findSettings, moved, named, PARTS, type Need } from './settings'
 const ALL: Need[] = ['administrator', 'portraits', 'signing-in'], keys = (q: string, have = ALL) => findSettings(q, have).map(h => h.key)
 const pages = Object.values(import.meta.glob('../*.svelte', { query: '?raw', import: 'default', eager: true })) as string[]
 const sections = PARTS.flatMap(p => p.sections)
@@ -44,6 +46,24 @@ describe('finding a setting', () => {
     expect(keys('sign out', [])).not.toContain('account/sign-out')
     expect(keys('sign out')[0]).toBe('account/sign-out')
   })
+})
+
+test('other things are found by every word of their name, or what else they are called', () => {
+  const all = [{ name: 'Rainy days' }, { name: 'Rain' }, { name: 'Health', words: 'missing rain' }]
+  expect(named('rain', all).map(x => x.name)).toEqual(['Rain', 'Rainy days', 'Health'])
+  expect(named('days rainy', all).map(x => x.name)).toEqual(['Rainy days'])
+  expect(named('days sun', all)).toEqual([]); expect(named(' ', all)).toEqual([])
+})
+
+test('every row of a plugin can be found, and is on the page', () => {
+  const plugin = (adds: string[], state = 'on') => ({ id: 'finder', state, asks: { adds, reads: [], store: 0, sites: [], gpu: false } }) as unknown as Schemas['Plugin']
+  const ids = (p: Schemas['Plugin']) => rows(p).map(r => r.id.replace('finder..', '')), page = pages.join('\n')
+  expect(ids(plugin(['moments']))).toEqual(['new', 'keep', 'many', 'where', 'words', 'may'])
+  expect(ids(plugin(['moments'], 'off'))).toEqual(['new', 'keep', 'many', 'where'])
+  expect(ids(plugin(['portrait-clip']))).toEqual(['who', 'most', 'where', 'may'])
+  expect(ids(plugin(['recommendations']))).toEqual(['may'])
+  expect(rows({ id: 'broken', state: 'off' } as unknown as Schemas['Plugin'])).toEqual([])
+  for (const r of rows(plugin(['moments', 'portrait-clip']))) expect(page.includes(`id="s-{p.id}..${r.id.split('..')[1]}"><`) || page.includes(`id="s-{p.id}..${r.id.split('..')[1]}" open`) || page.includes(`id="s-{id}..${r.id.split('..')[1]}"`), r.id).toBe(true)
 })
 
 test('pages that moved are found by their old address', () => {

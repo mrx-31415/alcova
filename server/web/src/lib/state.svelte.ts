@@ -215,7 +215,7 @@ class Shown {
   show(v: View) { this.#before = null; this.scenes = v; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0) }
   /** Shows the scenes with just this. */
   only(c: Omit<Chip, 'not'>, page: 'scenes' | 'moments' = 'scenes') { this.#before = null; const v = blank(); v.sets[0].chips = [{ ...c, not: false }]; this[page] = v; this.changed(); location.hash = '#/' + page; scrollTo(0, 0) }
-  words(q: string) { this.#before = null; this.scenes = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
+  words(q: string, page: 'scenes' | 'moments' = 'scenes') { this.#before = null; this[page] = { ...blank(), q }; this.changed(); location.hash = '#/' + page }
   /** Hears about changes while this page is looked at. A hidden one would use up one of the few connections a browser allows. */
   listen() {
     if (!this.me || document.hidden) {

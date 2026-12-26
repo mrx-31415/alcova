@@ -61,7 +61,7 @@
 {#snippet allows(p: Plugin)}{#each may(p.asks!) as m (m)}<small class:new1={more(p).includes(m)}>{m}</small>{/each}{/snippet}
 {#snippet tile(name: string)}<i class="ptile" aria-hidden="true">{name.trim()[0]?.toUpperCase()}</i>{/snippet}
 <div class="ptop"><h2>Plugins</h2>
-  {#if from?.sources.length}<span aria-live="polite">{looking ? 'Looking for updates' : newer ? `${newer} ${newer === 1 ? 'update' : 'updates'}` : looked ? `${all?.length ? 'Up to date, looked' : 'Looked'} ${ago(looked)}` : ''}</span><button class="do" disabled={looking} onclick={look}>Check for updates</button>{/if}</div>
+  {#if from?.sources.length}<span aria-live="polite">{looking ? 'Looking for updates' : newer ? `${newer} ${newer === 1 ? 'update' : 'updates'}` : looked ? `${all?.length ? 'Up to date, looked' : 'Looked'} ${ago(looked)}` : ''}</span><button class="do" id="s-updates" disabled={looking} onclick={look}>Check for updates</button>{/if}</div>
 <p class="scope">For everyone on this server</p>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if all}
@@ -82,17 +82,17 @@
             <button class="do main" data-main disabled={busy} onclick={() => put(p.id, { on: true }, p.asks!.adds.includes('portrait-clip') ? 'On. It starts with the first performers by itself.' : p.asks!.adds.includes('recommendations') ? 'On. Each person can ask for lists on its page in the menu.' : 'On. Start it on the page of a scene, in its own tab.')}>{p.state === 'waiting' ? 'Allow the new version' : 'Allow and turn on'}</button></div></div>{/if}
           {#if p.state === 'on' && p.asks.adds.includes('moments')}<p class="kept">To use it, open a scene and go to its {p.name} tab below the video.</p>{/if}
           {#if p.asks.adds.includes('moments')}<div class="lines">
-            <div><span><b>Run on new scenes by itself</b><small>Scenes that are added from now on, after everything else there is to do</small></span><button class="flip" role="switch" aria-checked={p.scans.new_scenes} aria-label="Run on new scenes by itself" disabled={busy} onclick={() => put(p.id, { scans: { ...p.scans, new_scenes: !p.scans.new_scenes } })}><i></i></button></div>
-            <div><span><b>Moments and tags it finds</b><small>{KEEPS[p.scans.keep][1]}</small></span><label class="fld pick1"><select aria-label="Moments and tags it finds" value={p.scans.keep} onchange={e => put(p.id, { scans: { ...p.scans, keep: e.currentTarget.value as Schemas['Keep'] } })}>{#each Object.entries(KEEPS) as [k, [name]] (k)}<option value={k}>{name}</option>{/each}</select></label></div>
-            <div><span><b>Run on many scenes</b><small>Choose them with Select on the <a href="#/scenes">Scenes</a> page, or press Run {p.name} on a studio or collection</small></span></div></div>{/if}
+            <div id="s-{p.id}..new"><span><b>Run on new scenes by itself</b><small>Scenes that are added from now on, after everything else there is to do</small></span><button class="flip" role="switch" aria-checked={p.scans.new_scenes} aria-label="Run on new scenes by itself" disabled={busy} onclick={() => put(p.id, { scans: { ...p.scans, new_scenes: !p.scans.new_scenes } })}><i></i></button></div>
+            <div id="s-{p.id}..keep"><span><b>Moments and tags it finds</b><small>{KEEPS[p.scans.keep][1]}</small></span><label class="fld pick1"><select aria-label="Moments and tags it finds" value={p.scans.keep} onchange={e => put(p.id, { scans: { ...p.scans, keep: e.currentTarget.value as Schemas['Keep'] } })}>{#each Object.entries(KEEPS) as [k, [name]] (k)}<option value={k}>{name}</option>{/each}</select></label></div>
+            <div id="s-{p.id}..many"><span><b>Run on many scenes</b><small>Choose them with Select on the <a href="#/scenes">Scenes</a> page, or press Run {p.name} on a studio or collection</small></span></div></div>{/if}
           {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div id="s-{p.id}.{k}"><span><b>{called(k)}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={called(k)} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else if p.choices?.[k]}<label class="fld pick1"><select aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: e.currentTarget.value } as never })}>{#each p.choices[k] as c (c)}<option>{c}</option>{/each}</select></label>
             {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}
-          {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div class="wrap1"><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
+          {#if p.asks.adds.includes('portrait-clip')}<div class="lines"><div class="wrap1" id="s-{p.id}..who"><span><b>For which performers</b><small>{chosen(p)}{p.selection.limit ? `, at most ${num(p.selection.limit)}` : ''}</small></span>
             <button class="do" disabled={busy} title="Filter and sort the performers list first" onclick={() => put(p.id, { selection: { query: { ...body(), photo: true }, limit: p.selection.limit } }, 'It uses the performers list as it is now')}>Use the list as it is now</button></div>
-            <div><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}
-          {#if !p.asks.adds.includes('recommendations')}<div class="lines"><div class="wrap1"><span><b>Where it runs</b><small>{PLACES[p.place][1]}</small>{#if p.runtime && p.place !== 'away'}<small>It needs {called(p.runtime.replace('-', ' '))} on this server. A worker machine sets that up by itself</small>{/if}</span>
+            <div id="s-{p.id}..most"><span><b>At most</b><small>None is all of them</small></span><label class="fld"><input type="number" min="1" aria-label="At most this many performers" value={p.selection.limit ?? ''} onchange={e => put(p.id, { selection: { query: p.selection.query, limit: e.currentTarget.value ? +e.currentTarget.value : null } })} /></label></div></div>{/if}
+          {#if !p.asks.adds.includes('recommendations')}<div class="lines"><div class="wrap1" id="s-{p.id}..where"><span><b>Where it runs</b><small>{PLACES[p.place][1]}</small>{#if p.runtime && p.place !== 'away'}<small>It needs {called(p.runtime.replace('-', ' '))} on this server. A worker machine sets that up by itself</small>{/if}</span>
             <div class="seg" role="group" aria-label="Where it runs">{#each Object.entries(PLACES) as [k, [label]] (k)}<button aria-pressed={p.place === k} disabled={busy} onclick={() => put(p.id, { place: k as Schemas['Place'] })}>{label}</button>{/each}</div></div>
             {#if p.place !== 'here'}
               {#each machines as w (w.id)}<div><span><b>{w.name}</b><small>{w.asleep ? `${w.waking ?? 'Asleep or off'}, seen ${ago(w.seen_at!)}` : w.job ? 'Working on a job' : w.seen_at ? `Asked for work ${ago(w.seen_at)}` : 'Not seen yet'}</small></span><button class="flip" role="switch" aria-checked={p.workers.includes(w.id)} aria-label={`Use ${w.name}`} disabled={busy} onclick={() => pick(p, w.id, !p.workers.includes(w.id))}><i></i></button></div>
@@ -100,7 +100,7 @@
             {/if}
           </div>{/if}
           {#if p.state === 'on' && p.asks.adds.includes('moments')}<PluginLabels id={p.id} />{/if}
-          {#if p.state === 'on'}<details class="pmay"><summary>What it may do</summary><div class="may">{@render allows(p)}</div></details>{/if}
+          {#if p.state === 'on'}<details class="pmay" id="s-{p.id}..may" open={app.path[2] === p.id + '..may'}><summary>What it may do</summary><div class="may">{@render allows(p)}</div></details>{/if}
         {/if}
         <div class="buttons">
           {#if p.media || p.store_bytes}<span>{[p.media ? `Made ${num(p.media)}, ${bytes(p.media_bytes)}` : '', p.store_bytes ? `Keeps ${bytes(p.store_bytes)} of its own` : ''].filter(Boolean).join('. ')}</span>{/if}
@@ -118,7 +118,7 @@
   {#if others.length}
     <h3 class="phalf">More plugins</h3>
     {#each others as p (p.source + p.id)}
-      <section class="sets offer1" data-offer={p.id}>
+      <section class="sets offer1" id="s-{p.id}" data-offer={p.id}>
         {@render tile(p.name)}<div><h4>{p.name}<small>{p.version}</small></h4><p>{p.about || p.asks.adds.map(a => KINDS[a] ?? a).join('. ')}</p>
           <small>From {p.from}{#if p.page}. <a href={p.page} target="_blank" rel="noreferrer">Read more</a>{/if}</small>
           {#if p.cant}<small class="cant1">{p.cant}</small>{:else}<details><summary>What it may do</summary><div class="may">{#each may(p.asks) as m (m)}<small>{m}</small>{/each}</div></details>{/if}</div>

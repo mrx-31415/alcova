@@ -71,7 +71,10 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'night', name: 'Only at night', words: 'schedule hours time makes pictures' },
       { id: 'machines', name: 'Other computers', words: 'add worker machine remote gpu graphics card plugins' },
     ] },
-    { id: 'plugins', name: 'Plugins', icon: 'plug', about: 'What is installed, and more to add', words: 'extensions addons add-ons permissions', needs: 'administrator', settings: [] },
+    { id: 'plugins', name: 'Plugins', icon: 'plug', about: 'What is installed, and more to add', words: 'extensions addons add-ons permissions', needs: 'administrator', settings: [
+      { id: 'updates', name: 'Check for updates', words: 'newer version upgrade', sometimes: true },
+      { id: 'sources', name: 'Where they come from', words: 'sources address install another source list more' },
+    ] },
     { id: 'system', name: 'System', icon: 'gear', about: 'Signing in, config file, log', words: 'server', needs: 'administrator', settings: [
       { id: 'ask', name: 'Ask for a password', words: 'signing in require sign in login security everyone' },
       { id: 'config', name: 'Config file', words: 'configuration toml upload download backup listen address port' },
@@ -94,6 +97,12 @@ const split = (s: string) => plain(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 function fits(word: string, name: string, words: string): number {
   const names = split(name)
   return names.includes(word) ? 5 : names.some(n => n.startsWith(word)) ? 4 : split(words).some(w => w.startsWith(word)) ? 2 : word.length > 2 && plain(name).includes(word) ? 1 : 0
+}
+/** Those named with every typed word, best first. */
+export function named<T extends { name: string; words?: string }>(typed: string, all: readonly T[]): T[] {
+  const asked = split(typed)
+  return !asked.length ? [] : all.map(x => { const own = asked.map(w => fits(w, x.name, x.words ?? '')); return { x, score: own.every(Boolean) ? own.reduce((a, b) => a + b, 0) : 0 } })
+    .filter(f => f.score).sort((a, b) => b.score - a.score).map(f => f.x)
 }
 export const allowed = (x: { needs?: Need }, have: readonly Need[]) => !x.needs || have.includes(x.needs)
 /** A plugin that is here, with its settings. Their ids are those of the rows on the page. */

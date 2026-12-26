@@ -1,5 +1,5 @@
 import { api, type Schemas } from './api'
-import { called, KINDS } from './plugins'
+import { called, KINDS, rows } from './plugins'
 import { app } from './state.svelte'
 import type { Plugged } from './settings'
 let all = $state.raw<Plugged[]>([])
@@ -9,9 +9,11 @@ export const plugged = () => all
 export async function learnPlugins() {
   if (!app.rights.includes('administrator')) return
   try {
-    all = (await api.get<Schemas['Plugin'][]>('/plugins')).map(p => ({
-      id: p.id, name: p.name ?? p.id, words: (p.asks?.adds ?? []).map(a => KINDS[a] ?? a).join(' '),
-      settings: Object.keys((p.settings ?? {}) as Record<string, unknown>).map(k => ({ id: `${p.id}.${k}`, name: called(k), words: [p.help[k], ...(p.choices?.[k] ?? [])].filter(Boolean).join(' ') })),
-    }))
+    const [here, from] = await Promise.all([api.get<Schemas['Plugin'][]>('/plugins'), api.get<Schemas['PluginSources']>('/plugin-sources').catch(() => null)])
+    const more = (from?.sources ?? []).flatMap(s => s.plugins).filter(p => !here.some(h => h.id === p.id))
+    all = [...here.map(p => ({
+      id: p.id, name: p.name ?? p.id, words: 'uninstall ' + (p.asks?.adds ?? []).map(a => KINDS[a] ?? a).join(' '),
+      settings: [...rows(p), ...Object.keys((p.settings ?? {}) as Record<string, unknown>).map(k => ({ id: `${p.id}.${k}`, name: called(k), words: [p.help[k], ...(p.choices?.[k] ?? [])].filter(Boolean).join(' ') }))],
+    })), ...more.map(p => ({ id: p.id, name: p.name, words: 'install ' + p.about, settings: [] }))]
   } catch { /* the settings of Alcova itself are still found */ }
 }

@@ -2,6 +2,17 @@ import type { Schemas } from './api'
 import { bytes } from './format'
 /** A plugin's own name for a setting, as people read it. */
 export const called = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', ' ')
+/** What can be set for a plugin besides its own settings, by what it does. `id` is its row on the page, and never that of a setting. */
+export function rows(p: Schemas['Plugin']): { id: string; name: string; words: string }[] {
+  const adds = p.asks?.adds ?? [], on = p.state === 'on', row = (id: string, name: string, words: string) => ({ id: `${p.id}..${id}`, name, words })
+  return [
+    ...(adds.includes('moments') ? [row('new', 'Run on new scenes by itself', 'automatic scan added'), row('keep', 'Moments and tags it finds', 'ask me add what it is sure of everything save results'), row('many', 'Run on many scenes', 'scan select studio collection batch')] : []),
+    ...(adds.includes('portrait-clip') ? [row('who', 'For which performers', 'list selection'), row('most', 'At most', 'limit number of performers')] : []),
+    ...(p.asks && !adds.includes('recommendations') ? [row('where', 'Where it runs', 'here elsewhere either server worker machine computer')] : []),
+    ...(adds.includes('moments') && on ? [row('words', 'What its words mean', 'tags labels titles')] : []),
+    ...(p.asks && on ? [row('may', 'What it may do', `permissions allowed ${may(p.asks).join(' ')}`)] : []),
+  ]
+}
 /** What plugins may do, in words. */
 export const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'A timeline of what is in a video, and moments from it', recommendations: 'Lists of scenes, for each person who asks for them', pages: 'Pages of its own, for each person who asks for its lists' }
 const READS: Record<string, string> = { 'performer.photo': "Performers' photos", 'scene.video': 'The video of the scenes it goes through', 'person.library': 'What a person watched, rated and can see, once that person asks for lists' }
