@@ -2344,7 +2344,7 @@
         "tags": [
           "Moments"
         ],
-        "summary": "The scenes where moments a plugin found wait for an answer, those looked at last first",
+        "summary": "The scenes where moments or tags a plugin found wait for an answer, those looked at last first",
         "operationId": "waiting",
         "parameters": [
           {
@@ -2364,6 +2364,15 @@
             "schema": {
               "type": "integer",
               "minimum": 0
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "With the ids of all those scenes, to go through them",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -7869,6 +7878,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Your run from an answer before, to keep several scenes together. One that was undone starts anew"
           }
         },
         "additionalProperties": false,
@@ -10112,7 +10129,8 @@
         "type": "object",
         "required": [
           "scene",
-          "found"
+          "found",
+          "tags"
         ],
         "properties": {
           "found": {
@@ -10122,6 +10140,11 @@
           },
           "scene": {
             "$ref": "#/components/schemas/Card"
+          },
+          "tags": {
+            "type": "integer",
+            "description": "And how many tags for the scene",
+            "minimum": 0
           }
         }
       },
@@ -10273,9 +10296,29 @@
         "required": [
           "total",
           "moments",
+          "tags",
           "scenes"
         ],
         "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last found some of these"
+          },
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "All of the scenes in this order, if asked for"
+          },
           "moments": {
             "type": "integer",
             "minimum": 0
@@ -10292,6 +10335,11 @@
             "items": {
               "$ref": "#/components/schemas/FoundInScene"
             }
+          },
+          "tags": {
+            "type": "integer",
+            "description": "Tags for whole scenes",
+            "minimum": 0
           },
           "total": {
             "type": "integer",
@@ -17715,6 +17763,10 @@
       "Undo": {
         "type": "object",
         "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "Also take back found moments that were changed after they were added, to answer them again"
+          },
           "performers": {
             "type": [
               "array",

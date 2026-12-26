@@ -104,7 +104,15 @@ entry under Changes, which can be undone for all of it or for one scene.
 
 ## What waits
 
-The Moments page starts with the scenes where found moments wait for an answer, and each opens at that part of its page.
+When a plugin is through with what it was asked to do, the list of scenes says what it found. The Moments page starts with
+the scenes where moments or tags wait for an answer.
+
+From both one goes through them, scene after scene: what has a tick is added, the rest isn't proposed again, and the next
+scene opens. A scene can be left for later. *Undo* goes back to the scene before, and all that was added on the way is one
+entry under Changes.
+
+`GET /moments/found` lists them, with the ids of all in order when asked for `ids`. An answer may name the `run` of the one
+before it, to stay in the same entry.
 
 ## Answers stay
 

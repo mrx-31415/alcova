@@ -772,7 +772,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The scenes where moments a plugin found wait for an answer, those looked at last first */
+        /** The scenes where moments or tags a plugin found wait for an answer, those looked at last first */
         get: operations["waiting"];
         put?: never;
         post?: never;
@@ -2622,6 +2622,11 @@ export interface components {
             /** @description Take back a no */
             reopen?: number[];
             reopen_tags?: string[];
+            /**
+             * Format: int64
+             * @description Your run from an answer before, to keep several scenes together. One that was undone starts anew
+             */
+            run?: number | null;
         };
         Answered: {
             /** @description Moments */
@@ -3456,6 +3461,8 @@ export interface components {
             /** @description How many moments wait there */
             found: number;
             scene: components["schemas"]["Card"];
+            /** @description And how many tags for the scene */
+            tags: number;
         };
         FoundMoment: {
             /** Format: double */
@@ -3507,10 +3514,19 @@ export interface components {
             tag?: components["schemas"]["Ref"] | null;
         };
         FoundWaiting: {
+            /**
+             * Format: int64
+             * @description When it last found some of these
+             */
+            at?: number | null;
+            /** @description All of the scenes in this order, if asked for */
+            ids?: number[] | null;
             moments: number;
             /** @description The plugin that found them */
             plugin?: string | null;
             scenes: components["schemas"]["FoundInScene"][];
+            /** @description Tags for whole scenes */
+            tags: number;
             /** @description Scenes with some */
             total: number;
         };
@@ -6143,6 +6159,8 @@ export interface components {
         };
         /** @example {} */
         Undo: {
+            /** @description Also take back found moments that were changed after they were added, to answer them again */
+            changed?: boolean;
             /** @description Only for these performers */
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
@@ -8126,6 +8144,8 @@ export interface operations {
                 offset?: number;
                 /** @description At most 100 */
                 limit?: number;
+                /** @description With the ids of all those scenes, to go through them */
+                ids?: boolean;
             };
             header?: never;
             path?: never;
