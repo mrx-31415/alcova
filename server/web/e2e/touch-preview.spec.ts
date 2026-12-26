@@ -161,3 +161,26 @@ test('dragging along the line shows the frame there as large as the video, and i
   // Taken away by the browser it goes nowhere.
   const was = await at(); await send('pointerdown', 0.8); await send('pointermove', 0.9); await expect(frame).toBeVisible(); await send('pointercancel', 0.9); await expect(frame).toBeHidden(); expect(await at()).toBe(was); await noSideScroll(page)
 })
+
+test('a moment is set with the wheel on its picture and the line below, for the start or the end', async ({ page }) => {
+  await open(page); await page.goto('/#/scene/4'); await page.getByRole('tab', { name: 'Moments' }).click(); await page.locator('section.marks').getByRole('button', { name: 'Add a moment' }).click()
+  const edit = page.getByRole('dialog', { name: 'Add a moment' }), view = edit.locator('.mview'), line = edit.getByRole('slider', { name: /far$/ }), time = (w: string) => edit.getByLabel(`${w}, time`), hud = edit.locator('.jhud')
+  await time('Start').fill('0:20'); await time('Start').press('Enter'); await expect(time('Start')).toHaveValue('0:20.0')
+  await line.evaluate(e => { e.setPointerCapture = () => {} })
+  const b = (await view.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2
+  const send = (type: string, r: number, part: number, how: object = touch) => view.locator('video').dispatchEvent(type, { ...how, button: 0, pointerId: 9, clientX: x + r * Math.cos(part * 2 * Math.PI), clientY: y + r * Math.sin(part * 2 * Math.PI) })
+  const quarter = async (r: number, end = 'pointerup', how: object = touch) => { await send('pointerdown', 0, 0, how); for (let i = 0; i <= 5; i++) await send('pointermove', r, i / 20, how); await expect(hud).toBeVisible(); await send(end, r, 0.25, how); await expect(hud).toBeHidden() }
+  // It turns from the time that is set, wherever the video is, and the time follows.
+  await quarter(25); await expect(time('Start')).toHaveValue('0:22.5'); await quarter(25, 'pointercancel'); await expect(time('Start')).toHaveValue('0:22.5')
+  await quarter(25, 'pointerup', { ...touch, pointerType: 'mouse' }); await expect(time('Start')).toHaveValue('0:25.0')
+  // A new end is the one that moves from then on, and never before the start.
+  await edit.getByRole('button', { name: 'Add an end' }).click(); await expect(time('End')).toHaveValue('0:35.0'); await quarter(25); await expect(time('End')).toHaveValue('0:37.5'); await expect(time('Start')).toHaveValue('0:25.0')
+  const l = (await line.boundingBox())!, most = Number(await line.getAttribute('aria-valuemax')), drag = async (part: number, end = 'pointerup') => { for (const [type, p] of [['pointerdown', 0.3], ['pointermove', part], [end, part]] as const) await line.dispatchEvent(type, { ...touch, button: 0, pointerId: 9, clientX: l.x + l.width * p, clientY: l.y + l.height / 2 }) }
+  const value = async (w: string) => (await time(w).inputValue()).split(':').reduce((n, p) => n * 60 + Number(p), 0)
+  await drag(0.6); expect(await value('End')).toBeCloseTo(0.6 * most, 0); const was = await value('End'); await drag(0.9, 'pointercancel'); expect(await value('End')).toBe(was)
+  await drag(0); await expect(time('End')).toHaveValue('0:25.1')
+  // Past its end, the whole moment moves along.
+  await time('End').fill('0:30'); await time('End').press('Enter'); await edit.getByRole('button', { name: 'Start', exact: true }).click(); await drag(0.6); expect(await value('Start')).toBeCloseTo(0.6 * most, 0); expect(await value('End') - await value('Start')).toBeCloseTo(5, 1)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/moment-${test.info().project.name}.png` })
+  await edit.getByRole('button', { name: 'Remove the end' }).click(); await expect(time('End')).toHaveCount(0); await noSideScroll(page)
+})
