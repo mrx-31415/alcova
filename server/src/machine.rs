@@ -169,9 +169,11 @@ pub(crate) struct Machine {
     next: Option<Next>,
     /// The library's folders it has itself, whether it found each, and when it looked
     folders: BTreeMap<String, bool>, looked: Option<Instant>,
+    /// How long a plugin's program stays without a job
+    pub(crate) rest: Duration,
 }
 impl Machine {
-    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system(), next: None, folders: BTreeMap::new(), looked: None } }
+    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system(), next: None, folders: BTreeMap::new(), looked: None, rest: worker::REST } }
     /// The machine as it joined: its server and key from its folder.
     pub(crate) fn of(home: &Path) -> Result<Machine> {
         let c = config(home)?;
@@ -197,6 +199,8 @@ impl Machine {
     }
 
     pub(crate) fn round(&mut self, jobs: Option<usize>) -> Result<usize> {
+        // First, so that it also happens while the server is away.
+        for s in self.ready.values_mut().filter_map(|r| r.supervisor.as_mut()) { s.rest_after(self.rest); }
         let w = self.hello(&self.state.clone())?;
         // What it already took comes before a new program or a changed plugin.
         let mut done = 0;
@@ -366,7 +370,7 @@ impl Machine {
         let plugin = job["plugin"].as_str().unwrap_or_default().to_string();
         if !self.ready.contains_key(&plugin) { bail!("{plugin} isn't set up here") }
         // A plugin keeps its models loaded between jobs. Another's, idle, may leave too little of the graphics card.
-        for (_, r) in self.ready.iter_mut().filter(|(id, _)| **id != plugin) { if let Some(s) = &mut r.supervisor { s.rest() } }
+        for (_, r) in self.ready.iter_mut().filter(|(id, _)| **id != plugin) { if let Some(s) = &mut r.supervisor { s.rest("another plugin's job is next") } }
         let ready = self.ready.get_mut(&plugin).unwrap();
         let dir = ready.dir.clone();
         let mut input: Map<String, Value> = job["input"].as_object().cloned().unwrap_or_default();
