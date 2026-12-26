@@ -2145,7 +2145,7 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
     if (r.method() === 'PUT') { const b = r.postDataJSON(); if (b.on != null) p = { ...p, state: b.on ? 'on' : 'off', granted: b.on ? asks : p.granted }; if (b.selection) p = { ...p, selection: b.selection }; if (b.place) p = { ...p, place: b.place }; if (b.workers) p = { ...p, workers: b.workers } }
     await route.fulfill({ json: r.method() === 'GET' ? [p] : p })
   })
-  let machines: { id: number; name: string; created_at: number; seen_at: number | null; job: number | null; joined: boolean; state: string | null; system: object; asleep: boolean; wakes: boolean; waking: string | null }[] = []
+  let machines: { id: number; name: string; created_at: number; seen_at: number | null; job: number | null; joined: boolean; state: string | null; system: object; asleep: boolean; wakes: boolean; waking: string | null; folders?: object[] }[] = []
   await page.route('**/api/v1/workers', async route => {
     const r = route.request()
     if (r.method() === 'POST') { machines = [{ id: 1, name: r.postDataJSON().name, created_at: 0, seen_at: null, job: null, joined: false, state: null, system: {}, asleep: false, wakes: false, waking: null }]; return route.fulfill({ json: { id: 1, name: r.postDataJSON().name, code: 'MADEUP1234', until: 0, path: '/api/v1/work/join/MADEUP1234' } }) }
@@ -2189,6 +2189,11 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   await page.reload()
   await expect(page.locator('#s-machines')).toContainText("Couldn't wake it: no answer"); await expect(page.locator('#s-machines')).toContainText('Alcova wakes it when a job needs it')
   await expect(page.locator('#s-machines')).not.toContainText('Ready'); await noSideScroll(page)
+  // One that has the library too says whether it finds it.
+  const has = (there: string, found: boolean | null) => ({ here: '/mnt' + there, there, found })
+  machines = [{ ...machines[0], asleep: false, waking: null, folders: [has('/media/videos', true), has('/media/a-long-name-for-a-folder/of/videos', false)] }]
+  await page.reload()
+  await expect(page.locator('#s-machines')).toContainText('Reads /media/videos itself'); await expect(page.locator('#s-machines')).toContainText("Can't find /media/a-long-name-for-a-folder/of/videos, so files are copied"); await noSideScroll(page)
 
   // The plugin picks it.
   await page.goto('/#/settings/plugins')
