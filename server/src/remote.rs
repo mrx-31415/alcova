@@ -480,7 +480,7 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             let at = |f: &plugins::Input| crate::wake::there(&shared, &f.path).and_then(|path| Some(At { path, print: crate::machine::print(&f.path).ok()? }));
             let files: BTreeMap<String, File> = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), at: at(&f), hash: f.hash, bytes: f.bytes })).collect();
             // Until the plugin there says something: a large video takes longer to get there than one thinks.
-            if files.values().any(|f| f.at.is_none()) { n.say(&format!("Copying {} to {name}", if [crate::found::MOMENTS, crate::trial::KIND].contains(&kind.as_str()) { "the video" } else { "its files" })); }
+            if files.values().any(|f| f.at.is_none()) { n.say(&format!("Copying {} to {name}", if [crate::found::MOMENTS, crate::visual::KIND, crate::trial::KIND].contains(&kind.as_str()) { "the video" } else { "its files" })); }
             a.work.now.lock().unwrap().insert(id, n);
             // Stopped just as it was taken.
             if plugins::stopped(&a, id) { stop(&a, id)?; continue }
@@ -506,7 +506,13 @@ async fn file(State(a): S, Path((token, name)): Path<(String, String)>, req: axu
 
 /// Hand over a file the plugin made, before its result names it
 #[utoipa::path(put, path = "/work/{lease}/files/{name}", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path), ("name" = String, Path)), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 204, description = "Kept until the result"), (status = 413, description = "More than the job's results may take: the job failed"), (status = 410, description = "The lease is gone")))]
-async fn put_file(State(a): S, h: HeaderMap, Path((token, name)): Path<(String, String)>, body: Bytes) -> R<StatusCode> {
+async fn put_file(State(a): S, h: HeaderMap, Path((token, name)): Path<(String, String)>, body: axum::body::Body) -> R<StatusCode> {
+    // Who is asking and for what comes first: what a kind's files may take can be a lot to hold for a stranger.
+    let (b, t, h2) = (a.clone(), token.clone(), h.clone());
+    let most = blocking(move || { let (wid, _) = worker(&b, &h2)?; Ok(plugins::most_bytes(&lease(&b, wid, &t)?.kind)) }).await?;
+    let (mut parts, mut got) = (body.into_data_stream(), vec![]);
+    // What is over the limit isn't kept: that it is, is all that counts.
+    while got.len() as u64 <= most && let Some(p) = futures_util::StreamExt::next(&mut parts).await { got.extend_from_slice(&p.map_err(|_| Problem::field("name", "The file didn't arrive whole"))?); }
     blocking(move || {
         let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
@@ -514,13 +520,12 @@ async fn put_file(State(a): S, h: HeaderMap, Path((token, name)): Path<(String, 
         let dir = results(&a, &l);
         std::fs::create_dir_all(&dir)?;
         let already: u64 = std::fs::read_dir(&dir)?.flatten().filter(|e| e.file_name() != *name.as_str()).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
-        let most = plugins::most_bytes(&l.kind);
-        if already + body.len() as u64 > most {
-            let why = format!("Its files are {} KB, more than {} KB", (already + body.len() as u64) / 1024, most / 1024);
+        if already + got.len() as u64 > most {
+            let why = format!("Its files are more than {} KB", most / 1024);
             finish(&a, l, Err(anyhow!("{why}")))?;
             return Err(Problem::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", why).into());
         }
-        std::fs::write(dir.join(&name), &body)?;
+        std::fs::write(dir.join(&name), &got)?;
         Ok(StatusCode::NO_CONTENT)
     }).await
 }
