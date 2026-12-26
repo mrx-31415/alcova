@@ -2682,12 +2682,12 @@ async function lister(page: Page, start: 'off' | 'ready') {
 test('a plugin tries what suits the hardware, and one press uses it', async ({ page }) => {
   await open(page)
   const asks = { adds: ['moments'], reads: ['scene.video'], store: null, sites: [], gpu: true }, choices = { model: ['Fast', 'Accurate', 'Large'], look_every: ['10 seconds', '5 seconds', '2 seconds', '1 second'] }
-  let settings = { model: 'Fast', look_every: '10 seconds' } as Record<string, string>, step = 0
+  let settings = { model: 'Fast', look_every: '10 seconds' } as Record<string, string>, step = 0, refuse = false
   const options = choices.model.flatMap((model, i) => choices.look_every.map((look_every, j) => ({ settings: { model, look_every }, seconds: 40 + i * 20 + j * 100 })))
   const plugin = () => ({ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', problem: null, asks, granted: asks, settings, help: {}, choices, trial: true, scans: { new_scenes: false, keep: 'ask' }, selection: { query: {}, limit: null }, media: 0, media_bytes: 0, store_bytes: 0, place: 'away', workers: [], source: null, before: null, runtime: null })
   const trial = (x: object) => ({ state: 'no', done: null, note: null, held: null, error: null, tried: [], ...x })
   await page.route('**/api/v1/plugins', route => route.fulfill({ json: [plugin()] }))
-  await page.route('**/api/v1/plugins/finder', route => { settings = { ...settings, ...route.request().postDataJSON().settings }; return route.fulfill({ json: plugin() }) })
+  await page.route('**/api/v1/plugins/finder', route => { if (refuse) return route.fulfill({ status: 400, json: { error: { code: 'invalid', message: 'Not now', field: null } } }); settings = { ...settings, ...route.request().postDataJSON().settings }; return route.fulfill({ json: plugin() }) })
   await page.route('**/api/v1/plugin-sources', route => route.fulfill({ json: { file: 'plugins.toml', problem: null, sources: [] } }))
   await page.route('**/api/v1/plugins/finder/trial', route => {
     if (route.request().method() === 'POST') { step = 1; return route.fulfill({ json: trial({ state: 'waiting' }) }) }
@@ -2703,8 +2703,15 @@ test('a plugin tries what suits the hardware, and one press uses it', async ({ p
   await tried.getByRole('button', { name: 'Use this' }).click(); await expect(tried).toContainText('In use'); expect(settings).toEqual({ model: 'Large', look_every: '10 seconds' })
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('Large')
   // Any other of them can be taken as well.
-  await expect(tried.getByRole('columnheader')).toHaveText(['Look every', 'Fast', 'Accurate', 'Large']); await expect(tried.getByRole('row')).toHaveCount(5); await expect(tried.locator('td button')).toHaveText(['40 s', '60 s', '80 s', '140 s', '160 s', '3 min', '4 min', '4 min', '5 min', '6 min', '6 min', '6 min']); await noSideScroll(page)
-  await tried.getByRole('button', { name: /^Model Fast, look every 1 second/ }).click(); await expect(tried.getByRole('button', { name: 'Use this' })).toBeVisible(); expect(settings).toEqual({ model: 'Fast', look_every: '1 second' })
+  await expect(tried.getByRole('columnheader')).toHaveText(['Look every', 'Fast', 'Accurate', 'Large']); await expect(tried.getByRole('row')).toHaveCount(5); await expect(tried.locator('td button')).toHaveText(['40 s', '60 s', '80 ssuggested', '140 s', '160 s', '3 min', '4 min', '4 min', '5 min', '6 min', '6 min', '6 min']); await noSideScroll(page)
+  const one = tried.getByRole('button', { name: /^Model Fast, look every 1 second/ })
+  await one.click(); await expect(tried.getByRole('button', { name: 'Use this' })).toBeVisible(); expect(settings).toEqual({ model: 'Fast', look_every: '1 second' })
+  // What is in use stands out, and that it was set is said in sight of where it was pressed.
+  await expect(one).toHaveAttribute('aria-pressed', 'true'); await expect(tried.locator('td [aria-pressed=true]')).toHaveCount(1)
+  const said = tried.getByRole('status'); await expect(said).toHaveText('Set: model Fast, look every 1 second. It counts from the next scene on')
+  // Above the table, so no bar at the bottom covers it.
+  expect((await said.boundingBox())!.y).toBeLessThan((await tried.getByRole('table').boundingBox())!.y); await noSideScroll(page)
+  refuse = true; await tried.getByRole('button', { name: /^Model Large, look every 5 seconds/ }).click(); await expect(tried.getByRole('alert')).toHaveText('Not now'); await expect(one).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('a plugin makes lists for whoever asks', async ({ page }) => {
