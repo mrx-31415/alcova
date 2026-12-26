@@ -75,7 +75,7 @@
   }
   const facts = (f: Schemas['DuplicateFile']) => [lines(f.height), time(f.duration), bytes(f.size), f.video_codec && word(f.video_codec), f.bit_rate ? `${(f.bit_rate / 1e6).toFixed(1)} Mbit/s` : null].filter(Boolean) as string[]
 </script>
-<div class="head"><a class="back" href="#/health"><Icon name="back" />Library health</a></div>
+<div class="head"><a class="back" href="#/health"><Icon name="back" />Health</a></div>
 <div class="head"><h1>Duplicates</h1></div>
 <p class="mock dp-lead">Videos you have more than once, and which one to keep. You can make one scene of them. {trash?.on ? 'No video is deleted before you empty the trash.' : 'Your video files are never changed or deleted.'}</p>
 <div class="dp-pick">

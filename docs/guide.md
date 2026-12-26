@@ -100,7 +100,7 @@ pen on a moment changes it later.
 
 *Needs someone who may edit, and a key that an administrator [has added](#let-alcova-look-up-details). This asks other sites.*
 
-**Alcova isn't sure what a file is.** Go to **New scenes**.
+**Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**.
 
 1. Under **Is this it?** you see your file, and what it may be. If that is right, press **Yes, use it**.
 2. If a name could be someone you already have, say so first. The button waits for your answer.
@@ -120,21 +120,21 @@ You should see the new details on the scene's page. What you typed yourself is n
 
 *Needs someone who may edit.*
 
-1. Go to **Tags**, and press **Tidy up**. **Library health** in the menu brings you there too, and lists other things that may need work.
+1. Go to **Tags**, and press **Tidy up**. **Library** in the menu, under **Health**, brings you there too, and lists other things that may need work.
 2. Every heading is one kind of untidiness, such as tags that look alike or are used only once.
 3. Choose some, and press what should happen, such as **Merge** or **Delete**. A window says what that means before it is done, unless
    you merge several pairs at once.
 
 You should see a line that says what was done, with **See what changed** and **Undo**.
 
-**Undo:** press **Undo** in that line, or later under **Changes**. Scenes get the tags back as they were.
+**Undo:** press **Undo** in that line, or later in the menu under **Library**, **Changes**. Scenes get the tags back as they were.
 
 ## Undo a change
 
 *Needs someone who may edit.* This works for details that were filled in, edits, merged and deleted tags, collections, and scenes copied
 from Stash. It doesn't bring back a library folder that was removed.
 
-1. Go to **Changes** in the menu. The latest is at the top.
+1. Open **Library** in the menu, then **Changes**. The latest is at the top.
 2. Open one to see what became of everything in it, before and after.
 3. Press **Undo** beside one scene, or **Undo all**.
 
