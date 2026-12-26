@@ -2264,7 +2264,7 @@ test('moments a plugin found wait below the scene until someone adds them or say
   await expect(box.getByRole('status')).toContainText('Finder is going through the video, 40%'); await expect(box.getByRole('progressbar')).toBeVisible()
   await expect(box.getByRole('heading', { level: 3 })).toHaveText('3 moments to look at'); await noSideScroll(page)
   // What it isn't sure of is there, but has to be chosen.
-  await expect(box.getByRole('checkbox', { name: 'Add Somersault at 0:02' })).not.toBeChecked(); await expect(box).toContainText('31% sure · no tag')
+  await expect(box.getByRole('checkbox', { name: 'Add Somersault at 0:02' })).not.toBeChecked(); await expect(box).toContainText('31% sure'); await expect(box.getByRole('button', { name: 'Choose a tag' })).toHaveCount(1)
   // Playing one goes there and answers nothing.
   await box.getByRole('button', { name: 'Play Running at 0:04' }).click(); expect(sent).toEqual([])
   // A no can be taken back.
@@ -2381,6 +2381,36 @@ test('coming back to a scene that was answered says so, and it can be taken back
   await here.getByRole('button', { name: 'Undo' }).click(); await expect(bar.getByRole('alert')).toContainText('It broke'); await noSideScroll(page); refuses = false
   await here.getByRole('button', { name: 'Undo' }).click(); await expect(head).toHaveText('1 moment to look at'); await expect(here).toHaveCount(0)
   await expect(bar.getByRole('button', { name: 'Add 1 and go on' })).toBeVisible(); expect(undone).toEqual([{ scenes: [4], changed: true }])
+})
+
+test('what a plugin found is corrected before it is added, and its words get tags', async ({ page }) => {
+  // The made-up library has no plugin, so the server's answers are played here.
+  let tag: { id: number; name: string } | null = null; const sent: unknown[] = [], gave: unknown[] = []
+  const all = () => [{ id: 1, label: 'run', tag: { id: 4, name: 'Running' }, seconds: 4, end: 9, sure: 0.9 }, { id: 2, label: 'Somersault', tag, seconds: 20, end: null, sure: 0.31 }]
+  let left = [1, 2]; const found = () => ({ plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: all().filter(m => left.includes(m.id)), tags: [] })
+  await page.route('**/api/v1/me', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+  })
+  await page.route('**/api/v1/scenes/4/found', route => { if (route.request().method() === 'POST') { const b = route.request().postDataJSON(); sent.push(b); left = left.filter(i => !b.add.includes(i)); return route.fulfill({ json: { run: 77, added: b.add.length, tags: 0, found: found() } }) } return route.fulfill({ json: found() }) })
+  await page.route('**/api/v1/moments/found/tags', route => { const b = route.request().postDataJSON(); if (!b.count) { gave.push(b); tag = { id: 9, name: 'Somersault' } } return route.fulfill({ json: { run: null, before: 34 } }) })
+  await page.goto('/#/scene/4/found'); const box = page.locator('.found')
+  // Its time and tags are set in the same editor as any moment's, and it is added like that.
+  await box.getByRole('button', { name: 'Correct Somersault at 0:20' }).click(); const edit = page.getByRole('dialog', { name: 'Correct it' })
+  await edit.getByRole('group', { name: 'Start' }).getByRole('button', { name: 'Start earlier by 5 s' }).click(); await edit.getByRole('checkbox', { name: 'It ends' }).check(); await edit.getByRole('textbox', { name: 'Title' }).fill('A roll'); await noSideScroll(page)
+  await edit.getByRole('button', { name: 'Save' }).click(); await expect(edit).toHaveCount(0); expect(sent).toEqual([])
+  const roll = box.getByRole('listitem').filter({ hasText: 'A roll' }); await expect(roll).toContainText('0:15–0:25'); await expect(roll).toContainText('Corrected'); await expect(roll.getByRole('checkbox')).toBeChecked()
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/fix-${test.info().project.name}.png` })
+  if (process.env.SHOT) { await roll.scrollIntoViewIfNeeded(); await page.evaluate(() => scrollBy(0, 200)); await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOT}/pen-${test.info().project.name}.png` }) }
+  await box.getByRole('button', { name: 'Add 2 moments' }).click(); await expect(box.getByRole('status')).toContainText('Added 2 moments')
+  expect(sent).toEqual([{ add: [1, 2], add_tags: [], change: { 2: { seconds: 15, end: 25, title: 'A roll', tags: [] } } }])
+  // A word without a tag gets one where it is seen, also on what was added before.
+  left = [1, 2]; await page.reload(); await box.getByRole('button', { name: 'Choose a tag' }).click(); const pick = page.getByRole('dialog', { name: 'A tag for Somersault' })
+  await expect(pick.getByRole('checkbox', { name: 'Also the 34 already added without a tag' })).toBeChecked(); await expect(pick.getByRole('textbox', { name: 'Use a tag you have' })).toBeVisible(); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tag-${test.info().project.name}.png` })
+  await pick.getByRole('button', { name: 'Make the tag Somersault' }).click(); await expect(pick).toHaveCount(0); await expect(box.getByRole('button', { name: 'Choose a tag' })).toHaveCount(0)
+  expect(await page.evaluate(() => [...document.querySelectorAll('.found use')].filter(u => !document.querySelector(u.getAttribute('href')!)).map(u => u.getAttribute('href')))).toEqual([])
+  expect(gave).toEqual([{ words: { Somersault: null }, added: true }])
 })
 
 test('tags a plugin found for the whole scene are chosen beside its moments', async ({ page }) => {

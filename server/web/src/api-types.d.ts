@@ -782,6 +782,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/found/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give words of the plugin that finds moments a tag. Only words without one: an administrator changes the others */
+        post: operations["give_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/query": {
         parameters: {
             query?: never;
@@ -2616,6 +2633,10 @@ export interface components {
             add?: number[];
             /** @description The same for tags of the whole scene, by their labels */
             add_tags?: string[];
+            /** @description Corrections to moments that are added, by their id */
+            change?: {
+                [key: string]: components["schemas"]["MomentEdit"];
+            };
             /** @description Not these: they aren't proposed again */
             refuse?: number[];
             refuse_tags?: string[];
@@ -3530,8 +3551,35 @@ export interface components {
             /** @description Scenes with some */
             total: number;
         };
+        GaveTags: {
+            /** @description Moments added before, without a tag, for these words */
+            before: number;
+            /**
+             * Format: int64
+             * @description For `/runs/{id}/undo`, if a tag was made
+             */
+            run?: number | null;
+        };
         /** @enum {string} */
         Gender: "FEMALE" | "MALE" | "TRANSGENDER_FEMALE" | "TRANSGENDER_MALE" | "INTERSEX" | "NON_BINARY";
+        /**
+         * @example {
+         *       "added": true,
+         *       "words": {
+         *         "Somersault": null
+         *       }
+         *     }
+         */
+        GiveTags: {
+            /** @description Also give them to moments that were added with only the word as their title */
+            added?: boolean;
+            /** @description Change nothing, only count those */
+            count?: boolean;
+            /** @description Tag ids by the plugin's word. `null` makes a tag with the word as its name */
+            words: {
+                [key: string]: number | null;
+            };
+        };
         Group: {
             /**
              * Format: int64
@@ -8159,6 +8207,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FoundWaiting"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    give_tags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiveTags"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GaveTags"];
                 };
             };
             /** @description It didn't work. `code` says why */

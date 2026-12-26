@@ -2399,6 +2399,46 @@
         }
       }
     },
+    "/api/v1/moments/found/tags": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Give words of the plugin that finds moments a tag. Only words without one: an administrator changes the others",
+        "operationId": "give_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiveTags"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GaveTags"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/query": {
       "post": {
         "tags": [
@@ -7851,6 +7891,17 @@
             },
             "description": "The same for tags of the whole scene, by their labels"
           },
+          "change": {
+            "type": "object",
+            "description": "Corrections to moments that are added, by their id",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MomentEdit"
+            },
+            "propertyNames": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
           "refuse": {
             "type": "array",
             "items": {
@@ -10348,6 +10399,27 @@
           }
         }
       },
+      "GaveTags": {
+        "type": "object",
+        "required": [
+          "before"
+        ],
+        "properties": {
+          "before": {
+            "type": "integer",
+            "description": "Moments added before, without a tag, for these words",
+            "minimum": 0
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `/runs/{id}/undo`, if a tag was made"
+          }
+        }
+      },
       "Gender": {
         "type": "string",
         "enum": [
@@ -10358,6 +10430,43 @@
           "INTERSEX",
           "NON_BINARY"
         ]
+      },
+      "GiveTags": {
+        "type": "object",
+        "required": [
+          "words"
+        ],
+        "properties": {
+          "added": {
+            "type": "boolean",
+            "description": "Also give them to moments that were added with only the word as their title"
+          },
+          "count": {
+            "type": "boolean",
+            "description": "Change nothing, only count those"
+          },
+          "words": {
+            "type": "object",
+            "description": "Tag ids by the plugin's word. `null` makes a tag with the word as its name",
+            "additionalProperties": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "added": true,
+          "words": {
+            "Somersault": null
+          }
+        }
       },
       "Group": {
         "type": "object",
