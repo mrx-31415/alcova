@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, recommend, sources, trial, work};
+use crate::{App, found, pages, recommend, sources, trial, visual, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -27,7 +27,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub const CONTRACT: u32 = 1;
 const READS: [&str; 3] = ["performer.photo", found::VIDEO, recommend::LIBRARY];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 4] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND];
+const ADDS: [&str; 5] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND];
 
 /// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
@@ -55,6 +55,8 @@ struct RawManifest {
     #[serde(default)] choices: std::collections::BTreeMap<String, Vec<String>>,
     /// Whether it can measure how fast it is with each of its choices: see docs/v1/plugin-moments.md
     #[serde(default)] trial: bool,
+    /// Which vectors it makes, if it does: see docs/v1/visual-index.md
+    #[serde(default)] profile: Option<visual::Profile>,
 }
 
 /// What a plugin asks for, as it is written in a manifest and in a source's list.
@@ -68,7 +70,7 @@ impl RawPermissions {
         if self.adds.is_empty() { return Err("It adds nothing".into()) }
         let adds = |k: &str| self.adds.iter().any(|a| a == k);
         if adds(pages::KIND) && !adds(recommend::KIND) { return Err("To add pages it has to add recommendations too: they are made together".into()) }
-        for (k, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
+        for (k, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (visual::KIND, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
             if adds(k) && !self.reads.iter().any(|r| r == reads) { return Err(format!("To add {k} it has to ask to read {reads}")) }
         }
         let store = self.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
@@ -104,7 +106,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool }
+pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -142,12 +144,20 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     }
     if let Some(s) = &m.setup && !plain_name(s) { return Err("Its setup must be a file in its folder".into()) }
     if m.trial && (m.choices.is_empty() || !permissions.reads.iter().any(|r| r == found::VIDEO)) { return Err(format!("To try its speed it needs choices, and has to ask to read {}", found::VIDEO)) }
-    Ok(Manifest { trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    if m.profile.is_some() != permissions.adds.iter().any(|k| k == visual::KIND) { return Err(format!("A plugin that adds {} has to say with which profile, and no other has one", visual::KIND)) }
+    if let Some(p) = &m.profile { p.check()?; }
+    Ok(Manifest { profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
 
 pub fn folder(a: &App, id: &str) -> PathBuf { a.data.join("plugins").join(id) }
+
+/// The ids of all plugins that are here, whatever their state. None if the folder can't be read.
+pub fn installed(a: &App) -> Option<Vec<String>> {
+    let all = std::fs::read_dir(a.data.join("plugins")).ok()?.collect::<std::io::Result<Vec<_>>>().ok()?;
+    Some(all.into_iter().filter(|e| e.path().join("plugin.toml").is_file()).filter_map(|e| e.file_name().into_string().ok()).collect())
+}
 
 /// What made media must match: the plugin, its version and settings, and the contract.
 fn base(m: &Manifest, settings: &Map<String, Value>) -> String {
@@ -261,7 +271,8 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
     let row: Option<(String, String, String, String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,granted,settings,selection,place,scans FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))?;
     let (state, granted, chosen, selection, place, scans) = row.unwrap_or_else(|| ("off".into(), "{}".into(), "{}".into(), "{}".into(), "here".into(), "{}".into()));
     let (media, media_bytes): (i64, i64) = a.db.read(|c| Ok(c.query_row("SELECT count(*),coalesce(sum(bytes),0) FROM plugin_media WHERE plugin=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?))?;
-    let (media, media_bytes) = (media as u64, media_bytes as u64);
+    let (videos, vectors) = a.db.read(|c| visual::made(c, id))?;
+    let (media, media_bytes) = (media as u64 + videos, media_bytes as u64 + vectors);
     let granted: Option<Permissions> = (state != "off").then(|| serde_json::from_str(&granted).ok()).flatten();
     let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
     let (source, before) = sources::history(a, id);
@@ -308,10 +319,10 @@ impl Place {
 }
 
 /// A plugin that is on and adds something of the same kind. One provider per slot: two plugins making portraits would
-/// fight over the same place.
+/// fight over the same place. Vectors have no such place: each model has its own.
 fn rival(c: &Connection, found: &[(String, Result<Manifest, String>)], id: &str, asks: &Permissions) -> Result<Option<String>> {
     let on: Vec<String> = c.prepare("SELECT id FROM plugins WHERE state='on' AND id<>?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| asks.adds.contains(k))))))
+    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| k != visual::KIND && asks.adds.contains(k))))))
 }
 
 /// Refuses a version that asks for more than was allowed, for a plugin that is on: it would be off after the update.
@@ -404,6 +415,7 @@ async fn free(State(a): S, who: Who, Path(id): Path<String>) -> R<Json<Plugin>> 
         let Some((_, m)) = found.iter().find(|f| f.0 == id) else { return Err(Problem::not_found().into()) };
         a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media WHERE plugin=?1", [&id])?))?;
         let _ = std::fs::remove_dir_all(folder(&a, &id).join("media"));
+        visual::forget(&a, &id)?;
         let p = describe(&a, &id, m)?;
         pass(&a, &id)?;
         Ok(Json(p))
@@ -422,6 +434,7 @@ async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::
         a.plugins.stop(&id);
         std::fs::remove_dir_all(folder(&a, &id)).context("removing the plugin's folder")?;
         sources::forget(&a, &id);
+        visual::forget(&a, &id)?;
         sync(&a)?;
         Ok(axum::http::StatusCode::NO_CONTENT)
     }).await
@@ -468,7 +481,7 @@ impl Running {
 /// Looking through a whole video takes longer than drawing a portrait, and says more.
 pub(crate) fn limits_of(m: &Manifest) -> worker::Limits {
     let l = limits();
-    if m.permissions.adds.iter().any(|k| k == found::MOMENTS || k == recommend::KIND) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
+    if m.permissions.adds.iter().any(|k| [found::MOMENTS, recommend::KIND, visual::KIND].contains(&k.as_str())) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
 }
 #[cfg(not(test))]
 pub(crate) fn limits() -> worker::Limits { worker::Limits::default() }
@@ -574,16 +587,16 @@ pub struct Prepared {
 }
 pub struct Input { pub name: String, pub path: PathBuf, pub hash: String, pub bytes: u64 }
 /// The most a result's files may take in all, by kind.
-pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, _ => 0 } }
+pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, visual::KIND => visual::MOST_BYTES, _ => 0 } }
 pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwrap_or_default().to_string() }
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.

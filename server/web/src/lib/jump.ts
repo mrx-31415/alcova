@@ -1,4 +1,4 @@
-/** Going through a video with a finger: it turns around where it was put down. The closer to the middle, the finer. */
+/** Going through a video with a finger, in the player and where a moment is set: it turns around where it was put down. The closer to the middle, the finer. */
 import { el } from './dom'
 import { time } from './format'
 const within = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x))
@@ -38,10 +38,11 @@ type With = {
   box: HTMLElement; video: HTMLVideoElement; len(): number
   /** Where a frame of the video is, if the server can make them */ frame: ((at: number, exact: boolean, near: boolean) => string) | null
   /** Where it would go, shown on the line; nothing when it is over */ aim(t: number | null): void
+  /** A mouse turns it too, where no other line is at hand for it */ mouse?: boolean; /** What it turns from, if not where the video is */ from?(): number
   go(t: number): void; /** The tap before this isn't one */ forget(): void
 }
 const TILES = 81, HOLD = 280
-export function jumping({ box, video, frame, len, aim, go, forget }: With) {
+export function jumping({ box, video, frame, len, aim, go, forget, mouse = false, from = () => video.currentTime }: With) {
   let sheet: Sheet = null, at = 0, start = 0, on = false, id = -1, x0 = 0, y0 = 0, hold = 0, angle: number | null = null, speed: Speed = '', began = 0, ended = -Infinity, settling = 0, url = '', looking = false
   const small = el('span', { class: 'shot' }), real = el('img', { class: 'jreal', alt: '', hidden: true }) as HTMLImageElement, big = el('b'), word = el('span'), hud = el('div', { class: 'jhud', hidden: true }, small, big, word)
   // The largest first, so that the smaller ones lie on it.
@@ -66,7 +67,7 @@ export function jumping({ box, video, frame, len, aim, go, forget }: With) {
     big.textContent = time(at); word.textContent = [at === start ? '' : signed(at - start), speed || 'Turn around here'].filter(Boolean).join(' · '); look(at, true); aim(at)
   }
   const begin = () => {
-    clearTimeout(hold); on = true; at = start = video.currentTime; clear(); box.classList.add('jumping'); forget()
+    clearTimeout(hold); on = true; at = start = from(); clear(); box.classList.add('jumping'); forget()
     try { box.setPointerCapture(id) } catch { /* a finger the browser no longer knows */ }
     const r = box.getBoundingClientRect(); ring.style.left = x0 - r.left + 'px'; ring.style.top = y0 - r.top + 'px'; ring.hidden = false
   }
@@ -88,12 +89,13 @@ export function jumping({ box, video, frame, len, aim, go, forget }: With) {
     dot.hidden = !speed; dot.style.transform = `translate(${dx}px,${dy}px)`; show()
   }
   box.addEventListener('pointerdown', e => {
-    if (e.pointerType !== 'touch' || !(e.target === video || (e.target as HTMLElement).closest('.shade,.big'))) return
+    const finger = e.pointerType === 'touch'
+    if (!(finger || (mouse && e.button === 0)) || !(e.target === video || (e.target as HTMLElement).closest('.shade,.big'))) return
     // A second finger is something else.
     if (id !== -1) return over(false)
     const r = box.getBoundingClientRect()
     // The phone's own gesture for going back starts at the edge.
-    if (!len() || e.clientX - r.left < 22 || r.right - e.clientX < 22) return
+    if (!len() || (finger && (e.clientX - r.left < 22 || r.right - e.clientX < 22))) return
     id = e.pointerId; began = performance.now(); x0 = e.clientX; y0 = e.clientY
     // Resting shows how it works, before anything moves.
     hold = window.setTimeout(() => { navigator.vibrate?.(12); begin(); turn(x0, y0) }, HOLD)

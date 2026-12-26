@@ -54,6 +54,8 @@ fn fake_portrait_plugin() {
             say(&r.to_string());
             continue
         }
+        // Asked for the frames of a video as vectors: makes them up from the video's name, one for each window.
+        if input["kind"] == "frame-embeddings" { say(&crate::visual_tests::plays(input, settings, &out).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
         // Asked how fast it is: says what the setting tells it to, with a video and nothing else about it.
         if input["kind"] == "trial" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
@@ -163,7 +165,7 @@ fn fake_portrait_plugin() {
     }
 }
 
-fn which(program: &str) -> String {
+pub(crate) fn which(program: &str) -> String {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join(program)).find(|p| p.is_file()).expect("ffmpeg on the path").display().to_string()
 }
 
@@ -997,6 +999,21 @@ async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_
     // The photo it fetched is kept by its hash, so a second job of the same photo doesn't fetch it again.
     let photo: String = a.db.read(|c| Ok(c.query_row("SELECT photo FROM plugin_media WHERE plugin='fake'", [], |r| r.get(0))?)).unwrap();
     assert!(home.join(format!("cache/files/{photo}")).exists());
+    // Off, or for a moment not to be seen on the server, its files stay. Uninstalled, they go after a while.
+    m.lock().unwrap().keeps = std::time::Duration::ZERO;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"on": false}))).await;
+    round(0).await.unwrap();
+    assert!(here.join("prepared").exists());
+    let (all, aside) = (a.data.join("plugins"), a.data.join("plugins-aside"));
+    std::fs::rename(&all, &aside).unwrap(); round(0).await.unwrap(); std::fs::rename(&aside, &all).unwrap();
+    assert!(here.join("prepared").exists(), "a folder that can't be read says nothing about what is installed");
+    m.lock().unwrap().keeps = std::time::Duration::from_secs(600);
+    assert_eq!(admin.ask("DELETE", "/plugins/fake", None).await.status, 204);
+    round(0).await.unwrap();
+    assert!(here.join("prepared").exists(), "not at once");
+    m.lock().unwrap().keeps = std::time::Duration::ZERO;
+    round(0).await.unwrap();
+    assert!(!here.exists() && home.join("plugins").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

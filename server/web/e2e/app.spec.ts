@@ -2466,7 +2466,7 @@ test('what a plugin found is corrected before it is added, and its words get tag
   await page.goto('/#/scene/4/found'); const box = page.locator('.found')
   // Its time and tags are set in the same editor as any moment's, and it is added like that.
   await box.getByRole('button', { name: 'Correct Somersault at 0:20' }).click(); const edit = page.getByRole('dialog', { name: 'Correct it' })
-  await edit.getByRole('group', { name: 'Start' }).getByRole('button', { name: 'Start earlier by 5 s' }).click(); await edit.getByRole('checkbox', { name: 'It ends' }).check(); await edit.getByRole('textbox', { name: 'Title' }).fill('A roll'); await noSideScroll(page)
+  const far = edit.getByRole('slider', { name: 'Start, far' }); for (let i = 0; i < 5; i++) await far.press('ArrowLeft'); await edit.getByRole('button', { name: 'Add an end' }).click(); await edit.getByRole('textbox', { name: 'Title' }).fill('A roll'); await noSideScroll(page)
   await edit.getByRole('button', { name: 'Save' }).click(); await expect(edit).toHaveCount(0); expect(sent).toEqual([])
   const roll = box.getByRole('listitem').filter({ hasText: 'A roll' }); await expect(roll).toContainText('0:15–0:25'); await expect(roll).toContainText('Corrected'); await expect(roll.getByRole('checkbox')).toBeChecked()
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/fix-${test.info().project.name}.png` })

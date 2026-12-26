@@ -480,7 +480,7 @@ fn text_services_ages_and_what_is_missing() {
 // Requests --------------------------------------------------------------------------------------
 
 pub struct Client<'a> { pub app: &'a Arc<App>, pub cookie: Option<String>, pub key: Option<String> }
-pub struct Answer { pub status: StatusCode, pub cookie: Option<String>, pub body: Vec<u8> }
+pub struct Answer { pub status: StatusCode, pub headers: axum::http::HeaderMap, pub cookie: Option<String>, pub body: Vec<u8> }
 impl Answer {
     pub fn json(&self) -> Value { serde_json::from_slice(&self.body).unwrap_or(Value::Null) }
     pub fn code(&self) -> String { self.json()["error"]["code"].as_str().unwrap_or("").into() }
@@ -500,8 +500,8 @@ impl Client<'_> {
         let x = serve::router(self.app.clone()).oneshot(r.header("content-type", "application/json").body(b).unwrap()).await.unwrap();
         let cookie = x.headers().get("set-cookie").map(|c| c.to_str().unwrap().split(';').next().unwrap().to_string());
         // This one never ends, so its first event has to do.
-        if path.ends_with("/events") && x.status().is_success() { return Answer { status: x.status(), cookie, body: futures_util::StreamExt::next(&mut x.into_body().into_data_stream()).await.unwrap().unwrap().to_vec() }; }
-        Answer { status: x.status(), cookie, body: to_bytes(x.into_body(), 1 << 24).await.unwrap_or_default().to_vec() }
+        if path.ends_with("/events") && x.status().is_success() { return Answer { status: x.status(), headers: x.headers().clone(), cookie, body: futures_util::StreamExt::next(&mut x.into_body().into_data_stream()).await.unwrap().unwrap().to_vec() }; }
+        Answer { status: x.status(), headers: x.headers().clone(), cookie, body: to_bytes(x.into_body(), 1 << 24).await.unwrap_or_default().to_vec() }
     }
     pub async fn ask(&self, method: &str, path: &str, body: Option<Value>) -> Answer { self.raw(method, &format!("/api/v1{path}"), body, &[]).await }
     /// As a worker on another computer, with its key.
@@ -546,6 +546,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/scenes/merge", "", r#"{"into":S,"scenes":[2],"play":0}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
+    ("get", "/visual/profiles", "", ""), ("get", "/visual/scenes/{id}/frames", "/visual/scenes/S/frames?profile=1", ""), ("get", "/visual/frames/{id}/picture", "/visual/frames/S-0/picture", ""), ("post", "/visual/vectors", "", r#"{"frames":["1-0"]}"#), ("post", "/visual/search", "", r#"{"profile":1,"queries":[{"name":"a","frame":"1-0"}]}"#),
     ("get", "/moments/found", "", ""), ("get", "/moments/words", "", ""), ("get", "/moments/results", "", ""), ("delete", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("put", "/scenes/{id}/intro", "/scenes/S/intro", r#"{"seconds":null}"#), ("post", "/moments/found/tags", "", r#"{"words":{},"count":true}"#), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
     ("get", "/plugins", "", ""), ("get", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("post", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("delete", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
