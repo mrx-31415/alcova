@@ -166,15 +166,18 @@ fn hour(c: &Connection) -> Result<i64> { Ok(c.query_row("SELECT CAST(strftime('%
 
 /// A plugin's job that waits for one of its workers: it runs only there, or a worker asked for work in the last two
 /// minutes and gets it first.
-pub const FOR_WORKERS: &str = "kind='plugin' AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers pw JOIN workers w ON w.id=pw.worker WHERE pw.plugin=p.id AND w.seen_at>unixepoch()-120)))";
+pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.here') IS NULL AND EXISTS(SELECT 1 FROM plugins p WHERE p.id=json_extract(jobs.options,'$.plugin') AND (p.place='away' OR p.place='either' AND EXISTS(SELECT 1 FROM plugin_workers pw JOIN workers w ON w.id=pw.worker WHERE pw.plugin=p.id AND w.seen_at>unixepoch()-120)))";
+/// With ?3: a job that goes through a whole video for later isn't begun while someone plays one.
+const YIELDS: &str = "?3 AND kind='plugin' AND json_extract(options,'$.kind')='frame-embeddings'";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
     if s.paused { return Ok(None); }
+    let busy = playing(a);
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
-    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS})"))?.exists(params![kind, now()])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
+    let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS})"))?.exists(params![kind, now(), busy])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
     if !some { return Ok(None); }
-    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
-        .query_row(params![kind, now()], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
+    a.db.write(|c| Ok(c.prepare_cached(&format!("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS}) ORDER BY priority DESC,id LIMIT 1) RETURNING id,item,options,attempts"))?
+        .query_row(params![kind, now(), busy], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
 }
 /// Does one piece of work of this kind, if there is one.
 fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
@@ -204,6 +207,7 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     n.end_step();
     if n.result.is_none() && done.is_ok() && a.work.stops.lock().unwrap().contains(&j.id) { n.result = Some("Stopped".into()); }
     let what = tell(a, j, seconds, n, &done);
+    let many = kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::visual::KIND;
     a.db.write(|c| {
         // While nothing else is written: the next job may get this one's number.
         a.work.stops.lock().unwrap().remove(&j.id);
@@ -212,12 +216,14 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
             // Disks and networks have bad moments, so it gets another chance, unless the same is asked for again already.
             Err(e) => {
                 // A plugin's worker restarts by itself, and a clip it made wrong would be made wrong again.
-                let again = j.kind != "scan" && j.kind != "plugin" && j.attempts < TRIES;
+                // Going through many videos takes days, in which a disk or a machine may be away for a moment.
+                let again = j.kind != "scan" && (j.kind != "plugin" || many) && j.attempts < TRIES;
                 tracing::warn!("{what} didn't work: {e:#}");
                 let n = c.execute("UPDATE OR IGNORE jobs SET state=?2,error=?3,run_after=?4 WHERE id=?1", params![j.id, if again { "waiting" } else { "failed" }, format!("{e:#}"), now() + 30 * j.attempts])?;
                 if n == 0 || j.kind == "scan" { c.execute("DELETE FROM jobs WHERE id=?1", [j.id])?; }
             }
         }
+        if many { crate::visual_many::ended(a, c, &crate::plugins::kind_plugin(&j.options), done.is_ok())?; }
         Ok(())
     })?;
     // Counted towards its batch, which ends when none of it is left.
@@ -512,6 +518,10 @@ pub fn change_settings(a: &App, change: &serde_json::Map<String, Value>) -> Resu
     Ok(new)
 }
 /// Does all work of one kind that is waiting. For tests.
+#[cfg(test)]
+/// Does one piece of work of this kind.
+#[cfg(test)]
+pub fn one(a: &Arc<App>, kind: &str) -> bool { once(a, KINDS.iter().find(|k| k.0 == kind).unwrap().0).unwrap() }
 #[cfg(test)]
 pub fn finish_kind(a: &Arc<App>, kind: &str) { while once(a, KINDS.iter().find(|k| k.0 == kind).unwrap().0).unwrap() {} }
 /// Does all work that is waiting, one after the other. For tests.

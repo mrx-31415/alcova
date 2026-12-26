@@ -28,7 +28,14 @@ const EDGE_US: i128 = 1000;
 
 /// Held while the files change.
 #[derive(Default)]
-pub struct Store { writing: Mutex<()>, pub asking: crate::visual_api::Asking }
+pub struct Store { writing: Mutex<()>, pub asking: crate::visual_api::Asking, /** Failures in a row, by plugin */ pub failed: Mutex<HashMap<String, u32>>, /** Another reserve, for tests */ #[cfg(test)] pub spare: std::sync::atomic::AtomicU64 }
+impl Store {
+    /// What stays free on the disk with Alcova's data: the database and pictures need room too.
+    #[cfg(not(test))]
+    pub fn reserve(&self) -> u64 { 5_000_000_000 }
+    #[cfg(test)]
+    pub fn reserve(&self) -> u64 { self.spare.load(std::sync::atomic::Ordering::Relaxed) }
+}
 
 /// Exactly which numbers a plugin makes. Vectors with another one of these can't be compared with them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -43,9 +50,15 @@ impl Profile {
     }
 }
 
-/// Until there is a request that asks for it.
-#[cfg(test)]
-pub fn options(plugin: &str, spacing: i64) -> Value { json!({"plugin": plugin, "kind": KIND, "spacing": spacing}) }
+/// `copy`: the video may be copied to a machine that can't read it from a folder of its own.
+pub fn options(plugin: &str, spacing: i64, copy: bool) -> Value { let mut o = json!({"plugin": plugin, "kind": KIND, "spacing": spacing}); if copy { o["copy"] = json!(true); } o }
+/// Whether this video has its vectors. Settings of a plugin don't count: what changes its vectors changes its profile.
+pub fn has(c: &Connection, plugin: &str, p: &Profile, v: &found::Video, spacing: i64) -> Result<bool> {
+    Ok(c.prepare_cached("SELECT 1 FROM visual_sets s JOIN visual_profiles p ON p.id=s.profile_id WHERE p.plugin=?1 AND p.model=?2 AND p.weights=?3 AND p.preparation=?4 AND p.dims=?5 AND s.file_id=?6 AND s.size=?7 AND s.mtime_ns=?8 AND s.spacing=?9")?
+        .exists(params![plugin, p.model, p.weights, p.preparation, p.dims as i64, v.file, v.bytes() as i64, v.mtime_ns, spacing])?)
+}
+/// About how many bytes a video's vectors take.
+pub fn room(v: &found::Video, p: &Profile, spacing: i64) -> u64 { (v.length / spacing as f64).ceil() as u64 * (p.dims + HEAD) as u64 }
 
 pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
     let id = plugins::kind_plugin(options);
@@ -54,10 +67,8 @@ pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
     let spacing = options["spacing"].as_i64().unwrap_or(SPACING);
     ensure!((1..=600).contains(&spacing), "A frame every {spacing} seconds isn't 1 to 600");
     let Some(v) = a.db.read(|c| found::video(c, scene))? else { bail!("The scene has no video to look at") };
-    // Settings of a plugin don't count: what changes its vectors changes its profile.
-    let same = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM visual_sets s JOIN visual_profiles p ON p.id=s.profile_id WHERE p.plugin=?1 AND p.model=?2 AND p.weights=?3 AND p.preparation=?4 AND p.dims=?5 AND s.file_id=?6 AND s.size=?7 AND s.mtime_ns=?8 AND s.spacing=?9")?
-        .exists(params![id, profile.model, profile.weights, profile.preparation, profile.dims as i64, v.file, v.bytes() as i64, v.mtime_ns, spacing])?))?;
-    if same { return Ok(None) }
+    if a.db.read(|c| has(c, &id, &profile, &v, spacing))? { return Ok(None) }
+    ensure!(crate::disk::free(&a.data)? >= a.visual.reserve() + room(&v, &profile, spacing), "There isn't enough room left where Alcova keeps its data");
     let fields = json!({"kind": KIND, "length": v.length, "spacing": spacing, "profile": profile}).as_object().cloned().unwrap_or_default();
     let ctx = json!({"file": v.id, "length": v.length, "spacing": spacing, "profile": profile});
     Ok(Some(Prepared { plugin: id, m, fields, files: vec![Input { name: "video".into(), path: v.path().into(), hash: v.id.clone(), bytes: v.bytes() }], settings, ctx }))
@@ -151,6 +162,24 @@ fn still(c: &Connection, scene: i64, file: &str) -> Result<found::Video> {
     found::video(c, scene)?.filter(|v| v.id == file).ok_or_else(|| anyhow!("The file changed while the plugin looked at it"))
 }
 
+/// The file vectors are added to now. Its number, whether it is new, and where they go.
+fn append(a: &App, profile: i64, data: &[u8]) -> Result<Added> {
+    let dir = home(a).join(profile.to_string());
+    std::fs::create_dir_all(&dir)?;
+    let last = segments(&dir).last().copied();
+    let n = match last { Some(n) if std::fs::metadata(segment(a, profile, n))?.len() < SEGMENT => n, Some(n) => n + 1, None => 1 };
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(segment(a, profile, n)).context("opening the file for vectors")?;
+    let at = file.seek(SeekFrom::End(0))?;
+    let new = last != Some(n);
+    let done = file.write_all(data).and_then(|_| file.sync_all()).context("writing the vectors").and_then(|_| { if new { settled(&dir)?; settled(&home(a))?; settled(&a.data)?; } Ok(()) });
+    let w = Added { file, n, at, new };
+    if done.is_err() { w.back(); }
+    done.map(|_| w)
+}
+struct Added { file: std::fs::File, n: i64, at: u64, new: bool }
+/// Nothing points at them, so they can go again.
+impl Added { fn back(&self) { let _ = self.file.set_len(self.at); } }
+
 #[allow(clippy::too_many_arguments)]
 fn keep(a: &App, plugin: &str, scene: i64, file: &str, p: &Profile, spacing: i64, said: &Said, frames: &Frames) -> Result<()> {
     let _one = a.visual.writing.lock().unwrap_or_else(|e| e.into_inner());
@@ -166,25 +195,49 @@ fn keep(a: &App, plugin: &str, scene: i64, file: &str, p: &Profile, spacing: i64
     let mut data = Vec::with_capacity(frames.times.len() * HEAD + frames.vectors.len());
     for (w, pts) in &frames.times { data.extend_from_slice(&w.to_le_bytes()); data.extend_from_slice(&pts.to_le_bytes()); }
     data.extend_from_slice(&frames.vectors);
-    let dir = home(a).join(profile.to_string());
-    std::fs::create_dir_all(&dir)?;
-    let last = segments(&dir).last().copied();
-    let n = match last { Some(n) if std::fs::metadata(segment(a, profile, n))?.len() < SEGMENT => n, Some(n) => n + 1, None => 1 };
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(segment(a, profile, n)).context("opening the file for vectors")?;
-    let at = f.seek(SeekFrom::End(0))?;
-    let kept = f.write_all(&data).and_then(|_| f.sync_all()).context("writing the vectors").and_then(|_| { if last != Some(n) { settled(&dir)?; settled(&home(a))?; settled(&a.data)?; } Ok(()) }).and_then(|_| a.db.write(|c| {
+    let w = append(a, profile, &data)?;
+    let kept = a.db.write(|c| {
         // Replaced while they were written: these are another video's.
         let v = still(c, scene, file)?;
         c.prepare_cached("DELETE FROM visual_sets WHERE profile_id=?1 AND file_id=?2")?.execute([profile, v.file])?;
         c.prepare_cached("INSERT INTO visual_sets(profile_id,file_id,size,mtime_ns,spacing,stream,tb_num,tb_den,start_us,frames,missed,segment,at_byte,bytes,hash,made_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)")?
-            .execute(params![profile, v.file, v.bytes() as i64, v.mtime_ns, spacing, said.stream, said.time_base.0, said.time_base.1, said.start_us, frames.times.len() as i64, serde_json::to_string(&said.missed)?, n, at as i64, data.len() as i64, sha(&data), now()])?;
+            .execute(params![profile, v.file, v.bytes() as i64, v.mtime_ns, spacing, said.stream, said.time_base.0, said.time_base.1, said.start_us, frames.times.len() as i64, serde_json::to_string(&said.missed)?, w.n, w.at as i64, data.len() as i64, sha(&data), now()])?;
         Ok(())
-    }));
-    // Nothing points at them, so they can go again.
-    if kept.is_err() { let _ = f.set_len(at); }
+    });
+    if kept.is_err() { w.back(); }
     kept?;
-    drop(f);
-    unused(a, profile, n)
+    unused(a, profile, w.n)?;
+    // Now and then, and what is kept already stays kept if it doesn't work.
+    if w.new && let Err(e) = compact(a, profile, w.n) { tracing::warn!("vectors couldn't be put closer together: {e:#}"); }
+    Ok(())
+}
+/// Replaced and deleted videos leave holes in the files. Moves what is left of a file that is less than three quarters
+/// used to the end, so the file can go. The caller holds `writing`.
+pub fn compact(a: &App, profile: i64, below: i64) -> Result<()> {
+    let used: Vec<(i64, i64)> = a.db.read(|c| Ok(c.prepare_cached("SELECT segment,sum(bytes) FROM visual_sets WHERE profile_id=?1 AND segment<?2 GROUP BY segment ORDER BY segment")?.query_map([profile, below], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
+    for (n, bytes) in used {
+        let size = std::fs::metadata(segment(a, profile, n))?.len();
+        if bytes as u64 >= size / 4 * 3 { continue }
+        let sets: Vec<(i64, i64, i64, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT id,at_byte,bytes,hash FROM visual_sets WHERE profile_id=?1 AND segment=?2 ORDER BY at_byte")?.query_map([profile, n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?))?;
+        let mut data = vec![];
+        let mut to = vec![];
+        for (id, at, bytes, hash) in sets {
+            let one = part(a, profile, n, at, bytes as usize)?;
+            // Damaged ones aren't carried along as if they were right.
+            if sha(&one) == hash { to.push((id, Some(data.len() as i64))); data.extend(one); } else { to.push((id, None)); }
+        }
+        let w = append(a, profile, &data)?;
+        let moved = a.db.write(|c| {
+            for (id, at) in &to {
+                match at { Some(x) => c.prepare_cached("UPDATE visual_sets SET segment=?2,at_byte=?3 WHERE id=?1")?.execute([*id, w.n, w.at as i64 + x])?, None => c.prepare_cached("DELETE FROM visual_sets WHERE id=?1")?.execute([id])? };
+            }
+            Ok(())
+        });
+        if moved.is_err() { w.back(); }
+        moved?;
+        unused(a, profile, w.n)?;
+    }
+    Ok(())
 }
 /// New names in a folder outlast a power cut too.
 fn settled(dir: &Path) -> Result<()> { if cfg!(unix) { std::fs::File::open(dir)?.sync_all()?; } Ok(()) }
@@ -228,6 +281,14 @@ pub fn made(c: &Connection, plugin: &str) -> Result<(u64, u64)> {
     let (n, bytes): (i64, i64) = c.prepare_cached("SELECT count(*),coalesce(sum(s.bytes),0) FROM visual_sets s JOIN visual_profiles p ON p.id=s.profile_id WHERE p.plugin=?1")?.query_row([plugin], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok((n as u64, bytes as u64))
 }
+/// Deletes the vectors of one model, such as of the version before. False if there is none.
+pub fn forget_one(a: &App, profile: i64) -> Result<bool> {
+    let _one = a.visual.writing.lock().unwrap_or_else(|e| e.into_inner());
+    if a.db.write(|c| Ok(c.execute("DELETE FROM visual_profiles WHERE id=?1", [profile])?))? == 0 { return Ok(false) }
+    let dir = home(a).join(profile.to_string());
+    if dir.exists() { std::fs::remove_dir_all(&dir).with_context(|| format!("deleting {}", dir.display()))?; }
+    Ok(true)
+}
 /// Deletes everything a plugin made, of every version of its model.
 pub fn forget(a: &App, plugin: &str) -> Result<()> {
     let _one = a.visual.writing.lock().unwrap_or_else(|e| e.into_inner());
@@ -254,15 +315,22 @@ pub fn profiles(c: &Connection) -> Result<Vec<(i64, String, Profile)>> {
     Ok(c.prepare_cached("SELECT id,plugin,model,weights,preparation,dims FROM visual_profiles ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, Profile { model: r.get(2)?, weights: r.get(3)?, preparation: r.get(4)?, dims: r.get::<_, i64>(5)? as usize })))?.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Where they are, in the order disks like to be read.
+impl SetRow { pub fn place(&self) -> (i64, i64) { (self.segment, self.at) } }
 impl Frames {
     pub fn dims(&self) -> usize { self.vectors.len() / self.times.len().max(1) }
     /// The vector of the frame in this window.
     pub fn vector(&self, window: u32) -> Option<&[u8]> { let i = self.times.binary_search_by_key(&window, |t| t.0).ok()?; self.vectors.chunks_exact(self.dims()).nth(i) }
 }
 fn bytes(a: &App, s: &SetRow, most: usize) -> Result<Vec<u8>> {
-    let mut f = std::fs::File::open(segment(a, s.profile, s.segment))?;
-    f.seek(SeekFrom::Start(s.at as u64))?;
-    let mut data = vec![0; most.min(s.bytes as usize)];
+    let gone = match part(a, s.profile, s.segment, s.at, most.min(s.bytes as usize)) { Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) => e, r => return r };
+    // They were moved since its row was read.
+    match a.db.read(|c| set(c, s.id))? { Some(s) => part(a, s.profile, s.segment, s.at, most.min(s.bytes as usize)), None => Err(gone) }
+}
+fn part(a: &App, profile: i64, n: i64, at: i64, bytes: usize) -> Result<Vec<u8>> {
+    let mut f = std::fs::File::open(segment(a, profile, n))?;
+    f.seek(SeekFrom::Start(at as u64))?;
+    let mut data = vec![0; bytes];
     f.read_exact(&mut data)?;
     Ok(data)
 }
@@ -275,6 +343,10 @@ pub fn load(a: &App, s: &SetRow) -> Result<Frames> { Ok(split(s, bytes(a, s, usi
 /// Checked against what was written.
 pub fn open(a: &App, s: &SetRow) -> Result<Frames> {
     let data = bytes(a, s, usize::MAX)?;
-    ensure!(sha(&data) == s.hash, "The vectors of scene {} were damaged on the disk. Let them be made again", s.scene);
+    if sha(&data) != s.hash {
+        // Without its row it counts as not looked at, so the next time vectors are made, these are too.
+        a.db.write(|c| Ok(c.execute("DELETE FROM visual_sets WHERE id=?1 AND hash=?2", params![s.id, s.hash])?))?;
+        bail!("The vectors of scene {} were damaged on the disk. Let them be made again", s.scene);
+    }
     Ok(split(s, data))
 }
