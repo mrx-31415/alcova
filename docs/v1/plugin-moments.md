@@ -188,6 +188,6 @@ machine, with the settings as they are:
 | `seconds` | How long an hour of video takes with it |
 | `suggested` | Which of the options it would take, counted from 0 |
 
-The video is one of the library, of the most common kind and about ten minutes long if there is one. The plugin says nothing
+The video is one of the library, of the most common kind and about fifteen minutes long if there is one. The plugin says nothing
 about the video, and Alcova doesn't say which it was. Alcova keeps the last try of each computer and changes no setting
 until someone presses the button.

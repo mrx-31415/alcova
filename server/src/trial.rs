@@ -54,7 +54,7 @@ pub struct Trial {
 fn typical(c: &Connection) -> Result<Option<found::Video>> {
     let scenes: Vec<i64> = c.prepare("WITH v AS (SELECT s.id,f.duration,f.video_codec codec,f.height high FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL AND f.duration>=?1),
         k AS (SELECT codec,high,count(*) n FROM v GROUP BY codec,high)
-        SELECT v.id FROM v JOIN k ON k.codec IS v.codec AND k.high IS v.high ORDER BY k.n DESC,v.codec,v.high,v.duration<600,abs(v.duration-600),v.id LIMIT 20")?
+        SELECT v.id FROM v JOIN k ON k.codec IS v.codec AND k.high IS v.high ORDER BY k.n DESC,v.codec,v.high,v.duration<900,abs(v.duration-900),v.id LIMIT 20")?
         .query_map([SHORTEST_S], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for s in scenes { if let Some(v) = found::video(c, s)? && std::path::Path::new(v.path()).is_file() { return Ok(Some(v)) } }
     Ok(None)
