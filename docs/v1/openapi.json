@@ -18889,6 +18889,16 @@
             },
             "description": "Folders where it is to find files of the library itself, by their paths on the machine"
           },
+          "installed": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Every plugin that is installed, also those that are off. A machine deletes what it has of others after a while. None if that isn't known now"
+          },
           "plugins": {
             "type": "array",
             "items": {

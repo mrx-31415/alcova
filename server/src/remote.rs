@@ -251,6 +251,8 @@ pub struct Welcome {
     pub program: String,
     /// Folders where it is to find files of the library itself, by their paths on the machine
     #[serde(default)] pub folders: Vec<String>,
+    /// Every plugin that is installed, also those that are off. A machine deletes what it has of others after a while. None if that isn't known now
+    #[serde(default)] pub installed: Option<Vec<String>>,
 }
 /// Say how the machine is. The answer says which plugins to have ready
 #[utoipa::path(post, path = "/work/hello", tag = "Workers", security(("worker" = [])), request_body = Hello, responses((status = 200, body = Welcome)))]
@@ -267,7 +269,7 @@ async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcom
             plugins.push(Wanted { hash: package_hash(&plugins::folder(&a, &id))?, id, version: m.version, runtime: m.runtime, setup: m.setup });
         }
         let folders = crate::wake::folders(&a.data, &name).into_values().collect();
-        Ok(Json(Welcome { plugins, folders, program: program_hash()?.to_string() }))
+        Ok(Json(Welcome { installed: plugins::installed(&a), plugins, folders, program: program_hash()?.to_string() }))
     }).await
 }
 

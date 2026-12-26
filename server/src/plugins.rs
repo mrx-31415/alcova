@@ -149,6 +149,12 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
 
 pub fn folder(a: &App, id: &str) -> PathBuf { a.data.join("plugins").join(id) }
 
+/// The ids of all plugins that are here, whatever their state. None if the folder can't be read.
+pub fn installed(a: &App) -> Option<Vec<String>> {
+    let all = std::fs::read_dir(a.data.join("plugins")).ok()?.collect::<std::io::Result<Vec<_>>>().ok()?;
+    Some(all.into_iter().filter(|e| e.path().join("plugin.toml").is_file()).filter_map(|e| e.file_name().into_string().ok()).collect())
+}
+
 /// What made media must match: the plugin, its version and settings, and the contract.
 fn base(m: &Manifest, settings: &Map<String, Value>) -> String {
     use sha2::{Digest, Sha256};

@@ -24,6 +24,10 @@ const PART: u64 = 8 << 20;
 /// A plugin that couldn't be set up is tried again after this long, or when it changes.
 const RETRY: Duration = Duration::from_secs(600);
 
+/// The files of a plugin that isn't installed any more, often gigabytes, stay this long: an update takes it away for a
+/// moment, and someone may have a second thought.
+const KEEPS: Duration = Duration::from_secs(600);
+
 /// A folder of its own is looked for again after this long, and one it didn't find each time it says how it is.
 const LOOK: Duration = Duration::from_secs(300);
 /// How long a folder or file may take to answer. A network folder whose server is away can keep one waiting for good.
@@ -171,9 +175,11 @@ pub(crate) struct Machine {
     folders: BTreeMap<String, bool>, looked: Option<Instant>,
     /// How long a plugin's program stays without a job
     pub(crate) rest: Duration,
+    /// Plugins it has files of that aren't installed any more, since when, and how long those stay
+    gone: BTreeMap<String, Instant>, pub(crate) keeps: Duration,
 }
 impl Machine {
-    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system(), next: None, folders: BTreeMap::new(), looked: None, rest: worker::REST } }
+    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system(), next: None, folders: BTreeMap::new(), looked: None, rest: worker::REST, gone: BTreeMap::new(), keeps: KEEPS } }
     /// The machine as it joined: its server and key from its folder.
     pub(crate) fn of(home: &Path) -> Result<Machine> {
         let c = config(home)?;
@@ -212,6 +218,7 @@ impl Machine {
             return r
         }
         self.prepare(&w.plugins)?;
+        self.tidy(w.installed.as_deref());
         let ids: Vec<String> = self.ready.keys().cloned().collect();
         let state = if !self.failed.is_empty() {
             format!("Needs attention: {}", self.failed.iter().map(|(id, f)| format!("{id} couldn't be set up ({})", f.2)).collect::<Vec<_>>().join("; "))
@@ -289,6 +296,21 @@ impl Machine {
         #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))?; }
         std::fs::rename(&part, &program)?;
         Ok(program)
+    }
+
+    /// Deletes what it has of plugins that aren't installed any more. One that is only off, or picked other machines, keeps
+    /// its files. None: the server doesn't know now, so nothing counts as gone.
+    fn tidy(&mut self, installed: Option<&[String]>) {
+        let Some(installed) = installed else { return self.gone.clear() };
+        let has: Vec<String> = std::fs::read_dir(self.home.join("plugins")).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).filter_map(|e| e.file_name().into_string().ok()).collect();
+        self.gone.retain(|id, _| has.contains(id) && !installed.contains(id));
+        for id in has.into_iter().filter(|id| !installed.contains(id)) {
+            if self.gone.entry(id.clone()).or_insert_with(Instant::now).elapsed() < self.keeps { continue }
+            match std::fs::remove_dir_all(self.home.join("plugins").join(&id)) {
+                Ok(()) => { println!("{id} was uninstalled: its files are deleted"); self.gone.remove(&id); }
+                Err(e) => eprintln!("deleting the files of {id}: {e}"),
+            }
+        }
     }
 
     /// Fetches and sets up what changed; stops what is no longer wanted.

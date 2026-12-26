@@ -131,6 +131,9 @@ the library. Results come back the same way: files by name, then the plugin's re
 The worker gets each plugin from Alcova, the same version as the server's, checked against its hash. A worker never
 runs anything that wasn't installed and allowed on the server, and never something sent with a job.
 
+A plugin that is off, or no longer picks this worker, keeps its files here. Ten minutes after it is uninstalled on the
+server, the worker deletes them, with the models it downloaded.
+
 A plugin says what it runs on, and the worker sets that up in its own cache, outside the system:
 
 ```toml
