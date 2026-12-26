@@ -164,7 +164,7 @@ class Shown {
   get forYou() { return this.me?.made_by.find(m => m.kind === 'recommendations')?.name ?? 'For you' }
   /** Plugins make pages in the background: which there are is asked again when that may have changed. */
   async morePages() { if (this.me) { const { pages } = await api.get<Schemas['Me']>('/me'); if (this.me) this.me.pages = pages } }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments', 'for-you', 'page'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'results', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments', 'for-you', 'page'].includes(this.path[0]) ? this.path[0] : 'scenes' }
   /** What the panel's choices go into. */
   get set() { return target(this.view) }
   /** The filter as it was before a group was changed, for Cancel. */

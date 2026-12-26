@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { marks, mostly, next, on, score, type Row } from './acts'
-const row = (label: string, blocks: [number, number][], scores: number[], first: number | null = null): Row => ({ label, blocks, scores, first, skip_to: false })
+const row = (label: string, blocks: [number, number][], scores: number[], first: number | null = null): Row => ({ label, blocks, scores, first, skip_to: false, detail: false })
 test('a name goes to its next stretch, and after the last one to the first', () => {
   const r = row('a', [[100, 200], [400, 500]], [], 93)
   expect([next(r, 0), next(r, 93), next(r, 150), next(r, 400)]).toEqual([93, 400, 400, 93])

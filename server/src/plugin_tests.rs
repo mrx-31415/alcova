@@ -41,7 +41,7 @@ fn fake_portrait_plugin() {
         // Asked to look for moments: says what the setting tells it to, if it got the video and nothing else.
         if input["kind"] == "moments" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
-            if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            if keys != ["kind", "length", "out", "store", "understands", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
             let said: Value = serde_json::from_str(settings["moments"].as_str().unwrap_or("")).unwrap_or_default();
             // Shows what it has so far, and takes its time, so a test can look.
             if said["so_far"].is_array() {
@@ -329,6 +329,9 @@ async fn a_clip_is_made_kept_and_shown_like_the_photo() {
     run(&a);
     let again = clip_of(&member, 1).await;
     assert!(again.is_object());
+    // Its program stays for the next job, but not for long without one. Below it starts again.
+    a.plugins.rest_after(crate::worker::REST); assert_eq!(a.plugins.running(), 1);
+    a.plugins.rest_after(std::time::Duration::ZERO); assert_eq!(a.plugins.running(), 0);
 
     // Changed settings and a new version are stale too.
     admin.ask("PUT", "/plugins/fake", Some(json!({"settings": {"mode": "webm"}}))).await;
@@ -494,6 +497,26 @@ async fn turning_it_off_cancels_the_job_it_is_doing() {
 }
 
 #[tokio::test]
+async fn stopping_a_job_ends_it_without_a_failure() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"selection": {"query": {"sort": "name", "desc": true}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg"), "mode": "slow"})).await;
+    let b = a.clone();
+    let worker = std::thread::spawn(move || run(&b));
+    let mut told = false;
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Some(n) = a.work.now.lock().unwrap().values_mut().find(|n| n.kind == "plugin") { n.stop = true; told = true; break }
+    }
+    worker.join().unwrap();
+    assert!(told, "it never ran");
+    assert_eq!(failures(&a), Vec::<String>::new());
+    assert!(clip_of(&admin, 1).await.is_null());
+}
+
+#[tokio::test]
 async fn a_running_job_shows_its_last_picture_and_note_to_administrators() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path()).await;
@@ -575,7 +598,7 @@ async fn join(c: &Client<'_>, code: &str) -> String {
 fn worker_list(a: &App) -> Vec<(String, bool, Option<String>)> {
     a.db.read(|c| Ok(c.prepare("SELECT name,hash IS NOT NULL,state FROM workers ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap()
 }
-async fn claim(c: &Client<'_>, key: &str) -> Value {
+pub(crate) async fn claim(c: &Client<'_>, key: &str) -> Value {
     let r = c.as_worker(key, "POST", "/work/claim", None).await;
     if r.status == 204 { return Value::Null }
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
@@ -851,8 +874,15 @@ async fn a_worker_key_is_good_for_its_plugins_jobs_and_nothing_else() {
     admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
     let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5}).to_string().into_bytes())).await;
     assert_eq!(heard.json()["cancel"], true);
+    // Someone stopped it: it hears that too, and that is no failure.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "workers": mine}))).await;
+    a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap(); plugins::passes(&a).unwrap();
+    let job = claim(&w, &key).await;
+    let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+    for n in a.work.now.lock().unwrap().values_mut() { n.stop = true; }
+    let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5}).to_string().into_bytes())).await;
+    assert_eq!((heard.json()["cancel"].clone(), failures(&a)), (json!(true), vec![]));
 }
-
 
 #[tokio::test]
 async fn a_worker_machine_joins_once_with_its_setup_line_and_gets_only_its_plugins() {
@@ -988,6 +1018,97 @@ async fn a_worker_machine_runs_one_plugins_program_at_a_time() {
             assert_eq!(m.lock().unwrap().running(), [plugin]);
         }
     }
+    // Without a job it stays loaded for a while, and then lets go of the machine, also when Alcova is away.
+    let round = |m: &std::sync::Arc<std::sync::Mutex<crate::machine::Machine>>, jobs| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs))) };
+    round(&m, 0).await.unwrap().unwrap(); assert_eq!(m.lock().unwrap().running(), ["second"]);
+    m.lock().unwrap().rest = std::time::Duration::ZERO;
+    round(&m, 0).await.unwrap().unwrap(); assert!(m.lock().unwrap().running().is_empty());
+    // The next job starts it again.
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; DELETE FROM plugin_media")?)).unwrap();
+    plugins::passes(&a).unwrap();
+    assert_eq!((round(&m, 1).await.unwrap().unwrap(), failures(&a), m.lock().unwrap().running().len()), (1, vec![], 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_reads_what_it_has_itself_and_copies_what_is_not_the_same() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "selection": {"query": {"sort": "name"}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    // The server's pictures are on the machine too, in a folder of another name.
+    let (here, there, home) = (a.data.join("pictures"), t.path().join("shared"), t.path().join("machine"));
+    std::fs::write(a.data.join("workers.toml"), format!("[Upstairs.folders]\n{} = {}\n", json!(here), json!(there))).unwrap();
+    let base = served(&a).await;
+    let m = std::sync::Arc::new(std::sync::Mutex::new(crate::machine::Machine::new(&home, crate::machine::Server::new(&base, &key))));
+    let round = |jobs: usize| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs)).unwrap()) };
+    let folder = || async { admin.ask("GET", "/workers", None).await.json()[0]["folders"][0].clone() };
+    assert_eq!(folder().await["found"], Value::Null);
+    round(0).await.unwrap();
+    assert_eq!(folder().await, json!({"here": here, "there": there, "found": false}));
+    std::fs::create_dir_all(&there).unwrap();
+    round(0).await.unwrap();
+    assert_eq!(folder().await["found"], true);
+    let photo: String = a.db.read(|c| Ok(c.query_row("SELECT p.picture FROM jobs j JOIN performers p ON p.id=j.item WHERE j.kind='plugin'", [], |r| r.get(0))?)).unwrap();
+    let original = crate::stash::picture(&here, &photo);
+    let copy = there.join(original.strip_prefix(&here).unwrap());
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    let fetched = home.join(format!("cache/files/{photo}"));
+    let mut other = std::fs::read(&original).unwrap();
+    *other.last_mut().unwrap() ^= 1;
+    // The right file is used where it is and stays there. Another one of the same size, or none, means it is copied.
+    for (content, copied) in [(Some(std::fs::read(&original).unwrap()), false), (Some(other), true), (None, true)] {
+        a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; DELETE FROM plugin_media")?)).unwrap();
+        plugins::passes(&a).unwrap();
+        let _ = (std::fs::remove_file(&fetched), std::fs::remove_file(&copy));
+        if let Some(c) = &content { std::fs::write(&copy, c).unwrap(); }
+        assert_eq!((round(1).await.unwrap(), failures(&a)), (1, vec![]));
+        assert_eq!((fetched.exists(), copy.exists()), (copied, content.is_some()));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_machine_says_how_busy_it_is_as_long_as_it_is_awake() {
+    use crate::{load::{CardLoad, MachineLoad}, machine::Server};
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let key = new_worker(&admin, "fake", "Upstairs").await;
+    let base = served(&a).await;
+    let say = |key: &str| { let s = Server::new(&base, key); tokio::task::spawn_blocking(move || s.busy(&MachineLoad { cpu: 0.25, memory_used: 1 << 30, memory_total: 4 << 30, gpu: Some(CardLoad { busy: 2.0, memory_used: 5, memory_total: 8 }), at: 1 })) };
+    let first = || async { admin.ask("GET", "/workers", None).await.json()[0]["load"].clone() };
+    assert!(first().await.is_null());
+    assert!(say(&key).await.unwrap());
+    let l = first().await;
+    // The time is the server's, and nothing is more than full.
+    assert_eq!((&l["cpu"], &l["memory_total"], &l["gpu"]["busy"], l["at"].as_i64().unwrap() > 1), (&json!(0.25), &json!(4i64 << 30), &json!(1.0), true));
+    // Asleep, or silent for a while, what it said last no longer counts.
+    a.db.write(|c| Ok(c.execute("UPDATE workers SET seen_at=1", [])?)).unwrap();
+    assert!(first().await.is_null());
+    assert!(say(&key).await.unwrap() && first().await.is_object());
+    a.machines.lock().unwrap().values_mut().for_each(|s| s.load.as_mut().unwrap().at = 1);
+    assert!(first().await.is_null());
+    // A machine that was removed stops saying it; a server that is away is tried again.
+    assert!(!say("alcova-worker-wrong").await.unwrap());
+    let away = Server::new("http://127.0.0.1:1", "x");
+    assert!(tokio::task::spawn_blocking(move || away.busy(&MachineLoad::default())).await.unwrap());
+    // The server says the same of itself.
+    assert!(admin.ask("GET", "/server/load", None).await.json()["load"].is_null());
+    *a.load.lock().unwrap() = Some(MachineLoad { cpu: 0.5, ..MachineLoad::default() }.sane());
+    assert_eq!(admin.ask("GET", "/server/load", None).await.json()["load"]["cpu"], 0.5);
+}
+
+#[test]
+fn a_file_is_found_in_the_closest_folder_the_way_that_machine_writes_paths() {
+    let f = |all: &[(&str, &str)], file: &str| crate::wake::there(&all.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(), std::path::Path::new(file));
+    let two = [("/mnt/videos", "/media/v/"), ("/mnt/videos/new", "/fast/new")];
+    assert_eq!(f(&two, "/mnt/videos/a/Boat.mp4").as_deref(), Some("/media/v/a/Boat.mp4"));
+    assert_eq!(f(&two, "/mnt/videos/new/Boat.mp4").as_deref(), Some("/fast/new/Boat.mp4"));
+    assert_eq!(f(&two, "/mnt/videos2/Boat.mp4"), None);
+    assert_eq!(f(&two, "/mnt/videos/../secret"), None);
+    assert_eq!(f(&[("/mnt/videos", "V:")], "/mnt/videos/a/Boat.mp4").as_deref(), Some("V:\\a\\Boat.mp4"));
+    assert_eq!(f(&[("/mnt/videos", "\\\\nas\\videos")], "/mnt/videos/a/Boat.mp4").as_deref(), Some("\\\\nas\\videos\\a\\Boat.mp4"));
 }
 
 /// The app on a port of its own, for the worker program, which speaks HTTP. Its address.

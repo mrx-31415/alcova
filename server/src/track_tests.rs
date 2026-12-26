@@ -44,20 +44,34 @@ async fn tracks_are_for_everyone_who_sees_the_scene_and_each_person_skips_to_the
     a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100; DELETE FROM markers; DELETE FROM jobs")?)).unwrap();
     install(&a, "finder", MANIFEST);
     let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
-    let none = json!({"plugin": null, "spacing": 0.0, "skip": null, "rows": [], "upto": null});
+    let none = json!({"plugin": null, "spacing": 0.0, "skip": null, "by_hand": false, "rows": [], "upto": null});
     assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json(), none);
     says(&a, &one, json!({"moments": [{"label": "tag3", "start": 30}], "tracks": {"spacing": 10, "rows": [
         {"label": "tag3", "blocks": [[30, 60]], "scores": [0, 5, 20, 95, 97, 90, 3, 0, 0, 0], "first": 27.5, "start": true}, {"label": "Walk", "blocks": [[8, 30]]}, {"label": "Unseen", "start": true}]}})).await;
     let r = two.ask("GET", "/scenes/1/tracks", None).await.json();
-    assert_eq!((&r["plugin"], &r["spacing"], &r["skip"], labels(&r)), (&json!("Fake finder"), &json!(10.0), &json!(27.5), vec!["tag3", "Walk", "Unseen"]), "someone who may not edit sees them too");
+    assert_eq!((&r["plugin"], &r["spacing"], &r["skip"], labels(&r)), (&json!("Fake finder"), &json!(10.0), &json!(24.5), vec!["tag3", "Walk", "Unseen"]), "someone who may not edit sees them too");
     assert_eq!((&r["rows"][0]["tag"]["id"], &r["rows"][0]["scores"][4], &r["rows"][1]["tag"], &r["rows"][1]["first"]), (&json!(3), &json!(97), &Value::Null, &json!(8.0)));
     assert_eq!(two.ask("GET", "/scenes/5/tracks", None).await.status, StatusCode::NOT_FOUND);
     // Their own choice, which changes nothing for the other person. What isn't a list counts as no choice.
-    for (own, skip) in [(json!(["Walk", "tag3"]), json!(8.0)), (json!([]), Value::Null), (json!(["Gone"]), Value::Null), (json!("Walk"), json!(27.5)), (json!([1]), json!(27.5)), (json!(7), json!(27.5)), (Value::Null, json!(27.5))] {
+    for (own, skip) in [(json!(["Walk", "tag3"]), json!(5.0)), (json!([]), Value::Null), (json!(["Gone"]), Value::Null), (json!("Walk"), json!(24.5)), (json!([1]), json!(24.5)), (json!(7), json!(24.5)), (Value::Null, json!(24.5))] {
         assert_eq!(two.ask("PATCH", "/me", Some(json!({"settings": {"skip_to": own}}))).await.status, StatusCode::NO_CONTENT);
         assert_eq!(two.ask("GET", "/scenes/1/tracks", None).await.json()["skip"], skip, "{own}");
-        assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json()["skip"], json!(27.5));
+        assert_eq!(one.ask("GET", "/scenes/1/tracks", None).await.json()["skip"], json!(24.5));
     }
+    // Someone who may edit says where it ends in this scene, for everyone, or that it has none. A new look keeps that.
+    async fn intro(who: &Client<'_>, s: Value) -> StatusCode { who.ask("PUT", "/scenes/1/intro", Some(json!({"seconds": s}))).await.status }
+    assert_eq!(intro(&two, json!(50)).await, StatusCode::FORBIDDEN);
+    for bad in [json!(-1), json!(100)] { assert_eq!(intro(&one, bad).await, StatusCode::BAD_REQUEST); }
+    for (s, skip, hand) in [(json!(2.5), json!(2.5), true), (json!(0), Value::Null, true), (Value::Null, json!(24.5), false), (json!(50), json!(50.0), true)] {
+        assert_eq!(intro(&one, s).await, StatusCode::NO_CONTENT);
+        let t = two.ask("GET", "/scenes/1/tracks", None).await.json(); assert_eq!((&t["skip"], &t["by_hand"]), (&skip, &json!(hand)));
+    }
+    says(&a, &one, json!({"moments": [], "tracks": {"spacing": 10, "rows": [{"label": "tag3", "first": 20, "start": true}]}})).await;
+    assert_eq!(two.ask("GET", "/scenes/1/tracks", None).await.json()["skip"], json!(50.0));
+    intro(&one, Value::Null).await; assert_eq!(two.ask("GET", "/scenes/1/tracks", None).await.json()["skip"], json!(17.0));
+    says(&a, &one, json!({"moments": [], "tracks": {"spacing": 10, "rows": [{"label": "tag3", "first": 27.5, "start": true}, {"label": "Walk", "blocks": [[8, 30]]}, {"label": "Unseen"}]}})).await;
+    // All words it used so far can be chosen from.
+    assert_eq!(two.ask("GET", "/moments/words", None).await.json().as_array().unwrap().iter().map(|w| w["label"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), ["tag3", "Unseen", "Walk"]);
     // Wrong tracks fail the whole look, and those before stay. An intro of a few seconds isn't skipped.
     says(&a, &one, json!({"moments": [], "tracks": {"spacing": 10, "rows": [{"label": "x", "blocks": [[90, 300]]}]}})).await;
     assert_eq!(labels(&one.ask("GET", "/scenes/1/tracks", None).await.json()).len(), 3);
@@ -100,7 +114,7 @@ async fn what_a_scan_has_so_far_shows_while_it_looks_and_goes_when_it_ends() {
     std::fs::write(crate::plugins::folder(&a, "finder").join("store/go-on"), "").unwrap();
     works.join().unwrap();
     let r = two.ask("GET", "/scenes/1/tracks", None).await.json();
-    assert_eq!((&r["upto"], &r["skip"], &r["rows"][0]["blocks"], &r["rows"][0]["color"]), (&Value::Null, &json!(10.0), &json!([[10.0, 60.0]]), &json!("#ff8800")));
+    assert_eq!((&r["upto"], &r["skip"], &r["rows"][0]["blocks"], &r["rows"][0]["color"]), (&Value::Null, &json!(7.0), &json!([[10.0, 60.0]]), &json!("#ff8800")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -183,4 +197,26 @@ async fn a_worker_machine_fetches_the_next_video_while_it_works_on_one() {
     assert_eq!(one.ask("DELETE", &format!("/workers/{id}"), None).await.status, StatusCode::NO_CONTENT);
     assert!(one.ask("GET", "/jobs", None).await.json()["running"].as_array().unwrap().is_empty());
     assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='plugin' AND state='waiting'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 2);
+}
+
+#[test]
+fn the_line_of_a_scene_is_the_one_its_page_shows() {
+    // The same as in lib/acts.test.ts.
+    let row = |label: &str, blocks: Value, scores: Vec<i64>| json!({"label": label, "blocks": blocks, "scores": scores});
+    let line = |rows: Vec<Value>, length: f64| tracks::mostly(&serde_json::from_value(json!({"spacing": 10, "rows": rows})).unwrap(), length);
+    let a = row("a", json!([[0, 100]]), vec![90, 90, 90, 80, 90, 90, 60, 60, 60, 60]);
+    let b = row("b", json!([[30, 200]]), [vec![0, 0, 0, 95, 0, 0], vec![90; 14]].concat());
+    assert_eq!(line(vec![a.clone(), b.clone()], 600.0), [(0, 0.0, 60.0), (1, 60.0, 200.0)]);
+    assert_eq!(line(vec![b.clone(), a], 600.0), [(1, 0.0, 60.0), (0, 60.0, 200.0)], "whatever order they were said in");
+    assert_eq!(line(vec![row("a", json!([[0, 20], [50, 70]]), vec![90, 90, 0, 0, 0, 90, 90])], 600.0), [(0, 0.0, 20.0), (0, 50.0, 70.0)]);
+    assert_eq!(line(vec![b], 60.0), [(0, 30.0, 60.0)]);
+    assert_eq!(line(vec![], 60.0), []);
+}
+
+#[test]
+fn details_are_not_part_of_the_one_line() {
+    let t: tracks::Said = serde_json::from_value(json!({"spacing": 10, "rows": [{"label": "Hat", "blocks": [[0, 60]], "detail": true}, {"label": "Run", "blocks": [[20, 40]], "scores": [0, 0, 90, 90]}]})).unwrap();
+    assert_eq!(tracks::mostly(&t, 60.0), [(1, 20.0, 40.0)]);
+    let kept = serde_json::to_value(&t).unwrap();
+    assert_eq!((&kept["rows"][0]["detail"], kept["rows"][1].get("detail")), (&json!(true), None));
 }

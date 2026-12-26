@@ -153,6 +153,9 @@ fn base(m: &Manifest, settings: &Map<String, Value>) -> String {
     Sha256::digest(all.to_string().as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
+/// Whether someone stopped this job.
+pub fn stopped(a: &App, job: i64) -> bool { a.work.stops.lock().unwrap().contains(&job) || a.work.now.lock().unwrap().get(&job).is_some_and(|n| n.stop) }
+
 /// The settings a plugin runs with: its defaults, with what the administrator changed on top.
 fn settings_of(m: &Manifest, chosen: &Map<String, Value>) -> Map<String, Value> {
     let mut s = m.settings.clone();
@@ -450,6 +453,10 @@ impl Running {
         if let Some(w) = had { w.lock().unwrap().stop("its files change"); }
         f()
     }
+    /// Stops the programs that had nothing to do for this long. One whose lock is held is working.
+    pub fn rest_after(&self, idle: Duration) { for w in self.all.lock().unwrap().values() { if let Ok(mut w) = w.try_lock() { w.rest_after(idle); } } }
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> usize { self.all.lock().unwrap().values().filter(|w| w.lock().unwrap().is_running()).count() }
     pub fn stop(&self, id: &str) { if let Some(w) = self.all.lock().unwrap().remove(id) { w.lock().unwrap().stop("turned off"); } }
 }
 
@@ -631,6 +638,8 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
     // Turned off while it works: the job is cancelled at its next step.
     let on = |a: &App| !a.plugins.is_changing(&id) && a.db.read(|c| Ok(c.query_row("SELECT state='on' FROM plugins WHERE id=?1", [&id], |r| r.get::<_, bool>(0)).optional()?)).ok().flatten().unwrap_or(false) && (!lists || recommend::agreed(a, &id, item));
     let mut shown: Option<std::time::Instant> = None;
+    // Stopped while it got ready, or while the plugin was busy with another.
+    if stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
     let status = w.run(input, &settings, &mut |s| {
         // A picture costs decoding: at most a few a second, and one that can't be used is only logged.
         let glimpse = s.picture.filter(|_| shown.is_none_or(|t| t.elapsed() >= GLIMPSE_EVERY)).and_then(|name| {
@@ -645,9 +654,11 @@ pub fn make(a: &App, job: i64, item: i64, options: &Value) -> Result<()> {
         if let Some(t) = s.tracks && kind_of(options) == found::MOMENTS { crate::tracks::so_far(a, job, item, t); }
         // Pages look again for what they show; a bare number they read with the next look.
         if s.note.is_some() || s.picture.is_some() { let _ = a.work.events.send(work::Event::Work); }
-        on(a)
+        !stopped(a, job) && on(a)
     });
     drop(w);
+    // Also if it was done before it heard: what it found before stays.
+    if stopped(a, job) { let _ = std::fs::remove_dir_all(&out); return Ok(()) }
     if matches!(status, Status::Cancelled) && a.plugins.is_changing(&id) { let _ = std::fs::remove_dir_all(&out); return make(a, job, item, options) }
     let kept = match status {
         Status::Done(v) => accept(a, &id, item, kind_of(options), &ctx, &v, &out),

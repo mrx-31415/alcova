@@ -7,11 +7,12 @@
   import Icon from './Icon.svelte'
   import TagPick from './TagPick.svelte'
   /** Adds or changes a moment. The scene plays in here, from the start to the end, so what is marked can be seen. */
-  let { scene, id, at = 0, first = [], length = null, close, done }: {
+  let { scene, id, at = 0, first = [], length = null, draft, keep, close, done = () => {} }: {
     scene: number; id?: number; at?: number; /** Tags it starts with */ first?: number[]; length?: number | null; close: () => void
-    done: (saved: Schemas['MomentSaved'] | null, removed?: Schemas['MomentEdit']) => void
+    /** One that isn't saved yet, and who takes it when it is right */ draft?: Schemas['MomentEdit']; keep?: (m: Schemas['MomentEdit']) => void
+    done?: (saved: Schemas['MomentSaved'] | null, removed?: Schemas['MomentEdit']) => void
   } = $props()
-  let start = $state(untrack(() => Math.max(0, at))), end = $state<number | null>(null), title = $state(''), tags = $state<number[]>(untrack(() => [...first]))
+  let start = $state(untrack(() => draft?.seconds ?? Math.max(0, at))), end = $state<number | null>(untrack(() => draft?.end ?? null)), title = $state(untrack(() => draft?.title ?? '')), tags = $state<number[]>(untrack(() => [...(draft?.tags ?? first)]))
   let wrong = $state(''), busy = $state(false), ready = $state(untrack(() => !id)), box = $state<HTMLDialogElement>(), v = $state<HTMLVideoElement>()
   let failed = $state('')
   $effect(() => { box?.showModal() })
@@ -46,8 +47,9 @@
   function setEnd(t: number | null) { end = t == null ? null : fit(Math.max(t, start + 0.1)); if (end != null) show(Math.max(start, end - 3)) }
   const STEPS = [-5, -1, -0.1, 0.1, 1, 5]
   async function save() {
-    busy = true; wrong = ''
     const b = { seconds: start, end, title: title.trim() || null, tags }
+    if (keep) return keep(b)
+    busy = true; wrong = ''
     try { done(id ? await api.put<Schemas['MomentSaved']>(`/moments/${id}`, b) : await api.post<Schemas['MomentSaved']>('/moments', { ...b, scene })) }
     catch (e) { wrong = (e as Error).message } finally { busy = false }
   }
@@ -64,8 +66,8 @@
     <div class="steps">{#each STEPS as d (d)}<button type="button" class="do" aria-label="{label} {d > 0 ? 'later' : 'earlier'} by {Math.abs(d)} s" onclick={() => set(t + d)}>{d > 0 ? '+' : '−'}{Math.abs(d)}</button>{/each}</div>
   </div>
 {/snippet}
-<dialog id="edit" class="medit" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label={id ? 'Edit moment' : 'Add a moment'}>
-  <div class="ehead"><h2>{id ? 'Edit moment' : 'Add a moment'}</h2><button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
+<dialog id="edit" class="medit" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label={keep ? 'Correct it' : id ? 'Edit moment' : 'Add a moment'}>
+  <div class="ehead"><h2>{keep ? 'Correct it' : id ? 'Edit moment' : 'Add a moment'}</h2><button class="ex" aria-label="Close" onclick={close}><Icon name="close" /></button></div>
   <div class="ebody">
     <div class="mprev">
       <!-- svelte-ignore a11y_media_has_caption -->

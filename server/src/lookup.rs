@@ -368,7 +368,7 @@ pub(crate) fn new_run(c: &Connection, who: Option<i64>, what: &str) -> Result<i6
 
 /// Puts back what a run changed, for all its scenes or some, except where it was changed again since.
 /// With `people`, only those performers' changes; else the scenes in `only`, or the whole run.
-pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> Result<usize> {
+pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>, changed: bool) -> Result<usize> {
     let touched = a.db.write(|c| {
         type Row = (String, i64, String, String, Option<String>, String);
         let all: Vec<Row> = c.prepare("SELECT kind,item,field,before,before_source,after FROM changes WHERE run_id=?1 AND NOT (kind='moment' AND field='found') ORDER BY kind<>'scene',item DESC")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -400,7 +400,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             if field == "tags" { crate::found::tags_back(c, *item)?; }
             touched.insert(*item);
         }
-        let moments = crate::found::undo(c, run, only)?;
+        let moments = crate::found::undo(c, run, only, changed)?;
         let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND (kind='scene' OR kind='moment' AND field='found')")?.exists([run])?;
         let names = merged || whole && all.iter().any(|r| r.0 != "scene" && r.0 != "collection");
         // Someone who was here already was only tied to the service.

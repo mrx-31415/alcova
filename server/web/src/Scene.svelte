@@ -48,13 +48,14 @@
   }
 
   // Where the intro ends. The player can come after it, and the other way round.
-  let intro = $state<number | null>(null), looked = $state(0)
+  let intro = $state<number | null>(null), looked = $state(0), made = $state(true)
   // What a plugin sees in the video: whether it looks right now, what there is, and the stretch pointed at.
   let looking = $state(false), seen = $state.raw<Row[]>([]), lit = $state.raw<{ label: string; from: number; to: number } | null>(null)
   const still = (at: number, exact: boolean, near = false) => `/api/v1/scenes/${id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}`
-  $effect(() => { view?.skip(intro) })
+  $effect(() => { view?.skip(intro, (app.me?.settings as Record<string, unknown> | undefined)?.skip_intro === true) })
   // Below the video one part shows at a time: the one opened last, on this device. Someone sent here for what a plugin found gets that.
   let part = $state(app.path[2] === 'found' ? 'plugin' : localStorage.sceneTab ?? 'about'), waits = $state(0), far = $state<number | null>(null)
+  $effect(() => { if (app.path[2] === 'found') part = 'plugin' })
   const maker = $derived(s?.duration ? app.me?.made_by.find(m => m.kind === 'moments') : undefined)
   const tabs = $derived<Tab[]>([{ key: 'about', name: 'About' }, ...(s?.moments_list.length || app.me?.can_edit ? [{ key: 'moments', name: 'Moments', n: s?.moments_list.length }] : []),
     ...(maker ? [{ key: 'plugin', name: maker.name, dot: waits > 0, done: far }] : [])])
@@ -146,7 +147,7 @@
   {#key s.id}
   <Wash hash={s.cover} />
   <div class="scene">
-    <Tracks on={!!maker} scene={s.id} length={s.duration ?? 0} player={view} frame={s.sprites ? frame : undefined} exact={s.missing || !s.file ? undefined : still} seek={t => view?.seek(t)} skip={t => (intro = t)} again={looked} live={looking} {lit} bind:rows={seen}>
+    <Tracks on={!!maker} scene={s.id} length={s.duration ?? 0} player={view} frame={s.sprites ? frame : undefined} exact={s.missing || !s.file ? undefined : still} seek={t => view?.seek(t)} skip={t => (intro = t)} again={looked} done={made} live={looking} {lit} bind:rows={seen}>
     {#snippet children(line, more)}{#if s}
     <div class="stage" use:stage={s}>{@render line()}</div>
     <div class="facts2">
@@ -163,7 +164,7 @@
     <div class="under">
       {#if tabs.length > 1}<Tabs {tabs} at={shown} go={turn} label="About this scene" />{/if}
       {#if maker}
-        <div role="tabpanel" id="part-plugin" aria-labelledby="tab-plugin" hidden={shown !== 'plugin'}><section class="inside">{#if app.me?.can_edit && s.file && !s.missing}<Found scene={s.id} open={shown === 'plugin'} bind:waits bind:far frame={s.sprites ? frame : undefined} exact={still} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={() => looked++} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render more()}</Found>{:else}{@render more()}{/if}</section></div>
+        <div role="tabpanel" id="part-plugin" aria-labelledby="tab-plugin" hidden={shown !== 'plugin'}><section class="inside">{#if app.me?.can_edit}<Found scene={s.id} length={s.duration ?? null} gone={!s.file || s.missing} open={shown === 'plugin'} bind:waits bind:far frame={s.sprites ? frame : undefined} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={done => { made = done; looked++ }} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render more()}</Found>{:else}{@render more()}{/if}</section></div>
       {/if}
       {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button></div>{/if}
         {#if s.moments_list.length}<div class="mgrid">{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
