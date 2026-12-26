@@ -1,5 +1,5 @@
 //! Vectors of videos: the same fake plugin program as in `plugin_tests`, playing one that makes them.
-use crate::plugin_tests::{claim, failures, install, new_worker, run, which};
+use crate::plugin_tests::{claim, install, new_worker, run, which};
 use crate::tests::{Client, library};
 use crate::visual::{self, Missed, Profile, Said};
 use crate::{App, plugins, work};
@@ -81,7 +81,9 @@ async fn turn(c: &Client<'_>, id: &str, mode: &str) {
     let r = c.ask("PUT", &format!("/plugins/{id}"), Some(json!({"on": true, "settings": {"mode": mode}}))).await;
     assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
 }
-fn ask(a: &App, plugin: &str, scene: i64, spacing: i64) { a.db.write(|c| work::add(c, &work::NewJob { kind: "plugin", item: scene, options: visual::options(plugin, spacing), priority: 20, delay_s: 0 })).unwrap(); }
+/// Also of those that will be tried again.
+fn failures(a: &App) -> Vec<String> { a.db.write(|c| { let v = c.prepare("SELECT error FROM jobs WHERE error IS NOT NULL")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?; c.execute("DELETE FROM jobs WHERE kind='plugin'", [])?; Ok(v) }).unwrap() }
+fn ask(a: &App, plugin: &str, scene: i64, spacing: i64) { a.db.write(|c| work::add(c, &work::NewJob { kind: "plugin", item: scene, options: visual::options(plugin, spacing, true), priority: 20, delay_s: 0 })).unwrap(); }
 fn look(a: &Arc<App>, plugin: &str, scene: i64, spacing: i64) -> Vec<String> { ask(a, plugin, scene, spacing); run(a); failures(a) }
 fn name_of(a: &App, scene: i64) -> String { a.db.read(|c| Ok(c.query_row("SELECT f.name FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1", [scene], |r| r.get(0))?)).unwrap() }
 /// What is kept is what the plugin made of this video, for the profile with these weights.
@@ -241,10 +243,10 @@ async fn whatever_stopped_it_nothing_half_done_counts() {
     visual::tidy(&a).unwrap();
     look(&a, "eyes", 3, 10);
     fits(&a, 1, 'a', 10); fits(&a, 3, 'a', 10);
-    // A full file isn't added to, and goes once nothing in it is used.
+    // A full file isn't added to. What little of it is still used moves to the next, and it goes.
     std::fs::OpenOptions::new().write(true).open(segment(1)).unwrap().set_len(64 << 20).unwrap();
     look(&a, "eyes", 1, 5);
-    assert_eq!(on_disk(&a, 1).iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["1.vec", "2.vec"]);
+    assert_eq!(on_disk(&a, 1).iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["2.vec"]);
     fits(&a, 1, 'a', 5); fits(&a, 3, 'a', 10);
     look(&a, "eyes", 3, 5);
     assert_eq!(on_disk(&a, 1).iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["2.vec"]);
@@ -503,4 +505,257 @@ async fn a_search_says_what_is_wrong_with_it() {
     install(&a, "eyes", &manifest("eyes", 'b'));
     let p = get(&one, "/visual/profiles").await;
     assert_eq!((&p[0]["current"], &p[1]["current"]), (&json!(false), &json!(true)));
+}
+
+// Many --------------------------------------------------------------------------------------------
+
+async fn index(c: &Client<'_>, more: Value) -> Value {
+    let mut b = json!({"plugin": "eyes"}); b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let r = c.ask("POST", "/visual/indexing", Some(b)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    r.json()
+}
+fn numbers(r: &Value) -> [i64; 4] { ["queued", "indexed", "without", "far"].map(|k| r[k].as_i64().unwrap()) }
+async fn far_off(c: &Client<'_>) -> Value { get(c, "/visual/indexing").await[0].clone() }
+/// Everything that rests is due.
+fn later(a: &App) { sql(a, "UPDATE jobs SET run_after=0") }
+
+#[tokio::test]
+async fn many_scenes_are_gone_through_and_stopped_and_gone_on_with() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    sql(&a, "UPDATE files SET duration=95 WHERE id IN (4,5)");
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    assert_eq!(get(&one, "/visual/indexing").await, json!([]));
+    assert_eq!(one.ask("POST", "/visual/indexing", Some(json!({"plugin": "eyes", "scenes": [1]}))).await.json()["error"]["field"], "plugin");
+    turn(&one, "eyes", "").await;
+    for (m, p, b) in [("GET", "/visual/indexing", None), ("POST", "/visual/indexing", Some(json!({"plugin": "eyes", "scenes": [1]}))), ("DELETE", "/visual/indexing?plugin=eyes", None)] { assert_eq!(two.ask(m, p, b).await.status, StatusCode::FORBIDDEN); }
+    for bad in [json!({"plugin": "../eyes", "scenes": [1]}), json!({"plugin": "eyes", "scenes": [1], "spacing": 0}), json!({"plugin": "eyes", "scenes": [1], "spacing": 601})] { assert_eq!(one.ask("POST", "/visual/indexing", Some(bad)).await.status, StatusCode::BAD_REQUEST); }
+
+    // Only counting starts nothing. Ten frames of 28 bytes for each video, and the second has none.
+    let all = json!({"scenes": [4, 1, 2, 3, 5, 1]});
+    let mut asked = all.clone(); asked["count"] = json!(true);
+    let r = index(&one, asked).await;
+    assert_eq!((numbers(&r), &r["bytes"], &r["now"]["left"]), ([4, 0, 1, 0], &json!(4 * 280), &json!(0)));
+    // The first two, then the next two: those that wait are passed over.
+    let mut some = all.clone(); some["limit"] = json!(2);
+    assert_eq!(numbers(&index(&one, some.clone()).await)[0], 2);
+    assert_eq!(index(&one, some).await["now"]["left"], 4);
+    // It is the last thing to do, and nothing begins while someone watches.
+    a.plays.lock().unwrap().insert((1, 1), crate::serve::Play { watched: 0.0, counted: false, at: std::time::Instant::now() });
+    run(&a);
+    let s = far_off(&one).await;
+    assert_eq!((&s["left"], &s["playing"], &s["name"]), (&json!(4), &json!(true), &json!("Fake eyes")));
+    a.plays.lock().unwrap().clear();
+    // One done, then stopped.
+    assert!(work::one(&a, "plugin"));
+    let r = one.ask("DELETE", "/visual/indexing?plugin=eyes", None).await.json();
+    assert_eq!((&r["left"], count(&a, "SELECT count(*) FROM visual_sets")), (&json!(0), 1));
+    run(&a);
+    assert_eq!(count(&a, "SELECT count(*) FROM visual_sets"), 1);
+    fits(&a, 4, 'a', 10);
+    // Going on passes over what is there.
+    assert_eq!(numbers(&index(&one, all.clone()).await), [3, 1, 1, 0]);
+    run(&a);
+    assert_eq!(numbers(&index(&one, all).await), [0, 4, 1, 0]);
+    assert_eq!(numbers(&index(&one, json!({"query": {}})).await), [0, 4, 1, 0], "also what a question finds");
+    // Another spacing makes them again, and leaves nothing of the first way in the queue.
+    index(&one, json!({"scenes": [1, 3], "spacing": 5})).await;
+    index(&one, json!({"scenes": [1, 3], "spacing": 7})).await;
+    assert_eq!(count(&a, "SELECT count(*) FROM jobs"), 2);
+    run(&a);
+    fits(&a, 1, 'a', 7);
+
+    // Someone who can edit, and doesn't see the hidden library, neither hears of it nor stops it.
+    sql(&a, "UPDATE people SET can_edit=1");
+    index(&one, json!({"scenes": [1, 5], "spacing": 9})).await;
+    assert_eq!(far_off(&two).await["left"], 1);
+    assert_eq!(two.ask("POST", "/visual/indexing", Some(json!({"plugin": "eyes", "scenes": [5]}))).await.status, StatusCode::NOT_FOUND);
+    two.ask("DELETE", "/visual/indexing?plugin=eyes", None).await;
+    assert_eq!(far_off(&one).await["left"], 1);
+}
+
+#[tokio::test]
+async fn a_whole_library_can_be_asked_for() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5200);
+    sql(&a, "UPDATE files SET duration=95");
+    install(&a, "eyes", &manifest("eyes", 'a'));
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "eyes", "").await;
+    assert_eq!(numbers(&index(&one, json!({"query": {}, "count": true})).await)[0], 5200);
+    assert_eq!(numbers(&index(&one, json!({"query": {}, "limit": 7})).await)[0], 7);
+}
+
+#[tokio::test]
+async fn it_tries_again_and_rests_when_nothing_works() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    sql(&a, "UPDATE files SET duration=95");
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "eyes", "absent").await;
+    index(&one, json!({"scenes": [1, 3]})).await;
+    // Each three times, and then it is said to have failed. After five in a row it waits a while.
+    run(&a);
+    let s = far_off(&one).await;
+    assert_eq!((&s["left"], &s["failed"]), (&json!(2), &json!(0)));
+    assert!(s["error"].as_str().unwrap().contains("isn't there") && s["rests_until"].as_i64().unwrap() <= crate::db::now() + 60, "{s}");
+    later(&a); run(&a);
+    index(&one, json!({"scenes": [2, 4, 5]})).await;
+    sql(&a, "UPDATE jobs SET run_after=unixepoch()+20 WHERE item IN (4,5)");
+    later(&a);
+    a.visual.failed.lock().unwrap().insert("eyes".into(), 4);
+    assert!(work::one(&a, "plugin"));
+    let s = far_off(&one).await;
+    assert!(s["rests_until"].as_i64().unwrap() > crate::db::now() + 600, "{s}");
+    run(&a);
+    assert_eq!(count(&a, "SELECT max(attempts) FROM jobs WHERE item IN (2,4,5)"), 0, "nothing is tried meanwhile");
+    // The tries come to an end.
+    for _ in 0..4 { later(&a); run(&a); }
+    let s = far_off(&one).await;
+    assert_eq!((&s["left"], &s["failed"], &s["rests_until"]), (&json!(0), &json!(5), &Value::Null));
+    // It was put right: asking again takes those too, at once.
+    turn(&one, "eyes", "").await;
+    assert_eq!(numbers(&index(&one, json!({"scenes": [1, 2, 3, 4, 5]})).await)[0], 5);
+    run(&a);
+    let s = far_off(&one).await;
+    assert_eq!((&s["left"], &s["failed"], &s["error"]), (&json!(0), &json!(0), &Value::Null));
+    assert_eq!(count(&a, "SELECT count(*) FROM visual_sets"), 5);
+
+    // Room is kept for everything else.
+    index(&one, json!({"scenes": [1], "spacing": 5})).await;
+    a.visual.spare.store(u64::MAX / 2, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(one.ask("POST", "/visual/indexing", Some(json!({"plugin": "eyes", "scenes": [3], "spacing": 5}))).await.json()["error"]["field"], "scenes");
+    run(&a);
+    assert!(far_off(&one).await["error"].as_str().unwrap().contains("room"));
+}
+
+#[tokio::test]
+async fn a_video_is_only_copied_to_a_machine_when_that_was_said() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    sql(&a, "UPDATE files SET duration=95 WHERE id=5");
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "eyes", "").await;
+    let key = new_worker(&one, "eyes", "Box").await;
+    let w = Client::new(&a);
+    one.ask("PUT", "/plugins/eyes", Some(json!({"place": "away"}))).await;
+    assert_eq!(numbers(&index(&one, json!({"scenes": [1, 3, 5]})).await), [0, 0, 0, 3]);
+    let r = index(&one, json!({"scenes": [1, 3], "copy": true, "count": true})).await;
+    assert_eq!((numbers(&r), &r["copied"]), ([2, 0, 0, 0], &json!(count(&a, "SELECT sum(size) FROM files WHERE id IN (1,3)"))));
+    // It reads the folder of the first library only.
+    let here: String = a.db.read(|c| Ok(c.query_row("SELECT path FROM roots WHERE id=1", [], |r| r.get(0))?)).unwrap();
+    std::fs::write(a.data.join("workers.toml"), format!("[Box.folders]\n{} = \"/there\"\n", json!(here))).unwrap();
+    let r = index(&one, json!({"scenes": [5, 1, 3]})).await;
+    assert_eq!((numbers(&r), &r["copied"]), ([2, 0, 0, 1], &json!(0)));
+    // One that is put first and that it can't read is passed over.
+    a.db.write(|c| work::add(c, &work::NewJob { kind: "plugin", item: 5, options: visual::options("eyes", 10, false), priority: 90, delay_s: 0 })).unwrap();
+    let job = claim(&w, &key).await;
+    assert!(job["files"]["video"]["at"]["path"].as_str().unwrap().starts_with("/there/"), "{job}");
+    // It doesn't find it there after all: then it isn't given, and the machine has to say so.
+    let r = w.as_worker(&key, "GET", job["files"]["video"]["url"].as_str().unwrap().trim_start_matches("/api/v1"), None).await;
+    assert_eq!((r.status, r.code().as_str()), (StatusCode::CONFLICT, "not_copied"));
+    // Once it said it hasn't the folder, it isn't asked.
+    w.as_worker(&key, "POST", "/work/hello", Some(json!({"system": {"os": "linux", "arch": "x86_64", "cpus": 4}, "state": "", "folders": {"/there": false}}).to_string().into_bytes())).await;
+    assert_eq!(a.machines.lock().unwrap().values().next().unwrap().folders["/there"], false);
+    assert_eq!(numbers(&index(&one, json!({"scenes": [3]})).await), [0, 0, 0, 1]);
+    // Where the server may do it too, it does those itself.
+    sql(&a, "DELETE FROM job_leases; DELETE FROM jobs");
+    one.ask("PUT", "/plugins/eyes", Some(json!({"place": "either"}))).await;
+    assert_eq!(numbers(&index(&one, json!({"scenes": [5]})).await), [1, 0, 0, 0]);
+    run(&a);
+    fits(&a, 5, 'a', 10);
+}
+
+#[tokio::test]
+async fn holes_are_closed_and_one_model_can_be_deleted() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    sql(&a, "UPDATE files SET duration=95 WHERE id=4");
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "eyes", "").await;
+    for s in [1, 3, 4] { look(&a, "eyes", s, 10); }
+    for s in [1, 3] { look(&a, "eyes", s, 5); }
+    // Two of five are of no use. A file that is still added to is left alone.
+    let full = on_disk(&a, 1);
+    visual::compact(&a, 1, 1).unwrap();
+    assert_eq!(on_disk(&a, 1), full);
+    let before = a.db.read(|c| visual::set_of(c, 1, 1)).unwrap().unwrap();
+    let ids: Vec<i64> = [1, 3, 4].map(|s| a.db.read(|c| visual::set_of(c, s, 1)).unwrap().unwrap().id).to_vec();
+    std::fs::write(a.data.join("visual/1/2.vec"), "").unwrap();
+    visual::compact(&a, 1, 2).unwrap();
+    // 19 frames twice, and ten.
+    assert_eq!(on_disk(&a, 1), [("2.vec".to_string(), 48 * 28)]);
+    assert_eq!([fits(&a, 1, 'a', 5), fits(&a, 3, 'a', 5), fits(&a, 4, 'a', 10)].to_vec(), ids, "under the same numbers");
+    assert_eq!(visual::load(&a, &before).unwrap().vectors.len(), 19 * DIMS, "also for who asked before they moved");
+    // Damaged ones aren't taken along, and are made again when asked for.
+    let mut b = std::fs::read(a.data.join("visual/1/2.vec")).unwrap(); b[400] ^= 1; std::fs::write(a.data.join("visual/1/2.vec"), b).unwrap();
+    let bad = [1, 3, 4].into_iter().find(|s| read(&a, *s, 1).is_err()).unwrap();
+    assert!(read(&a, bad, 1).unwrap().is_none());
+    assert_eq!(numbers(&index(&one, json!({"scenes": [bad]})).await)[0], 1);
+    run(&a);
+
+    // The old model goes, and the new one stays.
+    install(&a, "eyes", &manifest("eyes", 'b'));
+    look(&a, "eyes", 1, 10);
+    sql(&a, "UPDATE people SET can_edit=1");
+    assert_eq!(Client::signed_in(&a, "Two").await.ask("DELETE", "/visual/profiles/1", None).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(one.ask("DELETE", "/visual/profiles/1", None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(one.ask("DELETE", "/visual/profiles/1", None).await.status, StatusCode::NOT_FOUND);
+    assert!(!a.data.join("visual/1").exists());
+    fits(&a, 1, 'b', 10);
+}
+
+#[tokio::test]
+async fn the_quick_way_finds_the_same() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 40);
+    sql(&a, "UPDATE files SET duration=95; DELETE FROM jobs");
+    install(&a, "eyes", &manifest("eyes", 'a'));
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "eyes", "").await;
+    index(&one, json!({"scenes": (1..=30).collect::<Vec<_>>(), "spacing": 20})).await;
+    run(&a);
+    // The first file is full from here on, and the rest goes into the next. That one has no codes.
+    std::fs::write(a.data.join("visual/1/2.vec"), "").unwrap();
+    index(&one, json!({"scenes": (31..=40).collect::<Vec<_>>(), "spacing": 20})).await;
+    run(&a);
+    a.visual.few.store(1, std::sync::atomic::Ordering::Relaxed);
+    // One that both see.
+    let first = scenes(&find(&two, json!({"profile": 1, "queries": [{"name": "x", "vector": vec![1.0; DIMS]}], "limit": 1})).await, 0)[0];
+    let frame = json!(ids(&two, first).await[2]);
+    let same = async |c: &Client<'_>, more: Value| {
+        let mut b = json!({"profile": 1, "queries": [{"name": "a", "frame": frame}, {"name": "b", "vector": (0..DIMS).map(|i| (i as f32 - 6.0).sin()).collect::<Vec<_>>()}], "limit": 15, "views": 2, "apart": 20});
+        b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let quick = find(c, b.clone()).await;
+        b["exact"] = json!(true);
+        let all = find(c, b).await;
+        assert_eq!((&quick["exact"], &all["exact"]), (&json!(false), &json!(true)));
+        assert_eq!(quick["results"], all["results"], "{more}");
+        assert!(!scenes(&all, 0).is_empty());
+        all
+    };
+    let r = same(&one, json!({})).await;
+    assert_eq!(scenes(&r, 0)[0], first);
+    assert!(a.data.join("visual/1/1.codes").exists() && !a.data.join("visual/1/2.codes").exists());
+    let (mine, all) = (same(&two, json!({"limit": 100})).await, same(&one, json!({"limit": 100})).await);
+    assert!(mine["compared"].as_i64() < all["compared"].as_i64() && scenes(&mine, 0).len() < scenes(&all, 0).len(), "nor does it find what is hidden");
+    same(&one, json!({"from": 30, "to": 70})).await;
+    same(&one, json!({"offset": 20, "exclude": [first]})).await;
+    // Codes are only a help: cut short or deleted they are made again.
+    let codes = a.data.join("visual/1/1.codes");
+    let whole = std::fs::read(&codes).unwrap();
+    std::fs::write(&codes, &whole[..9]).unwrap();
+    same(&one, json!({})).await;
+    assert_eq!(std::fs::read(&codes).unwrap(), whole);
+    std::fs::remove_file(a.data.join("visual/1/average")).unwrap();
+    same(&one, json!({})).await;
+    // Vectors that move take theirs along.
+    index(&one, json!({"scenes": (1..=20).collect::<Vec<_>>(), "spacing": 30})).await;
+    run(&a);
+    same(&one, json!({})).await;
+    std::fs::write(a.data.join("visual/1/3.vec"), "").unwrap();
+    visual::compact(&a, 1, 3).unwrap();
+    assert!(!codes.exists() && !a.data.join("visual/1/1.vec").exists());
+    same(&one, json!({})).await;
 }

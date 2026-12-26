@@ -2463,6 +2463,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visual/indexing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plugins that make vectors, and how far each is */
+        get: operations["state"];
+        put?: never;
+        /** Let a plugin make the vectors of many scenes, after everything else there is to do */
+        post: operations["start"];
+        /** Take back the scenes that still wait, and forget those that failed. One that is being looked at is finished */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/visual/profiles": {
         parameters: {
             query?: never;
@@ -2475,6 +2494,23 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visual/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete the vectors of one model, such as of the version before the one there is now */
+        delete: operations["forget"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4016,6 +4052,85 @@ export interface components {
             size: number;
             /** @description The scene it is a file of, if that is still there */
             title?: string | null;
+        };
+        /**
+         * @example {
+         *       "count": true,
+         *       "plugin": "example-embeddings",
+         *       "scenes": [
+         *         4,
+         *         5
+         *       ]
+         *     }
+         */
+        IndexMany: {
+            /**
+             * Format: int64
+             * @description Or the scenes of a collection
+             */
+            collection?: number | null;
+            /** @description Videos may be copied to machines that can't read them from a folder of their own. That can be a lot of traffic */
+            copy?: boolean;
+            /** @description Only say how many it would be, and how much room they take */
+            count?: boolean;
+            /** @description Only the first this many of those that need it, passing over the ones that wait already */
+            limit?: number | null;
+            /** @description The plugin that makes the vectors */
+            plugin: string;
+            query?: components["schemas"]["SceneQuery"] | null;
+            /** @description These, in this order */
+            scenes?: number[];
+            /**
+             * Format: int64
+             * @description A frame for every so many seconds, 1 to 600. Another number than before makes them all again
+             */
+            spacing?: number;
+        };
+        IndexStarted: {
+            /**
+             * Format: int64
+             * @description About how much room their vectors take
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Bytes of the videos that would be copied to a machine
+             */
+            copied: number;
+            /** @description How many are left out because no machine of the plugin reads them from a folder of its own. `copy` adds them */
+            far: number;
+            /** @description How many have their vectors already, and are left out */
+            indexed: number;
+            now: components["schemas"]["Indexing"];
+            /** @description How many of the scenes asked for are, or would be, added */
+            queued: number;
+            /** @description How many have no video to look at */
+            without: number;
+        };
+        Indexing: {
+            /** @description What went wrong last, of those that wait or failed */
+            error?: string | null;
+            /** @description Scenes that didn't work after a few tries. Asking for them again tries them again */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Room left where Alcova keeps its data. It stops before the last 5 GB
+             */
+            free: number;
+            /** @description Scenes that wait or are being looked at */
+            left: number;
+            name: string;
+            /** @description All background work is paused */
+            paused: boolean;
+            /** @description It takes no new video while someone plays one */
+            playing: boolean;
+            /** @example example-embeddings */
+            plugin: string;
+            /**
+             * Format: int64
+             * @description After several failures in a row it goes on at this time (Unix seconds), or at once when more is asked for
+             */
+            rests_until?: number | null;
         };
         Inside: {
             /** @description Whole addresses */
@@ -5912,6 +6027,8 @@ export interface components {
         SearchAnswer: {
             /** @description Scenes that were compared, of those you can see */
             compared: number;
+            /** @description Whether every frame was. If not, a quicker look at all of them chose which to compare, and the lower places can lack a scene */
+            exact: boolean;
             /** @description In the order of the queries */
             results: components["schemas"]["AlikeScenes"][];
         };
@@ -6765,6 +6882,8 @@ export interface components {
              * @description Seconds between two frames of a scene, at least
              */
             apart?: number;
+            /** @description Compare every frame also where there are many. It takes longer, up to seconds, and can find a few more */
+            exact?: boolean;
             /** @description Not these scenes, such as the one the frame is from, or those seen before */
             exclude?: number[];
             /** @description Only scenes this finds, as in `/scenes/query` */
@@ -12735,6 +12854,97 @@ export interface operations {
             };
         };
     };
+    state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Indexing"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IndexMany"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexStarted"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query: {
+                /** @description The plugin that makes the vectors */
+                plugin: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Indexing"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     profiles: {
         parameters: {
             query?: never;
@@ -12751,6 +12961,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["VisualProfile"][];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

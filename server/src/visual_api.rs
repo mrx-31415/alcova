@@ -6,7 +6,7 @@ use crate::auth::Who;
 use crate::media::{Exact, Frame};
 use crate::problem::{Json, Path, Problem, Query, R};
 use crate::visual::{self, Frames, SetRow};
-use crate::{App, frames, plugins};
+use crate::{App, frames, plugins, visual_fast as fast};
 use anyhow::{Context, Result};
 use axum::body::Bytes;
 use axum::extract::State;
@@ -23,7 +23,7 @@ use tokio::sync::{OnceCell, Semaphore};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(profiles)).routes(routes!(frames_of)).routes(routes!(vectors)).routes(routes!(search)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(profiles)).routes(routes!(forget)).routes(routes!(frames_of)).routes(routes!(vectors)).routes(routes!(search)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(picture)) }
 
 /// The most frames whose vectors one request gives.
@@ -77,6 +77,13 @@ async fn profiles(State(a): S, who: Who) -> R<Json<Vec<VisualProfile>>> {
         }
         Ok(Json(l))
     }).await
+}
+
+/// Delete the vectors of one model, such as of the version before the one there is now
+#[utoipa::path(delete, path = "/visual/profiles/{id}", tag = "Frames", params(("id" = i64, Path)), responses((status = 204, description = "Deleted")))]
+async fn forget(State(a): S, who: Who, Path(id): Path<i64>) -> R<axum::http::StatusCode> {
+    who.must_administer()?;
+    blocking(move || if visual::forget_one(&a, id)? { Ok(axum::http::StatusCode::NO_CONTENT) } else { Err(Problem::not_found().into()) }).await
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -180,7 +187,7 @@ async fn vectors(State(a): S, who: Who, Json(b): Json<WantVectors>) -> R<Json<Ve
         for s in sets.values() { if let Some(f) = there(visual::open(&a, s))? { open.insert(s.id, f); } }
         let vectors = want.into_iter().map(|f| {
             let Some(v) = f.and_then(|(s, w)| open.get(&s)?.vector(w)) else { return Value::Null };
-            match b.r#as { As::Base64 => json!(base64::engine::general_purpose::STANDARD.encode(v)), As::Numbers => { let n = length(v); json!(v.iter().map(|x| *x as i8 as f32 / n).collect::<Vec<_>>()) } }
+            match b.r#as { As::Base64 => json!(base64::engine::general_purpose::STANDARD.encode(v)), As::Numbers => { let n = visual::length(v); json!(v.iter().map(|x| *x as i8 as f32 / n).collect::<Vec<_>>()) } }
         }).collect();
         Ok(Json(Vectors { profile, vectors }))
     }).await
@@ -189,7 +196,6 @@ async fn vectors(State(a): S, who: Who, Json(b): Json<WantVectors>) -> R<Json<Ve
 fn there<T>(r: Result<T>) -> Result<Option<T>> {
     match r { Ok(v) => Ok(Some(v)), Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) => Ok(None), Err(e) => Err(e) }
 }
-fn length(v: &[u8]) -> f32 { (v.iter().map(|x| (*x as i8 as i32).pow(2)).sum::<i32>() as f32).sqrt() }
 
 // Search ------------------------------------------------------------------------------------------
 
@@ -204,12 +210,13 @@ struct VisualSearch {
     /** Only scenes this finds, as in `/scenes/query` */ #[serde(default)] #[schema(value_type = Option<Object>)] filter: Option<Value>, /** Only these scenes */ #[serde(default)] scenes: Option<Vec<i64>>, /** Not these scenes, such as the one the frame is from, or those seen before */ #[serde(default)] exclude: Vec<i64>,
     /** Only frames from this second on */ #[serde(default)] from: Option<f64>, /** Only frames before this second */ #[serde(default)] to: Option<f64>,
     /** Scenes for each query, 1 to 100 */ #[serde(default = "few")] limit: usize, #[serde(default)] offset: usize, /** The most frames of each scene, 1 to 5 */ #[serde(default = "one")] views: usize, /** Seconds between two frames of a scene, at least */ #[serde(default = "half")] apart: f64,
+    /** Compare every frame also where there are many. It takes longer, up to seconds, and can find a few more */ #[serde(default)] exact: bool,
 }
 fn few() -> usize { 24 }
 fn one() -> usize { 1 }
 fn half() -> f64 { 30.0 }
 #[derive(Serialize, ToSchema)]
-struct SearchAnswer { /** Scenes that were compared, of those you can see */ compared: usize, /** In the order of the queries */ results: Vec<AlikeScenes> }
+struct SearchAnswer { /** Scenes that were compared, of those you can see */ compared: usize, /** Whether every frame was. If not, a quicker look at all of them chose which to compare, and the lower places can lack a scene */ exact: bool, /** In the order of the queries */ results: Vec<AlikeScenes> }
 #[derive(Serialize, ToSchema)]
 struct AlikeScenes { name: String, /** The most alike first */ scenes: Vec<AlikeScene> }
 #[derive(Serialize, ToSchema)]
@@ -218,16 +225,24 @@ struct AlikeScene { scene: i64, /** The best first */ frames: Vec<AlikeFrame> }
 struct AlikeFrame { #[schema(example = "812-45")] id: String, #[schema(example = 453.5)] seconds: f64, /** From −1 to 1: how alike, not how sure */ #[schema(example = 0.81)] score: f32 }
 
 /// A direction to compare with, in whole numbers that can't overflow when added up.
-struct Direction { q: Vec<i16>, scale: f32 }
+struct Direction { q: Vec<i16>, scale: f32, own: Vec<f32> }
 impl Direction {
     fn new(v: &[f32]) -> Option<Self> {
         let (len, most) = (v.iter().map(|x| *x as f64 * *x as f64).sum::<f64>().sqrt(), v.iter().fold(0f32, |m, x| m.max(x.abs())) as f64);
         if !(len.is_finite() && most > 0.0) { return None }
         let fits = ((i32::MAX as usize / (v.len() * 128)) as f64 - 1.0).min(32_000.0) / most;
-        Some(Self { q: v.iter().map(|x| (*x as f64 * fits).round() as i16).collect(), scale: (1.0 / (len * fits)) as f32 })
+        Some(Self { q: v.iter().map(|x| (*x as f64 * fits).round() as i16).collect(), scale: (1.0 / (len * fits)) as f32, own: v.iter().map(|x| (*x as f64 / len) as f32).collect() })
     }
     fn score(&self, v: &[u8]) -> f32 {
-        let (dot, own) = v.iter().zip(&self.q).fold((0i32, 0i32), |(d, o), (x, q)| { let x = *x as i8 as i32; (d + x * *q as i32, o + x * x) });
+        #[inline(always)]
+        fn sums(v: &[u8], q: &[i16]) -> (i32, i32) { v.iter().zip(q).fold((0i32, 0i32), |(d, o), (x, q)| { let x = *x as i8 as i32; (d + x * *q as i32, o + x * x) }) }
+        #[cfg(target_arch = "x86_64")]
+        #[target_feature(enable = "avx2")]
+        unsafe fn wide(v: &[u8], q: &[i16]) -> (i32, i32) { sums(v, q) }
+        #[cfg(target_arch = "x86_64")]
+        let (dot, own) = if is_x86_feature_detected!("avx2") { unsafe { wide(v, &self.q) } } else { sums(v, &self.q) };
+        #[cfg(not(target_arch = "x86_64"))]
+        let (dot, own) = sums(v, &self.q);
         dot as f32 * self.scale / (own as f32).sqrt()
     }
 }
@@ -252,18 +267,19 @@ async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<Se
         let queries = b.queries.iter().map(|q| direction(&a, &who, &b, q, dims)).collect::<Result<Vec<_>>>()?;
         let sets = sets.1;
         let (from, to) = (b.from.unwrap_or(0.0), b.to.unwrap_or(f64::INFINITY));
-        let scored: Vec<Option<Vec<f32>>> = THREADS.install(|| sets.par_iter().map(|s| {
-            let Some(f) = there(visual::load(&a, s))? else { return Ok(None) };
-            let mut best = vec![f32::NEG_INFINITY; queries.len()];
-            for (i, v) in f.vectors.chunks_exact(dims).enumerate() {
-                if !(from..to).contains(&seconds(s, f.times[i].1)) { continue }
-                for (b, q) in best.iter_mut().zip(&queries) { *b = b.max(q.score(v)); }
-            }
-            Ok(best[0].is_finite().then_some(best))
-        }).collect::<Result<_>>())?;
+        let quick = !b.exact && sets.iter().map(|s| s.frames).sum::<i64>() >= a.visual.many() && !visual::full(&a, b.profile).is_empty();
+        let mut compared = sets.len();
+        let chosen: Vec<&SetRow> = if quick {
+            let may = |s: &SetRow| -> Result<Option<Vec<bool>>> { Ok(if b.from.is_none() && b.to.is_none() { None } else { Some(there(visual::times(&a, s))?.map_or(vec![false; s.frames as usize], |l| l.iter().map(|t| (from..to).contains(&seconds(s, t.1))).collect())) }) };
+            let own: Vec<&[f32]> = queries.iter().map(|q| &q.own[..]).collect();
+            THREADS.install(|| fast::pick(&a, b.profile, dims, &sets, &own, fast::picked(b.offset + b.limit), &may))?.into_iter().map(|i| &sets[i]).collect()
+        } else { sets.iter().collect() };
+        // How good each scene's best frame is, for each query.
+        let scored: Vec<(&SetRow, Vec<f32>)> = THREADS.install(|| chosen.par_iter().map(|s| Ok(there(visual::load(&a, s))?.map(|f| (*s, all_of(s, &f, dims, (from, to), &queries))).filter(|l| l.1[0].is_finite()))).collect::<Result<Vec<_>>>())?.into_iter().flatten().collect();
+        if !quick { compared = scored.len(); }
         let mut results = vec![];
         for (i, q) in queries.iter().enumerate() {
-            let mut order: Vec<(f32, &SetRow)> = scored.iter().zip(&sets).filter_map(|(b, s)| Some((b.as_ref()?[i], s))).collect();
+            let mut order: Vec<(f32, &SetRow)> = scored.iter().map(|(s, l)| (l[i], *s)).collect();
             order.sort_unstable_by(|x, y| y.0.total_cmp(&x.0).then(x.1.scene.cmp(&y.1.scene)));
             let mut scenes = vec![];
             for (_, s) in order.into_iter().skip(b.offset).take(b.limit) {
@@ -272,8 +288,17 @@ async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<Se
             }
             results.push(AlikeScenes { name: b.queries[i].name.clone(), scenes });
         }
-        Ok(Json(SearchAnswer { compared: scored.iter().flatten().count(), results }))
+        Ok(Json(SearchAnswer { compared, exact: !quick, results }))
     }).await
+}
+/// The best score of a scene for each query, or less than any where no frame counts.
+fn all_of(s: &SetRow, f: &Frames, dims: usize, (from, to): (f64, f64), queries: &[Direction]) -> Vec<f32> {
+    let mut best = vec![f32::NEG_INFINITY; queries.len()];
+    for (i, v) in f.vectors.chunks_exact(dims).enumerate() {
+        if !(from..to).contains(&seconds(s, f.times[i].1)) { continue }
+        for (b, q) in best.iter_mut().zip(queries) { *b = b.max(q.score(v)); }
+    }
+    best
 }
 /// The best frames of a scene that are far enough from each other.
 fn views(s: &SetRow, f: &Frames, q: &Direction, (from, to): (f64, f64), most: usize, apart: f64) -> Vec<AlikeFrame> {
@@ -292,7 +317,7 @@ fn within(a: &App, c: &Connection, who: &Who, b: &VisualSearch) -> Result<(bool,
     if let Some(l) = &b.scenes { keep(l.clone(), true); }
     keep(b.exclude.clone(), false);
     // As they are in the files, which is how disks like to be read.
-    sets.sort_unstable_by_key(|s| s.id);
+    sets.sort_unstable_by_key(|s| s.place());
     Ok((none, sets))
 }
 fn direction(a: &App, who: &Who, b: &VisualSearch, q: &Alike, dims: usize) -> Result<Direction> {

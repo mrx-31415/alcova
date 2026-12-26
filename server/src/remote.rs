@@ -450,13 +450,23 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
         let (kept, given_up): (Vec<String>, Vec<String>) = held.into_iter().partition(|t| ask.holding.contains(t));
         if kept.len() >= AHEAD { return Ok(StatusCode::NO_CONTENT.into_response()) }
         for t in given_up { let l = lease(&a, wid, &t)?; finish(&a, l, Err(anyhow!("Its worker gave it up")))?; }
+        let (busy, reach) = (work::playing(&a), crate::visual_many::reach(&a, wid, &name));
         for _ in 0..50 {
             if a.work.settings().paused { break }
             let token = crate::auth::secret();
             let taken = a.db.write(|c| {
-                let next: Option<(i64, i64, String, i64)> = c.prepare_cached("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=(SELECT j.id FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND j.run_after<=?2 ORDER BY j.priority DESC,j.id LIMIT 1) RETURNING id,item,options,attempts")?
-                    .query_row(params![wid, now(), has], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
-                Ok(next)
+                // In their order, passing over videos that this machine would have to have copied.
+                let mut q = c.prepare_cached("SELECT j.id,j.item,j.options FROM jobs j JOIN plugins p ON p.id=json_extract(j.options,'$.plugin') JOIN plugin_workers pw ON pw.plugin=p.id AND pw.worker=?1 WHERE j.state='waiting' AND j.kind='plugin' AND p.state='on' AND (?3 IS NULL OR p.id IN (SELECT value FROM json_each(?3))) AND p.place<>'here' AND json_extract(j.options,'$.here') IS NULL AND NOT (?4 AND json_extract(j.options,'$.kind')='frame-embeddings') AND j.run_after<=?2 ORDER BY j.priority DESC,j.id")?;
+                let mut rows = q.query(params![wid, now(), has, busy])?;
+                let mut next = None;
+                while let Some(r) = rows.next()? {
+                    let (id, item, options): (i64, i64, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+                    if crate::visual_many::may_take(c, item, &serde_json::from_str(&options).unwrap_or_default(), &reach)? { next = Some((id, item, options)); break }
+                }
+                drop(rows);
+                let Some((id, item, options)) = next else { return Ok(None) };
+                let attempts: i64 = c.prepare_cached("UPDATE jobs SET state='running',attempts=attempts+1 WHERE id=?1 RETURNING attempts")?.query_row([id], |r| r.get(0))?;
+                Ok(Some((id, item, options, attempts)))
             })?;
             let Some((id, item, options, attempts)) = taken else { break };
             let options: Value = serde_json::from_str(&options).unwrap_or_default();
@@ -499,6 +509,8 @@ async fn file(State(a): S, Path((token, name)): Path<(String, String)>, req: axu
     let path = blocking(move || {
         let (wid, _) = worker(&a, &h)?;
         let l = lease(&a, wid, &token)?;
+        // The machine should have found it in its own folder. Copying a whole library is only for who asked for it.
+        if l.kind == crate::visual::KIND && l.job.options["copy"] != true { return Err(Problem::new(StatusCode::CONFLICT, "not_copied", "The machine can't read this video from its own folder, and copying it wasn't allowed").into()) }
         l.files[&name].as_str().map(std::path::PathBuf::from).ok_or_else(|| Problem::not_found().into())
     }).await?;
     crate::api::send(path, Some("application/octet-stream"), req, "private, no-store").await
