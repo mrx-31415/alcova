@@ -1645,8 +1645,10 @@ test('a handle beside a long list goes anywhere in it, and what is in sight stay
 // On a Mac the scrollbar shows for a moment after scrolling, on top of the page. Tried there before a release.
 test('with a mouse, the bar of the handle can be taken right after scrolling', async ({ browser, baseURL }, { project }) => {
   test.skip(project.name !== 'iphone', 'once, in the engine of Safari')
-  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 1280, height: 800 } }), page = await context.newPage()
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1, userAgent: undefined }), page = await context.newPage()
   await open(page); const handle = page.getByRole('slider', { name: 'Place in the list' }); await page.evaluate(() => scrollTo(0, 900)); await expect(handle).not.toHaveAttribute('aria-valuenow', '1')
+  // Without the phone's settings, which a new page would take over from the project.
+  expect(await page.evaluate(() => matchMedia('(hover:hover)').matches)).toBe(true)
   const b = (await handle.locator('i').boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, had = Number(await handle.getAttribute('aria-valuenow'))
   await page.evaluate(() => scrollBy(0, 1)); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 90, { steps: 3 }); await expect.poll(async () => Number(await handle.getAttribute('aria-valuenow'))).toBeGreaterThan(had); await page.mouse.up()
   await noSideScroll(page); await context.close()
