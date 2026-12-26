@@ -47,7 +47,6 @@
   const ready = $derived(GROUPS.every(([, l]) => l.every(c => c.id in n)))
   const fine = $derived(GROUPS.flatMap(([, l]) => l.filter(c => n[c.id] === 0)))
 </script>
-<div class="head"><h1>Library health</h1></div>
 <p class="mock hl-lead">Ready-made filters for what may need work. Each opens the list with the filter set, so you can narrow it down or save it.</p>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#each GROUPS as [name, l] (name)}{@const some = l.filter(c => n[c.id])}{#if some.length}
@@ -57,7 +56,7 @@
 {#if ready && fine.length}<p class="hl-fine" role="status"><Icon name="check" /><span>{fine.map(c => c.fine).join(' · ')}</span></p>{/if}
 {#if ready && !GROUPS.some(([, l]) => l.some(c => n[c.id]))}<p class="mock">Nothing needs work.</p>{/if}
 <style>
-  .hl-lead { margin: -4px 0 18px; max-width: 640px; }
+  .hl-lead { margin: 0 0 18px; max-width: 640px; }
   .hl { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
   .hl-card { display: grid; grid-template-columns: 64px 1fr 20px; gap: 12px; align-items: center; padding: 14px 16px; border-radius: calc(16px * var(--rs)); background: var(--up); text-align: left; }
   .hl-card:hover, .hl-card:focus-visible { background: color-mix(in srgb, var(--accent) 14%, var(--up)); }
