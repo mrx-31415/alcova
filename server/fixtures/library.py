@@ -63,4 +63,4 @@ subprocess.run([program,'--data',out+'/data','move-from-stash',out+'/stash.sqlit
 # As if scans had found some of them: one that nobody looked up yet, and ones that nothing was found for, one for each kind of client.
 c=sqlite3.connect(out+'/data/alcova.db'); c.executemany("insert into new_scenes(scene_id,state,at) values((select s.id from scenes s join files f on f.id=s.file_id where f.name like ?),?,0)",[(f'{i:03} %','new' if i==20 else 'looked') for i in range(20,27)])
 c.execute("insert into server_settings values('link_icons','false')"); c.commit(); c.close()  # tests never ask other sites
-open(out+'/data/config.toml','w').write(f"stash_generated = '{out}/generated'\n"); print(out+'/data')
+open(out+'/data/config.toml','w').write(f"stash_generated = '{out}/generated'\n"); open(out+'/data/plugins.toml','w').write('built_in = false\n'); print(out+'/data') # tests ask nobody on the internet

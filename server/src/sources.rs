@@ -1,4 +1,4 @@
-//! Where plugins come from: lists that `plugins.toml` beside the database names, and what Alcova installs from them
+//! Where plugins come from: the lists of Alcova's own plugins, those that `plugins.toml` beside the database names, and what Alcova installs from them
 //! (docs/v1/plugin-sources.md). A plugin is a program with the server's own rights, so the app can't add a source: only
 //! someone who can change files on the server can. A package is checked in full before anything of the plugin that runs
 //! is touched, and the version before is kept, to go back to.
@@ -29,17 +29,29 @@ const MOST_FILES: usize = 20_000;
 
 // The lists --------------------------------------------------------------------------------------
 
+/// The lists of Alcova's own plugins, one for each, which every release of the plugin writes anew. Nobody else can add to
+/// them, and what they offer is installed only when an administrator says so. Tests ask nobody but themselves.
+const OURS: &[&str] = if cfg!(test) { &[] } else { &["https://github.com/mrx-31415/stash-auto-seek/releases/latest/download/auto-seek-alcova.toml"] };
+
 /// `plugins.toml`, which only someone on the server can change.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct Named { #[serde(default)] sources: Vec<String> }
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Named { sources: Vec<String>, /** Whether Alcova's own are there too */ built_in: bool }
+impl Default for Named { fn default() -> Named { Named { sources: vec![], built_in: true } } }
+/// Those the server names come first, so a plugin that both have is theirs.
+fn all_of(n: Named, ours: &[&str]) -> Vec<String> {
+    let mut all: Vec<String> = vec![];
+    for s in n.sources.into_iter().chain(ours.iter().filter(|_| n.built_in).map(|s| s.to_string())) { if !all.contains(&s) { all.push(s); } }
+    all
+}
 fn file(a: &App) -> PathBuf { a.data.join("plugins.toml") }
 fn named(a: &App) -> Result<Vec<String>> {
-    let text = match std::fs::read_to_string(file(a)) { Ok(t) => t, Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]), Err(e) => bail!("plugins.toml can't be read: {}", e.kind()) };
-    let n: Named = toml::from_str(&text).map_err(|e| anyhow::anyhow!("plugins.toml: {}", e.message()))?;
-    let mut all: Vec<String> = vec![];
-    for s in n.sources { if !all.contains(&s) { all.push(s); } }
-    Ok(all)
+    let n = match std::fs::read_to_string(file(a)) {
+        Ok(t) => toml::from_str(&t).map_err(|e| anyhow::anyhow!("plugins.toml: {}", e.message()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Named::default(),
+        Err(e) => bail!("plugins.toml can't be read: {}", e.kind()),
+    };
+    Ok(all_of(n, OURS))
 }
 
 #[derive(Deserialize)]
@@ -82,6 +94,8 @@ pub struct PluginSource {
     /// Its address, or a file on the server
     #[schema(example = "https://plugins.example.org/alcova.toml")] pub address: String,
     pub name: Option<String>,
+    /// It comes with Alcova, for its own plugins. `built_in = false` in the file leaves these out
+    pub built_in: bool,
     /// When its list was read last, in Unix time
     pub read_at: Option<i64>,
     /// What went wrong the last time. The list read before still counts
@@ -198,7 +212,7 @@ fn shown(a: &App) -> Result<PluginSources> {
                 l.offer = if !ours { l.cant = Some("The one installed is from another source".into()); Offer::No } else if version.is_none_or(|v| newer(&l.version, v)) || l.withdrawn.is_some() { Offer::Update } else { Offer::Same };
             }
         }
-        PluginSource { read_at: seconds(&at), name, problem, plugins, address }
+        PluginSource { built_in: OURS.contains(&address.as_str()), read_at: seconds(&at), name, problem, plugins, address }
     }).collect();
     Ok(PluginSources { file: file(a).display().to_string(), problem, sources })
 }
@@ -410,4 +424,19 @@ async fn back(State(a): S, who: Who, Path(id): Path<String>) -> R<Json<Plugin>> 
         tracing::info!("plugin {id} is back at {version}");
         plugins::settle(&a, &id, false).map(Json)
     }).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn its_own_lists_are_there_unless_the_file_says_no() {
+        let of = |t: &str| all_of(toml::from_str(t).unwrap(), &["ours"]);
+        assert_eq!(all_of(Named::default(), &["ours"]), ["ours"]);
+        assert_eq!((of(""), of("sources = [\"theirs\", \"theirs\"]")), (vec!["ours".to_string()], vec!["theirs".to_string(), "ours".into()]));
+        assert_eq!(of("sources = [\"ours\", \"theirs\"]"), ["ours", "theirs"], "each is there once");
+        assert!(of("built_in = false").is_empty() && toml::from_str::<Named>("builtin = false").is_err());
+        // Tests ask nobody on the internet.
+        assert!(OURS.is_empty());
+    }
 }

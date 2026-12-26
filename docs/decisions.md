@@ -56,10 +56,12 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - **Interface described as data** (badges, actions, forms, settings), drawn by each client. Meanings
   such as "good" or "bad", not colours, so themes keep working.
 - The server makes a plugin's changes, limited to the scene it was asked about.
-- No public index before there is a sandbox.
+- No public index before there is a sandbox. **Alcova's own plugins are the exception (2026-12-26):** their lists are
+  built into the program, so they can be found without editing a file. Nobody else can add to them, installing one is
+  an administrator's choice, and `built_in = false` in `plugins.toml` leaves them out.
 - **Sources are named on the server, never in the app.** A plugin that is a program can do what the server can, so
   whoever can add a source can run programs there. With signing in off that would be everyone on the network. The app
-  installs, updates and removes only what a source in `plugins.toml` lists, as with the commands in `workers.toml`.
+  installs, updates and removes only what those and the sources in `plugins.toml` list, as with the commands in `workers.toml`.
 
 ## Metadata
 - **Our own scrapers are data made by clicking**, never code from someone else.

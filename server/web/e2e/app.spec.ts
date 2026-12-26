@@ -2720,7 +2720,7 @@ test('plugins are installed from a source, updated with a yes to what is new, ta
   const one = (version: string, state: string, before: string | null, gpu = false) => ({ id: 'finder', name: 'Finder', version, state, asks: asks(gpu), granted: state === 'on' ? asks(gpu) : null, media: 0, media_bytes: 0, store_bytes: 1000, problem: null, settings: {}, help: {}, choices: {}, place: 'here', workers: [], selection: { query: {} }, scans: { new_scenes: false, keep: 'ask' }, source: address, before, runtime: 'python-3.12' })
   const offer = (x: object) => ({ id: 'finder', name: 'Finder', version: '1.0.0', about: 'Finds moments in a video.', changes: '', page: null, asks: asks(), offer: 'install', cant: null, withdrawn: null, ...x })
   let have: ReturnType<typeof one>[] = [], list = [offer({}), offer({ id: 'badge', name: 'A badge with a rather long name that has to fit on a phone', offer: 'no', cant: 'It needs a newer Alcova' })], read_at = 1000, looks = 0
-  const sources = () => ({ file: '/data/a/rather/long/path/for/a/server/plugins.toml', problem: null, sources: [{ address, name: 'Example plugins', read_at, problem: null, plugins: list }] })
+  const sources = () => ({ file: '/data/a/rather/long/path/for/a/server/plugins.toml', problem: null, sources: [{ address, name: 'Example plugins', built_in: false, read_at, problem: null, plugins: list }, { address: 'https://plugins.example.org/own.toml', name: 'Badges', built_in: true, read_at, problem: null, plugins: [offer({ id: 'own-badges', name: 'Own badges' })] }] })
   await page.route('**/api/v1/plugin-sources**', route => { if (route.request().method() === 'POST') { looks++; read_at = Math.floor(Date.now() / 1000) - 60 } return route.fulfill({ json: sources() }) })
   await page.route('**/api/v1/plugins/finder/labels', route => route.fulfill({ json: [] }))
   await page.route(/\/api\/v1\/plugins(\/finder(\/(install|back))?)?$/, route => {
@@ -2737,6 +2737,7 @@ test('plugins are installed from a source, updated with a yes to what is new, ta
   // The list is from long ago, so it is read again by itself, while the page is there already.
   const main = page.locator('.sbody'), card = main.locator('[data-plugin="finder"]'), offered = main.locator('[data-offer="finder"]')
   await expect(offered).toContainText('Finds moments in a video.'); await expect.poll(() => looks).toBe(1); await expect(main).toContainText('Looked 1 minute ago')
+  await expect(offered).toContainText('From Example plugins'); await expect(main.locator('[data-offer="own-badges"]')).toContainText('One of Alcova’s own'); await expect(main.getByText('Comes with Alcova', { exact: true })).toHaveCount(1)
   await expect(main.locator('[data-offer="badge"]')).toContainText('It needs a newer Alcova'); await expect(main.locator('[data-offer="badge"]').getByRole('button')).toHaveCount(0)
   await offered.getByText('What it may do').click(); await expect(offered).toContainText('Reaches no other sites'); await expect(main).toContainText('never from this page'); await noSideScroll(page); await shot('new')
   // Installed, it is off, open, and says what it asks for.
