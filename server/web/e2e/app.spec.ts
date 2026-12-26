@@ -919,6 +919,52 @@ test('a setting is found by another word for it, opened, marked, and the search 
   await box.fill('cpu'); await page.goto('/#/scenes'); await expect(page.getByLabel('Search scenes')).toHaveValue('')
 })
 
+test('a plugin and its settings are found by searching, there and from anywhere', async ({ page }) => {
+  const nothing = { adds: [], reads: [], store: 0, sites: [], gpu: false }
+  const plugin = (id: string, name: string, settings: object, help: object, choices: object) => ({ id, name, version: '1.0.0', state: 'off', problem: null, asks: nothing, granted: null, settings, help, choices, scans: { new_scenes: false, keep: 'ask' }, selection: { query: null, limit: null }, place: 'here', workers: [], media: 0, media_bytes: 0, store_bytes: 0, before: null })
+  const all = [plugin('scene-finder', 'Scene Finder', { look_every: '10 seconds', extra_care: false }, { look_every: 'Closer shows more' }, { look_every: ['10 seconds', '1 second'] }), plugin('badge', 'Badge', {}, {}, {})]
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: all }))
+  await open(page); await page.goto('/#/settings')
+  const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')
+  await box.fill('scenefinder'); await expect(hits.first()).toContainText('Scene Finder'); await expect(hits.first()).toContainText('Plugins'); await noSideScroll(page)
+  await hits.first().click(); await expect(page).toHaveURL(/#\/settings\/plugins\/scene-finder$/)
+  const card = page.locator('[data-plugin="scene-finder"]'); await expect(card).toBeInViewport(); await expect(card.locator('.phead')).toHaveAttribute('aria-expanded', 'true')
+  await page.goto('/#/settings'); await box.fill('look every'); await expect(hits.first()).toContainText('Scene Finder'); await hits.first().click()
+  await expect(page.getByRole('combobox', { name: 'Look every' })).toBeFocused(); await expect(page.getByRole('combobox', { name: 'Look every' })).toBeInViewport()
+  // From the search over everything too.
+  await page.goto('/#/scenes'); await page.keyboard.press('Control+k')
+  await page.getByRole('searchbox', { name: 'Search everything' }).fill('extra care')
+  await page.locator('#found .fsets a').first().click(); await expect(card.getByRole('switch', { name: 'Extra care' })).toBeFocused(); await noSideScroll(page)
+})
+
+test('searching everything finds collections, saved filters, moments, pages and the rows of a plugin', async ({ page }) => {
+  await open(page)
+  const headers = { origin: new URL(page.url()).origin }, name = 'Lanterns ' + Math.random().toString(36).slice(2, 8)
+  const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name, scenes: [4, 2] } })).json()
+  for (const [at, query] of [['performers', { q: '', sort: 'name' }], ['studios', { only: ['something else'] }]] as const) expect((await page.request.post('/api/v1/me/filters', { headers, data: { page: at, name: `${name} ${at}`, query } })).status()).toBe(201)
+  const asks = { adds: ['moments'], reads: [], store: 0, sites: [], gpu: false }
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [{ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', problem: null, asks, granted: asks, settings: {}, help: {}, choices: {}, scans: { new_scenes: false, keep: 'ask' }, selection: { query: null, limit: null }, place: 'here', workers: [], media: 0, media_bytes: 0, store_bytes: 0, before: null }] }))
+  await page.route('**/api/v1/plugins/finder/labels', route => route.fulfill({ json: [] }))
+  const box = page.locator('#fq'), part = (h: string) => page.locator('#found section').filter({ has: page.getByRole('heading', { name: h }) })
+  const find = async (q: string) => { await (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click(); await box.fill(q) }
+  await find(name); await expect(part('Saved filters').getByRole('button')).toHaveCount(2); await noSideScroll(page)
+  // One that can't be used says so, and nothing has changed.
+  await part('Saved filters').getByRole('button', { name: `${name} studios` }).click(); await expect(page.locator('#found').getByRole('alert')).toContainText('Your current filters are unchanged'); await expect(page.locator('#find')).toBeVisible()
+  await part('Saved filters').getByRole('button', { name: `${name} performers` }).click(); await expect(page).toHaveURL(/#\/performers$/); await expect(page.locator('#find')).toHaveCount(0)
+  await expect(page.locator('#main .person').first()).toBeVisible()
+  await find(name); await part('Collections').getByRole('link').click(); await expect(page).toHaveURL(new RegExp(`#/collection/${id}$`))
+  await page.goto('/#/scenes'); await find('duplicates'); await part('Pages').getByRole('link', { name: 'Duplicates' }).click(); await expect(page).toHaveURL(/#\/health\/duplicates$/)
+  await page.goto('/#/scenes'); await find('new scenes by itself'); await page.locator('#found .fsets a').first().click(); await expect(page.locator('[data-plugin="finder"]').getByRole('switch', { name: 'Run on new scenes by itself' })).toBeFocused()
+  await page.goto('/#/scenes'); await find('finder allowed'); await page.locator('#found .fsets a').first().click(); await expect(page.locator('[data-plugin="finder"] .pmay')).toHaveAttribute('open')
+  // A word of a moment finds it, and all of them.
+  const { items: [m], total } = await (await page.request.post('/api/v1/moments/query', { headers, data: { limit: 1 } })).json(); expect(total).toBeGreaterThan(0)
+  const { total: n } = await (await page.request.post('/api/v1/moments/query', { headers, data: { q: m.title, limit: 1 } })).json()
+  await page.goto('/#/scenes'); await find(m.title); await expect(part('Moments').getByRole('link').first()).toHaveAttribute('href', /#\/scene\/\d+\/\d+$/); await noSideScroll(page)
+  if (n > 4) { await part('Moments').getByRole('button').click(); await expect(page).toHaveURL(/#\/moments$/); await expect(page.locator('#main .head h1 .n:visible')).toHaveText(String(n)) }
+  await page.request.delete(`/api/v1/collections/${id}`, { headers })
+  for (const f of await (await page.request.get('/api/v1/me/filters')).json()) if (f.name.startsWith(name)) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
+})
+
 test('settings are searched with the keys alone', async ({ page }) => {
   await open(page); await page.goto('/#/settings'); await expect(page.locator('.settings .head')).toBeVisible()
   const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')

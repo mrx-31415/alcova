@@ -72,7 +72,10 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'busy', name: 'This server', words: 'machine status processor memory ram gpu graphics card busy usage' },
       { id: 'machines', name: 'Other computers', words: 'add worker machine remote gpu graphics card plugins' },
     ] },
-    { id: 'plugins', name: 'Plugins', icon: 'plug', about: 'What is installed, and more to add', words: 'extensions addons add-ons permissions', needs: 'administrator', settings: [] },
+    { id: 'plugins', name: 'Plugins', icon: 'plug', about: 'What is installed, and more to add', words: 'extensions addons add-ons permissions', needs: 'administrator', settings: [
+      { id: 'updates', name: 'Check for updates', words: 'newer version upgrade', sometimes: true },
+      { id: 'sources', name: 'Where they come from', words: 'sources address install another source list more' },
+    ] },
     { id: 'system', name: 'System', icon: 'gear', about: 'Signing in, config file, log', words: 'server', needs: 'administrator', settings: [
       { id: 'ask', name: 'Ask for a password', words: 'signing in require sign in login security everyone' },
       { id: 'config', name: 'Config file', words: 'configuration toml upload download backup listen address port' },
@@ -96,9 +99,17 @@ function fits(word: string, name: string, words: string): number {
   const names = split(name)
   return names.includes(word) ? 5 : names.some(n => n.startsWith(word)) ? 4 : split(words).some(w => w.startsWith(word)) ? 2 : word.length > 2 && plain(name).includes(word) ? 1 : 0
 }
+/** Those named with every typed word, best first. */
+export function named<T extends { name: string; words?: string }>(typed: string, all: readonly T[]): T[] {
+  const asked = split(typed)
+  return !asked.length ? [] : all.map(x => { const own = asked.map(w => fits(w, x.name, x.words ?? '')); return { x, score: own.every(Boolean) ? own.reduce((a, b) => a + b, 0) : 0 } })
+    .filter(f => f.score).sort((a, b) => b.score - a.score).map(f => f.x)
+}
 export const allowed = (x: { needs?: Need }, have: readonly Need[]) => !x.needs || have.includes(x.needs)
+/** A plugin that is here, with its settings. Their ids are those of the rows on the page. */
+export type Plugged = { id: string; name: string; words: string; settings: { id: string; name: string; words: string }[] }
 /** The settings with every typed word, best first. The section may supply some of the words, not all, or its name would list everything in it. */
-export function findSettings(typed: string, have: readonly Need[]): Hit[] {
+export function findSettings(typed: string, have: readonly Need[], plugged: readonly Plugged[] = []): Hit[] {
   const asked = split(typed), found: (Hit & { score: number })[] = []
   if (!asked.length) return []
   const add = (hit: Hit, name: string, words: string, section = '') => {
@@ -109,6 +120,12 @@ export function findSettings(typed: string, have: readonly Need[]): Hit[] {
     add({ key: s.id, name: s.name, under: p.name, href: '#/settings/' + s.id }, s.name, s.words)
     // A setting named as its section would be listed twice.
     for (const x of s.settings) if (x.name !== s.name && allowed(x, have)) add({ key: s.id + '/' + x.id, name: x.name, under: s.name, href: `#/settings/${s.id}/${x.id}` }, x.name, x.words, s.name)
+  }
+  // Also written as one word, and by its id.
+  if (have.includes('administrator')) for (const p of plugged) {
+    const also = `plugin ${p.id} ${split(p.name).join('')}`
+    add({ key: 'plugins/' + p.id, name: p.name, under: 'Plugins', href: '#/settings/plugins/' + p.id }, p.name, `${also} ${p.words}`)
+    for (const x of p.settings) add({ key: 'plugins/' + x.id, name: x.name, under: p.name, href: '#/settings/plugins/' + x.id }, x.name, x.words, `${p.name} ${also}`)
   }
   return found.sort((a, b) => b.score - a.score).map(({ score: _, ...hit }) => hit)
 }
