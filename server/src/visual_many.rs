@@ -143,7 +143,8 @@ async fn start(State(a): S, who: Who, Json(b): Json<IndexMany>) -> R<Json<IndexS
         let Some(profile) = m.profile.clone() else { return Err(Problem::field("plugin", "It has no profile").into()) };
         let all = match b.collection {
             Some(k) => a.index.seen(&who.viewer, a.db.read(|c| collections::all_in(c, k))?),
-            None => collections::chosen(&a, &who, Which { scenes: b.scenes, query: b.query })?,
+            // A whole library is fine here, unlike where people choose scenes to change.
+            None => match &b.query { Some(q) => a.db.read(|c| crate::scenes::ids(&a, c, &who, q))?.to_vec(), None => collections::chosen(&a, &who, Which { scenes: b.scenes, query: None })? },
         };
         let (place, machines): (String, Vec<(i64, String)>) = a.db.read(|c| Ok((c.query_row("SELECT place FROM plugins WHERE id=?1", [&m.id], |r| r.get(0))?,
             c.prepare("SELECT w.id,w.name FROM plugin_workers p JOIN workers w ON w.id=p.worker WHERE p.plugin=?1")?.query_map([&m.id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)))?;

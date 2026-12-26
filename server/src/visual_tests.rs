@@ -576,6 +576,18 @@ async fn many_scenes_are_gone_through_and_stopped_and_gone_on_with() {
 }
 
 #[tokio::test]
+async fn a_whole_library_can_be_asked_for() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5200);
+    sql(&a, "UPDATE files SET duration=95");
+    install(&a, "eyes", &manifest("eyes", 'a'));
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "eyes", "").await;
+    assert_eq!(numbers(&index(&one, json!({"query": {}, "count": true})).await)[0], 5200);
+    assert_eq!(numbers(&index(&one, json!({"query": {}, "limit": 7})).await)[0], 7);
+}
+
+#[tokio::test]
 async fn it_tries_again_and_rests_when_nothing_works() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path()).await;
