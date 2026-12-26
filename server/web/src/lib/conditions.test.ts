@@ -117,6 +117,7 @@ describe('custom fields', () => {
   it('are asked about by what they hold', () => {
     expect(ways(own('shelf', true)).map(w => w.label)).toEqual(['at least', 'at most', 'between', 'exactly', 'is empty', 'is not empty'])
     expect(ways(own('lent to', false)).map(w => w.label)).toEqual(['contains', 'is exactly', 'is empty', 'is not empty'])
+    expect(find([own('rack', false, 'Attic shelf')], 'attic').length + find([own('rack', false, 'Attic shelf')], 'rack').length).toBe(2)
     expect(find([own('Lent to', false)], 'lent')).toEqual([['Custom fields', [own('Lent to', false)]]])
   })
   it('take any number, where other numbers go up one by one', () => {

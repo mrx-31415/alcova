@@ -892,7 +892,7 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'api', 'libraries', 'metadata', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
@@ -1442,6 +1442,29 @@ for (const kind of ['scene', 'performer']) test(`custom fields of a ${kind} are 
   await last.fill('weight'); await noSideScroll(page); await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0)
   await expect(value('weight')).toHaveText('3.5'); expect(await saved()).toEqual({ shelf: 6, code: '7', notes: page_text, weight: 3.5 })
   await box.getByRole('button', { name: 'Undo' }).click(); await expect(value('shelf')).toHaveText('4'); expect(await saved()).toEqual({ shelf: 4, code: '5', notes: page_text, page: 'https://example.org/kites' })
+})
+
+test('a custom field is described, hidden, removed everywhere and put back', async ({ page, baseURL }, { project }) => {
+  // A field for each kind of client, on a scene the tests above don't use.
+  const field = 'crate ' + project.name, name = 'Attic ' + project.name, headers = { origin: baseURL! }, id = 11 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)
+  const put = (value: number | null) => page.request.patch(`/api/v1/custom/scene/${id}`, { headers, data: { fields: { [field]: value } } })
+  await put(4); await open(page); await page.goto('/#/settings/fields')
+  const all = page.getByRole('group', { name: 'Fields of scenes' }), row = (n: string) => all.locator('.lines > div', { hasText: n }), said = page.getByRole('status')
+  await expect(row(field)).toContainText('1 scene · numbers · such as 4'); await all.getByRole('button', { name: `Edit ${field}`, exact: true }).click()
+  await all.getByLabel('Show as').fill(name); await all.getByLabel('What it is for').fill('Counted from the left'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/fields-${project.name}.png`, fullPage: true })
+  await all.getByRole('button', { name: 'Save' }).click(); await expect(row(name)).toContainText('Counted from the left'); await expect(row(name)).toContainText(field)
+  // It is called that on the scene, and hidden it waits behind a button.
+  const box = page.locator('section.custom'), shown = box.locator('dt', { hasText: name })
+  await page.goto('/#/scene/' + id); await expect(shown).toContainText('Counted from the left'); if (process.env.SHOT) await box.screenshot({ path: `${process.env.SHOT}/field-${project.name}.png` })
+  await page.goto('/#/settings/fields'); await all.getByRole('button', { name: `Edit ${name}`, exact: true }).click(); await all.getByRole('switch', { name: `Hide ${name}` }).click(); await all.getByRole('button', { name: 'Save' }).click(); await expect(row(name)).toContainText('Hidden')
+  await page.goto('/#/scene/' + id); const more = box.getByRole('button', { name: 'Show 1 hidden' }); await expect(more).toBeVisible(); await expect(shown).toHaveCount(0); await more.click(); await expect(shown).toBeVisible()
+  // Removed from everything only when asked twice, and back again.
+  const mine = async () => ((await (await page.request.get(`/api/v1/custom/scene/${id}`)).json()) as { field: string; value: unknown }[]).find(f => f.field === field)?.value
+  await page.goto('/#/settings/fields'); const remove = async () => { await all.getByRole('button', { name: `Edit ${name}`, exact: true }).click(); await all.getByRole('button', { name: 'Remove everywhere…' }).click(); await all.getByRole('button', { name: 'Remove it' }).click() }
+  await remove(); await expect(said.filter({ hasText: `Removed ${name} from 1 scene` })).toBeVisible(); expect(await mine()).toBeUndefined(); await noSideScroll(page)
+  await page.locator('.strip:visible').getByRole('button', { name: 'Undo' }).click(); await expect(row(name)).toBeVisible(); expect(await mine()).toBe(4)
+  await remove(); const gone = page.getByRole('group', { name: 'Removed from scenes' }); await gone.getByRole('button', { name: `Delete ${name}`, exact: true }).click(); await gone.getByRole('button', { name: 'Delete for good' }).click(); await expect(gone.getByText(name)).toHaveCount(0)
+  expect(await mine()).toBeUndefined()
 })
 
 test('a collection is put in another order, gets another picture, and plays on', async ({ page, baseURL }, { project }) => {

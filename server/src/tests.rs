@@ -525,7 +525,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/places", "", r#"{"sort":"date"}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/move", "/collections/X/move", r#"{"scene":S,"to":1}"#), ("delete", "/collections/{id}", "/collections/X", ""),
-    ("get", "/custom/{kind}", "/custom/scene", ""), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
+    ("get", "/custom/{kind}", "/custom/scene", ""), ("patch", "/custom/{kind}", "/custom/scene", r#"{"field":"shelf"}"#), ("get", "/custom/{kind}/removed", "/custom/scene/removed", ""), ("post", "/custom/{kind}/removed", "/custom/scene/removed", r#"{"fields":["shelf"],"do":"remove"}"#), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
     ("get", "/search", "/search?q=hidden&limit=50", ""), ("post", "/names", "", r#"{"tags":[X],"performers":[X],"studios":[X]}"#), ("post", "/scenes/{id}/playback", "/scenes/S/playback", "{}"),
     ("get", "/scenes/{id}/captions", "/scenes/S/captions", ""), ("get", "/scenes/{id}/captions/{file}", "/scenes/S/captions/none.srt", ""),
     ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
@@ -1921,6 +1921,62 @@ async fn custom_fields_keep_their_type_and_stay_with_what_is_seen() {
     assert_eq!(one.ask("GET", "/custom/performer/1", None).await.json(), json!([]));
     a.db.write(|c| Ok(c.execute("UPDATE people SET can_edit=0 WHERE id=2", [])?)).unwrap();
     assert_eq!((two.ask("PATCH", "/custom/scene/1", Some(json!({"fields": {"a": 1}}))).await.status, two.ask("GET", "/custom/scene/1", None).await.status), (StatusCode::FORBIDDEN, StatusCode::OK));
+}
+
+/// An administrator names, hides and removes a field for everyone, and a removed one can come back.
+#[tokio::test]
+async fn custom_fields_are_managed_for_everyone() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE people SET can_edit=1 WHERE id=2; INSERT INTO custom_fields SELECT 'scene',id,'shelf',id FROM scenes; INSERT INTO custom_fields VALUES('scene',1,'code','a  long\ntext'),('performer',1,'shelf','other')")?)).unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let n = |sql: &str| a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let all = n("SELECT count(*) FROM scenes");
+    let of = async |scene: i64| one.ask("GET", &format!("/custom/scene/{scene}"), None).await.json();
+    // Its name, what it means and whether it shows. What is left out stays, and the name it is asked by too.
+    assert_eq!(one.ask("PATCH", "/custom/scene", Some(json!({"field": "shelf", "label": " Attic shelf ", "about": "From the left"}))).await.json(), json!({"label": "Attic shelf", "about": "From the left"}));
+    assert_eq!(one.ask("PATCH", "/custom/scene", Some(json!({"field": "shelf", "hidden": true, "about": ""}))).await.json(), json!({"label": "Attic shelf", "hidden": true}));
+    assert_eq!(of(1).await, json!([{"field": "shelf", "value": 1, "label": "Attic shelf", "hidden": true}, {"field": "code", "value": "a  long\ntext"}]));
+    let names = one.ask("GET", "/custom/scene", None).await.json();
+    assert_eq!((&names[0]["field"], &names[0]["label"], &names[0]["count"], &names[1]["example"]), (&json!("shelf"), &json!("Attic shelf"), &json!(all), &json!("a long text")), "{names}");
+    assert_eq!(one.ask("GET", "/custom/performer", None).await.json()[0]["label"], Value::Null, "a field of performers is another one");
+    assert_eq!(one.ask("PATCH", "/custom/scene", Some(json!({"field": "shelf", "label": null, "hidden": false}))).await.json(), json!({}));
+    // Gone from everything, kept aside, and back except where someone wrote something newer.
+    let r = one.ask("POST", "/custom/scene/removed", Some(json!({"fields": ["shelf", "not one"], "do": "remove"}))).await.json();
+    assert_eq!((r.as_array().unwrap().len(), &r[0]["field"], &r[0]["count"]), (1, &json!("shelf"), &json!(all)));
+    assert_eq!((n("SELECT count(*) FROM custom_fields WHERE kind='scene' AND field='shelf'"), n("SELECT count(*) FROM custom_fields WHERE kind='performer'"), n("SELECT count(*) FROM custom_names WHERE removed_at IS NOT NULL")), (0, 1, 1));
+    one.ask("PATCH", "/custom/scene/2", Some(json!({"fields": {"shelf": "new"}}))).await;
+    assert_eq!(n("SELECT count(*) FROM custom_names WHERE removed_at IS NOT NULL"), 0, "it is wanted again");
+    a.db.write(|c| Ok(c.execute("DELETE FROM scenes WHERE id=3", [])?)).unwrap();
+    assert_eq!(one.ask("POST", "/custom/scene/removed", Some(json!({"fields": ["shelf"], "do": "restore"}))).await.json(), json!([]));
+    assert_eq!((of(1).await[1]["value"].clone(), of(2).await[0]["value"].clone(), n("SELECT count(*) FROM custom_fields WHERE kind='scene' AND item=3")), (json!(1), json!("new"), 0));
+    // For good. A sync still knows that nobody wants it.
+    for what in ["remove", "forget"] { one.ask("POST", "/custom/scene/removed", Some(json!({"fields": ["shelf"], "do": what}))).await; }
+    assert_eq!(one.ask("GET", "/custom/scene/removed", None).await.json(), json!([]));
+    assert_eq!((n("SELECT count(*) FROM custom_removed"), n("SELECT count(*) FROM custom_names WHERE removed_at IS NOT NULL")), (0, 1));
+    // Merging scenes keeps what was removed from either, and undoing it too.
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO custom_removed VALUES('scene',2,'old',7)")?)).unwrap();
+    let old = |id: i64| n(&format!("SELECT count(*) FROM custom_removed WHERE item={id} AND field='old' AND value=7"));
+    let r = one.ask("POST", "/scenes/merge", Some(json!({"into": 1, "scenes": [2]}))).await.json();
+    assert_eq!((old(1), old(2)), (1, 0), "{r}");
+    assert_eq!(one.ask("POST", &format!("/runs/{}/undo", r["run"]), Some(json!({}))).await.status, 200);
+    assert_eq!((old(1), old(2)), (0, 1));
+    // Not for others, and nothing that isn't there.
+    for (m, path, b) in [("PATCH", "/custom/scene", Some(json!({"field": "code", "label": "x"}))), ("POST", "/custom/scene/removed", Some(json!({"fields": ["code"], "do": "remove"}))), ("GET", "/custom/scene/removed", None)] { assert_eq!(two.ask(m, path, b).await.status, StatusCode::FORBIDDEN, "{m} {path}"); }
+    assert_eq!(one.ask("PATCH", "/custom/scene", Some(json!({"field": "none", "label": "x"}))).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(one.ask("PATCH", "/custom/scene", Some(json!({"field": "code", "label": "x".repeat(65)}))).await.json()["error"]["field"], "label");
+    // An administrator kept out of a library neither sees nor changes what is in there.
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM custom_removed; UPDATE people SET role='admin' WHERE id=2; INSERT INTO custom_fields SELECT 'scene',id,'rack',id FROM scenes; INSERT INTO custom_fields VALUES('scene',5,'secret','hidden')")?)).unwrap();
+    let all = n("SELECT count(*) FROM scenes");
+    assert_eq!(two.ask("PATCH", "/custom/scene", Some(json!({"field": "secret", "label": "x"}))).await.status, StatusCode::NOT_FOUND);
+    let r = two.ask("POST", "/custom/scene/removed", Some(json!({"fields": ["rack", "secret"], "do": "remove"}))).await.json();
+    let left = n("SELECT count(*) FROM custom_fields WHERE field='rack'");
+    assert!(left > 0 && left < all && r.as_array().unwrap().len() == 1 && r[0]["count"] == all - left, "{left} of {all}: {r}");
+    assert_eq!((n("SELECT count(*) FROM custom_fields WHERE field='secret'"), n("SELECT count(*) FROM custom_names WHERE field='rack' AND removed_at IS NOT NULL")), (1, 0));
+    one.ask("POST", "/custom/scene/removed", Some(json!({"fields": ["rack"], "do": "remove"}))).await;
+    assert_eq!(two.ask("GET", "/custom/scene/removed", None).await.json()[0]["count"], all - left);
+    two.ask("POST", "/custom/scene/removed", Some(json!({"fields": ["rack"], "do": "forget"}))).await;
+    assert_eq!(n("SELECT count(*) FROM custom_removed WHERE field='rack'"), left);
 }
 
 /// Custom fields as conditions on scenes, moments and performers: text without capitals, numbers as numbers, and only what is seen.

@@ -125,7 +125,9 @@ Scenes that belong together, in an order of their own. They are everyone's, like
 
 | | |
 |---|---|
-| `GET /custom/{kind}` | The names of custom fields in use on `scene` or `performer`, of those you see, and whether each holds only `numbers` |
+| `GET /custom/{kind}` | The names of custom fields in use on `scene` or `performer`, of those you see, and whether each holds only `numbers`, an `example`, and what an administrator said about it: `label`, `about`, `hidden` |
+| `PATCH /custom/{kind}` | For administrators: what a `field` is called (`label`), what it is for (`about`) and whether it is `hidden`, for everyone. Its own name stays, so filters go on working |
+| `GET`, `POST /custom/{kind}/removed` | For administrators: `do` is `remove` to take `fields` off everything you see, `restore` to put them back, or `forget` to delete the values kept aside. A copy or sync from Stash doesn't bring back a field that was removed from everything |
 | `GET`, `PATCH /custom/{kind}/{id}` | The custom fields of one. `fields` sets them by name: a number or text, and `null` takes one away. They keep their type, can be undone, and are never sent to Stash |
 | `GET /scenes/{id}/captions` | Caption files (SRT, WebVTT) beside a scene's file, with the language their name gives |
 | `GET /scenes/{id}/captions/{file}` | One of them, always as WebVTT |

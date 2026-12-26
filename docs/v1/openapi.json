@@ -566,6 +566,160 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "Says what a field is called and means, or hides it, for everyone. Its own name stays, so filters go on working",
+        "operationId": "describe",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomDescribe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomMeaning"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/custom/{kind}/removed": {
+      "get": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "The fields removed everywhere whose values are still kept, newest first",
+        "operationId": "removed",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomRemoved"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Custom fields"
+        ],
+        "summary": "Removes fields from everything that has them, puts them back, or deletes for good what was removed. Nothing changes in\nStash, and a copy or sync from there doesn't bring a removed field back",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scene",
+                "performer"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomRemove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomRemoved"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/custom/{kind}/{id}": {
@@ -9416,6 +9570,43 @@
           }
         }
       },
+      "CustomDescribe": {
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for"
+          },
+          "field": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to call it. `null` goes back to its own name"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "about": "Counted from the left",
+          "field": "shelf",
+          "label": "Shelf in the attic"
+        }
+      },
       "CustomEdit": {
         "type": "object",
         "required": [
@@ -9442,50 +9633,160 @@
           }
         }
       },
+      "CustomFate": {
+        "type": "string",
+        "enum": [
+          "remove",
+          "restore",
+          "forget"
+        ]
+      },
       "CustomField": {
-        "type": "object",
-        "required": [
-          "field"
-        ],
-        "properties": {
-          "field": {
-            "type": "string",
-            "example": "shelf"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CustomMeaning"
           },
-          "value": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CustomValue",
-                "description": "A number or text; nothing if it is empty"
+          {
+            "type": "object",
+            "required": [
+              "field"
+            ],
+            "properties": {
+              "field": {
+                "type": "string",
+                "example": "shelf"
               },
-              {
-                "type": "null"
+              "value": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CustomValue",
+                    "description": "A number or text; nothing if it is empty"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
-            ]
+            }
+          }
+        ]
+      },
+      "CustomMeaning": {
+        "type": "object",
+        "description": "What an administrator said about a field.",
+        "properties": {
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for"
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "It is only shown to those who ask for hidden ones"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is called instead of its own name",
+            "example": "Shelf in the attic"
           }
         }
       },
       "CustomName": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CustomMeaning"
+          },
+          {
+            "type": "object",
+            "required": [
+              "field",
+              "count",
+              "numbers"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many have it, of those you can see",
+                "minimum": 0
+              },
+              "example": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What one of them has, shortened"
+              },
+              "field": {
+                "type": "string",
+                "example": "shelf"
+              },
+              "numbers": {
+                "type": "boolean",
+                "description": "It holds nothing but numbers there, so more and less can be asked"
+              }
+            }
+          }
+        ]
+      },
+      "CustomRemove": {
+        "type": "object",
+        "required": [
+          "fields",
+          "do"
+        ],
+        "properties": {
+          "do": {
+            "$ref": "#/components/schemas/CustomFate"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "do": "remove",
+          "fields": [
+            "shelf"
+          ]
+        }
+      },
+      "CustomRemoved": {
         "type": "object",
         "required": [
           "field",
-          "count",
-          "numbers"
+          "count"
         ],
         "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was removed"
+          },
           "count": {
             "type": "integer",
             "format": "int64",
-            "description": "How many have it, of those you can see",
-            "minimum": 0
+            "description": "How many had it"
           },
           "field": {
-            "type": "string",
-            "example": "shelf"
+            "type": "string"
           },
-          "numbers": {
-            "type": "boolean",
-            "description": "It holds nothing but numbers there, so more and less can be asked"
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

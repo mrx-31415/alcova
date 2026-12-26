@@ -212,3 +212,21 @@ async fn an_unreachable_stash_or_a_sync_stopped_halfway_leaves_everything_as_it_
     let kept: Vec<String> = std::fs::read_dir(a.data.join("stash-sync")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert!(kept.is_empty(), "a sync keeps nothing it read: {kept:?}");
 }
+
+/// A field removed here stays away when Stash still has it, also on what is new there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_custom_field_is_not_brought_back_by_a_sync() {
+    let t = tempfile::tempdir().unwrap();
+    let o = stash_with_everything(t.path());
+    stash(&o, "INSERT INTO scene_custom_fields VALUES(2,'shelf',4),(2,'kept',5)");
+    let a = fresh(&t.path().join("app"));
+    copy(&a, json!({"database": o.database, "pictures": o.pictures}), &t.path().join("videos")).await;
+    let one = Client::signed_in(&a, "One").await;
+    let n = |f: &str| value(&a, &format!("SELECT count(*) FROM custom_fields WHERE kind='scene' AND field='{f}'"));
+    assert_eq!((n("shelf"), n("kept")), (json!(1), json!(1)));
+    assert_eq!(one.ask("POST", "/custom/scene/removed", Some(json!({"fields": ["shelf"], "do": "remove"}))).await.status, 200);
+    stash(&o, "INSERT INTO scenes(id,title,organized,created_at,updated_at) VALUES(4,'Four',0,'2025-01-01T00:00:00Z','2025-01-01T00:00:00Z'); INSERT INTO scene_custom_fields VALUES(4,'shelf',6),(4,'kept',7)");
+    let s = sync(&a, &one).await;
+    assert_eq!((&s["last"]["ok"], &s["last"]["brought"]["scenes"]["new"]), (&json!(true), &json!(1)), "{s}");
+    assert_eq!((n("shelf"), n("kept")), (json!(0), json!(2)));
+}

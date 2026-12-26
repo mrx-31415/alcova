@@ -60,7 +60,7 @@ const LOOK: Record<string, Look> = {
 const OWN = 'custom:'
 export const look = (f: Field): Look => LOOK[f.field] ?? (f.kind === 'lookup' ? { name: `On ${f.label}`, group: 'Links', also: 'database site lookup found missing unlinked match suggestion waiting' } : null) ?? { name: f.label, group: f.field.startsWith(OWN) ? 'Custom fields' : 'Other' }
 /** A custom field as one to ask about: with numbers only, for more and less. */
-export const own = (name: string, numbers: boolean): Field => ({ field: OWN + name, label: name, kind: numbers ? 'number' : 'text', sortable: false, ops: numbers ? ['eq', 'gte', 'lte', 'between', 'is_null'] : ['contains', 'eq', 'is_null'] })
+export const own = (name: string, numbers: boolean, label = name): Field => ({ field: OWN + name, label, kind: numbers ? 'number' : 'text', sortable: false, ops: numbers ? ['eq', 'gte', 'lte', 'between', 'is_null'] : ['contains', 'eq', 'is_null'] })
 /** The field of a condition that nothing has any more, by what was asked of it. */
 export const lost = (c: Cond): Field | undefined => (c.field.startsWith(OWN) ? own(c.field.slice(OWN.length), typeof (Array.isArray(c.value) ? c.value[0] : c.value) === 'number') : undefined)
 export type Test = Schemas['CustomTest']
