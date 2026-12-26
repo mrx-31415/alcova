@@ -300,3 +300,44 @@ async fn the_status_counts_what_stash_doesnt_have_yet() {
     ok(&one, "POST", &format!("/runs/{}/undo", last.run.unwrap()), json!({})).await;
     assert_eq!(waiting().await, 2, "undone after it was sent: the old name and rating go next");
 }
+
+/// What was deleted here isn't sent, and doesn't hold up the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn something_deleted_here_does_not_stop_the_rest_from_being_sent() {
+    let s = set_up().await;
+    let (scene, tag) = (s.item("scene", "1"), s.item("tag", "1"));
+    s.turn_on();
+    let there = s.there("SELECT count(*) FROM tags");
+    s.a.db.write(|c| Ok(c.execute_batch(&format!("DELETE FROM markers; DELETE FROM tags WHERE id={tag}; UPDATE scenes SET title='Sent anyway' WHERE id={scene}"))?)).unwrap();
+    let last = s.send();
+    assert_eq!((last.error, s.there("SELECT title FROM scenes WHERE id=1")), (None, json!("Sent anyway")));
+    assert_eq!(s.there("SELECT count(*) FROM tags"), there);
+}
+
+/// A scene that went into another keeps what it has in Stash, and its plays aren't counted there twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scene_that_went_into_another_is_left_alone_in_stash() {
+    let s = set_up().await;
+    let one = Client::signed_in(&s.a, "One").await;
+    let all: Vec<(i64, String)> = s.a.db.read(|c| Ok(c.prepare("SELECT l.item,l.stash_id FROM stash_links l JOIN scenes x ON x.id=l.item WHERE l.kind='scene' ORDER BY l.item LIMIT 2")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+    let [(x, xs), (y, ys)] = &all[..] else { panic!("two scenes from Stash") };
+    let owner = stash_sync::owner(&s.a, &s.saved()).unwrap();
+    s.turn_on();
+    s.a.db.write(|c| Ok(c.execute_batch(&format!("UPDATE files SET duration=600; UPDATE scenes SET details=NULL WHERE id={x}; UPDATE scenes SET title='Hers',details='From the other' WHERE id={y}; INSERT INTO history(person_id,scene_id,what,at) VALUES({owner},{y},'play',{})", db::now()))?)).unwrap();
+    s.send();
+    let row = |id: &str| s.there(&format!("SELECT json_object('title',coalesce(title,''),'details',details,'tags',(SELECT json_group_array(tag_id) FROM scenes_tags WHERE scene_id=scenes.id),'plays',(SELECT count(*) FROM scenes_view_dates WHERE scene_id=scenes.id)) FROM scenes WHERE id={id}"));
+    let (kept, gone) = (row(xs), row(ys));
+    let r = one.ask("POST", "/scenes/merge", Some(json!({"into": x, "scenes": [y]}))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(s.send().error, None);
+    let plays = |v: &Value| serde_json::from_str::<Value>(v.as_str().unwrap()).unwrap()["plays"].clone();
+    assert_eq!((row(ys), plays(&row(xs))), (gone.clone(), plays(&kept)));
+    assert_eq!(s.there(&format!("SELECT details FROM scenes WHERE id={xs}")), json!("From the other"), "what the one that stays got is a change like any other");
+    // A sync doesn't bring it back as a new scene, and undoing leaves both as they were there.
+    let n = s.here("SELECT count(*) FROM scenes");
+    sync_now(&s.a, &one).await;
+    assert_eq!(s.here("SELECT count(*) FROM scenes"), n);
+    ok(&one, "POST", &format!("/runs/{}/undo", r.json()["run"]), json!({})).await;
+    assert_eq!(s.send().error, None);
+    assert_eq!((row(ys), row(xs)), (gone, kept));
+}

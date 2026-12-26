@@ -3,7 +3,7 @@ use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::media::MomentWanted;
 use crate::problem::{Json, Path, Problem, Query, R};
-use crate::scenes::{self, Card, Facet, Facets, Ref, SceneQuery};
+use crate::scenes::{self, Card, Facets, Ref, SceneQuery};
 use crate::{App, work};
 use anyhow::{Result, ensure};
 use axum::extract::{Request, State};
@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(add)).routes(routes!(one, change, remove)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(folders)).routes(routes!(add)).routes(routes!(one, change, remove)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(picture)).routes(routes!(clip)) }
 
 /// Stash names them by the scene's hash and the whole second.
@@ -68,12 +68,14 @@ pub struct MomentCard {
 pub struct MomentPage { pub total: usize, pub offset: usize, /** If this changes while scrolling, reload what is visible */ pub revision: u64, pub items: Vec<MomentCard> }
 
 pub(crate) fn ids(a: &App, c: &Connection, who: &Who, q: &SceneQuery) -> Result<Arc<Vec<i64>>> {
-    let key = format!("moments|{:?}|{}|{}", who.viewer, a.revision.load(Relaxed), serde_json::to_string(q)?);
-    { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
+    let key = format!("moments|{:?}|{}|{}|{}", who.viewer, a.revision.load(Relaxed), a.mine_revision(who.id), serde_json::to_string(q)?);
+    let keep = crate::scenes::keeps(q.filter.as_ref());
+    if keep { let mut l = a.cache.lock().unwrap(); if let Some(i) = l.iter().position(|e| e.0 == key) { let e = l.remove(i); let v = e.1.clone(); l.push(e); return Ok(v); } }
     let (sort, desc) = match q.sort.as_str() { "" => ("created_at", true), "random" => ("created_at", false), s => (s, q.desc) };
     let mut v = a.index.moments(c, &who.viewer, q.filter.as_ref(), &q.q, sort, desc)?;
     if q.sort == "random" { use rand::{SeedableRng, seq::SliceRandom}; v.shuffle(&mut rand::rngs::StdRng::seed_from_u64(q.seed)); }
     let v = Arc::new(v);
+    if !keep { return Ok(v); }
     let mut l = a.cache.lock().unwrap();
     if l.len() >= 32 { l.remove(0); }
     l.push((key, v.clone()));
@@ -116,15 +118,17 @@ fn cards_of(a: &App, c: &Connection, who: &Who, some: &[i64]) -> Result<Vec<Mome
 #[utoipa::path(post, path = "/moments/query", tag = "Moments", request_body(content = SceneQuery, example = json!({"filter": {"field": "tags", "op": "any", "value": [3], "children": true}, "sort": "date", "desc": true, "limit": 10})), responses((status = 200, body = MomentPage)))]
 async fn query(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<MomentPage>> { blocking(move || page(&a, &who, &q)).await.map(Json) }
 
-/// Count tags (the moments' own), performers and studios within a filter of moments
+/// Count tags (the moments' own), performers, studios and collections within a filter of moments
 #[utoipa::path(post, path = "/moments/facets", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Facets)))]
 async fn facets(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Facets>> {
     blocking(move || a.db.read(|c| {
-        let (total, [tags, performers, studios]) = a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?;
-        let f = |l: Vec<crate::index::Count>| l.into_iter().map(|x| Facet { id: x.id, name: x.name, count: x.count }).collect();
-        Ok(Json(Facets { total, tags: f(tags), performers: f(performers), studios: f(studios) }))
+        Ok(Json(Facets::of_moments(a.index.moment_facets(c, &who.viewer, q.filter.as_ref(), &q.q, q.limit.unwrap_or(60).min(10_000))?)))
     })).await
 }
+
+/// Count the folders of the scenes the moments are in, within a filter of moments
+#[utoipa::path(post, path = "/moments/folders", tag = "Moments", request_body = SceneQuery, responses((status = 200, body = Vec<crate::index::FolderCount>)))]
+async fn folders(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Vec<crate::index::FolderCount>>> { blocking(move || scenes::folders(&a, &who, &q, true)).await.map(Json) }
 
 fn file_of(a: &App, who: &Who, id: i64, clip: bool) -> Result<PathBuf> {
     let scene = a.index.moment_scene(&who.viewer, id).ok_or_else(Problem::not_found)?;
@@ -156,7 +160,7 @@ async fn clip(State(a): S, who: Who, Path(id): Path<i64>, req: Request) -> R<Res
 /// A moment as it is saved: also what a removed one was, to put it back.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
-#[schema(example = json!({"scene": 12, "seconds": 64.5, "end": 80.0, "title": "", "tags": [3, 9]}))]
+#[schema(example = json!({"scene": 12, "seconds": 64.5, "end": 80.5, "title": "", "tags": [3, 9]}))]
 pub struct MomentEdit {
     /** The scene it is in: needed to add one, and can't change */ #[serde(default)] pub scene: Option<i64>,
     /** Where it starts, in seconds */ pub seconds: f64,
@@ -165,9 +169,8 @@ pub struct MomentEdit {
     /** Its tag first, then any others */ #[serde(default)] pub tags: Vec<i64>,
 }
 fn field(f: &'static str, m: impl Into<String>) -> anyhow::Error { Problem::field(f, m).into() }
-/// Checks a moment against its scene, and saves it: a new one without `id`.
-fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
-    let scene = b.scene.ok_or_else(|| field("scene", "which scene it is in"))?;
+/// Checks a moment against its scene. The answer is its title, if it has one, and its tags, each once.
+pub(crate) fn checked<'b>(a: &App, who: &Who, scene: i64, b: &'b MomentEdit) -> Result<(Option<&'b str>, Vec<i64>)> {
     if !a.index.can_see(&who.viewer, scene) { return Err(Problem::not_found().into()); }
     let length: Option<f64> = a.db.read(|c| Ok(c.query_row("SELECT f.duration FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1", [scene], |r| r.get(0)).optional()?.flatten()))?;
     let within = |t: f64| t.is_finite() && t >= 0.0 && length.is_none_or(|l| t <= l + 0.5);
@@ -179,6 +182,12 @@ fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
     for t in &b.tags { if !tags.contains(t) { tags.push(*t); } }
     // Nobody learns what is hidden by sending its id.
     if a.db.read(|c| Ok(tags.iter().any(|t| a.index.name(c, &who.viewer, "tags", *t).is_none())))? { return Err(field("tags", "no such tag")); }
+    Ok((title, tags))
+}
+/// Saves a moment: a new one without `id`.
+fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
+    let scene = b.scene.ok_or_else(|| field("scene", "which scene it is in"))?;
+    let (title, tags) = checked(a, who, scene, b)?;
     let id = a.db.write(|c| {
         let at = crate::db::now();
         let tags_changed = if let Some(id) = id {

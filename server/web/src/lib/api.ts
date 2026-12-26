@@ -6,11 +6,11 @@ export class Problem extends Error {
 }
 /** Called when the server no longer knows who this is. */
 export const on = { stranger: () => {}, /** Called after anything was changed. */ changed: () => {}, /** Called as a change is sent, with its answer to come. */ changing: (_answer: Promise<unknown>) => {} }
-// Questions with a body, such as a search or a lookup, change nothing.
-const changes = (method: string, path: string) => method !== 'GET' && !/\/(query|facets|names|search|look-up)$/.test(path)
+// Questions with a body, such as a search, a lookup or only counting, change nothing.
+const changes = (method: string, path: string, body?: unknown) => method !== 'GET' && !(body as { count?: unknown } | undefined)?.count && !/\/(query|facets|names|search|look-up|(scenes|moments)\/folders)$/.test(path)
 function ask<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const answer = send<T>(method, path, body, keepalive)
-  if (changes(method, path)) on.changing(answer)
+  if (changes(method, path, body)) on.changing(answer)
   return answer
 }
 async function send<T>(method: string, path: string, body: unknown, keepalive: boolean): Promise<T> {
@@ -20,7 +20,7 @@ async function send<T>(method: string, path: string, body: unknown, keepalive: b
   try { r = await fetch('/api/v1' + path, { method, keepalive, headers: body === undefined ? {} : { 'content-type': raw ? body.type || 'application/octet-stream' : 'application/json' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) }) }
   catch { throw new Problem(0, 'offline', "The server can't be reached", null) }
   const text = await r.text(), data = text ? (() => { try { return JSON.parse(text) } catch { return null } })() : null
-  if (r.ok) { if (changes(method, path)) on.changed(); return data as T }
+  if (r.ok) { if (changes(method, path, body)) on.changed(); return data as T }
   const e = data?.error
   if (e?.code === 'sign_in') on.stranger()
   throw new Problem(r.status, e?.code ?? 'unknown', e?.message ?? `${r.status} ${r.statusText}`, e?.field ?? null)

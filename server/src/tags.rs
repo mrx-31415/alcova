@@ -55,9 +55,13 @@ fn uses(a: &App, c: &Connection, who: &Who) -> Result<(HashMap<i64, u64>, HashMa
 fn cards(a: &App, c: &Connection, who: &Who) -> Result<Tags> {
     let r = rows(c)?;
     let (moments, people) = uses(a, c, who)?;
-    let tags: Vec<TagCard> = a.index.tags(c, &who.viewer).into_iter().map(|(id, name, picture, scenes, total)| TagCard {
+    let all = a.index.tags(c, &who.viewer);
+    // A tag this person can't see isn't below anything either.
+    let seen: HashSet<i64> = all.iter().map(|t| t.0).collect();
+    let near = |m: &HashMap<i64, Vec<i64>>, id: i64| m.get(&id).map(|x| x.iter().copied().filter(|i| seen.contains(i)).collect()).unwrap_or_default();
+    let tags: Vec<TagCard> = all.into_iter().map(|(id, name, picture, scenes, total)| TagCard {
         aliases: r.aliases.get(&id).cloned().unwrap_or_default(), category: r.category.get(&id).and_then(|k| r.categories.get(k).map(|x| x.0.clone())), group: r.category.get(&id).and_then(|k| r.categories.get(k).and_then(|x| x.1.clone())), moments: moments.get(&id).copied().unwrap_or(0),
-        performers: people.get(&id).copied().unwrap_or(0), parents: r.parents.get(&id).cloned().unwrap_or_default(), children: r.children.get(&id).cloned().unwrap_or_default(), id, name, picture, scenes, total,
+        performers: people.get(&id).copied().unwrap_or(0), parents: near(&r.parents, id), children: near(&r.children, id), id, name, picture, scenes, total,
     }).collect();
     let mut n: HashMap<i64, u64> = HashMap::new();
     for t in &tags { if let Some(k) = r.category.get(&t.id) { *n.entry(*k).or_default() += 1; } }

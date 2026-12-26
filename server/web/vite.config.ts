@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     coverage: {
-      include: ['src/lib/{filter,format,arrows,toml,conditions,custom,own,settings}.ts'],
+      include: ['src/lib/{filter,folders,format,arrows,toml,conditions,custom,own,settings,studio-filter,weigh,values}.ts'],
       thresholds: { lines: 95, functions: 95, branches: 85, perFile: { 100: true } },
     },
   },

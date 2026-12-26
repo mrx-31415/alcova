@@ -23,7 +23,7 @@ const TOP: &str = "# Alcova's settings. Edit them here or under Settings; a chan
 # Keys for StashDB and other databases are kept apart, in secrets.toml.
 ";
 /// What each setting is, written above it when the file gets it.
-const SAID: [(&str, &str); 11] = [
+const SAID: [(&str, &str); 12] = [
     ("check", "How often to look for new files: \"often\" (every five minutes), \"hourly\", \"nightly\" or \"never\""),
     ("skip", "Names of files and folders to leave out, separated by commas. * stands for anything"),
     ("previews", "Make previews, which play under the mouse"),
@@ -35,6 +35,7 @@ const SAID: [(&str, &str); 11] = [
     ("names", "What a file's name may lead to when the file isn't known: \"add\", \"ask\" or \"no\""),
     ("leave_out", "Genders left out of scenes when details are filled in, such as [\"MALE\"]"),
     ("link_icons", "Load the icons of sites that scenes link to. The server asks each site once"),
+    ("trash", "Files that can go may be moved to a trash folder in the library. While it is off, no video file is ever touched"),
 ];
 const START: &str = "\n# Read at start: the address to listen on, other names this server is reached by, and Stash's generated folder (only read).\n";
 
@@ -86,7 +87,7 @@ pub fn with(text: &str, s: &Settings) -> Result<String> {
     Ok(doc.to_string())
 }
 /// Writes the file so that it is never half there.
-fn write(path: &Path, text: &str) -> Result<()> {
+pub fn write(path: &Path, text: &str) -> Result<()> {
     let part = path.with_extension("toml.part");
     std::fs::write(&part, text).with_context(|| format!("writing {}", part.display()))?;
     std::fs::rename(&part, path)?;
@@ -130,7 +131,7 @@ pub fn keep(a: &App, s: &Settings) -> Result<()> {
     let f = &a.config_file;
     let text = std::fs::read_to_string(&f.path).unwrap_or_default();
     // A file with a mistake isn't changed: what someone is writing in it would be lost.
-    if read(&text).is_err() { anyhow::bail!("{NAME} has a mistake, so this can't be saved there. Correct it under Settings, Config file"); }
+    if read(&text).is_err() { anyhow::bail!("{NAME} has a mistake, so this can't be saved there. Correct it under Settings, System, Config file"); }
     write(&f.path, &with(&text, s)?)?;
     *f.seen.lock().unwrap() = modified(&f.path);
     Ok(())

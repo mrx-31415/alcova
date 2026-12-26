@@ -28,9 +28,11 @@ export function followArrows() {
     if (!isWay(e.key) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || a?.matches('select') || (a?.matches('[role=slider],input[type=range]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return
     if (a?.matches('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return
     // In the player the keys keep their meaning until one leaves it downwards.
-    if (document.querySelector('dialog[open]') || (document.querySelector('.player') && (!a || a === document.body) && e.key !== 'ArrowDown')) return
-    const all = [...document.querySelectorAll<HTMLElement>('a[href],button,input,select,summary')].filter(x => x !== a && x.checkVisibility({ visibilityProperty: true }) && !x.matches(':disabled') && !x.closest('[hidden]'))
-    const here = a && a !== document.body ? a.getBoundingClientRect() : null, i = here ? nearest(here, e.key, all.map(x => x.getBoundingClientRect())) : first(all)
+    const player = document.querySelector('.player')
+    if (document.querySelector('dialog[open]') || (player && (!a || a === document.body) && e.key !== 'ArrowDown')) return
+    const all = [...document.querySelectorAll<HTMLElement>('a[href],button,input,select,summary,.tpad')].filter(x => x !== a && x.checkVisibility({ visibilityProperty: true }) && !x.matches(':disabled') && !x.closest('[hidden]'))
+    // Leaving the player leads to what is right below it, not to the first scene somewhere further down.
+    const here = (a && a !== document.body ? a : player)?.getBoundingClientRect(), i = here ? nearest(here, e.key, all.map(x => x.getBoundingClientRect())) : first(all)
     if (i < 0) return
     e.preventDefault(); all[i].focus({ preventScroll: true }); all[i].scrollIntoView({ block: 'center', inline: 'nearest' })
   })

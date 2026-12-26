@@ -35,6 +35,8 @@ as a check: every count matched, no reference was broken, and it took about 2 se
   Cup letters are read as American unless only British sizes have them. BMI is left out: few have a weight.
 - **Aliases, links, ids at other services, custom fields and sources** look the same for every kind, so they
   share tables. Triggers clean up, because such rows can't have a normal reference.
+- **A removed custom field** keeps its values aside in `custom_removed` until someone deletes them. What a field is
+  called and means is in `custom_names`, by its own name, which never changes.
 - **Every value has a source.** Automation fills empty fields, and may replace what the same source gave
   earlier, but never what a person entered.
 - **Pictures** are files named by their hash, so equal ones are stored once.

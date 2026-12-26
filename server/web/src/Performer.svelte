@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Custom from './Custom.svelte'
   import Wash from './Wash.svelte'
   import { ask, known, scenesOf } from './lib/pages'
   import PerformerEditor from './PerformerEditor.svelte'
@@ -6,6 +7,7 @@
   import { api, type Schemas } from './lib/api'
   import { day, num } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { steady } from './lib/steady'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import SceneCard from './SceneCard.svelte'
@@ -80,8 +82,9 @@
       {#if links.length}<p class="links">{#each links as [h, u] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if p.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host(u)!)}" alt="" loading="lazy" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p>{/if}
     </div>
   </div>
+  <Custom kind="performer" id={p.id} />
   <div class="head"><h2>Scenes</h2><span class="n">{num(total)}</span><button class="do" onclick={() => app.only({ kind: 'performers', id: p!.id, name: p!.name })}>Filter scenes</button></div>
-  <div class="grid">{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
+  <div class="grid" {@attach steady}>{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
 {#if editing && p}<PerformerEditor {p} close={() => (editing = false)} done={(runs, now) => { editing = false; p = { ...now, my: p!.my }; saved = runs }} />{/if}

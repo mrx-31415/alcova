@@ -7,6 +7,7 @@ Use the directory passed to `--data` or `ALCOVA_DATA` (default `data/v1`, relati
 | `DATA/alcova.db` | Library and relative file records, accounts and access, sign-in state, password and token hashes, personal settings, moments, history and jobs. Keep any accompanying `alcova.db-wal` and `alcova.db-shm` together with the database in the stopped copy. |
 | `DATA/config.toml` | Server and work settings, listen address, other host names and the optional `stash_generated` path. |
 | `DATA/secrets.toml` | Metadata-service keys, if configured. Preserve private permissions. Treat the whole backup as private, including the database and any `DATA/archive/` Stash imports or pre-migration database copies. Keep import archives for reference or recovery. |
+| `DATA/workers.toml` | Commands that wake worker machines, and the folders they share, if you made it. |
 | `DATA/pictures/` | Original saved artwork. Keep it with the database. A picture's hash in SQLite does not contain its bytes. |
 | `DATA/cache/` | Include it in a full copy for a faster recovery. Resized art can be regenerated from `pictures/`. Previews, sprites and moment derivatives depend on available source video and generation settings. Lookup images can require the original service. |
 | Paths outside `DATA` | Back up media and any Stash-generated files separately. The restored database still uses its recorded library roots, and `config.toml` still names the Stash-generated folder. Check paths, mounts and read permissions before starting. On a rehearsal, use synthetic paths only. |

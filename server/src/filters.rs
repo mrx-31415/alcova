@@ -60,6 +60,14 @@ fn condition(page: &str, name: &str, c: &Value, gone: &HashSet<i64>, all: &mut V
         ("tags", "children") => "children",
         ("scenes", "organized") => { all.push(json!({"field": "organized", "op": "eq", "value": boolean()?})); return Ok(()); }
         (_, "filter_favorites" | "favorite") => { all.push(json!({"field": "my.favorite", "op": "eq", "value": boolean()?})); return Ok(()); }
+        ("scenes", "video_codec" | "audio_codec") => {
+            // Ours are whole words from a short list, so only a whole word can be kept exactly.
+            let is = || match c["value"].as_str() { Some(w) if !w.trim().is_empty() => Ok(json!({"field": name, "op": "any", "value": [w.trim().to_lowercase()]})), _ => bail!("{name} has the value {}", c["value"]) };
+            // Stash has nothing for a silent file, as for one that wasn't read. Here those are two things.
+            let nothing = || if name == "audio_codec" { let unknown = null(name); json!({"any": [unknown, {"field": name, "op": "any", "value": [crate::index::SILENT]}]}) } else { null(name) };
+            all.push(match modifier { "IS_NULL" => nothing(), "NOT_NULL" => not(nothing()), "EQUALS" => is()?, "NOT_EQUALS" => not(is()?), m => bail!("{name} {m}") });
+            return Ok(());
+        }
         (_, "stash_id_endpoint") => {
             let (at, id) = (c["value"]["endpoint"].as_str().unwrap_or(""), c["value"]["stashID"].as_str().unwrap_or(""));
             ensure!(id.is_empty() && !at.is_empty(), "{name} with a certain id");
@@ -68,10 +76,11 @@ fn condition(page: &str, name: &str, c: &Value, gone: &HashSet<i64>, all: &mut V
             return Ok(());
         }
         ("scenes", "is_missing") | ("performers", "is_missing") => {
-            let f = match c["value"].as_str().or(c.as_str()).unwrap_or("") { f @ ("title" | "date" | "studio" | "performers" | "tags" | "cover" | "details" | "birthdate" | "country" | "height" | "measurements" | "image") => f, v => bail!("is_missing {v}") };
+            let f = match c["value"].as_str().or(c.as_str()).unwrap_or("") { f @ ("title" | "date" | "studio" | "performers" | "tags" | "cover" | "details" | "code" | "director" | "production_date" | "birthdate" | "country" | "height" | "measurements" | "image") => f, v => bail!("is_missing {v}") };
             all.push(null(match f { "image" => "picture", "height" => "height_cm", f => f }));
             return Ok(());
         }
+        (p, "tag_count" | "performer_count" | "production_date" | "code" | "director") if p != "scenes" => bail!("{name}"),
         _ => return compare(name, modifier, &c["value"], all),
     };
     match modifier { "IS_NULL" => { all.push(null(field)); return Ok(()); } "NOT_NULL" => { all.push(not(null(field))); return Ok(()); } _ => {} }
@@ -110,6 +119,9 @@ fn compare(name: &str, modifier: &str, value: &Value, all: &mut Vec<Value>) -> R
         "age" => ("age", false),
         "performer_age" => ("age_at_scene", false),
         "duration" => ("duration", false),
+        "bitrate" => ("bit_rate", false),
+        "tag_count" | "performer_count" | "production_date" => (name, false),
+        "code" | "director" => (name, true),
         "date" | "birthdate" | "death_date" | "created_at" | "updated_at" => (name, false),
         "title" | "name" | "details" | "path" | "country" | "gender" => (name, true),
         _ => bail!("{name}"),

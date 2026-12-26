@@ -4,7 +4,7 @@
 .door .go{height:48px;border-radius:calc(14px * var(--rs));background:var(--accent);color:var(--on);font-weight:700;text-align:center}.door .go:disabled{opacity:.5}.wrong{color:var(--ink)!important;background:color-mix(in srgb,var(--bad) 22%,var(--up));border-radius:calc(12px * var(--rs));padding:10px 14px}.door .tick{display:flex;align-items:center;gap:10px;font-weight:500}
 .heart{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:calc(12px * var(--rs));color:var(--dim);font-size:24px;line-height:1}.heart[aria-pressed=true]{color:var(--accent)}.rate{align-items:center}
 .pic .done{position:absolute;left:0;right:0;bottom:0;height:4px;background:#0008}.pic .done i{display:block;height:100%;background:var(--accent)}.gonefile{position:absolute;left:10px;top:10px;background:#000b;color:#fff;border-radius:calc(8px * var(--rs));padding:2px 8px;font-size:13px}
-.resume{justify-self:start}.newkey{display:grid;gap:8px;background:var(--up);border-radius:calc(12px * var(--rs));padding:14px;margin:10px 0}.newkey code{overflow-wrap:anywhere;font-size:15px}.mkkey{display:flex;gap:8px;flex-wrap:wrap}.mkkey input,.mkkey select{height:42px;border:0;border-radius:calc(12px * var(--rs));background:var(--up);padding:0 12px;flex:1 1 140px}
+.newkey{display:grid;gap:8px;background:var(--up);border-radius:calc(12px * var(--rs));padding:14px;margin:10px 0}.newkey code{overflow-wrap:anywhere;font-size:15px}.mkkey{display:flex;gap:8px;flex-wrap:wrap}.mkkey input,.mkkey select{height:42px;border:0;border-radius:calc(12px * var(--rs));background:var(--up);padding:0 12px;flex:1 1 140px}
 .cut9{position:absolute;inset:0}[data-sfw] .cut9{filter:blur(16px)}[data-sfw][data-pics=hide] .cut9{visibility:hidden}.who button:hover{color:var(--accent)}
 .tv{font-size:20px}.tv :focus{outline:4px solid var(--accent);outline-offset:3px}.tv .card:has(.cover:focus){outline:4px solid var(--accent);outline-offset:3px}.tv #dock{display:none}
 /* Safari counts the text of the unseen menu over the icon as part of the page's width. */
@@ -44,7 +44,7 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;c
 .chnote{color:var(--dim);font-size:14px}.chact{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.chact .do{min-height:34px;height:34px;padding:0 13px;font-size:14px;border-radius:calc(9px * var(--rs));display:flex;align-items:center;gap:6px}.chact .do svg{width:16px;height:16px}.more1{margin:14px auto 0;display:block}
 @media(max-width:760px){.chc{grid-template-columns:96px 1fr;gap:10px;padding:10px}.chf>div{grid-template-columns:1fr;gap:0}.chtop>.do{margin-left:0}}
 .head .chback{display:grid!important}
-.hero .rrow{margin-top:4px}.hero+.head .do{margin-left:auto}
+.hero .rrow{margin-top:4px}.hero~.head .do{margin-left:auto}
 @media(max-width:760px){#dock>a,#dock>button{font-size:11.5px}}
 .stars5{position:relative;display:flex;touch-action:none;cursor:pointer;border-radius:calc(8px * var(--rs))}.stars5:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .rate .st{display:inline-grid;place-items:center;width:38px;height:44px;font-size:27px;line-height:1;color:transparent;background:linear-gradient(90deg,var(--accent3) var(--f),var(--up) var(--f));-webkit-background-clip:text;background-clip:text;pointer-events:none}
@@ -67,7 +67,11 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;c
 /* Tags: tiles link to the tag; the tree indents by depth */
 .tile .tname{flex:1;min-width:0;padding:9px 14px}.tile .tname:hover{background:var(--up)}.tile .mks{padding:0 12px}
 .tile.picked1,.trow.picked1{outline:2px solid var(--accent);outline-offset:-2px}
-.views{flex:none}.views button{padding:0 14px;flex:none}
+.views{flex:none}
+/* The head of Tags holds one more than the others. On a tablet its words go and the chips get a line of their own; on a phone Groups and Tree do. */
+@media(min-width:761px) and (max-width:1079px){.head:has(>.views){flex-wrap:wrap;gap:12px 10px}.head:has(>.views) .sel>span,.head:has(>.views) button.headb span{display:none}.head>.views{margin-right:auto}.head:has(>.views)>.chips{order:3;flex:0 0 100%}.head:has(>.views)>.chips:empty{display:none}}
+@media(max-width:760px){.head>.views{order:2;flex:0 0 100%}.head>.views button{flex:1}}
+.views button{padding:0 14px;flex:none}
 .tree{display:grid;gap:2px;margin-top:4px}
 .trow{display:flex;align-items:center;gap:6px;min-height:44px;padding-left:calc(var(--d) * 22px);border-radius:calc(10px * var(--rs))}.trow:hover{background:var(--bg2)}
 .trow.dim .tname{opacity:.55}
@@ -86,7 +90,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .about1{margin-top:10px;max-width:70ch}
 .trel{margin:0 0 16px}.trel h3{font-size:15px;font-weight:640;margin-bottom:8px}.trel .chip1{font-size:14px;line-height:30px;padding:0 10px}.trel .chip1:hover{background:var(--line)}
 .head .tick{margin-left:8px}
-.tpick{position:relative}.tpick input{width:100%}.tpick .sug{margin-top:6px}
+.tpick{position:relative}.tpick input{width:100%}#side .tpick input{height:42px;border:0;border-radius:calc(12px * var(--rs));background:var(--up);padding:0 12px;color:var(--ink)}#side .tpick .sug button{min-height:38px}.tpick .sug{margin-top:6px}
 .tact .keep1{display:grid;gap:6px;margin-top:12px}.tact .keep1 small{display:block;color:var(--dim)}
 .chosen1{display:flex;align-items:center;gap:10px;margin-top:10px}
 .row2{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
@@ -98,6 +102,12 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 @media(max-width:700px){.trow{padding-left:calc(var(--d) * 14px)}.tall1{display:none}.tagtop .photo{width:84px}}
 .only1{display:grid;gap:2px}.only1 .tick input{flex:none}
 @media(max-width:1079px){#bar .pages .wide1{display:none}}
+/* On a tablet not all of it fits: the names of the pages come first, the logo and Filter go without their word, and the search takes what is left. */
+@media(min-width:761px) and (max-width:1079px){#bar .pages{flex:none}#bar .pages a,#bar .menub{padding:0 10px}#bar .logo b{display:none}#bar .search{flex:1 1 0;width:auto;min-width:0}#bar #filter{flex:none}#bar #filter span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#bar #all{flex:none}}
+@media(min-width:761px) and (max-width:899px){#bar{gap:4px}#bar .pages{gap:0}#bar .pages a,#bar .menub{padding:0 8px}#bar .pages a .newn{margin-left:0}#bar .logo{margin-right:2px}#bar #all{padding:0 8px}#bar .search svg{display:none}}
+@media(min-width:1080px) and (max-width:1279px){#bar .pages{flex:none}#bar .pages a,#bar .menub{padding:0 10px}#bar #all{flex:none}#bar #all span{display:none}#bar .search{flex:1 1 0;width:auto;min-width:0}}
+@media(max-width:1599px){#bar .pages .wide2{display:none}}
+@media(min-width:1600px){#menu .narrow2{display:none}}
 .thead .tname b{font-weight:750}.thead button.tname{text-align:left}.bycat{margin:0 0 6px}
 @media(max-width:700px){.tall1{display:inline;font-size:12px}}
 .svc1{color:var(--dim);margin:6px 0 4px}.svc1 .lnk{margin-left:6px}
@@ -147,6 +157,9 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .batch .now .what{flex:1;min-width:0;display:flex;flex-direction:column}.batch .now .what>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}.batch .now small{color:var(--dim)}.batch .now .what b{display:block;font-size:14px}
 .batch .now .how{flex:none;display:flex;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .batch .now.seen{height:auto;padding:4px 0}.batch .now .pic.glimpse{width:auto;height:120px;aspect-ratio:auto;background:none}.batch .now .pic.glimpse img{position:static;width:auto;height:100%;max-width:160px;object-fit:contain}
+/* A plugin's work: what it is about, what it says it does, and how far it is. */
+.batch .now.by:not(.seen){height:64px}.batch .now.by .pic:not(.glimpse){width:85px;height:48px}.batch .now.by .pic.tallp{width:36px;height:54px}.batch .now.by .note{font-weight:500}
+.batch .held{color:var(--ink)}.batch .held .lnk{display:inline;min-height:0}.done1>div>span{flex:1;min-width:0}.done1 .got{color:var(--ink)}.done1 .subj,.set1 .subj{display:block;min-height:0;overflow-wrap:anywhere}
 /* On a phone: the title, and how far it is under it. */
 @media (max-width:560px){.batch .now{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:12px;height:40px}.batch .now .pic{grid-row:1/3}.batch .now .what{grid-column:-2;justify-content:center}.batch .now .what b+.path{display:none}.batch .now .how{grid-column:-2;font-size:12px;overflow:hidden}.batch .now.flat{display:flex}}
 @media (prefers-reduced-motion:reduce){.meter>i{transition:none}.meter.busy>i{animation:none;width:100%;opacity:.4}}
@@ -158,6 +171,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 @media(max-width:760px){.set1.plugged{margin:0 -14px;padding-right:14px;padding-left:11px}}
 .key1{word-break:break-all;user-select:all;font-size:13px}
 /* A row whose control may take a line of its own, on a narrow screen. */
+.busy1{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 18px;flex:1 1 100%;width:100%;margin:4px 0;color:var(--dim)}.busy1>span{display:flex;flex-direction:column;gap:4px;min-width:0}.busy1 b{color:var(--ink)}.busy1 small{font-size:13.5px;display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
 .lines>.wrap1{flex-wrap:wrap}.lines>.wrap1>.seg{flex:1 1 100%}
 /* Look: each theme card shows its own colours */
 .tpick{display:flex;flex-direction:column;gap:8px}.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:6px}.set1 .tgroup{font-size:13px;font-weight:600;color:var(--dim);margin:4px 0 -2px;padding:0}
@@ -208,9 +222,9 @@ html[data-page=settings]{overflow-anchor:none}
 [data-cards=glass] .grid:not(.mgrid)>.card .text h3{-webkit-line-clamp:1}
 /* In one column a big first card is taller, with a larger title. */
 @media (max-width:699px){[data-cards=big] .grid:not(.mgrid)>.card:first-child .pic{aspect-ratio:4/5}[data-cards=big] .grid:not(.mgrid)>.card:first-child .text h3{font-size:22px}}
-@media (min-width:700px){[data-cards=big] .grid:not(.mgrid){grid-auto-flow:dense}[data-cards=big] .grid:not(.mgrid)>.card:first-child{grid-column:span 2;grid-row:span 2;contain-intrinsic-size:auto 560px}[data-cards=big] .grid:not(.mgrid)>.card:first-child .pic{width:100%;height:auto;min-height:100%}[data-cards=big] .grid:not(.mgrid)>.card:first-child .text h3{font-size:24px}}
+@media (min-width:700px){[data-cards=big] .grid:not(.mgrid){grid-auto-flow:dense}[data-cards=big] .grid:not(.mgrid)>.card:first-child{grid-column:span 2;grid-row:span 2;contain-intrinsic-size:auto var(--guess,560px)}[data-cards=big] .grid:not(.mgrid)>.card:first-child .pic{width:100%;height:auto;min-height:100%}[data-cards=big] .grid:not(.mgrid)>.card:first-child .text h3{font-size:24px}}
 [data-cards=list] .grid:not(.mgrid){grid-template-columns:minmax(0,1fr);gap:10px}
-[data-cards=list] .grid:not(.mgrid)>.card{display:grid;grid-template-columns:clamp(130px,26%,260px) minmax(0,1fr);align-items:center;contain-intrinsic-size:auto 140px}
+[data-cards=list] .grid:not(.mgrid)>.card{display:grid;grid-template-columns:clamp(130px,26%,260px) minmax(0,1fr);align-items:center;contain-intrinsic-size:auto var(--guess,140px)}
 [data-cards=list] .grid:not(.mgrid)>.card .pic{border-radius:var(--r) 0 0 var(--r)}[data-cards=list] .grid:not(.mgrid)>.card .text{padding:10px 16px}
 @media (max-width:520px){[data-cards=list] .grid:not(.mgrid)>.card .text{padding:8px 10px}[data-cards=list] .grid:not(.mgrid)>.card .text h3{font-size:15px}}
 /* The chooser draws each layout with three blocks: picture, title, line. */
@@ -250,7 +264,7 @@ html[data-page=settings]{overflow-anchor:none}
 [data-cards=glass] .person::before{content:'';position:absolute;z-index:1;left:7px;right:7px;bottom:7px;height:56px;border-radius:calc(var(--r) - 3px);background:var(--glass);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.5);backdrop-filter:blur(var(--blur)) saturate(1.5);box-shadow:inset 0 0 0 1px var(--line);pointer-events:none}
 [data-cards=glass] .person :is(.name,.sub){padding:0 18px}[data-cards=glass] .person .name{bottom:33px;font-size:16px}[data-cards=glass] .person .sub{bottom:15px}
 [data-cards=list] .people{grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(330px * var(--cs,1))),1fr));gap:10px}
-[data-cards=list] .person{grid-template-columns:calc(64px * var(--cs,1)) minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:0;contain-intrinsic-size:auto 90px}
+[data-cards=list] .person{grid-template-columns:calc(64px * var(--cs,1)) minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:0;contain-intrinsic-size:auto var(--guess,90px)}
 [data-cards=list] .person .photo{grid-column:1;grid-row:1/3;margin:0}[data-cards=list] .person :is(.name,.sub){grid-column:2;padding:0}[data-cards=list] .person .name{align-self:end;font-size:16px}[data-cards=list] .person .sub{align-self:start}
 [data-cards=list] .person .stars{grid-area:1/3/3/4;padding-right:14px}
 .stl-card{position:relative}
@@ -285,3 +299,11 @@ html[data-cards=list] .stl.stl{grid-template-columns:repeat(auto-fill,minmax(min
 .sbody [id^=s-]{scroll-margin:96px}.foundset{position:relative}.foundset::after{content:"";position:absolute;inset:3px -11px;border-radius:calc(12px * var(--rs));pointer-events:none;background:color-mix(in srgb,var(--accent) 22%,transparent);animation:foundset 2.2s ease-out both}@keyframes foundset{45%{opacity:1}to{opacity:0}}
 @media(min-width:761px){.snav{position:sticky;top:82px;align-self:start;max-height:calc(100vh - 92px);overflow-y:auto;scrollbar-width:thin;padding:3px;margin:-3px}}
 @media(max-width:760px){.settings.in.finding .snav{display:block}.settings.in.finding .sbody{display:none}}
+.ging{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13.5px;color:var(--dim)}.ging span{flex:1}.ging .do{flex:none}
+.chip.away{opacity:.55}.chip.away>:first-child{text-decoration:line-through}
+/* Parts of the filter panel that fold lie close together. */
+#side section:has(>.whobox){padding:4px 0}
+.lines>.tried1>span{flex:1 1 220px}.tried1>details{flex:1 1 100%}.using1{font-style:normal;color:var(--dim);font-weight:600;padding:0 12px}.tried1 summary{color:var(--dim);font-size:14px;min-height:40px;display:list-item;line-height:40px;cursor:pointer}.tried1 ul{list-style:none;margin:0;padding:0}
+.tried1 li button{display:flex;justify-content:space-between;gap:12px;width:100%;min-height:44px;align-items:center;padding:0 12px;text-align:start;border-radius:calc(10px * var(--rs))}.tried1 li button span+span{color:var(--dim);white-space:nowrap}.tried1 li button:is(:hover,[aria-pressed=true]){background:var(--up)}
+.tried1 table{flex:1 1 100%;border-collapse:collapse;margin-top:4px;font-variant-numeric:tabular-nums}.tried1 th{font-weight:600;font-size:14px;color:var(--dim);text-align:start;padding:6px 8px 6px 0}.tried1 :is(td,thead th+th){text-align:center;padding:2px}
+.tried1 td button{width:100%;min-height:44px;border-radius:calc(10px * var(--rs));white-space:nowrap}.tried1 td button:hover{background:var(--up)}.tried1 td button small{display:block;font-size:11px;font-weight:400;color:var(--dim);line-height:1.1}.tried1 td button[aria-pressed=true]{background:var(--accent);color:var(--on);font-weight:700}.tried1 td button[aria-pressed=true] small{color:inherit}.said1{flex:1 1 100%;margin:4px 0 0;font-size:14px}.hint1{color:var(--dim)}

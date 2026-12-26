@@ -3,7 +3,6 @@ import { expect, open, test, total } from './base'
 test('sets joined by or, and one performer who fits everything', async ({ page }) => {
   await open(page)
   const side = page.locator('#side')
-  await side.getByText('With a performer who is…').click()
   await side.getByLabel('Performer’s cup from').selectOption({ label: 'DD / E' })
   await expect(total(page)).toHaveText('30') // Cleo Marsh
   await side.getByRole('button', { name: 'Or something else…' }).click()
@@ -49,7 +48,7 @@ test('what was watched is remembered', async ({ page, browserName }) => {
   await page.goBack()
   await expect.poll(async () => (await (await page.request.get('/api/v1/scenes/1')).json()).my).toMatchObject({ plays: 1 })
   await page.goto('/#/scene/1')
-  const on = page.getByRole('button', { name: /Go on from 0:1\d/ })
+  const on = page.getByRole('button', { name: /Resume at 0:1\d/ })
   await expect(on).toBeVisible()
   // A short look from the start doesn't lose the place.
   await play.click()
@@ -60,7 +59,7 @@ test('what was watched is remembered', async ({ page, browserName }) => {
 })
 
 test('an API key works until it is removed', async ({ page, playwright, baseURL }) => {
-  await open(page); await page.goto('/#/settings/keys')
+  await open(page); await page.goto('/#/settings/api')
   const name = 'Test ' + Math.random()
   await page.getByLabel('Name of the key').fill(name); await page.getByRole('button', { name: 'Make key' }).click()
   const key = await page.locator('.newkey code').textContent()
@@ -88,9 +87,9 @@ test('the API explorer lists every request and runs one', async ({ page, request
   expect((await (await answer).json()).signed_in).toBe(true)
 })
 
-test('the menu opens under the More button, wherever the button is, and each page in it has its own icon', async ({ page }) => {
+test('the menu opens under the Menu button, wherever the button is, and each page in it has its own icon', async ({ page }) => {
   await open(page)
-  const more = page.getByRole('button', { name: 'More' }), menu = page.locator('#menu')
+  const more = page.getByRole('button', { name: 'Menu', exact: true }), menu = page.locator('#menu')
   // Narrower, Moments and Tags move into the menu, and the button moves left.
   for (const width of [1280, 900]) {
     await page.setViewportSize({ width, height: 800 })
@@ -105,7 +104,7 @@ test('the menu opens under the More button, wherever the button is, and each pag
   }
   await more.click()
   const icon = (name: string) => menu.getByRole('link', { name }).locator('use').getAttribute('href')
-  expect(await icon('Library health')).not.toEqual(await icon('Changes'))
+  expect(await icon('Library')).not.toEqual(await icon('Collections'))
 })
 
 test('a worker machine joins with the program itself, and stops once removed', async ({ page, browserName }, info) => {
@@ -134,4 +133,18 @@ test('a worker machine joins with the program itself, and stops once removed', a
   // Started again, as its service would, it stops at once.
   const again = spawn(process.env.ALCOVA ?? '../../target/release/alcova', ['worker', 'run'], { env, stdio: 'ignore' })
   expect(await new Promise((done) => again.on('exit', done))).toBe(0)
+})
+
+test('nothing in the bar lies over anything else, however wide the window is', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 }); await open(page); await page.locator('#filter').click(); await page.locator('#side').getByLabel('Favourites', { exact: true }).check(); await page.locator('#side .x').click()
+  await expect(page.locator('#bar #count')).toHaveText('1')
+  for (const width of [761, 768, 810, 834, 900, 1000, 1079, 1080, 1200, 1279, 1280, 1366, 1440, 1599, 1600]) {
+    await page.setViewportSize({ width, height: 900 })
+    // The names themselves too: a link can be narrower than its word.
+    expect(await page.locator('#bar').evaluate(bar => {
+      const inside = bar.getBoundingClientRect(), all = [...bar.querySelectorAll('a,button,label')].filter(e => (e as HTMLElement).offsetParent).map(e => { const r = document.createRange(); r.selectNodeContents(e); const [a, b] = [e.getBoundingClientRect(), r.getBoundingClientRect()]; return { name: e.textContent!.trim() || e.getAttribute('aria-label'), left: Math.min(a.left, b.left || a.left), right: Math.max(a.right, b.right) } })
+      return all.flatMap((a, i) => [...(a.right > inside.right + 1 ? [a.name + ' sticks out'] : []), ...all.slice(i + 1).filter(b => a.left < b.right - 1 && b.left < a.right - 1).map(b => `${a.name} over ${b.name}`)])
+    }), `at ${width}`).toEqual([])
+    expect((await page.locator('#bar .search').boundingBox())!.width, `search at ${width}`).toBeGreaterThan(90)
+  }
 })

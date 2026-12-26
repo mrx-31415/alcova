@@ -1,10 +1,11 @@
 import type { Need } from './settings'
-import { blank, tidy, type Chip, type View } from './filter'
+import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whole, groups, type Chip, type Part, type View } from './filter'
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
 import { backdrop, cards, theme, type Backdrop, type Cards, type Choice, type Theme } from './themes'
 import { check, put } from './page-theme'
+import { moved } from './settings'
 import type { Custom } from './custom'
 import { unpack, withFile } from './own'
 
@@ -94,13 +95,15 @@ class Shown {
   #before: View | null = null
   /** What decides which settings there are for me. */
   get rights(): Need[] {
-    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['signing-in', this.status?.sign_in]]
+    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in]]
     return all.filter(([, yes]) => yes).map(([n]) => n)
   }
   /** What is typed in the bar while in Settings. */
   setting = $state('')
   /** The same for the studios. */
   studio = $state('')
+  /** And for the collections. */
+  collection = $state('')
   /** The address after #/, in parts. */
   path = $state<string[]>([])
   panel = $state(false); finding = $state(false)
@@ -144,19 +147,63 @@ class Shown {
   }
   #events: EventSource | null = null
   constructor() {
-    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.scenes = { ...blank(), ...view }; this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
-    try { const v = JSON.parse(sessionStorage[KEPT_MOMENTS] ?? 'null'); if (v?.sets?.length) this.moments = { ...blank(), ...v } } catch { /* the same */ }
+    try { const v = JSON.parse(sessionStorage[KEPT] ?? 'null'); if (v?.sets?.length) { const { before, ...view } = v; this.scenes = whole({ ...blank(), ...view }); this.#before = before ?? null } } catch { /* an old or broken one is no loss */ }
+    try { const v = JSON.parse(sessionStorage[KEPT_MOMENTS] ?? 'null'); if (v?.sets?.length) this.moments = whole({ ...blank(), ...v }) } catch { /* the same */ }
     this.read(); addEventListener('hashchange', () => this.read())
     document.addEventListener('visibilitychange', () => this.listen())
     on.stranger = () => { this.me = null; this.filterOwner(); this.listen(); if (this.status) this.status.signed_in = false }
   }
-  read() { this.path = location.hash.replace(/^#\/?/, '').split('/'); this.panel = false
+  read() { if (this.grouping) this.grouped(true)
+    const path = location.hash.replace(/^#\/?/, '').split('/'), now = moved(path)
+    if (now) history.replaceState(history.state, '', '#/' + now.join('/'))
+    this.path = now ?? path; this.panel = false
     // Opening one of its scenes and coming back is still the same look.
     if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.scenes = this.#before; this.#before = null; this.changed() }
   }
-  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'health', 'moments'].includes(this.path[0]) ? this.path[0] : 'scenes' }
-  get set() { return this.view.sets[this.view.cur] }
-  applyFilter(v: View) { if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
+  /** What the page with scenes for you is called: after the plugin that makes the lists, if one is on. */
+  get forYou() { return this.me?.made_by.find(m => m.kind === 'recommendations')?.name ?? 'For you' }
+  /** Plugins make pages in the background: which there are is asked again when that may have changed. */
+  async morePages() { if (this.me) { const { pages } = await api.get<Schemas['Me']>('/me'); if (this.me) this.me.pages = pages } }
+  get page() { return ['scene', 'settings', 'setup', 'new', 'changes', 'results', 'performers', 'performer', 'tags', 'tag', 'studios', 'studio', 'collections', 'collection', 'health', 'moments', 'for-you', 'page'].includes(this.path[0]) ? this.path[0] : 'scenes' }
+  /** What the panel's choices go into. */
+  get set() { return target(this.view) }
+  /** The filter as it was before a group was changed, for Cancel. */
+  #whole = $state.raw<View | null>(null)
+  get grouping() { return !!this.#whole }
+  /** Whether parts can be switched off, to see what the filter does without them. */
+  why = $state(false)
+  // On a wide screen the panel is always there; elsewhere it opens over the page.
+  explain(on: boolean) { if (this.grouping) this.grouped(true); this.why = on; if (on && !matchMedia('(min-width:1080px)').matches) this.panel = true; if (!on) this.allOn() }
+  allOn() { if (this.view.sets.some(s => switchedOff(s).length)) { this.view = whole($state.snapshot(this.view) as View); this.changed() } }
+  /** Starts changing a group, a new one if none is named. */
+  group(id?: number) {
+    this.#whole ??= $state.snapshot(this.view) as View
+    if (id == null) addGroup(this.view); else this.view.at = id
+    this.changed()
+  }
+  /** The part whose values are being changed, by its key, until the panel has opened it. */
+  editing = $state('')
+  /** Opens a part where it was chosen: in its own set or group, with the panel open where it isn't always. */
+  edit(p: Part) {
+    if (p.of) {
+      if (this.grouping && this.view.at !== p.of.id) this.grouped(true)
+      const at = this.view.sets.findIndex(s => s === p.of || groups(s).some(([g]) => g === p.of))
+      if (at < 0) return
+      this.view.cur = at; if (p.group) p.group.folded = false
+      if (p.of.id != null && this.view.at !== p.of.id) { p.of.folded = false; this.group(p.of.id) } else this.changed()
+    }
+    if (!matchMedia('(min-width:1080px)').matches) this.panel = true
+    this.editing = p.key
+  }
+  dropGroup(id: number) { dropGroup(this.view, id); if (this.view.at == null) this.#whole = null; this.changed() }
+  /** Ends it: with what is chosen now, or as it was. */
+  grouped(keep: boolean) {
+    const was = this.#whole
+    this.#whole = null
+    if (keep || !was) closeGroup(this.view); else this.view = was
+    this.changed()
+  }
+  applyFilter(v: View) { this.#whole = null; this.why = false; if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
   changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
   /** A quick look at the scenes with just this. */
   look(c: Omit<Chip, 'not'>) {
@@ -168,7 +215,7 @@ class Shown {
   show(v: View) { this.#before = null; this.scenes = v; this.changed(); location.hash = '#/scenes'; scrollTo(0, 0) }
   /** Shows the scenes with just this. */
   only(c: Omit<Chip, 'not'>, page: 'scenes' | 'moments' = 'scenes') { this.#before = null; const v = blank(); v.sets[0].chips = [{ ...c, not: false }]; this[page] = v; this.changed(); location.hash = '#/' + page; scrollTo(0, 0) }
-  words(q: string) { this.#before = null; this.scenes = { ...blank(), q }; this.changed(); location.hash = '#/scenes' }
+  words(q: string, page: 'scenes' | 'moments' = 'scenes') { this.#before = null; this[page] = { ...blank(), q }; this.changed(); location.hash = '#/' + page }
   /** Hears about changes while this page is looked at. A hidden one would use up one of the few connections a browser allows. */
   listen() {
     if (!this.me || document.hidden) {
@@ -194,8 +241,8 @@ class Shown {
     if (sessionStorage['alcova.filterOwner'] && sessionStorage['alcova.filterOwner'] !== owner) {
       this.#before = null; this.scenes = blank(); this.moments = blank(); this.changed()
       Object.assign(people, { q: '', sort: 'scenes', loved: false, who: null, f: {} }); keepPeople()
-      Object.assign(look, { q: '', sort: 'scenes', view: 'groups', group: '', cats: [], only: [], open: [], bycat: true }); keepTags()
-      this.studio = ''; store.all = null; store.done = null
+      Object.assign(look, { q: '', sort: 'scenes', view: 'groups', group: '', cats: [], only: [], under: [], above: [], uses: {}, open: [], bycat: true }); keepTags()
+      this.studio = ''; this.collection = ''; store.all = null; store.done = null
     }
     sessionStorage['alcova.filterOwner'] = owner
   }

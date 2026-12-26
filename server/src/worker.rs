@@ -11,6 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const PROTOCOL: u32 = 1;
+/// A program that had no job for this long is stopped. It keeps its models loaded for the next one, which takes memory and the
+/// graphics card from everything else on the computer, and may keep it from going to sleep.
+pub const REST: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug)]
 pub struct Limits {
@@ -48,13 +51,13 @@ pub enum Status {
 }
 
 /// One progress line: how far, and what the worker says it is doing and shows of it.
-pub struct Step<'a> { pub done: f64, pub note: Option<&'a str>, pub picture: Option<&'a str> }
+pub struct Step<'a> { pub done: f64, pub note: Option<&'a str>, pub picture: Option<&'a str>, /** What it saw so far, for a job that ends with tracks */ pub tracks: Option<&'a Value> }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 enum Message {
     Ready { protocol: u32 },
-    Progress { job: String, done: f64, #[serde(default)] note: Option<String>, #[serde(default)] picture: Option<String> },
+    Progress { job: String, done: f64, #[serde(default)] note: Option<String>, #[serde(default)] picture: Option<String>, #[serde(default)] tracks: Option<Value> },
     Result { job: String },
     Error { job: String, message: String },
     Cancelled { job: String },
@@ -82,6 +85,8 @@ pub struct Worker {
     /// The last lines of its stderr, cut short, for the log.
     pub stderr: Arc<Mutex<VecDeque<String>>>,
     pub starts: usize,
+    /// When its last job ended.
+    used: Instant,
 }
 
 fn cut(s: &str, n: usize) -> String { s.chars().take(n).collect() }
@@ -103,7 +108,7 @@ impl Worker {
     /// `dir` is where the program starts. It gets no environment and no arguments but `args`.
     pub fn new(program: &Path, args: &[String], dir: &Path, limits: Limits) -> Worker {
         Worker { program: program.into(), args: args.to_vec(), dir: dir.into(), limits, running: None, next: 1, ended: VecDeque::new(), started: VecDeque::new(),
-            stderr: Default::default(), starts: 0 }
+            stderr: Default::default(), starts: 0, used: Instant::now() }
     }
 
     /// Stops the program and whatever it started.
@@ -118,6 +123,18 @@ impl Worker {
         if said.is_empty() { tracing::info!("stopped the worker {} ({why})", self.program.display()); }
         else { tracing::info!("stopped the worker {} ({why}); it last said: {}", self.program.display(), said.join(" / ")); }
     }
+
+    /// Stops the program until its next job, so another plugin has the machine's memory and graphics card to itself.
+    /// It did nothing wrong, so starting it again doesn't count towards the limit.
+    pub fn rest(&mut self, why: &str) {
+        self.stop(why);
+        self.started.clear();
+    }
+    /// Rests if it had nothing to do for this long.
+    pub fn rest_after(&mut self, idle: Duration) { if self.running.is_some() && self.used.elapsed() >= idle { self.rest("it had nothing to do") } }
+
+    #[cfg(test)]
+    pub(crate) fn is_running(&self) -> bool { self.running.is_some() }
 
     fn spawn(&mut self) -> Result<(), String> {
         let now = Instant::now();
@@ -189,6 +206,7 @@ impl Worker {
         let status = self.work(&id, input, settings, progress);
         if self.ended.len() >= 1000 { self.ended.pop_front(); }
         self.ended.push_back(id);
+        self.used = Instant::now();
         status
     }
 
@@ -233,11 +251,11 @@ impl Worker {
                 return broke(self, format!("a line about {}, a job it wasn't given", cut(about, 40)));
             }
             match msg {
-                Message::Progress { done, note, picture, .. } => {
+                Message::Progress { done, note, picture, tracks, .. } => {
                     if cancelling.is_some() { continue }
                     if !(0.0..=1.0).contains(&done) || done < last { return broke(self, format!("progress {done}")) }
                     last = done;
-                    if !progress(&Step { done, note: note.as_deref(), picture: picture.as_deref() }) {
+                    if !progress(&Step { done, note: note.as_deref(), picture: picture.as_deref(), tracks: tracks.as_ref() }) {
                         self.send(json!({"type": "cancel", "job": id}));
                         cancelling = Some((Status::Cancelled, Instant::now() + l.grace));
                     }

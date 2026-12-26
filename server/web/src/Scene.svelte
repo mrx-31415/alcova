@@ -1,27 +1,40 @@
 <script lang="ts">
+  import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
   import { api, picture, type Schemas } from './lib/api'
+  import { captions } from './lib/captions'
   import { player, type Player } from './lib/player'
   import { ask } from './lib/pages'
   import { play } from './lib/stream'
   import { day, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
+  import Custom from './Custom.svelte'
   import Databases from './Databases.svelte'
+  import Collect from './Collect.svelte'
+  import { going } from './lib/collections.svelte'
+  import Did from './Did.svelte'
   import Editor from './Editor.svelte'
+  import Found from './Found.svelte'
   import MomentEditor from './MomentEditor.svelte'
+  import QuickMoment from './QuickMoment.svelte'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
+  import PlayOn from './PlayOn.svelte'
+  import type { Row } from './lib/acts'
+  import Tabs, { type Tab } from './Tabs.svelte'
+  import Tracks from './Tracks.svelte'
   import SceneCard from './SceneCard.svelte'
   let { id }: { id: number } = $props()
   type S = Schemas['Scene']
   let s = $state<S | null>(null), problem = $state(''), rest = $state<Schemas['Card'][]>([]), now = $state(-1), long = $state(false), view = $state.raw<Player | null>(null)
-  let sheet = $state<{ w: number; h: number } | null>(null), row = $state<HTMLElement>()
+  let ended = $state<Schemas['In'] | null>(null)
+  let sheet = $state<{ w: number; h: number } | null>(null)
   const back = () => (history.length > 1 ? history.back() : (location.hash = '#/scenes'))
   
   $effect(() => { load(id) })
   async function load(i: number) {
-    s = null; rest = []; problem = ''; sheet = null
+    s = null; rest = []; problem = ''; sheet = null; intro = null
     try {
       const x = await ask<S>('/scenes/' + i)
       if (i !== id) return
@@ -34,13 +47,31 @@
     } catch (e) { if (i === id) problem = (e as Error).message }
   }
 
-  let editing = $state(false), saved = $state<number | null>(null)
+  // Where the intro ends. The player can come after it, and the other way round.
+  let intro = $state<number | null>(null), looked = $state(0), made = $state(true)
+  // What a plugin sees in the video: whether it looks right now, what there is, and the stretch pointed at.
+  let looking = $state(false), seen = $state.raw<Row[]>([]), lit = $state.raw<{ label: string; from: number; to: number } | null>(null)
+  const still = (at: number, exact: boolean, near = false) => `/api/v1/scenes/${id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}`
+  $effect(() => { view?.skip(intro, (app.me?.settings as Record<string, unknown> | undefined)?.skip_intro === true) })
+  // Below the video one part shows at a time: the one opened last, on this device. Someone sent here for what a plugin found gets that.
+  let part = $state(app.path[2] === 'found' ? 'plugin' : localStorage.sceneTab ?? 'about'), waits = $state(0), far = $state<number | null>(null)
+  $effect(() => { if (app.path[2] === 'found') part = 'plugin' })
+  const maker = $derived(s?.duration ? app.me?.made_by.find(m => m.kind === 'moments') : undefined)
+  const tabs = $derived<Tab[]>([{ key: 'about', name: 'About' }, ...(s?.moments_list.length || app.me?.can_edit ? [{ key: 'moments', name: 'Moments', n: s?.moments_list.length }] : []),
+    ...(maker ? [{ key: 'plugin', name: maker.name, dot: waits > 0, done: far }] : [])])
+  const shown = $derived(tabs.some(t => t.key === part) ? part : 'about')
+  const turn = (key: string) => (part = localStorage.sceneTab = key)
+  let editing = $state(false), collecting = $state(false), saved = $state<number | null>(null)
   const edited = (e: Schemas['Edited']) => { editing = false; if (s && e.scene.id === s.id) s = { ...e.scene, my: s.my }; saved = e.run ?? null }
   async function unsave(run: number) { await api.post(`/runs/${run}/undo`, {}); saved = null; await again() }
   /** Reads it again after a change, without taking the page down meanwhile. */
   // Adding a moment starts where the video is; the video waits meanwhile.
-  let marking = $state<{ id?: number; at: number } | null>(null), gone1 = $state<Schemas['MomentEdit'] | null>(null)
+  let marking = $state<{ id?: number; at: number; first?: number[] } | null>(null), gone1 = $state<Schemas['MomentEdit'] | null>(null)
   function mark(id?: number) { const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
+  // A quick one asks only for its tag, and the video goes on afterwards if it was playing.
+  let quick = $state<{ at: number; playing: boolean } | null>(null)
+  function quickly() { const v = view?.video; if (!v || quick || marking || editing) return; quick = { at: v.currentTime, playing: !v.paused }; v.pause() }
+  function goOn() { const was = quick; quick = null; if (was?.playing) view?.video.play().catch(() => {}) }
   async function marked(saved: Schemas['MomentSaved'] | null, removed?: Schemas['MomentEdit']) {
     marking = null; gone1 = removed ?? null
     await again()
@@ -51,14 +82,15 @@
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
-    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back })
+    const f = x.file, p = player({ title: x.title, poster: x.cover ? picture(x.cover, 960) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
     const v = p.video
-    box.append(p.box); view = p
-    let watched = 0, at = 0, started = true, stop = () => {}, saved = Promise.resolve()
+    box.prepend(p.box); view = p
+    let watched = 0, at = 0, started = true, stop = () => {}, silent = () => {}, saved = Promise.resolve()
     const tell = (last = false) => {
       if (!watched && !last || started && !watched) return
       // A short look from the start doesn't lose where one was.
       if (started && x.my.resume_at > 0 && watched < 10) return
+      p.resume(null)
       const b = { scene: x.id, position: v.currentTime, watched: Math.round(watched * 10) / 10, started }
       watched = 0; started = false
       saved = api.post('/me/plays', b, last).then(() => {}, () => {})
@@ -66,20 +98,26 @@
     const clock = setInterval(() => { const n = performance.now(); if (!v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
     at = performance.now()
     v.addEventListener('pause', () => tell())
+    // Only while going through a collection: elsewhere a scene that ends has simply ended.
+    ended = null
+    v.addEventListener('ended', () => { ended = s?.collections.find(k => k.id === going.id && k.next) ?? null })
+    v.addEventListener('play', () => (ended = null))
     const leaving = () => { if (document.visibilityState === 'hidden') tell(true) }
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
+    if (app.me?.can_edit) p.also('Add a moment', 'a', 'marker', quickly)
     if (x.missing) p.fail('The file is missing from disk.')
     else {
       if (device.sfw) hush(v)
-      p.start(Number(app.path[2]), device.autoplay)
+      if (x.my.resume_at > 0) p.resume(x.my.resume_at, () => (x.my.resume_at = 0))
+      p.start(Number(app.path[2]), device.autoplay || app.path[3] === 'play')
+      silent = captions(v, x.id, p.captions)
       stop = play(v, x.id, p.fail, h => (v.dataset.how = h))
     }
-    return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); stop(); p.box.remove(); view = null; void saved } }
+    return { destroy() { tell(true); clearInterval(clock); document.removeEventListener('visibilitychange', leaving); p.close(); silent(); stop(); p.box.remove(); view = null; void saved } }
   }
   function hush(v: HTMLVideoElement) { if (!v.muted) { v.muted = true; v.dataset.hushed = '1' } }
   $effect(() => { const v = view?.video, on = device.sfw; if (!v) return; if (on) hush(v); else if (v.dataset.hushed) { v.muted = false; delete v.dataset.hushed } })
-  $effect(() => { const m = row?.children[now] as HTMLElement | undefined; if (m && row) row.scrollTo({ left: m.offsetLeft - row.offsetLeft - row.clientWidth / 2 + m.clientWidth / 2, behavior: 'smooth' }) })
   const frame = (t: number) => { const i = Math.min(80, Math.floor((81 * t) / (s?.duration || 1))); return `background:url(${s?.sprites}) ${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%/900% 900%` }
 
   async function rate(r: number | null) { if (!s) return; const old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
@@ -99,38 +137,74 @@
     }
     return (small.length ? [...big, [big.length ? 'Also' : 'All', small] as [string, S['tags']]] : big).map(([n, t]) => [n, [['', rare(t)] as const]] as const)
   })
+  // The one being gone through comes first; a scene in many shows a few, and all of them are listed further down.
+  const turns = $derived((s?.collections ?? []).filter(k => k.of > 1).toSorted((a, b) => +(b.id === going.id) - +(a.id === going.id)).slice(0, 3))
   const links = $derived([...new Map((s?.links ?? []).filter(u => /^https?:/.test(u)).flatMap(u => { try { const x = new URL(u); return [[x.hostname.replace(/^www\./, ''), [u, x.host]] as const] } catch { return [] } }))])
 </script>
-<svelte:window onkeydown={e => { if (e.key === 'Escape' && !document.fullscreenElement && !app.finding) back() }} />
+<svelte:window onkeydown={e => { if (e.key === 'Escape' && !document.fullscreenElement && !app.finding && !document.querySelector('dialog[open]')) back() }} />
 {#if problem}<p class="end">Couldn't load this page: {problem}</p>
 {:else if s}
   {#key s.id}
   <Wash hash={s.cover} />
   <div class="scene">
-    <div class="stage" use:stage={s}></div>
+    <Tracks on={!!maker} scene={s.id} length={s.duration ?? 0} player={view} frame={s.sprites ? frame : undefined} exact={s.missing || !s.file ? undefined : still} seek={t => view?.seek(t)} skip={t => (intro = t)} again={looked} done={made} live={looking} {lit} bind:rows={seen}>
+    {#snippet children(line, more)}{#if s}
+    <div class="stage" use:stage={s}>{@render line()}</div>
     <div class="facts2">
       <p class="from">{#if s.studio}<a href="#/studio/{s.studio.id}">{s.studio.name}</a>{/if}{#if s.date}<time>{day(s.date)}</time>{/if}</p>
       <h1>{s.title}</h1>
       <p class="quick">{#each [time(s.duration), lines(s.height), s.my.plays > 0 && `watched ${s.my.plays === 1 ? 'once' : s.my.plays + ' times'}`].filter(Boolean) as t (t)}<span>{t}</span>{/each}</p>
+      {#each turns as k (k.id)}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions --><nav class="turn" aria-label={k.name} onclick={() => (going.id = k.id)}>
+        {#if k.previous}<a class="step" href="#/scene/{k.previous}" aria-label="Previous in {k.name}" title="Previous"><Icon name="back" /></a>{:else}<span class="step" aria-hidden="true"><Icon name="back" /></span>{/if}
+        <a class="place" href="#/collection/{k.id}" aria-label="{k.name}, {num(k.part)} of {num(k.of)}"><b>{k.name}</b><small>{num(k.part)} of {num(k.of)}</small></a>
+        {#if k.next}<a class="step on1" href="#/scene/{k.next}" aria-label="Next in {k.name}" title="Next"><Icon name="back" /></a>{:else}<span class="step on1" aria-hidden="true"><Icon name="back" /></span>{/if}</nav>{/each}
       <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
-      {#if s.my.resume_at > 0}<button class="do resume" onclick={() => { view?.seek(s!.my.resume_at); s!.my.resume_at = 0 }}>Go on from {time(s.my.resume_at)}</button>{/if}
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">
-      {#if s.moments_list.length || app.me?.can_edit}<section class="marks"><div class="mhead"><h2>Moments <span class="n">{s.moments_list.length || ''}</span></h2>{#if app.me?.can_edit}<button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button>{/if}</div>
-        {#if s.moments_list.length}<div class="row" bind:this={row}>{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic">{#if s.sprites}<span class="cut9" style={frame(m.seconds)}></span>{/if}<span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
-        {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section>{/if}
+      {#if tabs.length > 1}<Tabs {tabs} at={shown} go={turn} label="About this scene" />{/if}
+      {#if maker}
+        <div role="tabpanel" id="part-plugin" aria-labelledby="tab-plugin" hidden={shown !== 'plugin'}><section class="inside">{#if app.me?.can_edit}<Found scene={s.id} length={s.duration ?? null} gone={!s.file || s.missing} open={shown === 'plugin'} bind:waits bind:far frame={s.sprites ? frame : undefined} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={done => { made = done; looked++ }} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render more()}</Found>{:else}{@render more()}{/if}</section></div>
+      {/if}
+      {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button></div>{/if}
+        {#if s.moments_list.length}<div class="mgrid">{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
+        {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section></div>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
-      {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
-      {#if s.details}<section><h2>About</h2><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}
-      <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
+      {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
+      {#if quick}<QuickMoment scene={s.id} at={quick.at} close={goOn} done={m => { goOn(); marked(m) }} more={first => { marking = { at: quick!.at, first }; quick = null }} />{/if}
+      {#if shown === 'about'}<div role="tabpanel" id="part-about" aria-labelledby="tab-about">
+      {#if s.details}<section><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}
       {#if groups.length}<section class="tagged"><h2>Tags <span class="n">{groups.reduce((n, g) => n + g[1].reduce((m, c) => m + c[1].length, 0), 0)}</span></h2>{#each groups as [name, cats] (name)}<div class="tg"><h3>{name}</h3><div class="cats">{#each cats as [c, tags] (c)}<div class="cat">{#if c}<span class="cn">{c}</span>{/if}{#each tags as t (t.id)}<button class="ft" onclick={() => app.only({ kind: 'tags', id: t.id, name: t.name })}>{t.name}</button>{/each}</div>{/each}</div></div>{/each}</section>{/if}
+      {#if s.collections.length || app.me?.can_edit}<section class="incol"><div class="mhead"><h2>Collections</h2>{#if app.me?.can_edit}<button class="do" onclick={() => (collecting = true)}><Icon name="plus" />Add to a collection</button>{/if}</div>
+        <Did changed={again} />
+        {#if s.collections.length}<div class="cat">{#each s.collections as k (k.id)}<a class="ft" href="#/collection/{k.id}">{k.name}</a>{/each}</div>{/if}</section>{/if}
+      {#if links.length}<section class="weblinks"><h2>Links <span class="n">{links.length}</span></h2><p class="links">{#each links as [h, [u, host]] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if s.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host)}" alt="" loading="lazy" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p></section>{/if}
+      <Databases id={s.id} known={s.services} unknown={s.unknown_to} changed={again} />
+      <Custom kind="scene" id={s.id} />
       <section class="file"><h2>File</h2><p>{#if s.file}{[s.file.width && `${s.file.width} × ${s.file.height}`, s.file.video_codec, s.file.audio_codec, s.file.frame_rate && `${Math.round(s.file.frame_rate * 100) / 100} frames/s`, `${num(Math.round(s.file.size / 1e7) / 100)} GB`].filter(Boolean).join(' · ')}{:else}This scene has no file.{/if}</p>
 </section>
-      {#if links.length}<section class="weblinks"><h2>Links <span class="n">{links.length}</span></h2><p class="links">{#each links as [h, [u, host]] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if s.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host)}" alt="" loading="lazy" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p></section>{/if}
+      </div>{/if}
       {#if rest.length}<section class="same"><h2>More with {together(s.cast.slice(0, 3).map(p => p.name))}</h2><div class="row wide">{#each rest as c (c.id)}<SceneCard scene={c} />{/each}</div></section>{/if}
     </div>
+    {/if}{/snippet}
+    </Tracks>
   </div>
   {/key}
+  {#if ended && view}{#key ended.id}<PlayOn k={ended} into={view.box} stop={() => (ended = null)} />{/key}{/if}
+  {#if collecting}<Collect n={1} what={{ scenes: [s.id] }} within={s.collections.map(k => k.id)} close={() => (collecting = false)} done={() => { collecting = false; again() }} />{/if}
   {#if editing}<Editor {s} ask={s.services.length + s.unknown_to.length > 0} done={edited} close={() => (editing = false)} />{/if}
 {/if}
+<style>
+  /* Before and after in a collection. An end keeps its place, so the other doesn't move under the finger. */
+  .turn { display: flex; align-items: center; margin: 12px 0 0; background: var(--up); border-radius: calc(12px * var(--rs)); overflow: hidden; }
+  .step { flex: none; display: grid; place-items: center; width: 48px; min-height: 52px; }
+  .step.on1 :global(svg) { transform: scaleX(-1); }
+  .step :global(svg) { width: 20px; height: 20px; }
+  span.step { opacity: .25; }
+  .place { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 7px 0; text-align: center; }
+  .place b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .place small { color: var(--dim); }
+  .turn a:hover { color: var(--accent); }
+  .mtop { justify-content: flex-start; }
+  .under [role=tabpanel] > :global(section:first-child) { padding-top: 18px; }
+</style>

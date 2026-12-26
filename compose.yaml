@@ -14,7 +14,7 @@ services:
       - "8600:8600"
     volumes:
       - alcova:/data # the database, previews and settings
-      - /path/to/videos:/videos:ro # only ever read; add a line for each folder
+      - /path/to/videos:/videos:ro # only read; leave out :ro to use the trash folder. Add a line for each folder
 
 volumes:
   alcova:

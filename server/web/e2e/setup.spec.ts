@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { unlinkSync } from 'node:fs'
@@ -19,6 +20,15 @@ test('a new server is set up with the link it printed, then asks for the passwor
   await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await context.storageState({ path: 'test-results/signed-in.json' })
+})
+
+// What the others count on from the next test, without trying it all: a key for the made-up database, and one look at the files.
+if (process.env.SHORT_START) test('the library is made ready for the others', async ({ playwright, baseURL }) => {
+  const api = await playwright.request.newContext({ baseURL, storageState: 'test-results/signed-in.json', extraHTTPHeaders: { origin: baseURL! } })
+  expect((await api.put('/api/v1/services', { data: { endpoint: 'http://127.0.0.1:8651/graphql', key: 'made-up-key' } })).ok()).toBe(true)
+  expect((await api.post('/api/v1/scans', { data: {} })).status()).toBe(202)
+  await expect.poll(async () => (await (await api.get('/api/v1/scans')).json()).length, { timeout: 25_000 }).toBeGreaterThan(0)
+  await api.dispose()
 })
 
 // Alone, before the others: they count on 150 scenes.
@@ -69,6 +79,11 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await page.getByRole('button', { name: 'Undo all' }).click()
   const ready = page.locator('.npart', { hasText: 'Ready to add' })
   await expect(ready).toContainText("a performer you don't have yet: Nell Harrow"); await expect(total(list)).toHaveText('0')
+  // It is found among all scenes too, as one whose match waits at that database.
+  // Of the other 150, one is linked elsewhere, and nothing is known of the rest.
+  const ask = async (name: string, how: string) => { const side = list.locator('#side'); await side.getByRole('searchbox', { name: 'Find a filter' }).fill('match'); await side.getByRole('button', { name, exact: true }).click(); await side.getByLabel('How', { exact: true }).selectOption({ label: how }); await side.getByRole('button', { name: 'Add', exact: true }).click() }
+  await list.locator('#q').fill(''); await expect(total(list)).toHaveText('151'); await ask('On 127.0.0.1', 'a match is waiting'); await expect(total(list)).toHaveText('1'); await expect(list.locator('#side .chip')).toHaveText('On 127.0.0.1: a match is waiting')
+  await list.locator('#side').getByRole('button', { name: 'Clear', exact: true }).click(); await ask('On any database', 'no lookup known'); await expect(total(list)).toHaveText('149'); await list.locator('#side').getByRole('button', { name: 'Clear', exact: true }).click(); await list.locator('#q').fill('nell harrow'); await expect(total(list)).toHaveText('0')
   await ready.getByRole('button', { name: 'Add', exact: true }).click(); await expect(filled).toContainText('Chosen by you')
   await filled.getByRole('button', { name: 'Undo' }).click(); await expect(ready).toBeVisible()
   const its = (await ready.locator('a.nfile').getAttribute('href'))!
@@ -152,7 +167,7 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
 
 test('who is hidden among performers is one’s own setting, and the list says so', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/settings/people'); const women = page.locator('.settings').getByRole('checkbox', { name: 'Women', exact: true }); await women.uncheck()
+  await page.goto('/#/settings/taste'); const women = page.locator('.settings').getByRole('checkbox', { name: 'Women', exact: true }); await women.uncheck()
   await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(1)
   // The filters start from the setting, and can show them for now.
   const side = page.locator('#side'), panelWomen = side.getByRole('checkbox', { name: 'Women', exact: true })
@@ -160,7 +175,7 @@ test('who is hidden among performers is one’s own setting, and the list says s
   await side.getByRole('button', { name: 'Clear' }).click(); await expect(page.locator('.person')).toHaveCount(1)
   // Back on the list before the setting is saved, the list still follows it.
   await page.route('**/api/v1/me', async r => { if (r.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 700)); await r.continue() })
-  await page.goto('/#/settings/people'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
+  await page.goto('/#/settings/taste'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
   await context.close()
 })
 
@@ -223,12 +238,35 @@ test('details are found for many performers at once, and undone one by one', asy
   await context.close()
 })
 
+test('someone who lacks a birthday is found, all of them are chosen, and once filled in they leave the list', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
+  const d = page.getByRole('dialog', { name: 'Edit performer' }), people = page.locator('.person'), born = async (v: string) => { await page.getByRole('button', { name: 'Edit', exact: true }).click(); const was = await d.getByLabel('Born').inputValue(); await d.getByLabel('Born').fill(v); await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0); return was }
+  await page.goto('/#/performer/5'); await expect(page.locator('.id h1')).toBeVisible(); const name = await page.locator('.id h1').textContent(), was = await born('')
+  // A second one, so choosing all is more than choosing the first.
+  await page.goto('/#/performer/6'); await expect(page.locator('.id h1')).not.toHaveText(name!); const other = await page.locator('.id h1').textContent(), wasOther = await born('')
+  await page.goto('/#/performers'); await expect(people).toHaveCount(6)
+  await page.locator('#side').getByRole('group', { name: 'Details missing' }).getByRole('button', { name: 'Birthday' }).click()
+  await expect(people.filter({ hasText: name! })).toBeVisible(); await expect.poll(() => people.count()).toBeLessThan(6); const n = await people.count(); expect(n).toBeGreaterThan(1); const ids = await people.evaluateAll(all => all.map(p => +(p as HTMLElement).dataset.id!))
+  // Choosing all asks for just those shown. Only the question is looked at; nothing is started.
+  let asked: { query: Record<string, unknown> } | null = null
+  await page.route('**/api/v1/performers/find-details', async r => { if (r.request().method() !== 'POST') return r.fallback(); asked = r.request().postDataJSON(); await r.fulfill({ status: 202, json: { performers: 0 } }) })
+  await page.getByRole('button', { name: 'Select several' }).click(); await people.first().click()
+  const bulk = page.getByRole('region', { name: 'Selected' }); await bulk.getByRole('button', { name: `All ${n}` }).click()
+  await expect(bulk).toContainText(`${n} selected`); await bulk.getByRole('button', { name: 'Find details' }).click(); await page.getByRole('dialog', { name: 'Find details' }).getByRole('button', { name: 'Start' }).click()
+  await expect.poll(() => asked).not.toBeNull()
+  const all = await page.request.post('/api/v1/performers/query', { headers: { origin: new URL(page.url()).origin }, data: asked!.query }); expect((await all.json()).items.map((p: { id: number }) => p.id).sort()).toEqual(ids.sort())
+  await people.filter({ hasText: name! }).click(); await expect(page.locator('.id h1')).toHaveText(name!); await born(was || '1990-01-01')
+  await page.goBack(); await expect(page.locator('#main .head:visible .chip')).toHaveText(['Missing: Birthday']); await expect(people.filter({ hasText: name! })).toHaveCount(0); await expect(people).toHaveCount(n - 1)
+  await people.filter({ hasText: other! }).click(); await expect(page.locator('.id h1')).toHaveText(other!); await born(wasOther || '1990-01-01')
+  await context.close()
+})
+
 test('the settings are a file, shown in colour, changed, refused when wrong, and kept', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/settings/config'); await expect(page.locator('main h2:visible')).toHaveText('Config file')
+  await page.goto('/#/settings/system/config'); await expect(page.locator('main h2:visible')).toHaveText('System')
   const file = page.locator('.toml pre'); await expect(file.locator('.t-sec', { hasText: '[settings]' })).toBeVisible(); await expect(file.locator('.t-com').first()).toContainText("Alcova's settings")
   await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/v1/config/file')
-  await page.getByRole('button', { name: 'Edit' }).click(); const box = page.getByLabel('Config file', { exact: true })
+  await page.getByRole('button', { name: 'Edit' }).click(); const box = page.getByRole('textbox', { name: 'Config file', exact: true })
   await box.fill((await box.inputValue()) + '\nwhat = is this\n'); await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('alert')).toContainText('line'); await expect(box).toBeVisible()
   await box.fill((await box.inputValue()).replace('\nwhat = is this\n', '\n# kept by the test\n')); await page.getByRole('button', { name: 'Save' }).click()
@@ -290,7 +328,7 @@ test('tags are changed, merged and tidied, and all of it is undone', async ({ br
 
 test('a moment is added on its scene, edited, found by its length, removed, put back and removed', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/scene/11'); const marks = page.locator('section.marks')
+  await page.goto('/#/scene/11'); await page.getByRole('tab', { name: 'Moments' }).click(); const marks = page.locator('section.marks')
   await marks.getByRole('button', { name: 'Add a moment' }).click()
   const d = page.getByRole('dialog', { name: 'Add a moment' })
   await expect(d.getByLabel('Start, time')).toHaveValue(/^0:0\d\.\d$/)
@@ -302,6 +340,11 @@ test('a moment is added on its scene, edited, found by its length, removed, put 
   await d.getByRole('button', { name: 'Make Picnic the main tag' }).click(); await expect(d.locator('.ec').first()).toContainText('Picnic')
   await d.getByRole('button', { name: 'Save' }).click(); await expect(d).toHaveCount(0)
   await expect(marks.locator('.mk')).toHaveCount(1); await expect(marks.locator('.mk .len')).toHaveText('0:10–0:15')
+  // A quick one beside it: only its tag, kept by the server at the start, where the video is. Then it goes again.
+  await page.locator('.player').getByRole('button', { name: 'Add a moment (a)' }).click(); const q = page.getByRole('dialog', { name: 'Quick moment' })
+  await q.getByLabel('Tag', { exact: true }).fill('beach'); await q.getByLabel('Tag', { exact: true }).press('Enter'); await expect(q).toHaveCount(0)
+  await expect(marks.locator('.mk')).toHaveCount(2); await expect(marks.locator('.mk .what').first()).toHaveText('Beach'); await expect(page.locator('.player .tick2')).toHaveCount(2)
+  await marks.getByRole('button', { name: /^Edit Beach at/ }).click(); await page.getByRole('dialog', { name: 'Edit moment' }).getByRole('button', { name: 'Remove', exact: true }).click(); await expect(marks.locator('.mk')).toHaveCount(1)
   // Earlier by a tenth of a second at a time, and the title goes: then its main tag names it.
   await marks.getByRole('button', { name: 'Edit Kite at 0:10' }).click()
   const e = page.getByRole('dialog', { name: 'Edit moment' })
@@ -331,7 +374,7 @@ test('saved filters open imported scenes and keep each page separate', async ({ 
   await page.goto('/')
   await button('Saved filters').click(); await button('At the beach').click()
   await expect(side.getByRole('button', { name: 'Remove At the beach' })).toBeVisible()
-  for (const [path, label] of [['performers', 'Only favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
+  for (const [path, label] of [['performers', 'Favourites'], ['tags', 'With moments'], ['moments', 'Not watched yet']]) {
     await page.goto('/#/' + path)
     const choice = side.getByLabel(label, { exact: true })
     await choice.check()
@@ -426,4 +469,100 @@ test('Stash is connected, previewed, copied in the background, and the copy is u
   expect((await (await page.request.get('/api/v1/stash')).json()).copied).toBeNull()
   expect(await page.evaluate(async () => (await fetch('/api/v1/stash/key', { method: 'DELETE' })).status)).toBe(204)
   await page.close()
+})
+
+// docs/guide.md, step by step. Another person can't be added in the app yet, so the one who can only look is put in beside it.
+const people = (sql: string) => execFileSync('python3', ['-c', 'import sqlite3,sys\nc=sqlite3.connect(sys.argv[1],timeout=30); c.execute("PRAGMA foreign_keys=ON"); c.execute(sys.argv[2]); c.commit()', 'test-library/data/alcova.db', sql])
+for (const who of ['the administrator', 'someone who can only look'] as const) test(`the user guide can be followed by ${who}`, async ({ browser }) => {
+  test.slow()
+  const edits = who === 'the administrator'
+  const context = await browser.newContext(edits ? { storageState: 'test-results/signed-in.json' } : {}), page = await context.newPage()
+  // A step that can't be done says which, instead of using up the whole test.
+  page.setDefaultTimeout(10_000)
+  const press = (name: string | RegExp, on = page.locator('body')) => on.getByRole('button', { name, exact: typeof name === 'string' }).first().click()
+  try {
+    if (!edits) {
+      people("INSERT INTO people(name,password,role,can_edit,created_at) SELECT 'Guest',password,'member',0,0 FROM people WHERE id=1")
+      await page.goto('/'); await page.getByLabel('Name').fill('Guest'); await page.getByLabel('Password').fill('made-up password'); await press('Sign in')
+    } else await page.goto('/')
+    const cards = page.locator('#main .card'), side = page.locator('#side'), menu = page.locator('#menu'); await expect(cards.first()).toBeVisible()
+    const all = await total(page).textContent()
+
+    // Browse
+    await page.getByLabel('Sort', { exact: true }).selectOption({ label: 'Date added' }); await press(/^Sort direction/)
+    await page.locator('#q').fill('harbour'); await expect(total(page)).not.toHaveText(all!); await page.locator('#q').fill(''); await expect(total(page)).toHaveText(all!)
+    await page.goto('/#/scene/11'); await press('Favourite'); await expect(page.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'true'); await press('Favourite')
+
+    // Filter
+    await page.goto('/#/scenes'); const tags = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }); if ((await tags.getAttribute('open')) == null) await tags.locator('summary').click(); await press(/^Beach/, side); await expect(total(page)).not.toHaveText(all!); await press('Exclude Boat', side)
+    await press('Or something else…', side); await press(/^Forest/, side); await expect(page.locator('#main .head .or').first()).toHaveText('or')
+
+    // Save a filter. The list stays open after saving, and closes when one is used.
+    const listed = async () => { const t = side.locator('.saved .toggle'); if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click() }
+    await press('Save current filter', side); await side.getByLabel('Filter name').fill('From the guide'); await press('Save', side)
+    await press('Clear', side); await expect(total(page)).toHaveText(all!)
+    await listed(); await press('From the guide', side); await expect(total(page)).not.toHaveText(all!)
+    const seen = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Watched/ }) }); if ((await seen.getAttribute('open')) == null) await seen.locator('summary').click()
+    await side.getByLabel('Not watched yet', { exact: true }).check(); await expect(side.getByText('Edited')).toBeVisible()
+    const list = side.getByRole('button', { name: 'Manage From the guide' }); await listed(); await list.click(); await press('Update', side); await press('Update', side); await expect(side.getByText('Edited')).toHaveCount(0)
+    await listed(); await list.click(); await press('Delete', side); await press('Delete', side); await expect(side.getByText('From the guide')).toHaveCount(0); await press('Clear', side)
+
+    // Play
+    await page.goto('/#/scene/11'); const player = page.locator('.player'), video = player.locator('video'); await expect(player).toBeVisible()
+    for (const n of ['Back 10 seconds', 'Forward 10 seconds', 'Full screen (f)']) await expect(player.getByRole('button', { name: n })).toBeAttached()
+    await player.click({ position: { x: 120, y: 200 } }); await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).paused)).toBe(false)
+    await player.click({ position: { x: 120, y: 200 } }); await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).paused)).toBe(true)
+
+    if (!edits) {
+      // The rest isn't there for someone who can only look, not in the menu either.
+      for (const n of [/^Add a moment/, 'Edit']) await expect(page.getByRole('button', { name: n })).toHaveCount(0)
+      await page.locator('.menub').first().click(); await expect(menu.getByRole('link', { name: 'Settings' })).toBeVisible()
+      await expect(menu.getByRole('link', { name: /^Library/ })).toHaveCount(0)
+      await page.goto('/#/tags'); await expect(page.locator('.tile').first()).toBeVisible(); await expect(page.getByRole('link', { name: 'Tidy up' })).toHaveCount(0)
+      await page.goto('/#/settings/account'); await expect(page.getByRole('heading', { name: 'Account' }).first()).toBeVisible()
+      for (const n of ['Folders and files', 'Metadata']) await expect(page.locator('#main').getByRole('link', { name: n })).toHaveCount(0)
+      return
+    }
+
+    // Add a moment
+    await page.getByRole('tab', { name: 'Moments' }).click()
+    const marks = page.locator('section.marks'), had = await marks.locator('.mk').count()
+    await player.hover(); await press('Add a moment (a)', player); const quick = page.getByRole('dialog', { name: 'Quick moment' })
+    await quick.getByLabel('Tag', { exact: true }).fill('beach'); await press('Save', quick); await expect(marks.locator('.mk')).toHaveCount(had + 1)
+    await press(/^Edit Beach at/, marks); const whole = page.getByRole('dialog', { name: 'Edit moment' }); await expect(whole.getByRole('button', { name: 'Here' }).first()).toBeVisible(); await press('Remove', whole)
+    await expect(marks.locator('.mk')).toHaveCount(had); await press('Undo', page.getByRole('status').filter({ hasText: 'Moment removed' })); await expect(marks.locator('.mk')).toHaveCount(had + 1)
+    await press(/^Edit Beach at/, marks); await press('Remove', whole); await expect(marks.locator('.mk')).toHaveCount(had)
+
+    // Fix a match: not sure what it is, then the wrong one, looked up again from its page.
+    await page.goto('/#/new'); const one = page.getByRole('region', { name: /^Review / }); await expect(page.getByText(/^(Is this it\?|Nothing found)/).first()).toBeVisible()
+    await one.getByRole('textbox', { name: /^Other words for/ }).fill('golden kites'); await press('Search', one)
+    await expect(one).toContainText('Match 1 of 2'); if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
+    await expect(one.getByRole('button', { name: 'Yes, use it' })).toBeDisabled(); await expect(one.getByRole('button', { name: 'Keep it without details' })).toBeVisible()
+    const at = (await one.locator('a.nfile').getAttribute('href'))!, file = (await one.locator('.fn').textContent())!
+    await press(/Ada Birch/, one); await press('Yes, use it', one); await expect(page.locator('.npart', { hasText: 'Filled in' }).locator(`a[href="${at}"]`)).toBeVisible()
+
+    // Undo a change
+    await page.locator('.menub').first().click(); await menu.getByRole('link', { name: /^Library/ }).click(); await page.getByRole('tab', { name: 'Changes' }).click(); await page.locator('.chr').first().click()
+    await expect(page.locator('.chst').first()).toHaveText('Changed'); await expect(page.getByRole('button', { name: 'Undo all' })).toBeVisible(); await press('Undo', page.locator('.chc').first())
+    await expect(page.locator('.chst').first()).toHaveText('Undone')
+    await page.goto('/' + at); await press('Edit'); const edit = page.getByRole('dialog', { name: 'Edit scene' })
+    await edit.getByLabel('Look up').fill('golden kites'); await press('Find details', edit); await press('Use this', edit); await expect(edit.getByRole('button', { name: /^Save/ })).toBeVisible(); await press('Cancel', edit)
+    // As it was, for the tests after this one: nothing found for it.
+    await page.goto('/#/new'); const waiting = page.locator('.iti-all'); if (await waiting.count()) { await waiting.locator('summary').click(); await waiting.getByRole('button', { name: file, exact: true }).click() }
+    const again = page.getByRole('region', { name: `Review ${file}`, exact: true }); await press('No, search myself', again)
+    await again.getByRole('textbox', { name: /^Other words for/ }).fill('zzzzz'); await press('Search', again); await expect(again).toContainText('Nothing found for those words')
+
+    // Tidy up tags
+    await page.goto('/#/tags'); await page.getByRole('link', { name: 'Tidy up' }).click()
+    const loose = page.getByRole('region', { name: 'Not in the tree' }); await press(/Red door/, loose); await press('Delete 1', loose); await press('Delete', page.getByRole('dialog', { name: 'Delete 1 tag' }))
+    await expect(page.getByRole('link', { name: 'See what changed' })).toBeVisible(); await press('Undo', page.getByRole('status')); await expect(loose).toContainText('Red door')
+
+    // Add videos, and look up details: up to the last step, as other tests do that.
+    await page.goto('/#/settings/libraries'); await press('Add folder'); await expect(page.getByRole('button', { name: 'Use this folder' })).toBeVisible()
+    for (const n of ['Every 5 minutes', 'Look now']) await expect(page.getByRole('button', { name: n })).toBeVisible()
+    await press(/^Remove /, page.locator('.library')); await expect(page.locator('.before-removing')).toContainText('with their ratings and history'); await press('Keep')
+    await page.goto('/#/settings/metadata'); await press(/^Add key for/); await expect(page.getByRole('button', { name: 'Save key' })).toBeVisible()
+    for (const n of ['Fill in', 'Ask me', 'Do nothing']) await expect(page.getByRole('group', { name: 'When a scan finds new files' }).getByRole('button', { name: n })).toBeVisible()
+    await page.goto('/#/scenes'); await press('Select several'); await cards.first().click(); await press('Find details'); await expect(page.getByRole('dialog', { name: 'Find details' }).getByRole('button', { name: 'Start' })).toBeEnabled()
+  } finally { await context.close(); if (!edits) people("DELETE FROM people WHERE name='Guest'") }
 })

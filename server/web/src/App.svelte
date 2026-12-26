@@ -2,32 +2,42 @@
   import Backdrop from './Backdrop.svelte'
   import { untrack } from 'svelte'
   import PeoplePanel from './PeoplePanel.svelte'
-  import { people, picked } from './lib/people.svelte'
-  import { look, picked as tagsPicked } from './lib/tags.svelte'
+  import { people } from './lib/people.svelte'
+  import { peopleParts, studioParts, tagParts } from './lib/picked.svelte'
+  import { look } from './lib/tags.svelte'
   import Performer from './Performer.svelte'
   import Moments from './Moments.svelte'
   import Performers from './Performers.svelte'
   import Tag from './Tag.svelte'
+  import Collection from './Collection.svelte'
+  import Collections from './Collections.svelte'
   import Studio from './Studio.svelte'
   import Studios from './Studios.svelte'
-  import Health from './Health.svelte'
+  import Duplicates from './Duplicates.svelte'
+  import ForYou from './ForYou.svelte'
+  import PluginPage from './PluginPage.svelte'
+  import Library from './Library.svelte'
   import Tags from './Tags.svelte'
   import TagsPanel from './TagsPanel.svelte'
+  import StudiosPanel from './StudiosPanel.svelte'
   import Tidy from './Tidy.svelte'
   import Changes from './Changes.svelte'
+  import Results from './Results.svelte'
   import { chosen, parts } from './lib/filter'
+  import { api, type Schemas } from './lib/api'
+  import { num } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { forget, listen as warmLinks } from './lib/pages'
   import Door from './Door.svelte'
   import Find from './Find.svelte'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
-  import New from './New.svelte'
   import Panel from './Panel.svelte'
   import Scene from './Scene.svelte'
   import Scenes from './Scenes.svelte'
   import ReviewTour from './ReviewTour.svelte'
   import Settings from './Settings.svelte'
+  import type { Trouble } from './lib/trouble'
   // A page starts loading when its link is pressed, a few hundred milliseconds before it opens.
   warmLinks()
   // When the library changes, by a scan or someone else, pages are asked again.
@@ -35,9 +45,9 @@
   const root = document.documentElement
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.
-  const listed = $derived(app.page === 'performers' ? 'performers' : app.page === 'tags' && !app.path[1] ? 'tags' : 'scenes')
-  const n = $derived(listed === 'tags' ? tagsPicked() : listed === 'performers' ? picked() : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
-  let peopleTotal = $state<number | null>(null), momentsTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null)
+  const listed = $derived(app.page === 'performers' ? 'performers' : app.page === 'tags' && !app.path[1] ? 'tags' : app.page === 'studios' ? 'studios' : 'scenes')
+  const n = $derived(listed === 'tags' ? tagParts().length : listed === 'studios' ? studioParts().length : listed === 'performers' ? peopleParts().length : chosen(app.view).reduce((n, s) => n + parts(s).length, 0)), inside = $derived(!!app.me)
+  let why = $state<Trouble | null>(null), momentsWhy = $state<Trouble | null>(null), peopleTotal = $state<number | null>(null), momentsTotal = $state<number | null>(null), tagsTotal = $state<number | null>(null), studiosTotal = $state<number | null>(null)
   function filter() { if (app.page === 'tag' || (app.page === 'tags' && app.path[1])) { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/tags'; return } if (listed !== 'scenes' || app.page === 'scenes' || app.page === 'moments') app.panel = !app.panel; else { addEventListener('hashchange', () => (app.panel = true), { once: true }); location.hash = '#/scenes' } }
   app.enter()
   history.scrollRestoration = 'manual'
@@ -52,11 +62,12 @@
     if (app.page === 'performers') return { asks: 'Find a performer', words: people.q, type: list(v => { people.q = v }) }
     if (here === 'tags') return { asks: 'Find a tag', words: look.q, type: list(v => { look.q = v }) }
     if (app.page === 'studios') return { asks: 'Find a studio', words: app.studio, type: list(v => { app.studio = v }) }
+    if (app.page === 'collections') return { asks: 'Find a collection', words: app.collection, type: list(v => { app.collection = v }) }
     return { asks: app.page === 'moments' ? 'Search moments' : 'Search scenes', words: q, type: v => { q = v; type() } }
   })
   const sfw = () => device.set('sfw', !device.sfw)
   // Once opened, a list stays behind the other pages, and comes back at once where it was.
-  const LISTS = ['scenes', 'performers', 'moments', 'tags', 'studios']
+  const LISTS = ['results', 'scenes', 'performers', 'moments', 'tags', 'studios', 'collections']
   const here = $derived(app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit ? 'tags/tidy' : app.page)
   const opened = $state<Record<string, boolean>>({ scenes: true })
   $effect(() => { if (LISTS.includes(here)) opened[here] = true })
@@ -74,16 +85,30 @@
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS') { e.preventDefault(); sfw(); return }
     if (!inside || app.finding) return
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); app.finding = true }
-    else if (e.key === 'Escape' && !(e.target as Element)?.closest?.('.saved:has([aria-expanded=true])')) app.panel = false
+    else if (e.key === 'Escape' && !(e.target as Element)?.closest?.('.saved:has([aria-expanded=true]), .ffind:not(:placeholder-shown), .cnd-in')) app.panel = false
     else if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) { e.preventDefault(); document.getElementById('q')?.focus() }
   }
   // The player has its own button for this.
   $effect(() => { addEventListener('sfw', sfw); return () => removeEventListener('sfw', sfw) })
   const working = $derived(app.me?.administrator && !!app.jobs?.running.length)
   const shut = () => document.getElementById('menu')?.hidePopover()
-  // On wide screens the menu opens under the More button, wherever that is. On phones it sits above the dock.
+  const MODES = [['dark', 'Dark', 'Dark colours'], ['light', 'Light', 'Light colours'], ['auto', 'Auto', 'Like the device']] as const
+  /** The plugin that makes the lists for you, if one is on. */
+  const lister = $derived(app.me?.made_by.find(m => m.kind === 'recommendations'))
+  /** One line for each plugin with something to open. Its other pages are reached from there. */
+  const plugins = $derived.by(() => {
+    const all = lister ? [{ plugin: lister.plugin, name: lister.name, href: '#/for-you', icon: 'heart' }] : []
+    for (const p of app.me?.pages ?? []) if (!all.some(a => a.plugin === p.plugin)) all.push({ plugin: p.plugin, name: app.me?.made_by.find(m => m.plugin === p.plugin)?.name ?? p.name, href: `#/page/${p.plugin}/${p.id}`, icon: 'chart' })
+    if (app.me?.can_edit) for (const m of app.me.made_by) if (m.kind === 'moments' && !all.some(a => a.plugin === m.plugin)) all.push({ plugin: m.plugin, name: m.name, href: '#/results', icon: 'check' })
+    return all
+  })
+  /** In how many scenes something a plugin found waits for an answer. */
+  let toCheck = $state(0)
+  const checks = async () => { if (app.me?.can_edit && app.me.made_by.some(m => m.kind === 'moments')) try { toCheck = (await api.get<Schemas['FoundWaiting']>('/moments/found?limit=0')).total } catch { /* the next time it opens counts again */ } }
+  // On wide screens the menu opens under the Menu button, wherever that is. On phones it sits above the dock.
   const place = (e: ToggleEvent) => {
     const m = e.currentTarget as HTMLElement, b = document.querySelector<HTMLElement>('.menub')
+    if (e.newState === 'open') checks()
     if (e.newState !== 'open' || !b?.offsetParent) { m.style.left = m.style.top = ''; return }
     const r = b.getBoundingClientRect(), w = parseFloat(getComputedStyle(m).width) || 230
     m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; m.style.top = r.bottom + 8 + 'px'
@@ -98,22 +123,23 @@
 {:else}
   <header id="bar">
     {#if working}<a class="logo working" href="#/settings/work" aria-label="Alcova, work is running" title="Background work is running"><Logo /></a>{:else}<a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>{/if}
-    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>More</span></button></nav>
+    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a><a class="wide2" href="#/collections" aria-current={app.page === 'collections' || app.page === 'collection' ? 'page' : undefined}><Icon name="collection" /><span>Collections</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>Menu</span></button></nav>
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
     <label class="search"><Icon name="search" /><input id="q" type="search" placeholder={bar.asks} aria-label={bar.asks} autocomplete="off" bind:value={() => bar.words, v => bar.type(v)} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
     <button id="filter" class="icon" aria-expanded={app.panel} aria-controls="side" onclick={filter}><Icon name="filter" /><span>Filter</span>{#if n}<i id="count">{n}</i>{/if}</button>
   </header>
   <div id="frame">
-    <aside id="side" aria-label="Filters" onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} />{:else}<Panel {total} />{/if}</aside>
+    <aside id="side" aria-label="Filters" onscroll={e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 2)} hidden={app.page !== 'scenes' && app.page !== 'moments' && listed === 'scenes'}>{#if app.page === 'performers'}<PeoplePanel total={peopleTotal} />{:else if listed === 'tags'}<TagsPanel total={tagsTotal} />{:else if listed === 'studios'}<StudiosPanel total={studiosTotal} />{:else if app.page === 'moments'}<Panel total={momentsTotal} trouble={momentsWhy} />{:else}<Panel {total} trouble={why} />{/if}</aside>
     <main id="main">
       <ReviewTour />
-      <div hidden={here !== 'scenes'}><Scenes bind:total /></div>
+      <div hidden={here !== 'scenes'}><Scenes bind:total bind:why /></div>
       {#if opened.performers}<div hidden={here !== 'performers'}><Performers bind:total={peopleTotal} visible={here === 'performers'} /></div>{/if}
-      {#if opened.moments}<div hidden={here !== 'moments'}><Moments bind:total={momentsTotal} visible={here === 'moments'} /></div>{/if}
+      {#if opened.moments}<div hidden={here !== 'moments'}><Moments bind:total={momentsTotal} bind:why={momentsWhy} visible={here === 'moments'} /></div>{/if}
       {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
-      {#if opened.studios}<div hidden={here !== 'studios'}><Studios visible={here === 'studios'} /></div>{/if}
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health'}<Health />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if opened.studios}<div hidden={here !== 'studios'}><Studios bind:total={studiosTotal} visible={here === 'studios'} /></div>{/if}
+      {#if opened.collections}<div hidden={here !== 'collections'}><Collections visible={here === 'collections'} /></div>{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -128,15 +154,21 @@
   </nav>
   {#if app.finding}<Find />{/if}
   <div id="menu" popover onbeforetoggle={place}>
-    {#if app.me?.can_edit}<a href="#/new" class:phone1={!!app.fresh} onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
-    <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
-    <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
-    <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
-    <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
-    <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
-    {#if app.me?.can_edit}<a href="#/health" onclick={shut}><Icon name="health" /><span>Library health</span></a>{/if}
-    {#if app.me?.can_edit}<a href="#/changes" onclick={shut}><Icon name="history" /><span>Changes</span></a>{/if}
-    <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+    <section class="browse" class:narrow2={!!lister} aria-label="Browse"><h2>Browse</h2><div>
+      {#if !lister}<a href="#/for-you" onclick={shut}><Icon name="heart" /><span>{app.forYou}</span></a>{/if}
+      <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
+      <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
+      <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
+      <a class="narrow2" href="#/collections" onclick={shut}><Icon name="collection" /><span>Collections</span></a>
+    </div></section>
+    {#if plugins.length}<section aria-label="Plugins"><h2>Plugins</h2>{#each plugins as p (p.plugin)}<a href={p.href} onclick={shut}><Icon name={p.icon} /><span>{p.name}</span>{#if p.href === '#/results' && toCheck}<small>{num(toCheck)} to check</small>{/if}</a>{/each}</section>{/if}
+    {#if app.me?.can_edit}<section class="mline" aria-label="Library"><a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a></section>{/if}
+    <!-- What these change shows behind the menu, so it stays open. -->
+    <div class="qset">
+      <div class="seg" role="group" aria-label="Colours">{#each MODES as [k, name, title] (k)}<button aria-pressed={device.mode === k} {title} onclick={() => device.set('mode', k)}>{name}</button>{/each}</div>
+      <button class="sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}>SFW</button>
+      <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+    </div>
   </div>
 {/if}
 

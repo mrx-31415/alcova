@@ -19,6 +19,8 @@ export function ask<T>(path: string, body?: unknown): Promise<T> {
   if (kept.size > 60) kept.delete(kept.keys().next().value!)
   return p
 }
+/** Takes an answer fetched earlier as if it was asked for now. */
+export function seed(path: string, p: Promise<unknown>) { const it: Kept = { at: Date.now(), p }; kept.set(path, it); p.then(v => (it.v = v), () => { if (kept.get(path) === it) kept.delete(path) }) }
 /** What the same question answered last time, to show while it is asked again. */
 export const known = <T>(path: string, body?: unknown) => kept.get(key(path, body))?.v as T | undefined
 
@@ -79,6 +81,7 @@ export function warm(hash: string) {
   if (page === 'scene') quiet(ask<Schemas['Scene']>('/scenes/' + id), s => fetchPicture(s.cover, null))
   else if (page === 'performer') { quiet(ask<Schemas['Performer']>('/performers/' + id), p => fetchPicture(p.picture, PHOTO)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('performers', id)), cards) }
   else if (page === 'tag') { quiet(ask('/tags/' + id)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('tags', id)), cards) }
+  else if (page === 'collection') { quiet(ask('/collections/' + id)); quiet(ask<Schemas['Page']>(`/collections/${id}/scenes`), cards) }
   else if (page === 'studio') {
     quiet(ask('/studios/' + id)); quiet(ask<Schemas['Page']>('/scenes/query', scenesOf('studio', id)), cards)
     quiet(ask<Schemas['Facets']>('/scenes/facets', mostOften(id)), f => f.performers.forEach(p => quiet(ask<Schemas['Performer']>('/performers/' + p.id), x => fetchPicture(x.picture, '140px'))))

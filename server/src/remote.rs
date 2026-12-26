@@ -7,6 +7,7 @@
 use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::db::now;
+use crate::load::MachineLoad;
 use crate::plugins::{self, Prepared};
 use crate::problem::{Json, Path, Problem, R};
 use crate::{App, work};
@@ -18,15 +19,18 @@ use axum::response::{IntoResponse, Response};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// How long a lease holds without word from its worker. Every progress line renews it.
 pub const LEASE: i64 = 60;
+/// The most jobs a worker holds: the one it works on, and the next, whose files it fetches meanwhile.
+const AHEAD: usize = 2;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
+    OpenApiRouter::new().routes(routes!(here)).routes(routes!(busy)).routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
         .routes(routes!(script)).routes(routes!(program)).routes(routes!(join)).routes(routes!(hello)).routes(routes!(package))
         .routes(routes!(claim)).routes(routes!(file, put_file)).routes(routes!(progress)).routes(routes!(result)).routes(routes!(fail))
 }
@@ -52,13 +56,52 @@ pub struct Worker {
     #[schema(example = "Ready")] pub state: Option<String>,
     /// Its system, processor and graphics card, as it said
     #[schema(value_type = Object, example = json!({"os": "linux", "arch": "x86_64", "cpus": 16, "gpu": "NVIDIA GeForce RTX 2070"}))] pub system: Value,
+    /// Not heard for two minutes: it sleeps, is off or has no network
+    pub asleep: bool,
+    /// Whether `workers.toml` on the server has a command that wakes it. The command itself is never shown
+    pub wakes: bool,
+    /// How waking it goes, if it sleeps and a job needed it
+    #[schema(example = "Waking it")] pub waking: Option<String>,
+    /// Folders of this server that the machine has too, from `workers.toml`: it reads files there instead of copying them
+    pub folders: Vec<Shared>,
+    /// How busy it is, as it says every ten seconds. Null while it sleeps, or runs an older version
+    pub load: Option<MachineLoad>,
+}
+#[derive(Serialize, ToSchema, Clone, Debug)]
+pub struct Shared {
+    #[schema(example = "/mnt/videos")] pub here: String,
+    #[schema(example = "/media/videos")] pub there: String,
+    /// Whether the machine finds it. Null: it hasn't said yet
+    pub found: Option<bool>,
+}
+/// What a machine said last, as long as this server runs.
+#[derive(Default, Clone)]
+pub struct Said { /** The folders it was told of and looked for, and whether it found each */ pub folders: BTreeMap<String, bool>, pub load: Option<MachineLoad> }
+/// How busy this server is
+#[derive(Serialize, ToSchema)]
+struct ServerLoad { /** Null in the first second after a start */ load: Option<MachineLoad> }
+/// How busy this server is, over the last minute
+#[utoipa::path(get, path = "/server/load", tag = "Server", responses((status = 200, body = ServerLoad)))]
+async fn here(State(a): S, who: Who) -> R<Json<ServerLoad>> {
+    who.must_administer()?;
+    Ok(Json(ServerLoad { load: a.load.lock().unwrap().clone() }))
 }
 /// The worker machines
 #[utoipa::path(get, path = "/workers", tag = "Server", responses((status = 200, body = Vec<Worker>)))]
 async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
     who.must_administer()?;
-    blocking(move || Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,l.job_id,w.hash IS NOT NULL,w.state,w.system FROM workers w LEFT JOIN job_leases l ON l.worker_id=w.id ORDER BY w.id")?
-        .query_map([], |r| Ok(Worker { id: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, seen_at: r.get(3)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() }))?.collect::<rusqlite::Result<_>>()?))?))).await
+    blocking(move || {
+        let told = crate::wake::Told::of(&a);
+        let said = a.machines.lock().unwrap().clone();
+        Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,(SELECT job_id FROM job_leases WHERE worker_id=w.id ORDER BY since,job_id LIMIT 1),w.hash IS NOT NULL,w.state,w.system FROM workers w ORDER BY w.id")?
+            .query_map([], |r| {
+                let (id, name, seen_at): (i64, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(3)?);
+                let asleep = crate::wake::asleep(seen_at);
+                let folders = told.folders(&name).into_iter().map(|(here, there)| Shared { found: said.get(&id).and_then(|s| s.folders.get(&there).copied()), here, there }).collect();
+                let load = said.get(&id).and_then(|s| s.load.clone()).filter(|l| !asleep && l.fresh());
+                Ok(Worker { folders, load, wakes: told.wakes(&name), waking: if asleep { told.say(id) } else { None }, asleep, id, name, seen_at, created_at: r.get(2)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() })
+            })?.collect::<rusqlite::Result<_>>()?))?))
+    }).await
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -101,17 +144,17 @@ async fn again(State(a): S, who: Who, Path(worker): Path<i64>) -> R<Json<Joining
         Ok(Json(code(&a, worker, name)?))
     }).await
 }
-/// Remove a worker machine: its key opens nothing, and a job it holds goes back to the queue
+/// Remove a worker machine: its key opens nothing, and the jobs it holds go back to the queue
 #[utoipa::path(delete, path = "/workers/{id}", tag = "Server", params(("id" = i64, Path)), responses((status = 204, description = "Removed")))]
 async fn remove(State(a): S, who: Who, Path(worker): Path<i64>) -> R<StatusCode> {
     who.must_administer()?;
     blocking(move || {
         a.db.write(|c| {
-            let held: Option<i64> = c.query_row("SELECT job_id FROM job_leases WHERE worker_id=?1", [worker], |r| r.get(0)).optional()?;
-            if let Some(j) = held { c.execute("UPDATE jobs SET state='waiting' WHERE id=?1", [j])?; }
+            let held: Vec<i64> = c.prepare("SELECT job_id FROM job_leases WHERE worker_id=?1")?.query_map([worker], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            for j in &held { c.execute("UPDATE jobs SET state='waiting' WHERE id=?1", [j])?; }
             if c.execute("DELETE FROM workers WHERE id=?1", [worker])? == 0 { return Err(Problem::not_found().into()) }
             Ok(held)
-        }).map(|held| { if let Some(j) = held { a.work.now.lock().unwrap().remove(&j); } a.work.changed(); StatusCode::NO_CONTENT })
+        }).map(|held| { for j in held { a.work.now.lock().unwrap().remove(&j); } a.work.changed(); StatusCode::NO_CONTENT })
     }).await
 }
 
@@ -187,7 +230,9 @@ async fn join(State(a): S, Json(b): Json<Join>) -> R<Json<Joined>> {
 
 #[derive(Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Hello { pub system: System, /** What it is doing, in a few words */ #[schema(example = "Ready")] pub state: String }
+pub struct Hello { pub system: System, /** What it is doing, in a few words */ #[schema(example = "Ready")] pub state: String,
+    /// The folders it was told of, and whether it finds each
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub folders: BTreeMap<String, bool> }
 /// A plugin a machine is to have ready: its package and how to prepare it.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug, PartialEq)]
 pub struct Wanted {
@@ -204,12 +249,15 @@ pub struct Welcome {
     pub plugins: Vec<Wanted>,
     /// The hash of this server's program. A machine with another one fetches it and starts again
     pub program: String,
+    /// Folders where it is to find files of the library itself, by their paths on the machine
+    #[serde(default)] pub folders: Vec<String>,
 }
 /// Say how the machine is. The answer says which plugins to have ready
 #[utoipa::path(post, path = "/work/hello", tag = "Workers", security(("worker" = [])), request_body = Hello, responses((status = 200, body = Welcome)))]
 async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcome>> {
     blocking(move || {
-        let (wid, _) = worker(&a, &h)?;
+        let (wid, name) = worker(&a, &h)?;
+        a.machines.lock().unwrap().entry(wid).or_default().folders = b.folders;
         let state: String = b.state.chars().filter(|c| !c.is_control()).take(120).collect();
         a.db.write(|c| Ok(c.execute("UPDATE workers SET system=?2,state=?3,seen_at=?4 WHERE id=?1", params![wid, serde_json::to_string(&b.system)?, state, now()])?))?;
         let ids: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT p.id FROM plugin_workers pw JOIN plugins p ON p.id=pw.plugin WHERE pw.worker=?1 AND p.state='on' ORDER BY p.id")?.query_map([wid], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
@@ -218,7 +266,18 @@ async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcom
             let Some(m) = plugins::manifest(&a, &id)? else { continue };
             plugins.push(Wanted { hash: package_hash(&plugins::folder(&a, &id))?, id, version: m.version, runtime: m.runtime, setup: m.setup });
         }
-        Ok(Json(Welcome { plugins, program: program_hash()?.to_string() }))
+        let folders = crate::wake::folders(&a.data, &name).into_values().collect();
+        Ok(Json(Welcome { plugins, folders, program: program_hash()?.to_string() }))
+    }).await
+}
+
+/// Say how busy the machine is. It also counts as a sign of life
+#[utoipa::path(post, path = "/work/load", tag = "Workers", security(("worker" = [])), request_body = MachineLoad, responses((status = 204, description = "Shown until the next one")))]
+async fn busy(State(a): S, h: HeaderMap, Json(b): Json<MachineLoad>) -> R<StatusCode> {
+    blocking(move || {
+        let (wid, _) = worker(&a, &h)?;
+        a.machines.lock().unwrap().entry(wid).or_default().load = Some(b.sane());
+        Ok(StatusCode::NO_CONTENT)
     }).await
 }
 
@@ -307,9 +366,18 @@ fn lease(a: &App, worker: i64, token: &str) -> Result<Lease> {
 fn results(a: &App, l: &Lease) -> std::path::PathBuf { plugins::folder(a, &l.plugin).join("work").join(format!("remote-{}", l.job.id)) }
 /// Ends a job a worker held, as a job that ran here ends.
 fn finish(a: &App, l: Lease, done: Result<()>) -> Result<()> {
+    // Someone may have stopped it meanwhile: it ends once.
+    if a.db.write(|c| Ok(c.execute("DELETE FROM job_leases WHERE job_id=?1", [l.job.id])?))? == 0 { return Ok(()) }
     let _ = std::fs::remove_dir_all(results(a, &l));
-    a.db.write(|c| Ok(c.execute("DELETE FROM job_leases WHERE job_id=?1", [l.job.id])?))?;
     work::close_taken(a, l.job, (now() - l.since) as f64, done)
+}
+
+/// Ends a stopped job a worker holds without waiting for its next word, which can take a while during a copy.
+/// The worker is told the job isn't its any more, and drops it.
+pub fn stop(a: &App, job: i64) -> Result<()> {
+    let held: Option<(i64, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT worker_id,token FROM job_leases WHERE job_id=?1")?.query_row([job], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+    if let Some((worker, token)) = held && let Ok(l) = lease(a, worker, &token) { finish(a, l, Ok(()))?; }
+    Ok(())
 }
 
 /// Gives back the jobs of workers that stopped answering: they wait again, and fail after a few tries.
@@ -335,7 +403,11 @@ pub fn lapsed(a: &App) -> Result<()> {
 
 /// A file a job reads: where to fetch it, and its hash, so a worker that has it already needn't.
 #[derive(Serialize, Deserialize, ToSchema)]
-struct File { #[schema(example = "/api/v1/work/Zk3…/files/photo")] url: String, #[schema(example = "9e107d9d372bb6826bd81d3542a419d6")] hash: String, bytes: u64 }
+struct File { #[schema(example = "/api/v1/work/Zk3…/files/photo")] url: String, #[schema(example = "9e107d9d372bb6826bd81d3542a419d6")] hash: String, bytes: u64,
+    /// Where the machine has it too, if it does. It checks that before using it, and otherwise fetches the file
+    #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<At> }
+#[derive(Serialize, Deserialize, ToSchema)]
+struct At { #[schema(example = "/media/videos/Harbour.mp4")] path: String, /** What `print` in machine.rs makes of the right file */ #[schema(example = "5f1c…")] print: String }
 /// A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its
 /// name and its own `out` and `store` folders, as Alcova does here.
 #[derive(Serialize, ToSchema)]
@@ -350,7 +422,7 @@ struct WorkJob {
     /// The plugin's input besides its files and folders
     #[schema(value_type = Object, example = json!({"kind": "portrait-clip", "photo_hash": "9e107d9d372bb6826bd81d3542a419d6"}))] input: Value,
     /// The files it reads, by name
-    files: std::collections::BTreeMap<String, File>,
+    files: BTreeMap<String, File>,
     #[schema(value_type = Object)] settings: Value,
     /// The most its result's files may take, in all
     most_bytes: u64,
@@ -361,6 +433,8 @@ struct WorkJob {
 struct WorkClaim {
     /// The plugins this machine has, by id. Jobs of others aren't given to it. Left out: any that picked it
     #[serde(default)] plugins: Option<Vec<String>>,
+    /// The leases it still works on. With one, it gets the next job to fetch the files of meanwhile. Others it held are given up
+    #[serde(default)] holding: Vec<String>,
 }
 #[utoipa::path(post, path = "/work/claim", tag = "Workers", security(("worker" = [])), request_body = WorkClaim, responses((status = 200, body = WorkJob), (status = 204, description = "Nothing to do now")))]
 async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
@@ -369,9 +443,11 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
     blocking(move || {
         let (wid, name) = worker(&a, &h)?;
         lapsed(&a)?;
-        // One job at a time: a worker that asks again has given up on what it held.
-        let held: Option<String> = a.db.read(|c| Ok(c.query_row("SELECT token FROM job_leases WHERE worker_id=?1", [wid], |r| r.get(0)).optional()?))?;
-        if let Some(t) = held { let l = lease(&a, wid, &t)?; finish(&a, l, Err(anyhow!("Its worker gave it up")))?; }
+        // One job at a time, and the next one to fetch the files of: a worker has given up on what it doesn't say it holds.
+        let held: Vec<String> = a.db.read(|c| Ok(c.prepare("SELECT token FROM job_leases WHERE worker_id=?1")?.query_map([wid], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+        let (kept, given_up): (Vec<String>, Vec<String>) = held.into_iter().partition(|t| ask.holding.contains(t));
+        if kept.len() >= AHEAD { return Ok(StatusCode::NO_CONTENT.into_response()) }
+        for t in given_up { let l = lease(&a, wid, &t)?; finish(&a, l, Err(anyhow!("Its worker gave it up")))?; }
         for _ in 0..50 {
             if a.work.settings().paused { break }
             let token = crate::auth::secret();
@@ -394,9 +470,19 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             let paths: serde_json::Map<String, Value> = files.iter().map(|f| (f.name.clone(), json!(f.path))).collect();
             let until = now() + LEASE;
             a.db.write(|c| Ok(c.execute("INSERT INTO job_leases(job_id,worker_id,token,until,since,kind,ctx,files) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![id, wid, token, until, now(), kind, ctx.to_string(), Value::Object(paths).to_string()])?))?;
-            a.work.now.lock().unwrap().insert(id, work::Now { kind: "plugin", only: None, item, since: now(), done: None, files: None, pictures: None, parts: vec![], note: Some(format!("On {name}")), glimpse: None });
+            let only = work::part_of("plugin", &options);
+            work::begins(&a, "plugin", only.as_deref(), item, Some(&name));
+            let mut n = work::Now { machine: Some(name.clone()), ..work::Now::new("plugin", only, item) };
+            let shared = crate::wake::folders(&a.data, &name);
+            // A file that can't be read here can't be checked there: fetching it says what is wrong.
+            let at = |f: &plugins::Input| crate::wake::there(&shared, &f.path).and_then(|path| Some(At { path, print: crate::machine::print(&f.path).ok()? }));
+            let files: BTreeMap<String, File> = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), at: at(&f), hash: f.hash, bytes: f.bytes })).collect();
+            // Until the plugin there says something: a large video takes longer to get there than one thinks.
+            if files.values().any(|f| f.at.is_none()) { n.say(&format!("Copying {} to {name}", if [crate::found::MOMENTS, crate::trial::KIND].contains(&kind.as_str()) { "the video" } else { "its files" })); }
+            a.work.now.lock().unwrap().insert(id, n);
+            // Stopped just as it was taken.
+            if plugins::stopped(&a, id) { stop(&a, id)?; continue }
             let _ = a.work.events.send(work::Event::Work);
-            let files = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), hash: f.hash, bytes: f.bytes })).collect();
             let job = WorkJob { plugin: plugins::kind_plugin(&options), most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
             return Ok(axum::Json(job).into_response());
         }
@@ -444,9 +530,11 @@ struct WorkProgress {
     done: f64,
     /// What it is doing, in a few words
     #[serde(default)] note: Option<String>,
+    /// The tracks it has so far, with `upto`, as in the plugin's progress line
+    #[serde(default)] #[schema(value_type = Option<Object>)] tracks: Option<Value>,
 }
 #[derive(Serialize, ToSchema)]
-struct Heard { /** Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
+struct Heard { /** Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
 /// Say how far the job is. This keeps the lease
 #[utoipa::path(post, path = "/work/{lease}/progress", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkProgress, responses((status = 200, body = Heard), (status = 410, description = "The lease is gone")))]
 async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkProgress>) -> R<Json<Heard>> {
@@ -458,14 +546,17 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
             finish(&a, l, Err(anyhow!("{why}")))?;
             return Err(Problem::field("done", why).into());
         }
+        if plugins::stopped(&a, l.job.id) { finish(&a, l, Ok(()))?; return Ok(Json(Heard { cancel: true, until: now() })) }
         let wanted: bool = a.db.read(|c| Ok(c.query_row("SELECT state='on' AND place<>'here' AND EXISTS(SELECT 1 FROM plugin_workers WHERE plugin=p.id AND worker=?2) FROM plugins p WHERE id=?1", params![l.plugin, wid], |r| r.get(0)).optional()?.unwrap_or(false)))?;
         if !wanted { finish(&a, l, Err(anyhow!("It was cancelled")))?; return Ok(Json(Heard { cancel: true, until: now() })) }
         let until = now() + LEASE;
         a.db.write(|c| Ok(c.execute("UPDATE job_leases SET until=?2,done=?3 WHERE token=?1", params![token, until, b.done])?))?;
         if let Some(n) = a.work.now.lock().unwrap().get_mut(&l.job.id) {
-            n.done = Some(b.done);
-            if let Some(note) = &b.note { n.note = Some(note.chars().filter(|c| !c.is_control()).take(120).collect()) }
+            // Nothing done yet, such as while a video is copied, says nothing about how long the rest takes.
+            if b.done > 0.0 { n.far(b.done); }
+            if let Some(note) = &b.note { n.say(note); }
         }
+        if let Some(t) = &b.tracks && l.kind == crate::found::MOMENTS { crate::tracks::so_far(&a, l.job.id, l.job.item, t); }
         if b.note.is_some() { let _ = a.work.events.send(work::Event::Work); }
         Ok(Json(Heard { cancel: false, until }))
     }).await

@@ -7,7 +7,7 @@
 **A fast, good-looking home for your video library.**<br>
 Browse, search and play it from your phone, tablet, TV or desk. On its own, or alongside the Stash you already have.
 
-[Get started](#get-started) · [Use it with Stash](#use-it-with-stash) · [How fast is it?](#how-fast-is-it) · [Roadmap](docs/roadmap.md)
+[Get started](#get-started) · [How to use it](docs/guide.md) · [Use it with Stash](#use-it-with-stash) · [How fast is it?](#how-fast-is-it) · [Roadmap](docs/roadmap.md)
 
 ![The scenes page: covers in a grid, with filters at the side](docs/images/scenes.webp)
 
@@ -16,14 +16,14 @@ Browse, search and play it from your phone, tablet, TV or desk. On its own, or a
 </div>
 
 Alcova is a video library manager and player that runs on your own computer. Point it at your folders and it finds your videos,
-makes previews, looks up the details and keeps up as files come and go. It is one program with nothing else to install, and it only ever
-reads your video files.
+makes previews, looks up the details and keeps up as files come and go. It is one program with nothing else to install, and it only reads
+your video files, unless you turn on the trash folder for files that can go.
 
 It is inspired by [Stash](https://github.com/stashapp/stash), which showed how good a personal library can be when a community cares for it.
 Alcova is a separate project with its own code and its own taste.
 
-> **Early days.** Browsing, playing, metadata, editing and the Stash connection work today. Plugins are part of the design and still
-> being built.
+> **Early days.** Browsing, playing, metadata, editing and the Stash connection work today. So do the first plugins; what plugins can do
+> is still growing.
 
 ## Find it, and press play
 
@@ -96,10 +96,11 @@ What you filled in yourself is never replaced, and everything can be undone.
 ## Built to grow
 
 - **Background work that stays out of the way.** Everything heavy goes through a queue with priorities, survives a restart, and shows its progress.
-- **Worker machines.** Let a computer with a graphics card take the heavy jobs. It joins with one line.
-- **Designed for plugins from the start.** The plan is for plugins to add to pages, settings and background work throughout the app, each with
-  only the access you allow. Most of that is still being built; the first kind, which makes performers' portraits move, works today. See the
-  [roadmap](docs/roadmap.md#plugins-and-clients).
+- **Plugins.** Install, update and remove them under Settings → Plugins, each with only the access you allow. A plugin can find moments,
+  suggest what to watch, make portraits move, and add pages of its own, drawn with Alcova's own building blocks.
+  [Auto Seek](https://github.com/mrx-31415/stash-auto-seek) goes through your videos and shows what happens when.
+- **Worker machines.** Let another computer with a graphics card take the plugins' heavy jobs. It joins with one line. Workers run on
+  **Linux** for now; Windows and Mac are next. Alcova itself runs on all three.
 
 ## How fast is it?
 
@@ -134,7 +135,7 @@ services:
       - "8600:8600"
     volumes:
       - alcova:/data                 # the database, previews and settings
-      - /path/to/videos:/videos:ro   # only ever read
+      - /path/to/videos:/videos:ro   # only read; leave out :ro to use the trash folder
 
 volumes:
   alcova:
@@ -158,7 +159,7 @@ Leave out `--listen` to reach it only from the same computer.
 
 ### Then
 
-Choose your name and password, and bring your videos: pick folders in **Settings → Libraries** (`/videos` with Docker), or go to
+Choose your name and password, and bring your videos: pick folders in **Settings → Folders and files** (`/videos` with Docker), or go to
 **Settings → Connect to Stash**.
 
 <details>
@@ -174,7 +175,7 @@ before the first start:
 This only looks, and tells you what it found. Add `--start` to move. If Stash knows your folders by other names, for example because it
 runs in Docker, add `--map /data=/mnt/videos`. If you run Alcova in Docker, the videos need the same path in the container as they had then.
 
-Afterwards your folders are there already, and Alcova waits with looking for new files until you choose how often in Settings → Libraries.
+Afterwards your folders are there already, and Alcova waits with looking for new files until you choose how often in Settings → Folders and files.
 If Stash was told to skip some files, name those there first.
 </details>
 

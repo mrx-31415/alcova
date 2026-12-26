@@ -37,7 +37,9 @@ See the [Stash filter coverage matrix](stash-filter-matrix.md) for diagnostic qu
 | | |
 |---|---|
 | `POST /{items}/query` | Filter, search, sort, page. Changes nothing |
-| `POST /{items}/facets` | Counts for tags, performers and studios within a query |
+| `POST /{items}/facets` | Counts for tags, performers, studios and collections within a query. The condition `collections` takes the ids; `is_null` finds what is in none |
+| `POST /scenes/places` | Where each month, letter, rating or ten minutes begins in the order of a query, to load the list from there |
+| `POST /scenes/folders`, `POST /moments/folders` | Folders within a query, each counted with what is below it. The `id` goes in the condition `folder`: the number of the library's folder and the path in it, such as `2/films/new`. Only folders with something the person may see, and never where they are on the server |
 | `GET /{items}/{id}` | Everything about one |
 | `POST /{items}`, `PATCH`, `DELETE` | Make, change, remove. Removing a scene never removes its files |
 | `POST /{items}/edit` | Change many: ids, or a query with exceptions. Answers which changed |
@@ -56,22 +58,38 @@ A query is a tree, and also what a saved filter stores:
 
 - `my.` marks personal fields (`my.rating`, `my.favorite`, `my.plays`, `my.last_played`). They always mean
   the person asking; no request can name someone else.
+- `lookup` is how far looking up a scene got, and `lookup:` with a service's address the same at that one:
+  `{"field": "lookup:https://stashdb.org/graphql", "op": "any", "value": ["nothing"]}`. `waiting` is a match someone has to
+  look at, `linked` tied to it, `nothing` that it was asked and knew nothing of the file, and `unknown` that Alcova doesn't
+  know of a lookup. Each scene is in one of them. Filtering asks no service anything. Only those who may edit can ask for
+  it, and `GET /fields` lists the services there are for them.
+- `my.watched` is all the seconds you watched a scene, `my.watched_part` the same in percent of its length (200 is twice),
+  and `my.unfinished` whether there is somewhere to go on. A scene you never opened has no `my.watched`, so `is_null`
+  finds it; one you only opened has 0. Stopped part-way without a play:
+  `{"all": [{"field": "my.unfinished", "op": "eq", "value": true}, {"field": "my.plays", "op": "eq", "value": 0}]}`.
 - Several values mean any of them. "All of these" is one condition per value, and leaving something out is `not`.
   Counts for a list where any is enough leave out what is already chosen in that list.
 - **One performer who fits everything** is one condition: `{"performer": {"age": ["", 29], "cm": [176, ""],
   "cup": [4, ""], "hips": [38, ""], "in": {"type": ["Natural"]}, "out": {}}}`. Age means the age in that scene, cup is
   a step (AA is 0, D is 4) and hips are in inches. Two separate conditions could be met by two people.
+- `duplicate` is whether another file you can see has the same `oshash` or `md5` and the same size. Looking alike is
+  another matter: see `/duplicates`. `fingerprint` and `looks` are whether the file, and its pictures, have one.
 - The interface makes sets joined by "or", each with everything in it required: `{"any": [{"all": […]}, {"all": […]}]}`.
   Any other tree is allowed here, also ones the interface can't show.
 - On performers: `age`, `height`, `breasts`, `butt`, `shape` (worked out), `height_cm`, `bust`, `cup`, `waist`, `hips`, `country`, `scenes` and more.
+- A custom field is a condition too, as `custom:` and its name: `{"field": "custom:shelf", "op": "gte", "value": 4}`, for
+  scenes and moments. `contains` and `eq` compare text without capitals, `gt`, `gte`, `lt`, `lte`, `between` and `eq`
+  with a number only numbers, and `is_null` finds those without it. A name nobody uses finds nothing and is no mistake.
+  `POST /performers/query` takes the same as `custom`: a list of `field` (without `custom:`), `op`, `value` and `not`.
 - `GET /fields` lists scene fields, their operand kinds, supported operations and whether they can be
-  sorted. Moments accept the same fields and use their own tags for `tags`. The table below lists the
+  sorted. Moments accept the same fields and use their own tags for `tags`; `scene.tags` are those of the scene they are in. The table below lists the
   additional moment fields. Performers have a separate query interface.
 - For `contains` and text `eq`, send a string. `details` supports `contains` and `is_null`.
   `path` supports `contains` and `eq` on the path relative to the library root. Use `file.is_null`
   (field `file`, operation `is_null`) to find missing or unattached files.
 - For `any`, send a list of integer database IDs for `id`, `tags`, `performers` and `studio`,
-  or a list of service addresses for `services`. Tag and studio conditions can include descendants
+  or a list of service addresses for `services`. `performers.tags` are the tags of the performers, not of
+  the scene. Tag and studio conditions can include descendants
   with `"children": true`. `is_null` takes no operand.
 - For comparisons, send JSON numbers for `number` and Unix seconds for `time`. For `date`, send a
   string such as `"2024-05-01"` or `"2024"`, or its numeric form `20240501` or `20240000`.
@@ -83,6 +101,9 @@ A query is a tree, and also what a saved filter stores:
 | | |
 |---|---|
 | `PUT /me/ratings/{kind}/{id}`, `PUT /me/favorites/{kind}/{id}` | A rating is 1 to 100, shown as out of 10 with one decimal, so 73 is 7.3. `DELETE` takes it away |
+| `GET /me/for-you` | Scenes you haven't watched, best first, at most 500, each with reasons as data: a favourite or well-rated performer, studio or tag. In parts with `offset` and `limit`; another `revision` means the order changed and earlier parts don't fit |
+| `PUT /me/for-you` | Say yes or no to a plugin making lists for you. No deletes them ([lists](plugin-recommendations.md)) |
+| `GET /me/pages/{plugin}/{page}` | A page a plugin made for you, as blocks to draw, with the cards of its scenes. `GET /me` lists them ([pages](plugin-pages.md)) |
 | `POST /me/plays` | Started, position every 10 seconds, ended. A play counts after a minute or 10% of the video |
 | `GET /me/history`, `GET /me/continue` | What I watched, and what I can resume |
 | `/me/filters` | Personal filters by page (Moments uses `markers`). POST with `create_only: true` to avoid replacing a name, or with `id` to update one. Omit the query with an ID to change only the name. Without either, the same name is replaced. Optional `editor` keeps the editable choices alongside the query. DELETE `/me/filters/{id}` removes one. |
@@ -94,9 +115,31 @@ A query is a tree, and also what a saved filter stores:
 | `GET /media/{ticket}` | The video. A ticket is for one file and one session, and ends after a day |
 | `GET /pictures/{hash}?w=` | Covers and photos; never change, so they may be kept forever |
 | `GET /scenes/{id}/preview`, `/sprites` | Hover preview and timeline pictures |
+| `GET /scenes/{id}/frame?at=` | A small picture of the video at that second, quick but maybe seconds off, closer with `near=true`, or with `exact=true` right there. Ask for one at a time |
 
 Tickets let players outside the browser work without giving them a key. Pictures also need a session, and
 the server checks that the person can see something that uses them.
+
+## Collections
+Scenes that belong together, in an order of their own. They are everyone's, like tags, and whoever may edit changes them.
+
+| | |
+|---|---|
+| `GET /custom/{kind}` | The names of custom fields in use on `scene` or `performer`, of those you see, and whether each holds only `numbers`, an `example`, and what an administrator said about it: `label`, `about`, `hidden` |
+| `PATCH /custom/{kind}` | For administrators: what a `field` is called (`label`), what it is for (`about`) and whether it is `hidden`, for everyone. Its own name stays, so filters go on working |
+| `GET`, `POST /custom/{kind}/removed` | For administrators: `do` is `remove` to take `fields` off everything you see, `restore` to put them back, or `forget` to delete the values kept aside. A copy or sync from Stash doesn't bring back a field that was removed from everything |
+| `GET`, `PATCH /custom/{kind}/{id}` | The custom fields of one. `fields` sets them by name: a number or text, and `null` takes one away. They keep their type, can be undone, and are never sent to Stash |
+| `GET /scenes/{id}/captions` | Caption files (SRT, WebVTT) beside a scene's file, with the language their name gives |
+| `GET /scenes/{id}/captions/{file}` | One of them, always as WebVTT |
+| `GET /collections`, `GET /collections/{id}` | Those with a scene you see. One of them also says where you go on (`next`) |
+| `GET /collections/{id}/scenes?offset=&limit=` | Its scenes, in order, as cards |
+| `POST /collections` | Make one: `name`, and `scenes` or a `query` as for `/scenes/query`, whose order is kept |
+| `POST /collections/{id}/add`, `/remove` | Add scenes at the end, or take them out |
+| `POST /collections/{id}/move` | Give a `scene` the number `to`, counted from 1 among the scenes you see |
+| `PATCH`, `DELETE /collections/{id}` | Name, description and `picture` (the cover of a scene in it), or delete it. The scenes stay |
+
+A scene is in a collection once. Each change answers with a `run`, which `POST /runs/{id}/undo` puts back. Scenes you can't
+see aren't counted or listed, and stay where they are when you change the rest. `GET /scenes/{id}` lists its `collections`.
 
 ## New scenes and services
 Built. For whoever may edit; services for administrators only.
@@ -108,6 +151,14 @@ Built. For whoever may edit; services for administrators only.
 | `POST /new-scenes/{id}/search` | Ask with other words, or a link to a scene there |
 | `POST /scenes/{id}/look-up` | From a scene's page: ask the services that don't know it yet, by its file, or by words or a link. A certain match fills in what is empty at once. With `"apply": false` nothing is filled in and services that know it are asked by its id, for the editor |
 | `GET /performers`, `GET /performers/{id}` | Performers with how many scenes you can see with each, sorted by scenes, name, rating, age or when added, found by any of their names, leaving out the genders in my setting `hide_genders` unless `gender` is given; and everything about one, with sizes worked out from their measurements |
+| `GET /duplicates` | Files that are there more than once, side by side, for those who may edit. `kind` is `same` (the very file), `alike` (the pictures look alike, as long) or `other_length`; `differ` is how many of the 64 bits of their fingerprints may differ, 4 if left out. Only files you can see count. `keep` is the file to keep and `why` what speaks for it |
+| `POST /duplicates/leave` | These files aren't duplicates, or are wanted twice: every two of `files` are left out from now on. `leave: false` brings them back, all of them without `files` |
+| `GET /duplicates/extra` | Files of a scene that has the same one or a better one as well, so they can be deleted by hand. Administrators also get where they are |
+| `GET /trash` | What was moved to the trash, with its size, and whether the setting `trash` is on. This and the three below are for administrators |
+| `POST /trash` | Moves `files` that are in `/duplicates/extra` to the folder `.alcova-trash` of their library. Only with the setting `trash` on, which it isn't at first. Says for each what didn't work |
+| `POST /trash/restore` | Puts `files` back where they were. Nothing is ever replaced |
+| `POST /trash/empty` | Deletes `files` in the trash for good, except one whose scene has no other file any more |
+| `POST /scenes/merge` | Makes one scene of several that are the same video: `into` stays, `scenes` go into it, `play` is the file it plays from now on. One run, undone with `/runs/{id}/undo`. No file is changed |
 | `POST /performers/query`, `GET /performers/facets` | The list of performers filtered by anything about them: ranges for age, height, weight, bust, cup, waist, hips, scenes, my rating and the years they were active; lists for breast type, the sizes worked out from measurements, hair, eyes, ethnicity, country and tags; yes or no for tattoos, piercings, living, linked and photo. Someone of whom a value isn't known doesn't fit a range asked for. `facets` lists the values performers have, most first |
 | `GET`, `PUT /stash`, `DELETE /stash/key` | The connected Stash, for administrators: its address, and its database file and blobs folder only when Alcova may read Stash's files directly. A new address is tried before it is kept, and a key that Stash refuses is not kept. The key goes in `secrets.toml` and is never shown; it can be removed. `GET` also tells how the copy goes (`waiting`, `running` with a phase and how far, `done` with what came, or `failed` with why) and `copied`, the run of the copy that is in place |
 | `POST /stash/preview` | What a copy would bring, changing nothing: how many scenes, performers, studios and tags; each of Stash's folders with the folder here and how many of a few files tried are there; tags that plugins made, which can be left out; and in plain words what stays in Stash, such as groups, galleries and saved filters that can't be asked the same way |
@@ -123,6 +174,17 @@ Built. For whoever may edit; services for administrators only.
 | `POST /moments/query`, `POST /moments/facets` | Moments, filtered like scenes: `tags` means the moment's own, everything else the scene it is in. Sorted newest first, by the scene's date or title, by name or shuffled |
 | `GET /moments/{id}/picture`, `GET /moments/{id}/clip` | A moment's picture and a few silent seconds: Alcova's own, or for whole seconds Stash's in `generated/markers`. The missing ones are made with the scene's pictures, clips only when previews are made |
 | `GET /moments/{id}`, `POST /moments`, `PUT /moments/{id}`, `DELETE /moments/{id}` | One moment, as shown and as saved. Adding and changing send it whole: start, optional end, title, tags with the main one first. Its picture and clip are made again where it now is. Removing answers with what it was, which `POST /moments` puts back |
+| `POST /moments/found/tags` | Gives words of the plugin that have no tag one, or makes it. For those who may edit |
+| `GET /moments/found` | The scenes where moments or tags a plugin found wait for an answer, with how many, and with `ids` all of them in order. For those who may edit |
+| `GET /scenes/{id}/found`, `POST /scenes/{id}/found/look`, `POST /scenes/{id}/found` | Moments a plugin found in a scene, for those who may edit: whether it is looking and how far it is, and what waits for an answer. `look` asks it to look, and `DELETE /scenes/{id}/found/look` stops that. While it waits, `held`, `paused` and `ahead` say why. `changed` is whether the plugin has another version or other settings since it last looked. Answers are lists of numbers: `add`, `refuse`, and `reopen` to take a no back. What is added is a run, so it can be undone |
+| `GET /plugin-sources`, `POST /plugin-sources/look` | Where plugins come from and what is there, as read last; and reading it again ([sources](plugin-sources.md)) |
+| `POST /plugins/{id}/install`, `POST /plugins/{id}/back` | Install or update a plugin from a source, with a yes to what it newly asks for; and go back to the version before |
+| `GET`, `POST`, `DELETE /plugins/{id}/trial` | Try how fast a plugin is with each choice of its settings, where it runs; read the times and its suggestion; or stop the try. Changes no setting |
+| `GET /plugins/{id}/labels`, `PUT /plugins/{id}/labels` | The words a plugin has used for what it found, and the tag each one adds. The administrator changes them: `{"jump": 12, "run": null}` |
+| `PUT /scenes/{id}/intro` | Says where the intro ends in a scene, `0` for none, `null` for what the plugin says. For those who may edit |
+| `GET /moments/results` | Every scene the plugin that finds moments went through, those it looked at last first: its line of what is on when, what was added, refused or waits, and why it failed if it did. `show` is `all`, `waiting`, `added`, `nothing` or `failed`, `label` keeps those with one of its words. For those who may edit |
+| `GET /moments/words` | The words the plugin that finds moments has used so far |
+| `GET /scenes/{id}/tracks` | What a plugin saw over the whole video, for everyone who sees the scene: rows with stretches, a score for every few seconds and where each first starts. `skip` is where the intro ends: the first of the labels in your own setting `skip_to`, or of those the plugin suggests |
 | Moment filters | `moment.seconds` (start in seconds), `moment.length` (end minus start in seconds, absent without an end) and `moment.created_at` (Unix seconds) take numeric comparisons or `is_null`. `moment.title` takes `contains` or `is_null`. |
 | `POST /performers/{id}/look-up` | Asks each database with a key about a performer: by the entry they are linked to, by their name, or by other words or a link to their page. Each answer is a match, whose photo `/matches/{id}/picture` loads; saving with `match` ties them to it and can take its photo (`photo_from_match`) |
 | `PATCH /performers/{id}`, `PUT /performers/{id}/picture` | Change a performer by hand (only what is sent), or give them a new photo sent as the picture itself. Each is a run that `/runs/{id}/undo` puts back |

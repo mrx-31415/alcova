@@ -56,6 +56,12 @@ pub fn inode(m: &std::fs::Metadata) -> Option<i64> { Some(std::os::unix::fs::Met
 #[cfg(windows)]
 pub fn inode(_: &std::fs::Metadata) -> Option<i64> { None }
 
+/// Whether two paths lead to one file that has only this one name, as with a folder that is connected in two places.
+#[cfg(unix)]
+pub fn one_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool { use std::os::unix::fs::MetadataExt; a.dev() == b.dev() && a.ino() == b.ino() && a.nlink() < 2 }
+#[cfg(windows)]
+pub fn one_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool { false }
+
 /// Lets everything else on this computer go first. For helper processes.
 #[cfg(unix)]
 pub fn step_back() {

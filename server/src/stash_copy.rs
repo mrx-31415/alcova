@@ -45,6 +45,8 @@ pub struct Copying {
 static NOW: Mutex<BTreeMap<PathBuf, Copying>> = Mutex::new(BTreeMap::new());
 fn now_of(a: &App) -> Option<Copying> { NOW.lock().unwrap().get(&a.data).cloned() }
 
+/// Of custom fields `t`, those nobody removed here.
+const WANTED: &str = " AND NOT EXISTS(SELECT 1 FROM main.custom_names w WHERE w.kind=t.kind AND w.field=t.field AND w.removed_at IS NOT NULL)";
 /// The copy that runs now, or else the last one, unless it was undone.
 pub fn state(a: &App) -> Result<Option<Copying>> {
     if let Some(n) = now_of(a) { return Ok(Some(n)); }
@@ -172,7 +174,7 @@ pub(crate) fn read(a: &App, job: i64, saved: &Saved, dir: &Path, sync: bool, rou
 fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let saved: Saved = a.db.setting("stash")?.context("Connect to Stash first")?;
     ensure!(a.db.read(|c| copied(c, &saved.id))?.is_none(), "Stash is copied already. Undo that copy under Changes to copy it again.");
-    let viewer = Viewer { person: o.who, libraries: o.libraries.clone() };
+    let viewer = Viewer { person: o.who, libraries: o.libraries.clone(), edits: false };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
     let staged = read(a, job, &saved, &a.data.join("archive"), false, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
     let (part, report) = (&staged.part, &staged.report);
@@ -427,7 +429,7 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
         for (kind, _, map) in &KINDS {
             for (table, cols) in [("aliases", "alias"), ("links", "position,url"), ("external_ids", "service,id,updated_at"), ("custom_fields", "field,value"), ("sources", "field,source,at")] {
                 let pick = cols.split(',').map(|x| format!("t.{x}")).collect::<Vec<_>>().join(",");
-                c.execute(&format!("INSERT OR IGNORE INTO main.{table}(kind,item,{cols}) SELECT t.kind,m.new,{pick} FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND m.made"), [])?;
+                c.execute(&format!("INSERT OR IGNORE INTO main.{table}(kind,item,{cols}) SELECT t.kind,m.new,{pick} FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND m.made{}", if table == "custom_fields" { WANTED } else { "" }), [])?;
             }
             // The person's own: ratings and favourites of things here already only where they had none.
             for (table, cols) in [("ratings", "rating"), ("favorites", "")] {
@@ -439,8 +441,8 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
                 c.execute(&format!("INSERT OR IGNORE INTO main.{table}(person_id,kind,item{more_cols}) SELECT ?1,t.kind,m.new{more} FROM n.{table} t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND m.how IS NOT 'link'"), [who.person])?;
             }
             c.execute(&format!("INSERT INTO stash_added SELECT {run},'custom_fields',json_object('kind','{kind}','item',m.new,'field',t.field) FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'
-                AND NOT EXISTS(SELECT 1 FROM main.custom_fields x WHERE x.kind='{kind}' AND x.item=m.new AND x.field=t.field)"), [])?;
-            c.execute(&format!("INSERT OR IGNORE INTO main.custom_fields SELECT t.kind,m.new,t.field,t.value FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'"), [])?;
+                AND NOT EXISTS(SELECT 1 FROM main.custom_fields x WHERE x.kind='{kind}' AND x.item=m.new AND x.field=t.field){WANTED}"), [])?;
+            c.execute(&format!("INSERT OR IGNORE INTO main.custom_fields SELECT t.kind,m.new,t.field,t.value FROM n.custom_fields t JOIN temp.{map} m ON m.old=t.item WHERE t.kind='{kind}' AND NOT m.made AND m.how IS NOT 'link'{WANTED}"), [])?;
         }
         // Plays and where someone stopped belong to the person who copies.
         // Plays and Os are events: a sync adds those that happened since the newest it saw, and never changes a count.
@@ -597,7 +599,7 @@ pub fn undo(a: &App, run: i64) -> Result<usize> {
     }
     type Row = (String, i64, String, String, Option<String>);
     let filled: Vec<Row> = a.db.read(|c| Ok(c.prepare("SELECT kind,item,field,before,before_source FROM changes WHERE run_id=?1 AND kind<>'scene'")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?))?;
-    lookup::undo(a, run, None, None)?;
+    lookup::undo(a, run, None, None, false)?;
     // What was put back came from where it came from before.
     a.db.write(|c| {
         for (kind, item, field, before, source) in &filled {

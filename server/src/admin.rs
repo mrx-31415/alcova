@@ -242,11 +242,40 @@ async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<Status
 #[derive(Serialize, ToSchema)]
 struct Jobs { running: Vec<Running>, waiting: Vec<Waiting>, /** At most 100 */ failed: Vec<Failed>, failed_total: i64, paused: bool, /** The last 50 that ended since the server started, newest first */ recent: Vec<crate::log::Done> }
 #[derive(Serialize, ToSchema)]
-struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** A part of the kind's work only: `cards` makes moment pictures small for cards */ only: Option<String>, /** The file it is about */ name: Option<String>, /** Its scene's own title, if it was given one */ title: Option<String>, /** Its scene's cover */ cover: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64>, /** Set once the picture helper is ready to start */ pictures: Option<work::PictureProgress>, parts: Vec<crate::log::Part>, /** What a plugin says it is doing */ note: Option<String>, /** The last picture a plugin showed of its work. It changes with each new one */ #[schema(example = "/api/v1/jobs/12/glimpse?n=3")] glimpse: Option<String> }
+struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** A part of the kind's work only: `cards` makes moment pictures small for cards */ only: Option<String>, /** The file it is about */ name: Option<String>, /** Its scene's own title, if it was given one */ title: Option<String>, /** Its scene's cover */ cover: Option<String>, since: i64, /** From 0 to 1, if known */ done: Option<f64>, /** How many files a scan has looked at so far */ files: Option<i64>, /** Set once the picture helper is ready to start */ pictures: Option<work::PictureProgress>, parts: Vec<crate::log::Part>, /** What a plugin says it is doing */ note: Option<String>, /** The last picture a plugin showed of its work. It changes with each new one */ #[schema(example = "/api/v1/jobs/12/glimpse?n=3")] glimpse: Option<String>,
+    /** The plugin that does it, and what */ by: Option<By>, /** The scene it is about */ scene: Option<i64>, /** The performer it is about */ performer: Option<i64>, /** The worker machine that does it */ machine: Option<String>, /** About how many seconds are left, once that can be said */ left: Option<i64> }
+/// Whose work it is, when a plugin does it.
+#[derive(Serialize, ToSchema, Clone)]
+pub struct By { pub plugin: String, pub name: String, /** `moments`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */ pub task: String }
 #[derive(Serialize, ToSchema)]
-struct Waiting { kind: String, /** As for running work */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64 }
+struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held> }
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Held { /** Its plugin is off */ Off, /** Its plugin works on other computers only, and none is chosen for it */ NoMachine, /** Those it works on are asleep, off or unreachable */ Asleep }
+pub fn held(c: &rusqlite::Connection, plugin: &str) -> Result<Option<Held>> {
+    let row: Option<(String, String)> = c.prepare_cached("SELECT state,place FROM plugins WHERE id=?1")?.query_row([plugin], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let Some((state, place)) = row else { return Ok(Some(Held::Off)) };
+    if state != "on" { return Ok(Some(Held::Off)) }
+    if place != "away" { return Ok(None) }
+    let seen: Vec<Option<i64>> = c.prepare_cached("SELECT w.seen_at FROM plugin_workers p JOIN workers w ON w.id=p.worker WHERE p.plugin=?1")?.query_map([plugin], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(if seen.is_empty() { Some(Held::NoMachine) } else { seen.iter().all(|s| s.is_none() || crate::wake::asleep(*s)).then_some(Held::Asleep) })
+}
 #[derive(Serialize, ToSchema)]
-struct Failed { id: i64, kind: String, name: Option<String>, error: String }
+struct Failed { id: i64, kind: String, name: Option<String>, error: String, /** The plugin that tried, and what */ by: Option<By>, /** Its scene's own title, if it was given one */ title: Option<String>, scene: Option<i64>, performer: Option<i64> }
+/// What a piece of work is about, as far as someone can see it.
+#[derive(Default)]
+struct About { name: Option<String>, library: Option<i64>, title: Option<String>, cover: Option<String>, scene: Option<i64>, performer: Option<i64> }
+fn about(a: &App, c: &rusqlite::Connection, who: &Viewer, kind: &str, only: Option<&str>, item: i64) -> Result<About> {
+    if only.is_some_and(|o| kind == "plugin" && o.ends_with(":portrait-clip")) {
+        let name = a.index.name(c, who, "performers", item);
+        let cover = if name.is_some() { c.prepare_cached("SELECT picture FROM performers WHERE id=?1")?.query_row([item], |r| r.get(0)).optional()?.flatten() } else { None };
+        return Ok(About { performer: name.as_ref().map(|_| item), name, cover, ..Default::default() })
+    }
+    let like = work::like(kind, only);
+    let (name, library) = work::file_of(c, like, item)?.map_or((None, None), |(n, l)| (Some(n), Some(l)));
+    let (title, cover) = work::scene_of(c, like, item)?.unwrap_or_default();
+    Ok(About { scene: (like == "pictures" && name.is_some()).then_some(item), name, library, title, cover, performer: None })
+}
 fn can_see_job(who: &Viewer, kind: &str, library: Option<i64>) -> bool {
     who.libraries.as_ref().is_none_or(|seen| !matches!(kind, "pictures" | "read") || library.is_some_and(|l| seen.contains(&l)))
 }
@@ -257,30 +286,47 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
     blocking(move || {
         let mut now: Vec<(i64, work::Now)> = a.work.now.lock().unwrap().iter().map(|(i, n)| (*i, n.clone())).collect();
         now.sort_by_key(|n| n.0);
+        let mut names = std::collections::HashMap::<String, String>::new();
+        let mut by = |kind: &str, only: Option<&str>| -> Option<By> {
+            let (id, task) = only.filter(|_| kind == "plugin")?.split_once(':')?;
+            let name = names.entry(id.into()).or_insert_with(|| crate::plugins::manifest(&a, id).ok().flatten().map_or(id.into(), |m| m.name)).clone();
+            Some(By { plugin: id.into(), name, task: task.into() })
+        };
         a.db.read(|c| {
             let mut running = Vec::new();
             for (id, n) in now {
-                let (name, library) = work::file_of(c, n.kind, n.item)?.map_or((None, None), |(name, library)| (Some(name), Some(library)));
-                let (title, cover) = work::scene_of(c, n.kind, n.item)?.unwrap_or_default();
-                if can_see_job(&who.viewer, n.kind, library) { running.push(Running { id, kind: n.kind.into(), only: n.only, name, title, cover, since: n.since, done: n.done, files: n.files, pictures: n.pictures, parts: if n.kind == "pictures" { n.parts } else { vec![] }, note: n.note, glimpse: n.glimpse.map(|g| format!("/api/v1/jobs/{id}/glimpse?n={}", g.n)) }); }
+                let x = about(&a, c, &who.viewer, n.kind, n.only.as_deref(), n.item)?;
+                if can_see_job(&who.viewer, work::like(n.kind, n.only.as_deref()), x.library) { running.push(Running { id, by: by(n.kind, n.only.as_deref()), left: n.left(), kind: n.kind.into(), only: n.only, name: x.name, title: x.title, cover: x.cover, scene: x.scene, performer: x.performer, machine: n.machine, since: n.since, done: n.done, files: n.files, pictures: n.pictures, parts: if n.kind == "pictures" { n.parts } else { vec![] }, note: n.note, glimpse: n.glimpse.map(|g| format!("/api/v1/jobs/{id}/glimpse?n={}", g.n)) }); }
             }
             // Apply the same library scope before aggregating or limiting rows.
             let libraries = who.viewer.libraries.as_ref().map(serde_json::to_string).transpose()?;
-            let visible = "WITH visible AS (SELECT j.*,f.name FROM jobs j
-                LEFT JOIN files f ON f.id=CASE j.kind WHEN 'read' THEN j.item WHEN 'pictures' THEN (SELECT file_id FROM scenes WHERE id=j.item) END
+            let visible = format!("WITH named AS (SELECT *,{} part,CASE WHEN kind='plugin' AND json_extract(options,'$.kind')='moments' THEN 'pictures' ELSE kind END alike FROM jobs), visible AS (SELECT j.*,f.name FROM named j
+                LEFT JOIN files f ON f.id=CASE j.alike WHEN 'read' THEN j.item WHEN 'pictures' THEN (SELECT file_id FROM scenes WHERE id=j.item) END
                 LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id
-                WHERE ?1 IS NULL OR j.kind NOT IN ('read','pictures') OR r.library_id IN (SELECT value FROM json_each(?1)))";
+                WHERE ?1 IS NULL OR j.alike NOT IN ('read','pictures') OR r.library_id IN (SELECT value FROM json_each(?1)))", work::PART);
             // A scan planned for later, when files have been written, isn't something to wait for now.
-            let waiting = c.prepare_cached(&format!("{visible} SELECT kind,json_extract(options,'$.only'),count(*) FROM visible WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY 1,2 ORDER BY kind DESC,2"))?.query_map([&libraries], |r| Ok(Waiting { kind: r.get(0)?, only: r.get(1)?, count: r.get(2)?, done: 0 }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let waiting = c.prepare_cached(&format!("{visible} SELECT kind,part,count(*) FROM visible WHERE state='waiting' AND NOT (kind='scan' AND run_after>unixepoch()) GROUP BY 1,2 ORDER BY kind DESC,2"))?.query_map([&libraries], |r| Ok(Waiting { kind: r.get(0)?, only: r.get(1)?, count: r.get(2)?, done: 0, by: None, held: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             // What has ended counts too, so progress shows; a batch whose last ones are running has nothing waiting.
             let mut waiting = waiting;
             for ((kind, only), done) in a.work.batches.lock().unwrap().iter() {
-                match waiting.iter_mut().find(|w| &w.kind == kind && &w.only == only) { Some(w) => w.done = *done, None => waiting.push(Waiting { kind: kind.clone(), only: only.clone(), count: 0, done: *done }) }
+                match waiting.iter_mut().find(|w| &w.kind == kind && &w.only == only) { Some(w) => w.done = *done, None => waiting.push(Waiting { kind: kind.clone(), only: only.clone(), count: 0, done: *done, by: None, held: None }) }
             }
+            for w in &mut waiting { w.by = by(&w.kind, w.only.as_deref()); if w.count > 0 && let Some(b) = &w.by { w.held = held(c, &b.plugin)?; } }
             waiting.sort_by(|x, y| y.kind.cmp(&x.kind).then(x.only.cmp(&y.only)));
-            let failed = c.prepare_cached(&format!("{visible} SELECT id,kind,name,coalesce(error,'') FROM visible WHERE state='failed' ORDER BY id DESC LIMIT 100"))?.query_map([&libraries], |r| Ok(Failed { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, error: r.get(3)? }))?.collect::<rusqlite::Result<_>>()?;
+            let rows: Vec<(i64, String, Option<String>, i64, Option<String>, String)> = c.prepare_cached(&format!("{visible} SELECT id,kind,part,item,name,coalesce(error,'') FROM visible WHERE state='failed' ORDER BY id DESC LIMIT 100"))?
+                .query_map([&libraries], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+            let mut failed = vec![];
+            for (id, kind, only, item, name, error) in rows {
+                let x = about(&a, c, &who.viewer, &kind, only.as_deref(), item)?;
+                failed.push(Failed { id, by: by(&kind, only.as_deref()), name: name.or(x.name), title: x.title, scene: x.scene, performer: x.performer, kind, error });
+            }
             let failed_total = c.query_row(&format!("{visible} SELECT count(*) FROM visible WHERE state='failed'"), [&libraries], |r| r.get(0))?;
-            let recent = crate::log::recent().into_iter().filter(|d| can_see_job(&who.viewer, &d.kind, d.library)).collect();
+            let mut recent = vec![];
+            for mut d in crate::log::recent().into_iter().filter(|d| can_see_job(&who.viewer, work::like(&d.kind, d.only.as_deref()), d.library)) {
+                let x = about(&a, c, &who.viewer, &d.kind, d.only.as_deref(), d.item)?;
+                d.by = by(&d.kind, d.only.as_deref()); d.name = d.name.or(x.name); d.title = x.title; d.scene = x.scene; d.performer = x.performer;
+                recent.push(d);
+            }
             Ok(Json(Jobs { running, waiting, failed, failed_total, paused: a.work.settings.lock().unwrap().paused, recent }))
         })
     }).await

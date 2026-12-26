@@ -12,14 +12,18 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - **libav inside our own helper processes**, not the `ffmpeg` program. The price: building needs
   ffmpeg's headers, and a major ffmpeg upgrade means rebuilding.
 - **Phashes stay fixed and bit-identical**, since shared databases depend on them.
-- **The media library is only ever read.**
+- **The media library is only read, with one exception that is off.** An administrator can turn on a trash folder. Then files that can
+  go, because their scene has the same or a better one, are moved to `.alcova-trash` in the folder of the library, on the same disk. They
+  come back with one press, and are deleted only when someone empties the trash. Before moving and before deleting, the server checks on
+  the disk that the file to keep is there and has its size, so a scene never loses its last file. Mounted read-only, nothing can be moved.
+- **Everything else only reads the media library.**
 
 ## Work in the background
 - A durable queue with lanes per resource, priorities, leases and checkpoints. Everyone may always run
   one job per lane, so nobody blocks anybody. Playback cuts background work to one job per lane.
 - Previews are made ahead. On demand only moves them to the front.
 - The source of every value is recorded. Automation fills empty fields and never overwrites a person.
-- Only certain matches are applied; unclear ones wait for review. Unknown tags are counted, not created.
+- Only certain matches are applied; unclear ones wait for review. What a service knew nothing of is remembered, to filter on. Unknown tags are counted, not created.
 - **What makes a match certain** (the rules of the Scene Import plugin, which proved stricter than the prototype's):
   - The same MD5, if Stash had one. Then the same oshash with a length within 1 second. Then a phash within 8 bits
     with a length within 5 seconds. Only the strongest kind found is compared, and there it has to be the only one.
@@ -52,7 +56,12 @@ What the tests and discussions settled, and why. Change them when there's a reas
 - **Interface described as data** (badges, actions, forms, settings), drawn by each client. Meanings
   such as "good" or "bad", not colours, so themes keep working.
 - The server makes a plugin's changes, limited to the scene it was asked about.
-- No public index before there is a sandbox.
+- No public index before there is a sandbox. **Alcova's own plugins are the exception (2026-12-26):** their lists are
+  built into the program, so they can be found without editing a file. Nobody else can add to them, installing one is
+  an administrator's choice, and `built_in = false` in `plugins.toml` leaves them out.
+- **Sources are named on the server, never in the app.** A plugin that is a program can do what the server can, so
+  whoever can add a source can run programs there. With signing in off that would be everyone on the network. The app
+  installs, updates and removes only what those and the sources in `plugins.toml` list, as with the commands in `workers.toml`.
 
 ## Metadata
 - **Our own scrapers are data made by clicking**, never code from someone else.
@@ -97,6 +106,15 @@ What the tests and discussions settled, and why. Change them when there's a reas
 Three directions were tried with a real library; this is what was chosen from them.
 - **Dark by default, with a light version.** Deep petrol with one lilac accent. Covers bring the other colours.
 - **Archivo** for everything, in its condensed cut for headings and names. One font file, served locally.
+- **Collections** are scenes that belong together, such as a series, in an order of their own. They are everyone's, and
+  whoever may edit changes them, like studios and tags. One isn't put inside another. Groups in Stash stay there for now.
+- **Custom fields** are shown on scenes and performers, with the type they have: a number is one only if it is written like
+  one, and a text that looks like a number stays text. Changes stay here, as the sync with Stash doesn't cover them.
+  The next part starts by itself only while someone goes through the collection, and says so first. A chosen picture is the
+  cover of a scene in it, so nobody sees one of a scene that is hidden from them.
+  They are filtered on like any other field: more and less for one that holds only numbers, words for the rest.
+- **Captions** are files beside the video with its name, looked for when it is played, so a file put
+  there later is simply there. A scan only notes which videos have some, to filter by it. Those inside a video file aren't shown yet.
 - **Scene cards** show studio, date, title and performers. No tags: they made the cards heavy.
 - **Themes** (Settings, Look) are chosen per device, apart from dark or light. Each has three accents: the main one, a
   second for moments and a third for ratings; the last two never sit behind text. A theme may also change corners, the
@@ -114,6 +132,12 @@ Three directions were tried with a real library; this is what was chosen from th
 - Filters stay open at the side on wide screens and are a sheet on phones, which have a bar at the bottom.
 - **Two kinds of search.** The one at the top of a page searches that page. "Search everything", at the bottom on
   phones and Ctrl K on a computer, covers scenes, performers, tags and studios. Names rank above aliases.
+- **Going through a video with a finger** has two ways. The line below the video is for far, and a wheel around where the
+  finger was put down for near: ten seconds a turn in the middle, 45 around it. Both show the frame as large as the
+  video. A third, faster circle was larger than the video on a phone. Sliding with several speeds and a grid of pictures
+  were less exact or slower. The page doesn't scroll from the picture. Frames come from a helper that keeps the file open.
+  A fine turn asks for frames `near` a place: the helper decodes on from where it is and keeps some it passed, for turning
+  back. The nearest keyframe alone was up to ten seconds off.
 - **Every filter list can include and exclude.** Tap a name to include it, the minus to exclude it. Tags and
   scene performers can mean all or any of the chosen ones. Studio, cup, hair and country always mean any.
 - **A scene's page** is the player first, with title, rating and performers (and their age then) beside it, or
@@ -135,7 +159,7 @@ Three directions were tried with a real library; this is what was chosen from th
   and F. The band is left out here; the breast size groups include it.
 - **One editor for scenes and performers, which lookups fill in.** Empty fields are filled and marked with where the
   value came from, each with an undo. Where a value exists, the other one is offered beside it, never put in.
-- **What a scan does with new files is a setting**, shown under Libraries and on the New scenes page: add details when
+- **What a scan does with new files is a setting**, shown under Metadata and on the New scenes page: add details when
   the match is certain (the start value), look them up but ask first, or only list the files. With the last two,
   all or some can be looked up and added in one go, and that can be undone in one go.
 - **New scenes have their own page** with three parts: which one is it, nothing found, and filled in. Only the first
@@ -152,9 +176,12 @@ Three directions were tried with a real library; this is what was chosen from th
   videos, names and tags, turns the sound off, keeps titles out of the browser tab, and all open tabs follow. It's a
   choice of the device, set before the page is drawn, so nothing shows first. It hides what is on the screen; it is
   not a lock.
-- **Settings are in three parts:** this device, you, and the server (only for administrators). They are described as
+- **Settings are in three parts:** yours, the library, and the server (the last two only for administrators). Each page
+  says whom it counts for: this device, all your devices, or everyone. A page that moves keeps its old address. They are described as
   data, so one search finds them all, and plugins' settings can join. Phones show the list first, then one part.
-- **Moments and tags are in a menu**, not in the bar. A tag shows its scenes, or its moments. Counts include the tags
+- **The menu is grouped by what a line is for:** pages to browse that the bar has no room for, one line for each plugin
+  under its own name, Library (new scenes, health and changes, as tabs), and a strip of quick settings that leaves
+  the menu open. A tag shows its scenes, or its moments. Counts include the tags
   below it. Fake or natural is a fact of its own beside the measurements.
 - **Pictures come in three widths** (480, 960, 1440), and the browser picks one for the screen. The prototype's
   single 480 looked soft. As WebP a cover is about 18, 49 and 72 KB, so all three for 24,000 scenes take about
@@ -181,6 +208,15 @@ release.
   that is off. When over a fifth of the files (and more than 50) are gone, nothing changes until someone confirms it.
 - **Every five minutes is the default**, as a scan where nothing changed costs a fraction of a second. After a move from Stash it starts
   as "never": Stash's list of names to skip isn't in its database, and those files would all show up as new.
+- **Duplicates** (Library, Health) are three different things: the very same file, videos that look alike and are as long, and
+  those that look alike at another length, which are often a cut version. They are never mixed, and a file someone can't
+  see never makes another look like a copy. Which to keep is a suggestion: the best picture first, then the smaller file
+  if they are about as good, then the scene with the most filled in. Alcova doesn't remove video files.
+- **Making one scene of duplicates** keeps what the scene that stays says itself, and fills in or adds the rest. Someone's own
+  rating of it counts over that of the other, plays are added up, and a moment both have at the same second is there once.
+  The whole scene that goes is kept with the change, so undoing it brings back every row. Only scenes in one library and of
+  the same length can be merged. In a connected Stash both stay: the one that went is no longer in step with it.
+  Files that a merged scene has too many are listed under "Can go", for a person to delete.
 - **The same file twice is one scene within a library, and two across libraries.** Otherwise one library would tell about another.
 - **Previews are made ahead**, when a file is new. About 9 seconds of film and 1 MB each.
 - **Playing comes first.** While someone watches, one file at a time is read, with a quarter of the processor.

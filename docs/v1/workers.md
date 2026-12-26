@@ -34,6 +34,49 @@ on, downloads its models, and takes jobs. Background work shows each machine as 
 doing, such as "downloading models, 60%"), **Ready**, **Working**, **Asleep** or **Needs attention**, with the
 reason in plain words. Nothing has to be read in a terminal.
 
+### Waking a machine that sleeps
+
+A machine that isn't heard for two minutes shows as **Asleep or off**. If you know a command that wakes it, put it in
+`workers.toml` in the server's data folder, under the machine's name as Alcova shows it:
+
+```toml
+["Upstairs"]
+wake = "wakeonlan 00:00:5e:00:53:01"
+```
+
+- Alcova runs it when a job waits that only a sleeping machine can take, as the user the server runs as, with `sh`
+  (or `cmd` on Windows). With Docker it runs inside the container, so what it calls has to be there.
+- A command may take five minutes and should end without an error. If it fails, or the machine doesn't answer within
+  two minutes, Background work says so and Alcova tries again after 2, 4, 8 minutes and so on, up to an hour. The
+  jobs wait meanwhile and don't fail. A changed command is used at once.
+- Nothing is woken while work is paused, or for a plugin that may also run on the server.
+- The file is edited on the server only. The app shows that there is a command, never the command, and can't change
+  it: otherwise whoever reaches the app as an administrator could run programs on the server.
+
+### How busy they are
+
+Under Background work, **Machines** shows this server and each machine that is awake: how much of the processor, the
+memory and the graphics card is in use. They measure every five seconds and say it every ten; the processor and the
+graphics card are averaged over the last minute. It is kept in memory only. A graphics card is shown when
+`nvidia-smi` answers. A server in Docker shows the whole computer, not only its container.
+
+### A machine that has the library itself
+
+A worker fetches a job's files from Alcova. A machine that has the library too, such as over a network share, can read
+them there. Say where in the same `workers.toml`, the path on the server first:
+
+```toml
+["Upstairs".folders]
+"/mnt/videos" = "/media/videos"
+```
+
+- Several folders can be listed, and the closest one counts. On Windows a path is written with single quotes, as in
+  `'V:\videos'`. The paths are the ones each side sees: with Docker, the server's are those in the container.
+- The worker compares the file's size and a little of its start, middle and end with the server's. If they differ, or
+  the folder is missing or takes over ten seconds to answer, it copies the file as before, and the job's line says why.
+- Background work shows whether the machine finds each folder. A change is used from the next job on.
+- A file there is only read. A plugin gets its path, as it does on the server, so sharing the folder read-only is best.
+
 What can't be automatic is said plainly, never failed on silently:
 - **A graphics driver.** Without one the worker says "The graphics card needs its driver" and works on the
   processor meanwhile.
@@ -67,12 +110,18 @@ loses the job when the lease runs out: it waits again, and fails after three tri
 about it later is dropped. X12 tried this with plain requests and it held: a dead worker's job ran here 130 s
 later, and late and second results were refused.
 
+A worker keeps a plugin's program running between its jobs, so its models stay loaded. Before a job of another plugin
+it stops that program: two sets of models seldom fit on one graphics card. A program that had no job for five minutes
+is stopped too, on a worker and on the server: it would keep its share of the graphics card and memory from other
+programs, and may keep the computer from going to sleep. The next job starts it again, which takes as long as loading
+its models.
+
 ### 3. Data: named files, by hash
 
 A job lists its files by name. The worker fetches each one by its hash, in parts and resumable, and keeps it in a
 cache, so a model or a photo is sent once. A large file such as a scene's video is read in ranges, so work starts
-before all of it arrived. The plugin gets local paths, made by the worker in its own system's form: the server never
-sends a path.
+before all of it arrived. The plugin gets local paths, made by the worker in its own system's form. The server sends a
+path only for a folder that `workers.toml` says the machine has, and never one of its own.
 
 What a job may have is what its grant says: `reads = ["scene.video"]` is that scene's file, and nothing else of
 the library. Results come back the same way: files by name, then the plugin's result line, which the kind checks.
@@ -144,11 +193,11 @@ Each is its own pull request, and everything works after each.
 | 1 | [X12](https://github.com/mrx-31415/alcova/issues/101) (#119) | Kinds own their inputs and results; named files fetched by hash, in ranges; a worker that knows no kinds. The portrait clip is the first kind |
 | 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) (Linux done, over plain requests; the WebSocket and running here through it to come) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status under Background work; running here through the same path |
 | 3 | [X14](https://github.com/mrx-31415/alcova/issues/122) | Plugins and their runtimes delivered to workers, pinned by hash; models downloaded and cached; updates with Alcova; the bootstrapping test |
-| 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (Wake-on-LAN); a Windows worker for real; AutoSeek's moments as the second kind |
+| 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (done, with a command of your own); a Windows worker for real; AutoSeek's moments as the second kind |
 
 ## Not in scope
 
 - Running anything that isn't an installed, allowed plugin.
 - Graphics drivers and CUDA: the worker finds them or says they're missing.
-- Finding workers on the network, or spreading one job over several: a worker is added by hand and takes one job at
+- Finding workers on the network, or spreading one job over several: a worker is added by hand and works on one job at
   a time.

@@ -221,6 +221,79 @@ are timed by a program on the same computer, 200 of each with random tags, words
 - Not measured: a NAS that has to read its folders from disk first, and reading a new file before its pictures are made.
 - Of 9 videos in H.264, HEVC and WMV3 all got exactly the fingerprint (phash) Stash had given them, so lookups by it keep working.
 
+### In a browser, on the made-up library
+For [P1](https://github.com/mrx-31415/alcova/issues/24): how long it takes from the press until it is on the screen.
+
+```sh
+node scripts/feel.mjs target/release/alcova 25 --json before.json     # about 3 minutes
+node scripts/feel.mjs target/release/alcova 25 --than before.json     # after a change, on the same computer
+```
+
+Chromium 151 without a window, 1440 × 900, 8 threads, server on the same computer, 25 rounds. Cold is a browser that has
+never been here; warm does the same again.
+
+| | Median | 95% | Of which server | Page | Sent |
+|---|---|---|---|---|---|
+| Choose a filter, cold | 179 ms | 219 | 7 | 173 | 104 KB |
+| Choose a filter, warm | 57 ms | 80 | 6 | 52 | 2 KB |
+| Jump down the list, cold | 245 ms | 307 | 6 | 240 | 155 KB |
+| Jump down the list, warm | 6 ms | 13 | 0 | 6 | 0 |
+| Open a scene, cold | 72 ms | 103 | 19 | 53 | 167 KB |
+| Open a scene, warm | 50 ms | 59 | 14 | 32 | 3 KB |
+| First picture of a video after Play, cold | 100 ms | 162 | 0 | 100 | |
+| First picture of a video after Play, warm | 66 ms | 118 | 0 | 66 | |
+| Back to the list, cold | 38 ms | 57 | 6 | 30 | 2 KB |
+| Back to the list, warm | 32 ms | 51 | 6 | 25 | 2 KB |
+
+- **How steady it is.** A second run right after had every median within 3 ms, but for the first picture of a video, cold:
+  84 instead of 100 ms.
+- **What it notices.** With one more millisecond of work planted in each scene card, opening a scene, warm, went from 50 to
+  69 ms and was marked. A jump, warm, went from 6 to 14 ms and choosing a filter from 57 to 66: less than 10 ms, so not
+  marked. A server built without optimising wasn't noticed: 150 scenes are too few to make a server slow. `scripts/speed.py` is for that.
+- **Where the time goes.** Nearly all of a cold step is the page, mostly pictures: the server makes them smaller, sends them
+  and the browser draws them. Their time counts as page here, as they aren't among the questions.
+- **Play on its own.** The video has been loading since the scene opened, so this is from Play to its first picture, not from
+  opening the scene. It is VP9, as the browser that comes with the tests has no H.264.
+- **Not measured:** a phone, a network, Firefox and Safari, a large library, and video that has to be converted.
+
+**Decided.** Run it before and after a change to loading, cards or the player (#25 to #30), and once before each release
+against the release before, always on one computer with nothing else busy. A step is slower when its median is both 20% and
+10 ms more, twice in a row; `--than` marks the first half of that. Not as a check on pull requests: GitHub's computers differ
+more from run to run than most changes do.
+
+### Where that time goes
+For [P6](https://github.com/mrx-31415/alcova/issues/106): the same steps, with the browser's own record of what it worked on.
+
+```sh
+node scripts/feel.mjs target/release/alcova 20 --where     # about 3 minutes
+```
+
+Every moment of a step counts once: what the page was working on, or else what it was waiting for. The biggest, in the median
+of 20 rounds, on the computer and with the browser of the table above:
+
+| | Step | Main, two runs | Pictures sent at once |
+|---|---|---|---|
+| Waiting for pictures | Jump down the list, cold | 88 and 75 ms | 14 ms |
+| Waiting for pictures | Choose a filter, cold | 63 and 63 ms | 13 ms |
+| Waiting for the screen | First picture of a video, warm | 56 and 58 ms | 46 ms |
+| Waiting for the screen | First picture of a video, cold | 44 and 60 ms | 49 ms |
+| The browser itself | Jump down the list, cold | 49 and 48 ms | 52 ms |
+| Script | Choose a filter, cold | 39 and 40 ms | 39 ms |
+
+1. **Pictures took 41 ms to send**, whatever their size: the system held the last part back until the browser had confirmed
+   the first. Sending at once makes that 6 ms. In a comparison without the record, a cold jump went from 266 to 161 ms and a cold
+   filter from 199 to 141.
+2. **The first picture of a video** is mostly waiting for the browser to decode and show it. The page itself does little then.
+   Left as it is.
+3. **A cold jump** is then the browser's own handling of about 40 pictures, drawing and layout, each around 30 to 50 ms. Fewer
+   or smaller cards at once would help; worth a try with #25 (loading ahead).
+
+- **The server is not what one waits for:** it answers each question in 2 to 5 ms with this library.
+- **How steady it is.** Between the two runs on main the same costs came out on top, most within 5 ms, and the first picture of a video,
+  cold, 16 ms apart.
+- **What it doesn't say.** "The browser itself" is work Chromium names no further. How the server's few milliseconds divide between
+  the database and the rest isn't measured. Keeping the record costs time, so compare with `--than`, not with these.
+
 ## 13. Plugins inside the server
 [The trial](../experiments/12-wasm-plugins/README.md): wasmtime 51 with the component model, plugins built with Rust 1.100
 for `wasm32-wasip2`, on the same computer as section 12. The quick-rate example plugin, written again in Rust, and one
@@ -688,3 +761,44 @@ the theme, which is for later.
 
 **Recommendation.** Ship it per device, as here. A shared list of themes others made fits the same file, so a
 registry only has to hand out files that this checker reads; plugins need more than that and are their own question.
+
+## 20. What else from Stash is worth storing
+For [F18](https://github.com/mrx-31415/alcova/issues/63): a table to decide from, before anything is built. It follows from
+the [field by field comparison](v1/stash-filter-reference.md), the [schema](../server/migrations/001.sql) and the tables a
+copy moves (`MOVED` in `server/src/stash.rs`). The effort is an estimate, not a measurement.
+
+Two different things are often asked for as one. **Finding scenes by something** needs only the relation to a scene. **A page
+of its own** needs lists, pictures, editing and tidying as well, and is far more work. The table is about the first.
+
+| | What | There today | Missing | Who may see it | Effort | A question it would answer |
+|---|---|---|---|---|---|---|
+| 1 | **Studios**: name, tree, links, missing details | All of it, and a page | Conditions on that page, as Tags has | A studio with a scene one may see, as now | Small. The list is sent whole, so it filters in the browser | Which studios have no link to a database, or one scene only? |
+| 2 | **Folders** | Path of every file | A folder to choose, with those below it. `path` *contains* also finds the word elsewhere in a path | The library a folder is in. Folder names of other libraries must not be listed | Small | What is in this folder that has no studio? |
+| 3 | **Custom fields** | Moved from Stash with their type, on scenes, performers, studios and tags. Shown nowhere | Showing them, their names as a list, conditions | As the item they are on. The names of fields too: a name used only on hidden scenes must not be listed | Medium. Types need care, see below | Which scenes have "shelf" above 4? |
+| 4 | **Captions** | Nothing. Stash's list of caption files stays behind | A table, finding them in a scan, and showing them in the player | As their file | Medium, most of it in the player | Which scenes have English subtitles? |
+| 5 | **Groups of one's own** (series, films): a name, a picture, scenes in an order | Nothing | Tables, a page, adding scenes from a scene or a selection, a condition, undo | A group with a scene one may see. Its scene count only of those | Medium. Close to what studios have; the order is new | What is the next part of this series? |
+| 5b | **Groups from Stash** | Nothing. They stay in Stash, and the copy says how many | The copy, two-way sync, a group inside another | The same | Large, most of it in the sync | Which parts of this series are missing? |
+| 6 | **Galleries and images** | Nothing. The same | A second kind of library: scanning, archives, pictures, a viewer | A library of their own | Very large | Which scenes have a gallery? |
+
+**Decided.** Studios (1) and folders (2) come first: everything is stored, and both answer questions about tidying. Then
+groups of one's own (5), without Stash. Copying and syncing them (5b) can follow if they are used there: the preview of a
+copy tells how many there are, so the tables should leave room for it. Custom fields (3) are shown before they are filtered
+on, as nobody can check a filter on something they can't see. Captions (4) are worth it for watching, not for filtering.
+Galleries and images (6) stay in Stash.
+
+**A custom value keeps the type it was typed with**, and SQLite orders every text after every number. With "shelf" 5, "5",
+5.5, "blue" and empty on five made-up scenes:
+
+| Asked in SQL | Finds | |
+|---|---|---|
+| `value = 5` | 5 | Not "5": the same to a person, not to the database |
+| `value > 4` | 5, "5", 5.5 **and "blue"** | Wrong without an error |
+| the same, only for numbers | 5, 5.5 | "5" is lost |
+| `CAST(value AS REAL) > 4` | 5, "5", 5.5 | Right here. But "7 blue" would count as 7 |
+
+So a filter should read a text as a number only when all of it is one. A scene without the field is a third case, apart from
+one where it is empty: only the second has a row.
+
+**A studio inside another** already works for scenes: `{"field": "studio", "op": "any", "value": [1], "children": true}`
+finds the 74 scenes of Blue Harbour in the made-up library, 37 of its own and 37 of Harbour Nights below it. On a page of
+studios the two should be counted apart, as Tags does.

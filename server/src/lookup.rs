@@ -136,6 +136,7 @@ pub fn same(c: &Connection, kind: &str, service: &str, n: &Named) -> Result<Opti
 const COLUMNS: [&str; 9] = ["title", "date", "production_date", "code", "director", "details", "studio_id", "cover", "organized"];
 pub(crate) const TAG: [&str; 4] = ["name", "details", "picture", "category_id"];
 const STUDIO: [&str; 4] = ["name", "parent_id", "details", "picture"];
+const COLLECTION: [&str; 3] = ["name", "details", "picture"];
 const MOMENT: [&str; 4] = ["title", "seconds", "end_seconds", "tag_id"];
 const PERSON: [&str; 19] = ["name", "disambiguation", "weight_kg", "details", "gender", "birthdate", "death_date", "career_start", "career_end", "country", "ethnicity", "eye_color", "hair_color", "height_cm", "measurements", "breast_type", "tattoos", "piercings", "picture"];
 pub(crate) fn one(c: &Connection, sql: &str, item: i64) -> Result<Value> {
@@ -150,6 +151,7 @@ fn whose<'a>(field: &'a str) -> Option<(&'a str, i64)> { let (f, p) = field.spli
 /// What a field holds now, as JSON. Lists are in a fixed order, so they can be compared.
 pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Value> {
     let many = |sql: &str| -> Result<Value> { Ok(c.prepare_cached(sql)?.query_map([item], |r| Ok(match r.get_ref(0)? { rusqlite::types::ValueRef::Integer(i) => json!(i), _ => json!(r.get::<_, String>(0)?) }))?.collect::<rusqlite::Result<Vec<_>>>()?.into()) };
+    if let Some(f) = field.strip_prefix(crate::custom::MARK) { return crate::custom::value(c, kind, item, f); }
     match (kind, field) {
         ("scene", "performers") => many("SELECT performer_id FROM scene_performers WHERE scene_id=?1 ORDER BY 1"),
         ("scene", "tags") => many("SELECT tag_id FROM scene_tags WHERE scene_id=?1 ORDER BY 1"),
@@ -163,6 +165,7 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         ("scene", f) if COLUMNS.contains(&f) => one(c, &format!("SELECT {f} FROM scenes WHERE id=?1"), item),
         ("performer", f) if PERSON.contains(&f) => one(c, &format!("SELECT {f} FROM performers WHERE id=?1"), item),
         ("studio", f) if STUDIO.contains(&f) => one(c, &format!("SELECT {f} FROM studios WHERE id=?1"), item),
+        ("collection", f) if COLLECTION.contains(&f) => one(c, &format!("SELECT {f} FROM collections WHERE id=?1"), item),
         ("moment", "tags") => many("SELECT tag_id FROM marker_tags WHERE marker_id=?1 ORDER BY 1"),
         ("moment", f) if MOMENT.contains(&f) => one(c, &format!("SELECT {f} FROM markers WHERE id=?1"), item),
         (_, f) if let Some((what, person)) = whose(f) => one(c, &if what == "rating" { format!("SELECT (SELECT rating FROM ratings WHERE person_id={person} AND kind='{kind}' AND item=?1)") }
@@ -170,8 +173,9 @@ pub(crate) fn get(c: &Connection, kind: &str, item: i64, field: &str) -> Result<
         _ => anyhow::bail!("no field {kind}.{field}"),
     }
 }
-fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<()> {
+pub(crate) fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<()> {
     let each = |clear: &str, add: &str| -> Result<()> { c.execute(clear, [item])?; for (i, x) in v.as_array().into_iter().flatten().enumerate() { match x.as_i64() { Some(n) => c.execute(add, params![item, n, i as i64])?, None => c.execute(add, params![item, x.as_str(), i as i64])? }; } Ok(()) };
+    if let Some(f) = field.strip_prefix(crate::custom::MARK) { return crate::custom::put(c, kind, item, f, param(v)); }
     match (kind, field) {
         // Someone may have removed the person or tag since; then it simply isn't put back.
         ("scene", "performers") => each("DELETE FROM scene_performers WHERE scene_id=?1", "INSERT OR IGNORE INTO scene_performers SELECT ?1,id FROM performers WHERE id=?2 AND ?3>=0"),
@@ -189,6 +193,7 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
         (_, "services") => each(&format!("DELETE FROM external_ids WHERE kind='{kind}' AND item=?1"), &format!("INSERT INTO external_ids(kind,item,service,id,updated_at) SELECT '{kind}',?1,substr(?2,1,instr(?2,' ')-1),substr(?2,instr(?2,' ')+1),unixepoch() WHERE ?3>=0")),
         ("scene", f) if COLUMNS.contains(&f) => { let sql = format!("UPDATE scenes SET {f}=?2,updated_at=?3 WHERE id=?1"); match v.as_i64() { Some(n) => c.execute(&sql, params![item, n, now()])?, None => c.execute(&sql, params![item, v.as_str(), now()])? }; Ok(()) }
         ("studio", f) if STUDIO.contains(&f) => { c.execute(&format!("UPDATE studios SET {f}=?2,updated_at=?3 WHERE id=?1"), params![item, param(v), now()])?; Ok(()) }
+        ("collection", f) if COLLECTION.contains(&f) => { c.execute(&format!("UPDATE collections SET {f}=?2,updated_at=?3 WHERE id=?1"), params![item, param(v), now()])?; Ok(()) }
         ("moment", "tags") => each("DELETE FROM marker_tags WHERE marker_id=?1", "INSERT OR IGNORE INTO marker_tags SELECT ?1,id FROM tags WHERE id=?2 AND ?3>=0"),
         ("moment", f) if MOMENT.contains(&f) => { c.execute(&format!("UPDATE markers SET {f}=?2 WHERE id=?1"), params![item, param(v)])?; Ok(()) }
         (_, f) if let Some((what, person)) = whose(f) => {
@@ -208,7 +213,7 @@ fn put(c: &Connection, kind: &str, item: i64, field: &str, v: &Value) -> Result<
         _ => anyhow::bail!("no field {kind}.{field}"),
     }
 }
-fn empty(v: &Value) -> bool { v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty) }
+pub(crate) fn empty(v: &Value) -> bool { v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty) }
 pub(crate) fn source(c: &Connection, kind: &str, item: i64, field: &str) -> Result<Option<String>> { Ok(c.prepare_cached("SELECT source FROM sources WHERE kind=?1 AND item=?2 AND field=?3")?.query_row(params![kind, item, field], |r| r.get(0)).optional()?) }
 pub(crate) fn set_source(c: &Connection, kind: &str, item: i64, field: &str, from: Option<&str>) -> Result<()> {
     match from { Some(s) => c.execute("INSERT OR REPLACE INTO sources VALUES(?1,?2,?3,?4,?5)", params![kind, item, field, s, now()])?, None => c.execute("DELETE FROM sources WHERE kind=?1 AND item=?2 AND field=?3", params![kind, item, field])? };
@@ -363,11 +368,13 @@ pub(crate) fn new_run(c: &Connection, who: Option<i64>, what: &str) -> Result<i6
 
 /// Puts back what a run changed, for all its scenes or some, except where it was changed again since.
 /// With `people`, only those performers' changes; else the scenes in `only`, or the whole run.
-pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> Result<usize> {
+pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>, changed: bool) -> Result<usize> {
     let touched = a.db.write(|c| {
         type Row = (String, i64, String, String, Option<String>, String);
-        let all: Vec<Row> = c.prepare("SELECT kind,item,field,before,before_source,after FROM changes WHERE run_id=?1 ORDER BY kind<>'scene',item DESC")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
-        let mut touched = BTreeSet::new();
+        let all: Vec<Row> = c.prepare("SELECT kind,item,field,before,before_source,after FROM changes WHERE run_id=?1 AND NOT (kind='moment' AND field='found') ORDER BY kind<>'scene',item DESC")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+        let (mut touched, mut merged) = (BTreeSet::new(), false);
+        // A scene that itself went into another since can't give anything back.
+        for (_, item, field, ..) in &all { if field.starts_with(crate::merge::FIELD) && !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([*item])? { anyhow::bail!("these scenes went into another one since: undo that first"); } }
         // A run of performers lists each, and keeps where each value came from, so it is undone person by person.
         let by_person = c.prepare_cached("SELECT 1 FROM run_people WHERE run_id=?1")?.exists([run])?;
         if let Some(p) = people {
@@ -383,16 +390,23 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             return Ok((touched, n > 0));
         }
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| r.0 == "scene" && only.is_none_or(|o| o.contains(&r.1))) {
-            if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; set_source(c, kind, *item, field, before_source.as_deref())?; }
+            // Gone since, or part of another scene: there is nothing to put it back on.
+            if !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([*item])? { c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?; continue; }
+            if field.starts_with(crate::merge::FIELD) { touched.insert(crate::merge::undo(c, *item, field, before)?); merged = true; }
+            else if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? { put(c, kind, *item, field, &serde_json::from_str(before)?)?; set_source(c, kind, *item, field, before_source.as_deref())?; }
             c.execute("DELETE FROM changes WHERE run_id=?1 AND kind=?2 AND item=?3 AND field=?4", params![run, kind, item, field])?;
             // So its page of results still lists it, as undone.
             c.execute("INSERT OR IGNORE INTO run_scenes(run_id,scene_id,outcome) VALUES(?1,?2,'filled')", [run, *item])?;
+            if field == "tags" { crate::found::tags_back(c, *item)?; }
             touched.insert(*item);
         }
-        let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND kind='scene'")?.exists([run])?;
-        let names = whole && all.iter().any(|r| r.0 != "scene");
+        let moments = crate::found::undo(c, run, only, changed)?;
+        let whole = !c.prepare("SELECT 1 FROM changes WHERE run_id=?1 AND (kind='scene' OR kind='moment' AND field='found')")?.exists([run])?;
+        let names = merged || whole && all.iter().any(|r| r.0 != "scene" && r.0 != "collection");
         // Someone who was here already was only tied to the service.
         for (kind, item, field, before, before_source, after) in all.iter().filter(|r| whole && r.0 != "scene" && r.2 != "made") {
+            // Its scenes come back or go before the collection itself can go, below.
+            if kind == "collection" { crate::collections::undo(c, *item, field, &serde_json::from_str(before)?, &serde_json::from_str(after)?)?; continue; }
             if field == "gone" { crate::tags::restore(c, run, *item, before)?; continue; }
             if get(c, kind, *item, field)? == serde_json::from_str::<Value>(after)? {
                 put(c, kind, *item, field, &serde_json::from_str(before)?)?;
@@ -407,6 +421,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
         // Who and what was added for these scenes goes as well, unless something uses it or someone worked on it since.
         // A studio goes before the one above it, which was made first.
         for (kind, item, ..) in all.iter().filter(|r| r.2 == "made") {
+            if kind == "collection" { crate::collections::undo(c, *item, "made", &Value::Null, &Value::Null)?; continue; }
             let free = if kind == "performer" { "DELETE FROM performers WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scene_performers WHERE performer_id=?1) AND NOT EXISTS(SELECT 1 FROM ratings WHERE kind='performer' AND item=?1) AND NOT EXISTS(SELECT 1 FROM favorites WHERE kind='performer' AND item=?1)" }
                 else if kind == "tag" { "DELETE FROM tags WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scene_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM performer_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM markers WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM marker_tags WHERE tag_id=?1) AND NOT EXISTS(SELECT 1 FROM tag_parents WHERE ?1 IN (parent_id,child_id))" }
                 else { "DELETE FROM studios WHERE id=?1 AND updated_at=created_at AND NOT EXISTS(SELECT 1 FROM scenes WHERE studio_id=?1) AND NOT EXISTS(SELECT 1 FROM studios WHERE parent_id=?1)" };
@@ -418,6 +433,7 @@ pub fn undo(a: &App, run: i64, only: Option<&[i64]>, people: Option<&[i64]>) -> 
             c.execute("UPDATE matches SET state='open' WHERE kind='scene' AND item=?1 AND state='applied'", [s])?;
         }
         if whole { c.execute("UPDATE runs SET undone_at=?2 WHERE id=?1", [run, now()])?; }
+        touched.extend(moments);
         Ok((touched, names))
     })?;
     let (touched, names) = touched;
@@ -465,7 +481,14 @@ fn keep(c: &Connection, scene: i64, found: &[Judged]) -> Result<()> {
     for j in found {
         c.execute("INSERT INTO matches(kind,item,service,external_id,score,data,at,why,sure) VALUES('scene',?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT DO UPDATE SET score=excluded.score,data=excluded.data,why=excluded.why,sure=excluded.sure,state='open'",
             params![scene, j.service, j.scene.id, j.score, serde_json::to_string(&j.scene)?, now(), j.why, j.sure])?;
+        c.execute("DELETE FROM not_found WHERE scene_id=?1 AND service=?2", params![scene, j.service])?;
     }
+    Ok(())
+}
+/// Remembers which of the services that were asked about this file knew nothing of it.
+fn knew_nothing<'a>(c: &Connection, scene: i64, o: &Ours, asked: impl IntoIterator<Item = &'a str>, found: &[Judged]) -> Result<()> {
+    if o.oshash.is_none() && o.phash.is_none() { return Ok(()); }
+    for s in asked { if !found.iter().any(|j| j.service == s) { c.prepare_cached("INSERT OR REPLACE INTO not_found VALUES(?1,?2,?3)")?.execute(params![scene, s, now()])?; } }
     Ok(())
 }
 
@@ -508,6 +531,7 @@ fn look_up(a: &Arc<App>, clients: &[Client], run: &mut Option<i64>) -> Result<()
             if early && !f.iter().any(|j| j.sure) { a.db.write(|c| Ok(c.execute("UPDATE new_scenes SET early=1 WHERE scene_id=?1", [scene])?))?; continue; }
             let fill = a.db.write(|c| {
                 keep(c, scene, &f)?;
+                knew_nothing(c, scene, &o, clients.iter().map(|c| &c.endpoint[..]), &f)?;
                 // Someone may have said meanwhile that it's fine as it is.
                 Ok(c.query_row("UPDATE new_scenes SET state='looked',note=NULL,asked=?2 WHERE scene_id=?1 AND state='asked' RETURNING fill", params![scene, asked], |r| r.get::<_, bool>(0)).optional()?.unwrap_or(false))
             })?;
@@ -635,7 +659,7 @@ pub fn look_up_scene(a: &App, who: &Viewer, scene: i64, words: Option<&str>, app
         let w = search_words(&o.name);
         for s in &some { if !found.is_empty() || names == ByName::No || w.len() < 5 { break; } found.extend(judge(&s.endpoint, &o, s.by_words(&w)?, names)); }
     }
-    a.db.write(|c| keep(c, scene, &found))?;
+    a.db.write(|c| { keep(c, scene, &found)?; if words.is_none() { knew_nothing(c, scene, &o, some.iter().map(|c| &c.endpoint[..]), &found)?; } Ok(()) })?;
     let mut run = None;
     if apply && found.iter().any(|j| j.sure) { add_one(a, &clients, &mut run, Some(who.person), &Choice { scene, r#match: None, people: Answers::new() }, false, "Scene")?; }
     let asked: Vec<String> = linked.into_iter().chain(some.iter().map(|c| c.endpoint.clone())).chain(found.iter().map(|j| j.service.clone())).collect();
@@ -864,7 +888,7 @@ pub fn link_all(a: &App, who: &Viewer, endpoint: &str) -> Result<()> {
 pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
     let o: Link = serde_json::from_value(options)?;
     let Some(client) = services::clients(a)?.into_iter().find(|c| c.endpoint == o.endpoint) else { return Ok(()) };
-    let who = Viewer { person: o.who, libraries: o.libraries };
+    let who = Viewer { person: o.who, libraries: o.libraries, edits: false };
     let all = a.db.read(|c| unlinked(a, c, &who, &o.endpoint))?;
     let of = all.len() as i64;
     let progress = |done: i64| {
@@ -881,7 +905,9 @@ pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
             let prints: Vec<Vec<(String, String)>> = ours.iter().map(|o| o.oshash.iter().map(|h| ("OSHASH".into(), h.clone())).chain(o.phash.iter().map(|h| ("PHASH".into(), h.clone()))).collect()).collect();
             for ((scene, o), l) in batch.iter().zip(&ours).zip(client.by_prints(&prints)?) {
                 // Only fingerprints: a name says too little about a scene that is already filled in.
-                let Some(m) = judge(&client.endpoint, o, l, ByName::No).into_iter().find(|j| j.sure) else { continue };
+                let found = judge(&client.endpoint, o, l, ByName::No);
+                a.db.write(|c| knew_nothing(c, *scene, o, [&client.endpoint[..]], &found))?;
+                let Some(m) = found.into_iter().find(|j| j.sure) else { continue };
                 let cover = a.db.read(|c| Ok(empty(&get(c, "scene", *scene, "cover")?) || source(c, "scene", *scene, "cover")?.as_deref() == Some("file")))?;
                 let pics = load(a, Some(&client), &client.endpoint, &m.scene, &Answers::new(), cover)?;
                 a.db.write(|c| {
@@ -968,7 +994,8 @@ fn find_these(a: &Arc<App>, o: &Find, run: i64, state: &mut Finding) -> Result<(
             let prints: Vec<Vec<(String, String)>> = rest.iter().map(|i| { let o = &ours[*i]; o.oshash.iter().map(|h| ("OSHASH".into(), h.clone())).chain(o.phash.iter().map(|h| ("PHASH".into(), h.clone()))).collect() }).collect();
             if !prints.is_empty() { for (i, l) in rest.iter().zip(client.by_prints(&prints)?) { found[*i].extend(judge(&client.endpoint, &ours[*i], l, ByName::No)); } }
         }
-        for (scene, f) in batch.iter().zip(found) {
+        for ((scene, f), (file, known)) in batch.iter().zip(found).zip(ours.iter().zip(&known)) {
+            a.db.write(|c| knew_nothing(c, *scene, file, clients.iter().map(|c| &c.endpoint[..]).filter(|e| !known.iter().any(|k| k.0 == *e)), &f))?;
             let sure: Vec<&Judged> = f.iter().filter(|j| j.sure).collect();
             let outcome = |c: &Connection, o: &str| -> Result<()> { c.execute("INSERT OR REPLACE INTO run_scenes VALUES(?1,?2,?3)", params![run, scene, o])?; Ok(()) };
             if sure.is_empty() {

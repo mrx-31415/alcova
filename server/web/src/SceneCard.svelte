@@ -7,7 +7,7 @@
   import { day, time } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import Picture from './Picture.svelte'
-  let { scene: s }: { scene: Schemas['Card'] } = $props()
+  let { scene: s, part }: { scene: Schemas['Card']; /** Its number in a collection */ part?: number } = $props()
   let wait = 0, playing = $state(false)
   let press: { id: number; x: number; y: number } | undefined
   let skipClick = false
@@ -80,6 +80,7 @@
       {#if s.cover}<Picture hash={s.cover} sizes="(max-width:760px) 94vw, 400px" />{/if}
       {#if playing}<!-- svelte-ignore a11y_media_has_caption --><video use:preview loop playsinline muted onerror={leave}></video>{/if}
       {#if s.missing}<span class="gonefile">File missing</span>{/if}
+      {#if part}<span class="part" title="Part {part}">{part}</span>{/if}
       {#if holds}<span class="holds">{holds}</span>{/if}
       <span class="len">{(s.height ?? 0) >= 2000 ? '4K  ' : ''}{time(s.duration)}</span>
       {#if s.my.resume_at && s.duration}<span class="done"><i style:width="{(100 * s.my.resume_at) / s.duration}%"></i></span>{/if}
@@ -94,5 +95,7 @@
 
 <style>
   .pic video { pointer-events: none; }
+  .part { position: absolute; z-index: 1; top: 10px; left: 10px; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; display: grid; place-items: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; background: #000a; }
+  :global([data-choosing]) .part { visibility: hidden; }
   .can-preview { -webkit-touch-callout: none; }
 </style>

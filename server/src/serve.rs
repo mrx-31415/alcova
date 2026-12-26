@@ -5,6 +5,7 @@ use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
+use axum::serve::{Listener, ListenerExt, TapIo};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -40,6 +41,10 @@ pub struct App {
     /// Goes up when the library changes.
     pub revision: AtomicU64,
     mine: Mutex<HashMap<i64, u64>>,
+    /// Each person's list of suggestions, until something it is made from changes
+    pub for_you: Mutex<HashMap<i64, Arc<crate::for_you::Ranked>>>,
+    /// Lists plugins make for people
+    pub recommend: crate::recommend::State,
     pub sign_in: AtomicBool,
     pub setup: Mutex<Option<String>>,
     pub guesses: auth::Guesses,
@@ -47,12 +52,19 @@ pub struct App {
     pub tickets: Mutex<HashMap<String, Ticket>>,
     pub plays: Mutex<HashMap<(i64, i64), Play>>,
     pub helpers: play::Helpers,
+    pub frames: crate::frames::Frames,
     pub converting: Arc<Semaphore>,
     pub drawing: Arc<Semaphore>,
     pub made: std::sync::OnceLock<std::collections::HashSet<String>>,
     pub work: work::Work,
     /// The worker plugins that are running.
     pub plugins: crate::plugins::Running,
+    /// Sleeping worker machines that were woken, and how that went.
+    pub waking: crate::wake::Tries,
+    /// What the worker machines said last that isn't worth keeping over a restart, by their ids.
+    pub machines: Mutex<HashMap<i64, crate::remote::Said>>,
+    /// How busy this server is.
+    pub load: Mutex<Option<crate::load::MachineLoad>>,
 }
 impl App {
     pub fn open(data: &Path, config: Config, set_up_again: bool) -> Result<Arc<Self>> {
@@ -72,8 +84,8 @@ impl App {
         index.load(&db)?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
-        Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), plays: Default::default(), helpers: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, plugins: Default::default() }))
+        Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, plugins: Default::default(), waking: Default::default() }))
     }
     /// Call it after a change to these scenes was saved.
     pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
@@ -87,9 +99,11 @@ impl App {
     pub fn mine_revision(&self, person: i64) -> u64 { self.mine.lock().unwrap().get(&person).copied().unwrap_or(0) }
     pub fn changed_mine(&self, person: i64, scene: i64) -> Result<()> {
         self.index.changed_mine(&self.db, person, scene)?;
-        *self.mine.lock().unwrap().entry(person).or_default() += 1;
+        self.mine_moved(person);
         Ok(())
     }
+    /// Answers kept for this person may not be right any more.
+    pub fn mine_moved(&self, person: i64) { *self.mine.lock().unwrap().entry(person).or_default() += 1; }
 }
 
 pub fn description() -> String { serde_json::to_string_pretty(&api::routes().1).unwrap() }
@@ -122,6 +136,13 @@ async fn web(req: Request) -> Response {
     ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
 }
 
+fn at_once(s: &mut tokio::net::TcpStream) { let _ = s.set_nodelay(true); }
+/// Sends what there is at once. Otherwise the system keeps the last bit of a picture back until the browser has said it got the
+/// first, which takes the browser 40 ms.
+async fn listen_at(at: SocketAddr) -> Result<TapIo<tokio::net::TcpListener, fn(&mut tokio::net::TcpStream)>> {
+    let l = tokio::net::TcpListener::bind(at).await.with_context(|| format!("listening on {at}"))?;
+    Ok(l.tap_io(at_once as fn(&mut tokio::net::TcpStream)))
+}
 pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
     crate::log::init();
     let file = data.join("config.toml");
@@ -129,8 +150,9 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
     if let Some(l) = listen { config.listen = l; }
     let t = Instant::now();
     let app = App::open(data, config, set_up_again)?;
+    crate::sources::tidy(&app);
     tokio::runtime::Runtime::new()?.block_on(async move {
-        let l = tokio::net::TcpListener::bind(app.config.listen).await.with_context(|| format!("listening on {}", app.config.listen))?;
+        let l = listen_at(app.config.listen).await?;
         app.helpers.refill();
         let a = app.clone();
         std::thread::spawn(move || {
@@ -141,6 +163,8 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         });
         work::start(&app);
         crate::config::watch(app.clone());
+        crate::wake::watch(app.clone());
+        { let a = app.clone(); crate::load::watch(move |l| { *a.load.lock().unwrap() = Some(l); true }); }
         let at = l.local_addr()?;
         println!("Alcova is ready after {:.1} s on port {}", t.elapsed().as_secs_f32(), at.port());
         if let Some(code) = app.setup.lock().unwrap().as_ref() { println!("Set it up by opening http://{}/#/setup/{code}", if at.ip().is_unspecified() { format!("localhost:{}", at.port()) } else { at.to_string() }); }
@@ -154,4 +178,12 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), serving).await;
         Ok(())
     })
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn what_is_sent_goes_at_once() {
+    let mut l = listen_at(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+    let _browser = tokio::net::TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+    assert!(l.accept().await.0.nodelay().unwrap());
 }
