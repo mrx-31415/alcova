@@ -54,6 +54,16 @@ fn fake_portrait_plugin() {
             say(&r.to_string());
             continue
         }
+        // Asked how fast it is: says what the setting tells it to, with a video and nothing else about it.
+        if input["kind"] == "trial" {
+            let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+            if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            let mut r: Value = serde_json::from_str(settings["moments"].as_str().unwrap_or("")).unwrap_or_default();
+            if !r.is_object() { say(&error("no card")); continue }
+            r["type"] = json!("result"); r["job"] = json!(job);
+            say(&r.to_string());
+            continue
+        }
         // Asked for lists: notes who it was asked for, and hands back the file the setting describes.
         if input["kind"] == "recommendations" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();

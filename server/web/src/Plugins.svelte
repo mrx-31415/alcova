@@ -5,6 +5,7 @@
   import { body, people, SORTS } from './lib/people.svelte'
   import { app } from './lib/state.svelte'
   import PluginLabels from './PluginLabels.svelte'
+  import PluginTrial from './PluginTrial.svelte'
   /** The plugins on this server: what each may do and what it made, newer versions, and more of them from the sources the server names. */
   type Plugin = Schemas['Plugin']
   type Offered = Schemas['Offered']
@@ -85,6 +86,7 @@
             <div id="s-{p.id}..new"><span><b>Run on new scenes by itself</b><small>Scenes that are added from now on, after everything else there is to do</small></span><button class="flip" role="switch" aria-checked={p.scans.new_scenes} aria-label="Run on new scenes by itself" disabled={busy} onclick={() => put(p.id, { scans: { ...p.scans, new_scenes: !p.scans.new_scenes } })}><i></i></button></div>
             <div id="s-{p.id}..keep"><span><b>Moments and tags it finds</b><small>{KEEPS[p.scans.keep][1]}</small></span><label class="fld pick1"><select aria-label="Moments and tags it finds" value={p.scans.keep} onchange={e => put(p.id, { scans: { ...p.scans, keep: e.currentTarget.value as Schemas['Keep'] } })}>{#each Object.entries(KEEPS) as [k, [name]] (k)}<option value={k}>{name}</option>{/each}</select></label></div>
             <div id="s-{p.id}..many"><span><b>Run on many scenes</b><small>Choose them with Select on the <a href="#/scenes">Scenes</a> page, or press Run {p.name} on a studio or collection</small></span></div></div>{/if}
+          {#if p.state === 'on' && p.trial}<PluginTrial plugin={p} {busy} use={s => put(p.id, { settings: s as never }, 'Set. It counts from the next scene on.')} />{/if}
           {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div id="s-{p.id}.{k}"><span><b>{called(k)}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={called(k)} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else if p.choices?.[k]}<label class="fld pick1"><select aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: e.currentTarget.value } as never })}>{#each p.choices[k] as c (c)}<option>{c}</option>{/each}</select></label>

@@ -159,3 +159,35 @@ undone: the moments go and wait again, except those changed since.
 The scene page asks for tracks and found moments after it is shown, only while such a plugin is on, and for found
 moments only when you may edit. It reads by index
 and never waits for the plugin. The page asks again about once a second, only while the plugin looks through that scene.
+
+## Trying what suits the hardware
+
+A plugin that is much faster on one computer than on another can measure that, so nobody has to guess its settings:
+
+```toml
+trial = true
+[settings]
+model = "Fast"
+[choices]
+model = ["Fast", "Accurate", "Large"]
+```
+
+An administrator starts a try in the plugin's settings. It runs where the plugin's jobs run, on this server or a worker
+machine, with the settings as they are:
+
+```json
+{"type":"start","job":"job-8","input":{"kind":"trial","video":"/abs/scene.mp4","length":612.0,"store":"/abs/store","out":"/abs/out/job-8/"},"settings":{"model":"Fast"}}
+{"type":"progress","job":"job-8","done":0.3,"note":"Trying the accurate model"}
+{"type":"result","job":"job-8","with":"the graphics card","options":[{"settings":{"model":"Fast"},"seconds":32.5},{"settings":{"model":"Large"},"seconds":71}],"suggested":1}
+```
+
+| Part | Rule |
+|---|---|
+| `with` | What it ran on, 1–60 characters on one line |
+| `options` | 1–60 choices. `settings` holds only settings that have `[choices]`, each with one of them |
+| `seconds` | How long an hour of video takes with it |
+| `suggested` | Which of the options it would take, counted from 0 |
+
+The video is one of the library, of the most common kind and about ten minutes long if there is one. The plugin says nothing
+about the video, and Alcova doesn't say which it was. Alcova keeps the last try of each computer and changes no setting
+until someone presses the button.

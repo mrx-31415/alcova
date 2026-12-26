@@ -54,6 +54,7 @@ pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!
 // The kind ----------------------------------------------------------------------------------------
 
 pub struct Video { path: std::path::PathBuf, pub id: String, bytes: u64, pub length: f64 }
+impl Video { pub fn path(&self) -> &std::path::Path { &self.path } pub fn bytes(&self) -> u64 { self.bytes } }
 /// The scene's file as it is now. None without one that is there, or of unknown length.
 pub fn video(c: &Connection, scene: i64) -> Result<Option<Video>> {
     let row: Option<(String, i64, i64, i64, Option<f64>)> = c.prepare_cached(&format!("SELECT {},f.id,f.size,f.mtime_ns,f.duration FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE s.id=?1 AND f.missing_since IS NULL", crate::scenes::PATH))?

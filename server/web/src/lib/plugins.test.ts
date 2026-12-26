@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { may, more, old, update } from './plugins'
+import { inWords, isSet, may, more, old, rows, takes, update } from './plugins'
 const p = (x: object = {}) => ({ adds: ['moments'], reads: ['scene.video'], store: null, sites: [], gpu: false, ...x })
 describe('plugins', () => {
   it('says what a plugin may do', () => {
@@ -16,5 +16,12 @@ describe('plugins', () => {
   it('finds the newer version of a plugin', () => {
     const s = { file: '', problem: null, sources: [{ address: 'a', name: null, plugins: [{ id: 'x', offer: 'same' }] }, { address: 'b', name: 'B', plugins: [{ id: 'x', offer: 'update', version: '2' }] }] } as never
     expect(update(s, 'x')).toMatchObject({ version: '2', source: 'b', from: 'B' }); expect(update(s, 'y')).toBeNull(); expect(update(null, 'x')).toBeNull()
+  })
+  it('says what a try measured', () => {
+    expect(inWords({ model: 'Large', look_every: '1 second' })).toBe('Model Large, look every 1 second')
+    expect([0.2, 45.4, 89, 120, 5000, 9000].map(takes)).toEqual(['1 s', '45 s', '89 s', '2 min', '83 min', '2.5 h'])
+    expect(isSet({ model: 'Large', threads: 0 }, { model: 'Large' })).toBe(true); expect(isSet({ model: 'Fast' }, { model: 'Large' })).toBe(false)
+    const p = { id: 'x', state: 'on', trial: true, asks: { adds: ['moments'], reads: [], sites: [] } } as never
+    expect(rows(p).map(r => r.id)).toContain('x..speed')
   })
 })

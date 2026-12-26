@@ -2679,6 +2679,34 @@ async function lister(page: Page, start: 'off' | 'ready') {
   return asked
 }
 
+test('a plugin tries what suits the hardware, and one press uses it', async ({ page }) => {
+  await open(page)
+  const asks = { adds: ['moments'], reads: ['scene.video'], store: null, sites: [], gpu: true }, choices = { model: ['Fast', 'Accurate', 'Large'], look_every: ['10 seconds', '1 second'] }
+  let settings = { model: 'Fast', look_every: '10 seconds' } as Record<string, string>, step = 0
+  const options = choices.model.flatMap((model, i) => choices.look_every.map((look_every, j) => ({ settings: { model, look_every }, seconds: 40 + i * 20 + j * 100 })))
+  const plugin = () => ({ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', problem: null, asks, granted: asks, settings, help: {}, choices, trial: true, scans: { new_scenes: false, keep: 'ask' }, selection: { query: {}, limit: null }, media: 0, media_bytes: 0, store_bytes: 0, place: 'away', workers: [], source: null, before: null, runtime: null })
+  const trial = (x: object) => ({ state: 'no', done: null, note: null, held: null, error: null, tried: [], ...x })
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: [plugin()] }))
+  await page.route('**/api/v1/plugins/finder', route => { settings = { ...settings, ...route.request().postDataJSON().settings }; return route.fulfill({ json: plugin() }) })
+  await page.route('**/api/v1/plugin-sources', route => route.fulfill({ json: { file: 'plugins.toml', problem: null, sources: [] } }))
+  await page.route('**/api/v1/plugins/finder/trial', route => {
+    if (route.request().method() === 'POST') { step = 1; return route.fulfill({ json: trial({ state: 'waiting' }) }) }
+    if (step) step++
+    return route.fulfill({ json: !step ? trial({}) : step === 2 ? trial({ state: 'waiting', held: 'asleep' }) : step === 3 ? trial({ state: 'running', done: 0.42, note: 'Trying the large model' })
+      : trial({ tried: [{ machine: 'A worker machine with a rather long name', with: 'the graphics card', at: Math.floor(Date.now() / 1000) - 5, options, suggested: 4 }] }) })
+  })
+  await page.goto('/#/settings/plugins/finder..speed')
+  const row = page.locator('[id="s-finder..speed"]'), tried = page.locator('.tried1')
+  await expect(row).toContainText('What suits this hardware'); await row.getByRole('button', { name: 'Try the speed' }).click()
+  await expect(row).toContainText('asleep or off'); await expect(row.getByRole('status')).toContainText('Trying the large model, 42%'); await expect(row.getByRole('button', { name: 'Stop' })).toBeVisible()
+  await expect(tried).toContainText('Model Large, look every 10 seconds'); await expect(tried).toContainText('With the graphics card, an hour of video takes about 80 s'); await noSideScroll(page)
+  await tried.getByRole('button', { name: 'Use this' }).click(); await expect(tried).toContainText('In use'); expect(settings).toEqual({ model: 'Large', look_every: '10 seconds' })
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('Large')
+  // Any other of them can be taken as well.
+  await tried.getByText('All it tried').click(); await expect(tried.getByRole('listitem')).toHaveCount(6); await noSideScroll(page)
+  await tried.getByRole('button', { name: /^Model Fast, look every 1 second/ }).click(); await expect(tried.getByRole('button', { name: 'Use this' })).toBeVisible(); expect(settings).toEqual({ model: 'Fast', look_every: '1 second' })
+})
+
 test('a plugin makes lists for whoever asks', async ({ page }) => {
   const asked = await lister(page, 'off')
   const box = page.getByRole('region', { name: 'Lister' }), main = page.locator('#main'), cards = main.locator('.pick')
