@@ -29,6 +29,7 @@
     { name: 'Tags', href: '#/tags' }, { name: 'Studios', href: '#/studios' }, { name: 'Collections', words: 'groups playlists', href: '#/collections' }, { name: app.forYou, words: 'for you recommendations lists', href: '#/for-you' },
     ...(app.me?.can_edit ? [{ name: 'New scenes', under: 'Library', words: 'review look up', href: '#/new' }, { name: 'Health', under: 'Library', words: 'missing problems', href: '#/health' }, { name: 'Duplicates', under: 'Library', words: 'same copies', href: '#/health/duplicates' },
       { name: 'Changes', under: 'Library', words: 'history undo', href: '#/changes' }, { name: 'Tidy up tags', under: 'Tags', words: 'merge clean', href: '#/tags/tidy' }] : []),
+    ...(app.me?.can_edit ? app.me.made_by.filter(m => m.kind === 'moments').map(m => ({ name: 'Results', under: m.name, words: m.name + ' found', href: '#/results' })) : []),
     ...(app.me?.pages ?? []).map(p => { const by = app.me?.made_by.find(m => m.plugin === p.plugin)?.name; return { name: p.name, under: by, words: by, href: `#/page/${p.plugin}/${p.id}` } }),
   ])
   const close = () => history.back()
