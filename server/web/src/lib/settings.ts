@@ -1,5 +1,5 @@
 /** Every settings page and what is on it, for the menu and for finding one setting. A new setting gets a line here. */
-export type Need = 'administrator' | 'portraits' | 'signing-in'
+export type Need = 'administrator' | 'portraits' | 'lists' | 'signing-in'
 /** `words` are its help, its choices and what else people call it. `id` is the row on the page: id="s-…". */
 export type Setting = { id: string; name: string; words: string; needs?: Need; /** Only on the page in some states, such as once a database has a key. */ sometimes?: true }
 export type Section = { id: string; name: string; icon: string; /** What is on it, in a few words */ about: string; words: string; needs?: Need; /** Not in the menu, which links to it elsewhere. */ unlisted?: true; settings: Setting[] }
@@ -26,10 +26,13 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'peek', name: 'Show what the mouse is on', words: 'hover reveal peek uncover' },
       { id: 'start', name: 'Start in SFW mode', words: 'each new tab opens covered default always' },
     ] },
-    { id: 'account', name: 'Account', icon: 'people', about: 'Name, password, devices, performers shown', words: 'profile user me', settings: [
+    { id: 'taste', name: 'Taste', icon: 'heart', about: 'Who and what you want to see', words: 'preferences likes interests', settings: [
+      { id: 'genders', name: 'Show performers who are', words: 'gender women men trans intersex non-binary hide list' },
+      { id: 'lists', name: 'Lists for you', words: 'recommendations suggestions curator recommended', needs: 'lists' },
+    ] },
+    { id: 'account', name: 'Account', icon: 'people', about: 'Name, password and devices', words: 'profile user me', settings: [
       { id: 'name', name: 'Name', words: 'username rename' },
       { id: 'password', name: 'Password', words: 'change choose old new security sign in login' },
-      { id: 'genders', name: 'Show performers who are', words: 'gender women men trans intersex non-binary hide list' },
       { id: 'devices', name: 'Signed-in devices', words: 'my devices sessions sign out phone computer tv log out' },
       { id: 'sign-out', name: 'Sign out', words: 'log out logout leave', needs: 'signing-in' },
     ] },
@@ -85,7 +88,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
   ] },
 ]
 /** Where pages went that had an address of their own, so old links still open them. */
-const MOVED: Record<string, string> = { people: 'account/genders', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
+const MOVED: Record<string, string> = { people: 'taste/genders', 'account/genders': 'taste/genders', devices: 'account/devices', keys: 'api/keys', log: 'system/log', config: 'system/config', access: 'system', 'look/previews': 'playback/previews', 'look/autoplay': 'playback/autoplay', 'look/portraits': 'playback/portraits' }
 /** The parts of an address in Settings, or null when it is right already. */
 export function moved(path: string[]): string[] | null {
   const to = path[0] === 'settings' && (MOVED[path.slice(1, 3).join('/')] ?? MOVED[path[1]])
