@@ -7,8 +7,10 @@
   import { after, answered, back, counted, finish, left, prepare, shot, sum, takenBack, visit, walk, type Did } from './lib/walk.svelte'
   import Icon from './Icon.svelte'
   /** Asks a plugin to look through this scene, and holds what it found until someone adds it or says no. */
-  let { scene, gone: missing = false, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
+  let { scene: given, gone: missing = false, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
   type Found = Schemas['FoundMoments']
+  // It is made anew for each scene. What is answered after the page went on can't ask that which one it was.
+  const scene = untrack(() => given)
   let f = $state<Found | null>(null), wrong = $state(''), busy = $state(false), off = $state<number[]>([]), run = $state<{ id: number; what: string } | null>(null), said = $state<number[]>([]), saidTags = $state<string[]>([]), offTags = $state<string[]>([])
   $effect(() => { looking = f?.looking === 'waiting' || f?.looking === 'working' })
   $effect(() => { waits = (f?.moments.length ?? 0) + (f?.tags.length ?? 0); far = looking ? (f?.done ?? 0) : null })
@@ -19,7 +21,7 @@
   function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); const old = new Set(untrack(() => f)?.tags.map(x => x.label)); offTags = [...untrack(() => offTags), ...x.tags.filter(m => !old.has(m.label) && m.sure != null && m.sure < 0.5).map(m => m.label)]; off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => f); f = x; if ((was?.looking === 'waiting' || was?.looking === 'working') && x.looking !== 'waiting' && x.looking !== 'working') ended?.() }
   async function ask(g: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await g() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const id = app.me?.made_by.find(m => m.kind === 'moments')?.plugin
-  const at = `/scenes/${untrack(() => scene)}/found`
+  const at = `/scenes/${scene}/found`
   // Opened from the list of what waits: that is what the page is about then.
   let box = $state<HTMLElement>()
   const first = (x: Found) => { show(x); if (app.path[2] !== 'found') return; again(takenBack(scene)); void settle() }
@@ -73,6 +75,8 @@
     if (n != null) visit(n); else { clear(); if (r) { show(r.found); changed() } }
   })
   const takeBack = (i?: number) => ask(async () => { const s = await back(i); if (s == null) return; if (s !== scene) return visit(s); clear(); show(await api.get<Found>(at)); again(takenBack(scene)); void settle(); changed() })
+  /** The scene before, if it was left for later: the one way back goes there then, and otherwise takes the last answer back. */
+  const before = $derived(w && !over && place && !w.did.some(d => d.scene === w.ids[place - 1]) ? w.ids[place - 1] : null)
   /** What was answered here already, when one comes back to it. */
   const here = $derived(!over && !waiting ? w?.did.find(d => d.scene === scene) : undefined)
   const stopWalk = () => { finish(); location.replace('#/moments') }
@@ -110,7 +114,7 @@
     {#if w}<div class="walk" role="region" aria-label="Going through what {f.plugin} found">
       {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
       <b role="status">{#if over}{later ? `${later} left for later` : 'That was all'}<small>{total.moments + total.tags ? `Added ${some(total.moments, total.tags)}` : 'Nothing was added'}</small>{:else}{place + 1} of {w.ids.length}{/if}</b>
-      <span class="wmove">{#if !over && place}<button class="ex" aria-label="The scene before" onclick={() => visit(w.ids[place - 1])}><Icon name="back" /></button>{/if}{#if w.did.length}<button class="lnk" disabled={busy} onclick={() => takeBack()}>Undo</button>{/if}<button class="ex" aria-label="Stop going through them" onclick={stopWalk}><Icon name="close" /></button></span>
+      <span class="wmove">{#if before != null}<button class="do" disabled={busy} onclick={() => visit(before)}>Back</button>{:else if w.did.length}<button class="do" disabled={busy} onclick={() => takeBack()}>Undo</button>{/if}<button class="ex" aria-label="Stop going through them" onclick={stopWalk}><Icon name="close" /></button></span>
       <div>{#if over}{#if later}<button class="do" onclick={() => visit(after(w, scene, true)!)}>Go through {later === 1 ? 'it' : 'them'}</button>{/if}<button class="do main" onclick={stopWalk}>Done</button>
         {:else}{#if any}<button class="do" disabled={busy || looking} onclick={() => goOn(false)}>None of these</button>{/if}{#if waiting}<button class="do" disabled={busy} onclick={() => (next != null ? visit(next) : stopWalk())}>Later</button>{/if}<button class="do main" title="Key: G" disabled={busy || looking} onclick={() => goOn(true)}>{any ? `Add ${any} and go on` : waiting ? 'None, go on' : 'Go on'}</button>{/if}</div>
     </div>{/if}
@@ -121,7 +125,7 @@
   .walk { position: fixed; z-index: 23; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); translate: -50%; display: flex; align-items: center; gap: 8px 14px; width: max-content; max-width: calc(100vw - 24px); padding: 8px 8px 8px 20px; border-radius: calc(20px * var(--rs)); background: var(--glass); backdrop-filter: blur(var(--blur)) saturate(1.5); box-shadow: inset 0 0 0 1px var(--line), 0 14px 44px #0009; }
   .walk > .wrong { grid-column: 1 / -1; order: -1; margin: 6px 8px 6px 0; }
   .walk > b { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; } .walk small { display: block; color: var(--dim); font-size: 13px; font-weight: 450; }
-  .walk > div { display: flex; gap: 8px; } .wmove { display: flex; align-items: center; gap: 4px; order: 1; } .wmove .lnk { min-height: 44px; padding: 0 8px; }
+  .walk > div { display: flex; gap: 8px; } .wmove { display: flex; align-items: center; gap: 4px; order: 1; } .wmove .do { min-height: 44px; }
   @media (max-width: 760px) { :global([data-walking] #dock) { display: none; } :global([data-walking] .player) { max-height: 38vh; } .walking { padding-bottom: 60px; } .walk { left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); translate: none; width: auto; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 4px 6px 12px 16px; } .wmove { order: 0; } .walk > div { grid-column: 1 / -1; padding-right: 8px; } .walk .do { flex: 1 1 auto; min-height: 44px; padding: 0 10px; } }
   .found { display: grid; gap: 10px; }
   .say { margin: 0; color: var(--dim); font-size: 14.5px; } .first1 { justify-self: start; }
