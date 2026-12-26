@@ -184,3 +184,21 @@ test('a moment is set with the wheel on its picture and the line below, for the 
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/moment-${test.info().project.name}.png` })
   await edit.getByRole('button', { name: 'Remove the end' }).click(); await expect(time('End')).toHaveCount(0); await noSideScroll(page)
 })
+
+test('a faint wheel shows where to turn, until someone knows it', async ({ page }) => {
+  await page.clock.install(); await open(page); await page.goto('/#/scene/4'); const player = page.locator('.player'), video = player.locator('video'), hint = player.locator('.jhint span'); await expect(player).toBeVisible()
+  // Pausing with a finger brings it for a moment, three times in all. Without a finger it stays away.
+  const pause = async (finger: boolean) => { if (finger) await video.dispatchEvent('pointerdown', { ...touch, clientX: 200, clientY: 100 }); await video.dispatchEvent('pointercancel', touch); await video.dispatchEvent('pause') }
+  await pause(true); await expect(hint).toBeVisible(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hint-${test.info().project.name}.png` })
+  await video.dispatchEvent('play'); await expect(hint).toBeHidden()
+  await page.clock.runFor(1500); await pause(false); await expect(hint).toBeHidden()
+  for (let i = 0; i < 2; i++) { await pause(true); await expect(hint).toBeVisible(); await page.clock.runFor(2500); await expect(hint).toBeHidden() }
+  await pause(true); await expect(hint).toBeHidden()
+  // Where a moment is set it stays while the picture is still, and goes for good once the wheel was turned twice.
+  await page.getByRole('tab', { name: 'Moments' }).click(); await page.locator('section.marks').getByRole('button', { name: 'Add a moment' }).click()
+  const view = page.locator('.mview'), film = view.locator('video'), here = view.locator('.jhint span'); await film.dispatchEvent('pause'); await page.clock.runFor(4000); await expect(here).toBeVisible()
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hint2-${test.info().project.name}.png` })
+  const b = (await view.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, send = (type: string, dx: number, dy: number) => film.dispatchEvent(type, { ...touch, clientX: x + dx, clientY: y + dy })
+  for (let i = 0; i < 2; i++) { await expect(here).toBeVisible(); await send('pointerdown', 0, 0); await expect(here).toBeHidden(); await send('pointermove', 25, 0); await send('pointermove', 0, 25); await send('pointerup', 0, 25); await film.dispatchEvent('pause') }
+  await expect(here).toBeHidden(); await noSideScroll(page)
+})
