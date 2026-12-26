@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { television } from './lib/arrows'
   import { clock, place } from './lib/format'
   import { jumping } from './lib/jump'
   import { play } from './lib/stream'
@@ -44,6 +45,7 @@
     if (!v.paused) return v.pause()
     // From the end itself there is nothing to see, so it plays up to it.
     if (which === 'End' && end != null && Math.abs(v.currentTime - end) < 0.15) v.currentTime = Math.max(start, end - 3)
+    jumps?.hint(false)
     v.play().catch(() => {})
   }
   const hold = () => show(now)
@@ -59,6 +61,8 @@
     el.addEventListener('timeupdate', round)
     jumps = untrack(() => jumping({ box, video: el, len: () => most, mouse: true, from: () => now, forget: hold, aim: t => (drag = t), go: t => set(which, t),
       frame: (at, exact, near) => `/api/v1/scenes/${scene}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` }))
+    // From the start, also while the preview plays by itself. A remote can't turn it.
+    if (!television()) jumps.hint(true)
     return { destroy() { el.removeEventListener('timeupdate', round); jumps?.close(); jumps = null; stop() } }
   }
 
@@ -88,7 +92,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="mview" use:stage role="slider" tabindex="0" aria-label="{which}, near" aria-valuemin={0} aria-valuemax={most} aria-valuenow={at} aria-valuetext={clock(at)} onclick={toggle} onkeydown={e => keys(e, 0.1)}>
     <!-- svelte-ignore a11y_media_has_caption -->
-    <video bind:this={v} onseeked={caught} onplay={() => (still = false)} onpause={() => (still = true)} preload="auto" playsinline></video>
+    <video bind:this={v} onseeked={caught} onplay={() => (still = false)} onpause={() => { still = true; if (drag == null && !television()) jumps?.hint(true) }} preload="auto" playsinline></video>
   </div>
   {#if failed}<p class="wrong">Couldn't play this: {failed}</p>{/if}
   <div class="mfar">
@@ -103,5 +107,5 @@
     {@render when('Start', from)}
     {#if to != null}{@render when('End', to)}{:else}<button type="button" class="do" onclick={() => set('End', start + 10)}>Add an end</button>{/if}
   </div>
-  <div class="mhow"><p>Hold the picture and turn for small steps, or drag the line.{#if to != null}{' '}It lasts {clock(Math.max(0, to - from))}.{/if}</p><button type="button" class="do" title="{which} where the video is now" onclick={() => v && set(which, v.currentTime)}>Here</button></div>
+  <div class="mhow"><p>{#if to != null}It lasts {clock(Math.max(0, to - from))}.{/if}</p><button type="button" class="do" title="{which} where the video is now" onclick={() => v && set(which, v.currentTime)}>Here</button></div>
 </div>

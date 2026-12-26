@@ -33,6 +33,11 @@ export function follow(url: (at: number, exact: boolean, near: boolean) => strin
   }
 }
 
+/** Whether someone still has to be shown the wheel. Turning it twice is knowing it, and in the player three showings are enough. Kept on this device,
+    for each place by itself: who knows it in the player may not expect it where a moment is set. */
+export const unknown = (turned: number, shown = 0) => turned < 2 && shown < 3
+const count = (k: string) => Number(localStorage[k]) || 0, more = (k: string) => { localStorage[k] = count(k) + 1 }
+
 type Sheet = { url: string; w: number; h: number } | null
 type With = {
   box: HTMLElement; video: HTMLVideoElement; len(): number
@@ -48,6 +53,16 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
   // The largest first, so that the smaller ones lie on it.
   const rings = [...RINGS].reverse().map(({ name, to }) => { const i = el('i', { 'data-said': name }); i.style.width = i.style.height = 2 * to + 'px'; return i })
   const dot = el('b'), ring = el('div', { class: 'jring', hidden: true, 'aria-hidden': 'true' }, ...rings, dot)
+  // A faint wheel in the middle, for who doesn't know it is there. It never takes a tap.
+  const faint = el('div', { class: 'jhint', hidden: true, 'aria-hidden': 'true' }, ...RINGS.toReversed().map(({ to }) => { const i = el('i'); i.style.width = i.style.height = 2 * to + 'px'; return i }), el('span', {}, 'Hold and turn'))
+  const TURNED = mouse ? 'wheelTurnedMoment' : 'wheelTurned'
+  let leaving = 0
+  const hint = (show: boolean) => { clearTimeout(leaving); faint.hidden = !(show && !on && unknown(count(TURNED))) }
+  /** For a moment, after a finger paused the video. */
+  const remind = () => {
+    if (!frame || !unknown(count(TURNED), count('wheelShown'))) return
+    hint(true); more('wheelShown'); leaving = window.setTimeout(() => hint(false), 2200)
+  }
   // The frame fills the player, as if the video itself moved along. It stays until the video is there too.
   const clear = () => { clearTimeout(settling); settling = 0; real.hidden = true; video.removeEventListener('seeked', clear) }
   const frames = frame && follow(frame, b => { const old = url; real.src = url = URL.createObjectURL(b); real.decode().catch(() => {}).then(() => { if (looking) { real.hidden = false; small.hidden = true } if (old) URL.revokeObjectURL(old) }) })
@@ -77,6 +92,7 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
     on = false; angle = null; speed = ''
     if (at !== start || performance.now() - began > 450) ended = performance.now()
     hud.hidden = ring.hidden = true; box.classList.remove('jumping'); aim(null)
+    if (keep && at !== start) more(TURNED)
     settle(keep && at !== start ? at : null)
   }
   const turn = (px: number, py: number) => {
@@ -89,6 +105,7 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
     dot.hidden = !speed; dot.style.transform = `translate(${dx}px,${dy}px)`; show()
   }
   box.addEventListener('pointerdown', e => {
+    hint(false)
     const finger = e.pointerType === 'touch'
     if (!(finger || (mouse && e.button === 0)) || !(e.target === video || (e.target as HTMLElement).closest('.shade,.big'))) return
     // A second finger is something else.
@@ -112,6 +129,6 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
   box.addEventListener('contextmenu', e => { if (id !== -1) e.preventDefault() })
   // The click that follows a turn isn't a tap.
   box.addEventListener('click', e => { if (performance.now() - ended < 80) e.stopImmediatePropagation() }, { capture: true })
-  video.after(real); box.append(ring, hud)
-  return { sheet(s: Sheet) { sheet = s }, look, settle, close() { over(false); settle(null); if (url) URL.revokeObjectURL(url) } }
+  video.after(real); box.append(faint, ring, hud)
+  return { sheet(s: Sheet) { sheet = s }, look, settle, hint, remind, close() { hint(false); over(false); settle(null); if (url) URL.revokeObjectURL(url) } }
 }
