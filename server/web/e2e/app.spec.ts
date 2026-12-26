@@ -536,8 +536,8 @@ test('a chip opens its control also when that is inside a closed part of a close
 
 test('library health counts what may need work, and each check opens the list with it set', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Library health' }).click()
-  await expect(page.locator('main h1:visible')).toHaveText('Library health')
+  await page.getByRole('button', { name: /^Menu/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Library' }).click()
+  await expect(page.locator('main h1:visible')).toHaveText('Library'); await page.getByRole('tab', { name: 'Health' }).click(); await expect(page).toHaveURL(/#\/health$/)
   const card = (name: string) => page.getByRole('button', { name: new RegExp(name) })
   await expect(card('No studio')).toBeVisible(); await noSideScroll(page)
   // Other clients change the library meanwhile, so the count is read from the card.
@@ -565,7 +565,7 @@ test('duplicates are shown side by side: the same file, those that look alike, a
   await expect(titles(143).locator('.keep')).toContainText('Keep this one'); await expect(titles(143).getByRole('article').filter({ has: page.locator('.keep') })).toContainText('143'); await expect(titles(143).locator('.keep')).toContainText('the highest resolution'); await noSideScroll(page)
   await kinds.getByRole('button', { name: /^Cut or longer/ }).click()
   await titles(145).getByRole('link', { name: / 146$/ }).first().click(); await expect(page.locator('.facts2 h1')).toHaveText(/ 146$/); await page.goBack(); await expect(titles(145)).toBeVisible()
-  await page.getByRole('link', { name: 'Library health' }).first().click(); await expect(page.locator('main h1:visible')).toHaveText('Library health')
+  await page.getByRole('link', { name: 'Health', exact: true }).click(); await expect(page.locator('main h1:visible')).toHaveText('Library')
 })
 
 test('files that are no duplicates are left alone, and brought back', async ({ page }) => {
@@ -1239,8 +1239,8 @@ test('a new scene is found by other words, filled in, and put back', async ({ pa
   // One for each kind of client, as all of them change the same library.
   const file = `02${1 + ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(project.name)} `
   await open(page)
-  if (phone(page)) { await page.getByRole('button', { name: 'Menu' }).click(); await page.locator('#menu').getByRole('link', { name: /New scenes/ }).click() } else await page.locator('#bar .pages').getByRole('link', { name: /^New/ }).click()
-  await expect(page.getByRole('heading', { name: 'New scenes' })).toBeVisible()
+  if (phone(page)) { await page.getByRole('button', { name: 'Menu' }).click(); await page.locator('#menu').getByRole('link', { name: /^Library/ }).click() } else await page.locator('#bar .pages').getByRole('link', { name: /^New/ }).click()
+  await expect(page.getByRole('tab', { name: /^New scenes/ })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.npart', { hasText: 'Not looked up yet' }).locator('.nw')).toHaveCount(1)
   // One scene at a time: this client's file is opened from the list of all that wait.
   const one = page.getByRole('region', { name: new RegExp('^Review ' + file) })
@@ -1670,9 +1670,9 @@ test('the log shows what the server did, and can be filtered', async ({ page }) 
 })
 
 test('the changes made are listed, and each run has its own page', async ({ page }) => {
-  await page.goto('/#/changes'); await expect(page.locator('main h1:visible')).toHaveText('Changes'); await noSideScroll(page)
+  await page.goto('/#/changes'); await expect(page.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true'); await noSideScroll(page)
   const first = page.locator('.chr').first()
-  if (await first.count()) { await first.click(); await expect(page.getByRole('group', { name: 'Show' })).toBeVisible(); await noSideScroll(page); await page.getByRole('link', { name: 'All changes' }).click(); await expect(page.locator('main h1:visible')).toHaveText('Changes') }
+  if (await first.count()) { await first.click(); await expect(page.getByRole('group', { name: 'Show' })).toBeVisible(); await noSideScroll(page); await page.getByRole('link', { name: 'All changes' }).click(); await expect(page.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true') }
 })
 
 test('a list opened before comes back at once, and starts loading when its link is pressed', async ({ page }) => {
@@ -2084,6 +2084,9 @@ test('performers who lack something are found, picked all at once, and leave the
 
 test('saved filters keep editable choices across reloads', async ({ page }, info) => {
   await open(page)
+  // A first try that stopped halfway leaves its filters behind, and a name can be used only once.
+  const headers = { origin: new URL(page.url()).origin }, names = ['Watch later ', 'Old filter '].map(n => n + info.project.name)
+  for (const f of (await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string }[]) if (names.some(n => f.name === n || f.name === n + ' again')) await page.request.delete('/api/v1/me/filters/' + f.id, { headers })
   const head = page.locator('#main .head:visible')
   const direction = head.getByRole('button', { name: /^Sort direction/ })
   await head.getByRole('combobox', { name: 'Sort' }).selectOption('date')
@@ -2534,7 +2537,7 @@ test('For you lists what one hasn’t watched, says why, and follows a new favou
   const before = await api('GET', '/me/for-you?limit=100'), had = new Set(before.items.flatMap((x: { reasons: { item: { id: number } }[] }) => x.reasons.map(r => r.item.id)))
   const who = before.items.flatMap((x: { scene: { performers: { id: number; name: string }[] } }) => x.scene.performers).find((p: { id: number }) => !had.has(p.id))
   test.skip(!who, 'everyone here is a favourite already')
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'For you' }).click()
+  await page.getByRole('button', { name: /^Menu/ }).click(); await page.locator('#menu').getByRole('link', { name: 'For you' }).click()
   const main = page.locator('#main'), first = main.locator('.pick').first()
   await expect(main.getByRole('heading', { name: 'For you' })).toBeVisible(); await expect(first.locator('.card')).toBeVisible(); await noSideScroll(page)
   await api('PUT', `/me/favorites/performer/${who.id}`)
@@ -2567,7 +2570,7 @@ async function lister(page: Page, start: 'off' | 'ready') {
   // The page and its entry in the menu are called after the plugin.
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), made_by: [{ kind: 'recommendations', plugin: 'lister', name: 'Lister' }] } }) })
   await page.reload()
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Lister' }).click()
+  await page.getByRole('button', { name: /^Menu/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Lister' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lister')
   return asked
 }
@@ -2687,7 +2690,7 @@ test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, nam
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), pages: [{ plugin: 'lister', id: 'insights', name: 'Insights' }] } }) })
   await page.route('**/api/v1/me/pages/lister/insights', route => there ? route.fulfill({ json: { page: made, by: 'Lister', at: Math.floor(Date.now() / 1000) - 60, scenes } }) : route.fulfill({ status: 404, json: { title: 'Not found', status: 404 } }))
   await page.reload()
-  await page.getByRole('button', { name: phone(page) ? 'Menu' : /^More$/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Insights' }).click()
+  await page.getByRole('button', { name: /^Menu/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Insights' }).click()
   const main = page.locator('#main'), part = (name: string) => main.getByRole('region', { name })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Insights'); await noSideScroll(page)
   await expect(main.locator('.nums dd')).toHaveText(['1,234', '42%', '14 Nov 2023'])
@@ -2856,4 +2859,22 @@ test('what a scene is takes little room below the video on a phone', async ({ pa
   const y = async (l: typeof on) => { const b = (await l.boundingBox())!; return Math.round(b.y + b.height / 2) }
   expect(Math.abs((await y(facts.locator('.from'))) - (await y(facts.locator('.quick'))))).toBeLessThan(4); expect(await y(who.nth(1))).toBe(await y(who.first())); expect((await who.first().locator('.photo').boundingBox())!.height).toBeGreaterThan(64); expect((await facts.boundingBox())!.height).toBeLessThan(240)
   if (browserName !== 'webkit') { await on.click(); await expect(on).toBeHidden() }
+})
+
+test('quick settings in the menu change colours and SFW mode, and leave it open', async ({ page }) => {
+  await open(page); await page.getByRole('button', { name: /^Menu/ }).click(); const menu = page.locator('#menu'), html = page.locator('html')
+  for (const [name, mode] of [['Light', 'light'], ['Dark', 'dark']]) { await menu.getByRole('button', { name, exact: true }).click(); await expect(html).toHaveAttribute('data-mode', mode) }
+  await menu.getByRole('button', { name: 'Auto', exact: true }).click(); await expect(menu.getByRole('button', { name: 'Auto', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await menu.getByRole('button', { name: 'SFW mode' }).click(); await expect(html).toHaveAttribute('data-sfw', ''); await expect(menu).toBeVisible(); await noSideScroll(page)
+  // Everything in it fits, also on a narrow phone.
+  if (phone(page)) await page.setViewportSize({ width: 360, height: 640 })
+  expect(await menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0)
+  await menu.getByRole('link', { name: 'Settings' }).click(); await expect(menu).toBeHidden()
+})
+
+test('a plugin has one line in the menu, under its own name', async ({ page }) => {
+  await open(page)
+  await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), made_by: [{ kind: 'recommendations', plugin: 'lister', name: 'Lister' }], pages: [{ plugin: 'lister', id: 'insights', name: 'Insights' }, { plugin: 'other', id: 'one', name: 'One' }, { plugin: 'other', id: 'two', name: 'Two' }] } }) })
+  await page.reload(); await page.getByRole('button', { name: /^Menu/ }).click()
+  await expect(page.locator('#menu').getByRole('region', { name: 'Plugins' }).getByRole('link')).toHaveText(['Lister', 'One'])
 })
