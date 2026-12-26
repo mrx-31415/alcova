@@ -144,8 +144,12 @@ Three directions were tried with a real library; this is what was chosen from th
   A fine turn asks for frames `near` a place: the helper decodes on from where it is and keeps some it passed, for turning
   back. The nearest keyframe alone was up to ten seconds off.
 - **A moment's start and end are set the same way**, with the wheel on the picture and a line below it, for whichever of the
-  two is chosen. Buttons for fixed steps took many presses and showed nothing on the way. There a mouse turns the wheel
-  too, and for a keyboard or a remote the picture and the line are two sliders, a tenth of a second and a second a press.
+  two is chosen. Buttons for fixed steps took many presses and showed nothing on the way. For a keyboard or a remote the picture and the line are two sliders, a tenth of a second and a second a press.
+- **On a computer** a mouse turns the same wheel, and two fingers slide sideways on a touchpad, where holding a button while
+  turning is awkward. Its speed sets how far it goes. Up and down stay with the page. It follows the scrolling of the
+  computer, so to later is where a page would go right.
+- **A faint wheel shows that there is one**: on the picture where a moment is set until it is touched, and in the player for two seconds after
+  a press pauses it, three times at most. Turning it twice ends it, in each place by itself. Nothing about it can be pressed.
 - **Every filter list can include and exclude.** Tap a name to include it, the minus to exclude it. Tags and
   scene performers can mean all or any of the chosen ones. Studio, cup, hair and country always mean any.
 - **A scene's page** is the player first, with title, rating and performers (and their age then) beside it, or
