@@ -167,7 +167,7 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
 
 test('who is hidden among performers is one’s own setting, and the list says so', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/settings/account'); const women = page.locator('.settings').getByRole('checkbox', { name: 'Women', exact: true }); await women.uncheck()
+  await page.goto('/#/settings/taste'); const women = page.locator('.settings').getByRole('checkbox', { name: 'Women', exact: true }); await women.uncheck()
   await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(1)
   // The filters start from the setting, and can show them for now.
   const side = page.locator('#side'), panelWomen = side.getByRole('checkbox', { name: 'Women', exact: true })
@@ -175,7 +175,7 @@ test('who is hidden among performers is one’s own setting, and the list says s
   await side.getByRole('button', { name: 'Clear' }).click(); await expect(page.locator('.person')).toHaveCount(1)
   // Back on the list before the setting is saved, the list still follows it.
   await page.route('**/api/v1/me', async r => { if (r.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 700)); await r.continue() })
-  await page.goto('/#/settings/account'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
+  await page.goto('/#/settings/taste'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
   await context.close()
 })
 

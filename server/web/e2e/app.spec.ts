@@ -892,7 +892,7 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'playback', 'sfw', 'account', 'api', 'libraries', 'metadata', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'api', 'libraries', 'metadata', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
@@ -980,7 +980,7 @@ test('settings are searched with the keys alone', async ({ page }) => {
 test('every setting in the search is on its page', async ({ page }) => {
   test.slow(); await open(page)
   for (const s of PARTS.flatMap(p => p.sections)) for (const x of s.settings) {
-    if (x.sometimes || x.needs === 'portraits') continue
+    if (x.sometimes || x.needs === 'portraits' || x.needs === 'lists') continue
     await page.goto(`/#/settings/${s.id}/${x.id}`)
     const row = page.locator('#s-' + x.id); await expect(row, `${s.id}/${x.id}`).toContainText(x.name, { ignoreCase: true }); await expect(row, `${s.id}/${x.id}`).toBeInViewport()
   }
@@ -2985,7 +2985,7 @@ test('a plugin has one line in the menu, under its own name', async ({ page }) =
 
 test('settings that moved open by their old address, and System has tabs', async ({ page }) => {
   await open(page)
-  for (const [old, now] of [['devices', 'account/devices'], ['keys', 'api/keys'], ['look/autoplay', 'playback/autoplay'], ['log', 'system/log']]) { await page.goto('/#/settings/' + old); await expect(page).toHaveURL(new RegExp(`#/settings/${now}$`)) }
+  for (const [old, now] of [['devices', 'account/devices'], ['people', 'taste/genders'], ['keys', 'api/keys'], ['look/autoplay', 'playback/autoplay'], ['log', 'system/log']]) { await page.goto('/#/settings/' + old); await expect(page).toHaveURL(new RegExp(`#/settings/${now}$`)) }
   const tabs = page.getByRole('tablist', { name: 'System' }), tab = (name: string) => tabs.getByRole('tab', { name })
   await expect(tab('Log')).toHaveAttribute('aria-selected', 'true'); await expect(page.locator('.sbody h2')).toHaveText('System')
   await tab('Signing in').click(); await expect(page).toHaveURL(/#\/settings\/system$/); await expect(page.getByRole('switch', { name: 'Ask for a password' })).toBeVisible()
@@ -2995,5 +2995,15 @@ test('settings that moved open by their old address, and System has tabs', async
 test('someone who isn’t an administrator only has their own settings', async ({ page }) => {
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), administrator: false } }) })
   await open(page); await page.goto('/#/settings'); const menu = page.locator('.snav')
-  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(5)
+  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(6)
+})
+
+test('the menu says in how many scenes a plugin’s moments wait, counted when it opens', async ({ page }) => {
+  let total = 12
+  await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }, { kind: 'recommendations', plugin: 'lister', name: 'Lister' }] } }) })
+  await page.route('**/api/v1/moments/found?limit=0', route => route.fulfill({ json: { plugin: 'Finder', total, moments: total * 2, tags: 0, at: 1, scenes: [], ids: null } }))
+  await open(page); const menu = page.locator('#menu'), press = () => page.getByRole('button', { name: /^Menu/ }).click()
+  await press(); await expect(menu.getByRole('link', { name: 'Finder' })).toContainText('12 to check'); await noSideScroll(page)
+  total = 0; await page.keyboard.press('Escape'); await expect(menu).toBeHidden(); await press(); await expect(menu.getByRole('link', { name: 'Finder' })).not.toContainText('to check')
+  await page.goto('/#/settings/taste/lists'); await expect(page.locator('#s-lists')).toContainText('Lister makes them'); await noSideScroll(page)
 })

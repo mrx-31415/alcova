@@ -25,6 +25,7 @@
   const shown = $derived(PARTS.map(p => ({ name: p.name, sections: p.sections.filter(s => !s.unlisted && allowed(s, app.rights)) })).filter(p => p.sections.length)), here = $derived(app.path[1] || 'look')
   /** The tabs of System. Its other settings are under the first. */
   const tab = $derived(['config', 'log'].includes(app.path[2]) ? app.path[2] : 'access')
+  const lister = $derived(app.me?.made_by.find(m => m.kind === 'recommendations'))
   const typed = $derived(app.setting)
   let menu = $state<HTMLElement>(), body = $state<HTMLElement>()
   const hits = $derived(findSettings(typed, app.rights, plugged()))
@@ -113,14 +114,16 @@
       <h2>Review tour</h2>
       <p class="mock">Walk through the main screens and check how browsing, playback and settings behave.</p>
       <button class="do main" onclick={() => startTour()}>Start tour</button>
+    {:else if here === 'taste'}<h2>Taste</h2><p class="scope">On all your devices</p>
+      <div class="sets"><div class="set1 tall" id="s-genders"><div><h3>Show performers who are</h3><p>For the list of performers. Those whose gender isn't known are always shown.</p></div>
+      <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!hidden().includes(g)} onchange={e => hide(g, !e.currentTarget.checked)} />{t}</label>{/each}</div></div>
+        {#if lister}<div class="set1" id="s-lists"><div><h3>Lists for you</h3><p>{lister.name} makes them from what you watched, rated and marked as a favourite. You turn them on and off on their page.</p></div><a class="do" href="#/for-you" style="display:grid;place-items:center">Open</a></div>{/if}</div>
     {:else if here === 'account'}<h2>Account</h2><p class="scope">On all your devices</p>
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { name }); if (app.me) app.me.name = name }, 'Name saved') }}><div class="set1 tall" id="s-name"><div><h3>Name</h3></div><label class="fld"><input aria-label="Name" bind:value={name} required maxlength="60" /></label><button class="do add">Save name</button></div></form><br />
       <form class="sets" onsubmit={e => { e.preventDefault(); save(async () => { await api.patch('/me', { password: fresh, old_password: old || null }); old = fresh = ''; if (app.me) app.me.has_password = true }, 'Password saved. Your other devices have to sign in again') }}><div class="set1 tall" id="s-password"><div><h3>{app.me?.has_password ? 'Change password' : 'Choose a password'}</h3></div>
         {#if app.me?.has_password}<label class="fld"><input type="password" placeholder="Old password" aria-label="Old password" autocomplete="current-password" bind:value={old} required /></label>{/if}
         <label class="fld"><input type="password" placeholder="New password" aria-label="New password" autocomplete="new-password" bind:value={fresh} required minlength="8" /></label><button class="do add">Save password</button></div></form>
-      <br /><div class="sets"><div class="set1 tall" id="s-genders"><div><h3>Show performers who are</h3><p>For the list of performers. Those whose gender isn't known are always shown.</p></div>
-      <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!hidden().includes(g)} onchange={e => hide(g, !e.currentTarget.checked)} />{t}</label>{/each}</div></div></div><br />
-      <div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div></div>
+      <br /><div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div></div>
       {#if app.status?.sign_in}<br /><button class="do danger" id="s-sign-out" onclick={leave}>Sign out</button>{/if}
     {:else if here === 'api'}<h2>API</h2><p class="scope">On all your devices</p>
       {#if made}<div class="newkey"><b>Copy this key now. It isn't shown again.</b><code>{made.key}</code></div>{/if}
