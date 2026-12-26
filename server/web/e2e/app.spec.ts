@@ -1500,6 +1500,8 @@ test('a collection is put in another order, gets another picture, and plays on',
 })
 
 test('a row dragged while the list is read again stays where it was put', async ({ page, baseURL }) => {
+  // High enough that no row is near the edge, where the page moves along with a drag.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 1000 })
   const headers = { origin: baseURL! }; await open(page)
   const [a, b, c, d] = ((await (await page.request.post('/api/v1/scenes/query', { headers, data: { sort: 'duration', desc: true, limit: 4 } })).json()).items as { id: number }[]).map(s => s.id)
   const { id } = await (await page.request.post('/api/v1/collections', { headers, data: { name: 'Tides ' + Math.random().toString(36).slice(2, 8), scenes: [d, a, b, c] } })).json()
