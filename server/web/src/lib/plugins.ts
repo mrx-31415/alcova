@@ -1,5 +1,7 @@
 import type { Schemas } from './api'
 import { bytes } from './format'
+/** A plugin's own name for a setting, as people read it. */
+export const called = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', ' ')
 /** What plugins may do, in words. */
 export const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'A timeline of what is in a video, and moments from it', recommendations: 'Lists of scenes, for each person who asks for them', pages: 'Pages of its own, for each person who asks for its lists' }
 const READS: Record<string, string> = { 'performer.photo': "Performers' photos", 'scene.video': 'The video of the scenes it goes through', 'person.library': 'What a person watched, rated and can see, once that person asks for lists' }

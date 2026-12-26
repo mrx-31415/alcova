@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
+  import { learnPlugins, plugged } from './lib/plugged.svelte'
   import { findSettings } from './lib/settings'
   import { app } from './lib/state.svelte'
   import Icon from './Icon.svelte'
@@ -15,6 +16,7 @@
     d.showModal(); addEventListener('popstate', popped)
     return { destroy() { removeEventListener('popstate', popped); d.close() } }
   }
+  learnPlugins()
   const close = () => history.back()
   const look = () => { clearTimeout(wait); wait = window.setTimeout(async () => {
     const me = ++turn, text = q.trim()
@@ -24,7 +26,7 @@
   /** Leaves the search first, so that Back goes to the page before it. */
   const go = (f: () => void) => { turn++; addEventListener('popstate', () => { app.finding = false; f() }, { once: true }); history.back() }
   /** They come with the answer, though they are known at once: what is above them would push them down. One letter fits too many. */
-  const settings = $derived(asked.length > 1 ? findSettings(asked, app.rights) : [])
+  const settings = $derived(asked.length > 1 ? findSettings(asked, app.rights, plugged()) : [])
   /** Opening the setting that is open already shows it again, once Safari has put the page back where it was. */
   const set = (href: string) => go(() => { if (location.hash === href) setTimeout(() => dispatchEvent(new HashChangeEvent('hashchange')), 60); else location.hash = href })
   const none = $derived(hits && !settings.length && !hits.performers.length && !hits.tags.length && !hits.studios.length && !hits.scenes.total)

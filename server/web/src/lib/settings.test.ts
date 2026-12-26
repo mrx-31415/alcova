@@ -28,6 +28,15 @@ describe('finding a setting', () => {
     expect(findSettings('plugins', ALL)[0]).toEqual({ key: 'plugins', name: 'Plugins', under: 'Server', href: '#/settings/plugins' })
     expect(keys('sfw mode').filter(k => k.startsWith('sfw')).slice(0, 2)).toEqual(['sfw', 'sfw/start'])
   })
+  test('plugins that are here and their settings, for who may change them', () => {
+    const plugged = [{ id: 'auto-seek', name: 'Auto Seek', words: 'A timeline of a video', settings: [{ id: 'auto-seek.look_every', name: 'Look every', words: 'Closer shows more 1 second' }, { id: 'auto-seek.model', name: 'Model', words: 'Larger ones find more' }] }]
+    const find = (q: string, have = ALL) => findSettings(q, have, plugged).map(h => h.key)
+    for (const q of ['auto seek', 'autoseek', 'Auto-Seek', 'seek']) expect(find(q)[0]).toBe('plugins/auto-seek')
+    expect(find('timeline')).toContain('plugins/auto-seek')
+    expect(findSettings('look every', ALL, plugged)[0]).toEqual({ key: 'plugins/auto-seek.look_every', name: 'Look every', under: 'Auto Seek', href: '#/settings/plugins/auto-seek.look_every' })
+    expect(find('autoseek model')).toEqual(['plugins/auto-seek.model'])
+    expect(find('auto seek', [])).toEqual([])
+  })
   test('only what someone can open', () => {
     expect(keys('night', [])).toEqual(['look/colours'])
     expect(keys('plugins', [])).toEqual([])

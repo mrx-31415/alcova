@@ -17,6 +17,7 @@
   import Plugins from './Plugins.svelte'
   import Tabs from './Tabs.svelte'
   import { allowed, findSettings, PARTS } from './lib/settings'
+  import { learnPlugins, plugged } from './lib/plugged.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import { startTour } from './ReviewTour.svelte'
   // Shown only while a plugin that makes them is on, and only once if several do.
@@ -26,7 +27,9 @@
   const tab = $derived(['config', 'log'].includes(app.path[2]) ? app.path[2] : 'access')
   const typed = $derived(app.setting)
   let menu = $state<HTMLElement>(), body = $state<HTMLElement>()
-  const hits = $derived(findSettings(typed, app.rights))
+  const hits = $derived(findSettings(typed, app.rights, plugged()))
+  const asks = $derived(!!typed.trim())
+  $effect(() => { if (asks) untrack(learnPlugins) })
   /** Goes to one setting: scrolls to its row, marks it and puts the focus on its control. Some pages ask the server first, so it waits for the row, until the person does something else. */
   function show(id: string) {
     const giveUp = new AbortController(), stop = () => giveUp.abort(), signal = giveUp.signal

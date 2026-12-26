@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type Schemas } from './lib/api'
   import { ago, bytes, num } from './lib/format'
-  import { KINDS, may, more as extra, old, update } from './lib/plugins'
+  import { called, KINDS, may, more as extra, old, update } from './lib/plugins'
   import { body, people, SORTS } from './lib/people.svelte'
   import { app } from './lib/state.svelte'
   import PluginLabels from './PluginLabels.svelte'
@@ -54,8 +54,8 @@
   /** Which are open, once someone said. Until then those that need something, the one in the address, or the only one. */
   const open = $state<Record<string, boolean>>({})
   const shows = (p: Plugin) => open[p.id] ?? (!!p.problem || p.state === 'waiting' || all?.length === 1)
-  $effect(() => { if (app.path[1] === 'plugins' && app.path[2]) open[app.path[2]] = true })
-  const called = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', ' ')
+  // One of its settings is `id.setting` in the address.
+  $effect(() => { if (app.path[1] === 'plugins' && app.path[2]) open[app.path[2].split('.')[0]] = true })
   const settings = (p: Plugin) => Object.entries(p.settings as Record<string, unknown>)
 </script>
 {#snippet allows(p: Plugin)}{#each may(p.asks!) as m (m)}<small class:new1={more(p).includes(m)}>{m}</small>{/each}{/snippet}
@@ -85,7 +85,7 @@
             <div><span><b>Run on new scenes by itself</b><small>Scenes that are added from now on, after everything else there is to do</small></span><button class="flip" role="switch" aria-checked={p.scans.new_scenes} aria-label="Run on new scenes by itself" disabled={busy} onclick={() => put(p.id, { scans: { ...p.scans, new_scenes: !p.scans.new_scenes } })}><i></i></button></div>
             <div><span><b>Moments and tags it finds</b><small>{KEEPS[p.scans.keep][1]}</small></span><label class="fld pick1"><select aria-label="Moments and tags it finds" value={p.scans.keep} onchange={e => put(p.id, { scans: { ...p.scans, keep: e.currentTarget.value as Schemas['Keep'] } })}>{#each Object.entries(KEEPS) as [k, [name]] (k)}<option value={k}>{name}</option>{/each}</select></label></div>
             <div><span><b>Run on many scenes</b><small>Choose them with Select on the <a href="#/scenes">Scenes</a> page, or press Run {p.name} on a studio or collection</small></span></div></div>{/if}
-          {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div><span><b>{called(k)}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
+          {#if settings(p).length}<div class="lines">{#each settings(p) as [k, v] (k)}<div id="s-{p.id}.{k}"><span><b>{called(k)}</b>{#if p.help[k]}<small>{p.help[k]}</small>{/if}</span>
             {#if typeof v === 'boolean'}<button class="flip" role="switch" aria-checked={v} aria-label={called(k)} onclick={() => put(p.id, { settings: { [k]: !v } as never })}><i></i></button>
             {:else if p.choices?.[k]}<label class="fld pick1"><select aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: e.currentTarget.value } as never })}>{#each p.choices[k] as c (c)}<option>{c}</option>{/each}</select></label>
             {:else}<label class="fld"><input type={typeof v === 'number' ? 'number' : 'text'} aria-label={called(k)} value={v as string} onchange={e => put(p.id, { settings: { [k]: typeof v === 'number' ? +e.currentTarget.value : e.currentTarget.value } as never })} /></label>{/if}</div>{/each}</div>{/if}

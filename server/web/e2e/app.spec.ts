@@ -919,6 +919,24 @@ test('a setting is found by another word for it, opened, marked, and the search 
   await box.fill('cpu'); await page.goto('/#/scenes'); await expect(page.getByLabel('Search scenes')).toHaveValue('')
 })
 
+test('a plugin and its settings are found by searching, there and from anywhere', async ({ page }) => {
+  const nothing = { adds: [], reads: [], store: 0, sites: [], gpu: false }
+  const plugin = (id: string, name: string, settings: object, help: object, choices: object) => ({ id, name, version: '1.0.0', state: 'off', problem: null, asks: nothing, granted: null, settings, help, choices, scans: { new_scenes: false, keep: 'ask' }, selection: { query: null, limit: null }, place: 'here', workers: [], media: 0, media_bytes: 0, store_bytes: 0, before: null })
+  const all = [plugin('scene-finder', 'Scene Finder', { look_every: '10 seconds', extra_care: false }, { look_every: 'Closer shows more' }, { look_every: ['10 seconds', '1 second'] }), plugin('badge', 'Badge', {}, {}, {})]
+  await page.route('**/api/v1/plugins', route => route.fulfill({ json: all }))
+  await open(page); await page.goto('/#/settings')
+  const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')
+  await box.fill('scenefinder'); await expect(hits.first()).toContainText('Scene Finder'); await expect(hits.first()).toContainText('Plugins'); await noSideScroll(page)
+  await hits.first().click(); await expect(page).toHaveURL(/#\/settings\/plugins\/scene-finder$/)
+  const card = page.locator('[data-plugin="scene-finder"]'); await expect(card).toBeInViewport(); await expect(card.locator('.phead')).toHaveAttribute('aria-expanded', 'true')
+  await page.goto('/#/settings'); await box.fill('look every'); await expect(hits.first()).toContainText('Scene Finder'); await hits.first().click()
+  await expect(page.getByRole('combobox', { name: 'Look every' })).toBeFocused(); await expect(page.getByRole('combobox', { name: 'Look every' })).toBeInViewport()
+  // From the search over everything too.
+  await page.goto('/#/scenes'); await page.keyboard.press('Control+k')
+  await page.getByRole('searchbox', { name: 'Search everything' }).fill('extra care')
+  await page.locator('#found .fsets a').first().click(); await expect(card.getByRole('switch', { name: 'Extra care' })).toBeFocused(); await noSideScroll(page)
+})
+
 test('settings are searched with the keys alone', async ({ page }) => {
   await open(page); await page.goto('/#/settings'); await expect(page.locator('.settings .head')).toBeVisible()
   const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')

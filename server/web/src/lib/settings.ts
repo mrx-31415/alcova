@@ -96,8 +96,10 @@ function fits(word: string, name: string, words: string): number {
   return names.includes(word) ? 5 : names.some(n => n.startsWith(word)) ? 4 : split(words).some(w => w.startsWith(word)) ? 2 : word.length > 2 && plain(name).includes(word) ? 1 : 0
 }
 export const allowed = (x: { needs?: Need }, have: readonly Need[]) => !x.needs || have.includes(x.needs)
+/** A plugin that is here, with its settings. Their ids are those of the rows on the page. */
+export type Plugged = { id: string; name: string; words: string; settings: { id: string; name: string; words: string }[] }
 /** The settings with every typed word, best first. The section may supply some of the words, not all, or its name would list everything in it. */
-export function findSettings(typed: string, have: readonly Need[]): Hit[] {
+export function findSettings(typed: string, have: readonly Need[], plugged: readonly Plugged[] = []): Hit[] {
   const asked = split(typed), found: (Hit & { score: number })[] = []
   if (!asked.length) return []
   const add = (hit: Hit, name: string, words: string, section = '') => {
@@ -108,6 +110,12 @@ export function findSettings(typed: string, have: readonly Need[]): Hit[] {
     add({ key: s.id, name: s.name, under: p.name, href: '#/settings/' + s.id }, s.name, s.words)
     // A setting named as its section would be listed twice.
     for (const x of s.settings) if (x.name !== s.name && allowed(x, have)) add({ key: s.id + '/' + x.id, name: x.name, under: s.name, href: `#/settings/${s.id}/${x.id}` }, x.name, x.words, s.name)
+  }
+  // Also written as one word, and by its id.
+  if (have.includes('administrator')) for (const p of plugged) {
+    const also = `plugin ${p.id} ${split(p.name).join('')}`
+    add({ key: 'plugins/' + p.id, name: p.name, under: 'Plugins', href: '#/settings/plugins/' + p.id }, p.name, `${also} ${p.words}`)
+    for (const x of p.settings) add({ key: 'plugins/' + x.id, name: x.name, under: p.name, href: '#/settings/plugins/' + x.id }, x.name, x.words, `${p.name} ${also}`)
   }
   return found.sort((a, b) => b.score - a.score).map(({ score: _, ...hit }) => hit)
 }
