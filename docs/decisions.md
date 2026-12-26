@@ -176,7 +176,9 @@ Three directions were tried with a real library; this is what was chosen from th
   not a lock.
 - **Settings are in three parts:** this device, you, and the server (only for administrators). They are described as
   data, so one search finds them all, and plugins' settings can join. Phones show the list first, then one part.
-- **Moments and tags are in a menu**, not in the bar. A tag shows its scenes, or its moments. Counts include the tags
+- **The menu is grouped by what a line is for:** pages to browse that the bar has no room for, one line for each plugin
+  under its own name, Library (new scenes, health and changes, as tabs), and a strip of quick settings that leaves
+  the menu open. A tag shows its scenes, or its moments. Counts include the tags
   below it. Fake or natural is a fact of its own beside the measurements.
 - **Pictures come in three widths** (480, 960, 1440), and the browser picks one for the screen. The prototype's
   single 480 looked soft. As WebP a cover is about 18, 49 and 72 KB, so all three for 24,000 scenes take about
@@ -203,7 +205,7 @@ release.
   that is off. When over a fifth of the files (and more than 50) are gone, nothing changes until someone confirms it.
 - **Every five minutes is the default**, as a scan where nothing changed costs a fraction of a second. After a move from Stash it starts
   as "never": Stash's list of names to skip isn't in its database, and those files would all show up as new.
-- **Duplicates** (Library health) are three different things: the very same file, videos that look alike and are as long, and
+- **Duplicates** (Library, Health) are three different things: the very same file, videos that look alike and are as long, and
   those that look alike at another length, which are often a cut version. They are never mixed, and a file someone can't
   see never makes another look like a copy. Which to keep is a suggestion: the best picture first, then the smaller file
   if they are about as good, then the scene with the most filled in. Alcova doesn't remove video files.
