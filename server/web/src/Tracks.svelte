@@ -10,10 +10,10 @@
   import type { Player } from './lib/player'
   /** What a plugin saw over the whole video: one line that stays with the video, and more of it wherever the page wants that,
    *  with a row for each thing in its own colour. Going over it shows that place, and letting go goes there. While the plugin looks, it fills in behind a line that carries the frame it is at. */
-  let { scene, length, player, frame, exact, seek, skip, again, on: has = true, live = false, lit = null, rows = $bindable([]), children }: {
+  let { scene, length, player, frame, exact, seek, skip, again, done = true, on: has = true, live = false, lit = null, rows = $bindable([]), children }: {
     /** Something here can make them */ on?: boolean; /** The page, which gets the line and the rest to put where they belong */ children: Snippet<[Snippet, Snippet]>
     scene: number; length: number; player: Player | null; /** A picture near a time, as a style */ frame?: (t: number) => string; /** Where the frame at a time is */ exact?: (t: number, exact: boolean, near: boolean) => string
-    seek: (t: number) => void; /** Hears where the intro ends */ skip: (t: number | null) => void; /** Changes when the plugin has looked again */ again: number; /** It is looking right now */ live?: boolean
+    seek: (t: number) => void; /** Hears where the intro ends */ skip: (t: number | null) => void; /** Changes when the plugin stopped looking */ again: number; /** It got to the end then: someone may have stopped it, or it failed */ done?: boolean; /** It is looking right now */ live?: boolean
     /** A stretch to point out */ lit?: { label: string; from: number; to: number } | null; /** What there is, for whoever shows the same things */ rows?: Row[]
   } = $props()
   type Tracks = Schemas['Tracks']
@@ -23,9 +23,11 @@
     if (!has) return
     try {
       const x = await api.get<Tracks>(`/scenes/${untrack(() => scene)}/tracks`)
+      // Asked before it ended, answered after.
+      if (x.upto != null && watched && !live) return
       t = x
       if (x.upto != null) sweep(x.upto, 1200)
-      else if (watched && !live) { watched = false; if (x.rows.length) sweep(length, 300 + 2400 * (1 - (edge ?? 0) / length), true); else edge = null }
+      else if (watched && !live) { watched = false; if (x.rows.length && done) sweep(length, 300 + 2400 * (1 - (edge ?? 0) / length), true); else { cancelAnimationFrame(raf); raf = 0; edge = null } }
       if (x.upto == null) skip(x.skip ?? null)
     } catch { /* the page works without them */ }
   }

@@ -10,13 +10,13 @@
   import Icon from './Icon.svelte'
   import MomentEditor from './MomentEditor.svelte'
   /** Asks a plugin to look through this scene, and holds what it found until someone adds it or says no. */
-  let { scene: given, gone: missing = false, length = null, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; length?: number | null; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin is done looking */ ended?: () => void } = $props()
+  let { scene: given, gone: missing = false, length = null, frame, seek, changed, ended, open = true, waits = $bindable(0), far = $bindable(null), rows = [], looking = $bindable(false), lit = $bindable(null), children }: { /** There is no video */ gone?: boolean; length?: number | null; /** Someone can see it: pictures are only fetched then */ open?: boolean; /** How many wait for an answer */ waits?: number; /** How far it is while it looks */ far?: number | null; scene: number; /** What is in the video, for the colours */ rows?: Row[]; looking?: boolean; /** The one pointed at */ lit?: { label: string; from: number; to: number } | null; /** The timeline */ children?: Snippet; /** A picture near a time, as a style */ frame?: (t: number) => string; seek: (t: number) => void; changed: () => void; /** The plugin stopped looking, and whether it got to the end */ ended?: (done: boolean) => void } = $props()
   type Found = Schemas['FoundMoments']
   // It is made anew for each scene. What is answered after the page went on can't ask that which one it was.
   const scene = untrack(() => given)
   let f = $state<Found | null>(null), wrong = $state(''), busy = $state(false), off = $state<number[]>([]), run = $state<{ id: number; what: string } | null>(null), said = $state<number[]>([]), saidTags = $state<string[]>([]), offTags = $state<string[]>([])
   $effect(() => { looking = f?.looking === 'waiting' || f?.looking === 'working' })
-  $effect(() => { waits = (f?.moments.length ?? 0) + (f?.tags.length ?? 0); far = looking ? (f?.done ?? 0) : null })
+  $effect(() => { waits = (f?.moments.length ?? 0) + (f?.tags.length ?? 0); far = f?.looking === 'working' ? (f.done ?? 0) : null })
   // What someone corrected stays here until it is added, and goes with it.
   type Edit = Schemas['MomentEdit']
   let better = $state<Record<number, Edit>>({}), fixing = $state<Schemas['FoundMoment'] | null>(null), naming = $state<string[] | null>(null)
@@ -30,7 +30,7 @@
   const tags = $derived((f?.tags ?? []).filter(x => !offTags.includes(x.label)).map(x => x.label)), any = $derived(chosen.length + tags.length)
   const some = counted
   /** What the plugin isn't sure of is there, but not chosen. */
-  function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); const old = new Set(untrack(() => f)?.tags.map(x => x.label)); offTags = [...untrack(() => offTags), ...x.tags.filter(m => !old.has(m.label) && m.sure != null && m.sure < 0.5).map(m => m.label)]; off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => f); f = x; if ((was?.looking === 'waiting' || was?.looking === 'working') && x.looking !== 'waiting' && x.looking !== 'working') ended?.() }
+  function show(x: Found) { const had = new Set(untrack(() => f)?.moments.map(m => m.id)); const old = new Set(untrack(() => f)?.tags.map(x => x.label)); offTags = [...untrack(() => offTags), ...x.tags.filter(m => !old.has(m.label) && m.sure != null && m.sure < 0.5).map(m => m.label)]; off = [...untrack(() => off), ...x.moments.filter(m => !had.has(m.id) && m.sure != null && m.sure < 0.5).map(m => m.id)]; const was = untrack(() => f); f = x; if ((was?.looking === 'waiting' || was?.looking === 'working') && x.looking !== 'waiting' && x.looking !== 'working') { halted = x.looking === 'no'; ended?.(x.looking === 'done') } }
   async function ask(g: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await g() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const id = app.me?.made_by.find(m => m.kind === 'moments')?.plugin
   const at = `/scenes/${scene}/found`
@@ -71,6 +71,13 @@
   $effect(() => () => { gone = true; for (const u of Object.values(untrack(() => shots))) URL.revokeObjectURL(u) })
   // Going through many scenes: what has a tick is added, the rest isn't proposed again, and the next scene is there.
   const w = $derived(walk.now && app.path[2] === 'found' && walk.now.ids.includes(scene) ? walk.now : null), waiting = $derived((f?.moments.length ?? 0) + (f?.tags.length ?? 0))
+  // What it waits for, so someone knows whether to stay or to do something.
+  const HELD = { off: () => `${f!.plugin} is off, so this waits`, no_machine: () => `No machine is chosen to run ${f!.plugin}, so this waits`, asleep: () => `The machine that runs ${f!.plugin} is asleep or off, so this waits` }
+  const waitsFor = $derived(!f ? '' : f.held ? HELD[f.held]() : f.paused ? 'Work in the background is paused, so this waits' : f.ahead ? `Waiting for ${f.ahead} other ${f.ahead === 1 ? 'scene' : 'scenes'}` : `Waiting for ${f.plugin} to start`)
+  let stopping = $state(false), halted = $state(false)
+  $effect(() => { if (!looking) stopping = false })
+  // One that is running ends at its next step, so the page keeps asking until then.
+  const halt = () => ask(async () => { stopping = true; try { await api.delete(at + '/look'); show(await api.get<Found>(at)) } catch (e) { stopping = false; throw e } })
   const place = $derived(w ? w.ids.indexOf(scene) : 0), over = $derived(!!w?.did.some(d => d.scene === scene) && after(w, scene) == null), total = $derived(sum(w?.did ?? []))
   const next = $derived(w && after(w, scene)), later = $derived(w ? left(w) : 0)
   $effect(() => { const n = next; if (!f || n == null) return; const t = setTimeout(() => void prepare(n, () => !gone), 500); return () => clearTimeout(t) })
@@ -99,7 +106,7 @@
 <svelte:window onkeydown={key} />
 {#if f?.plugin}
   <div class="found" class:walking={!!w} aria-busy={looking} bind:this={box}>
-    {#if looking}<div class="going"><p role="status">{f.looking === 'waiting' ? `Waiting for ${f.plugin}` : f.note || `${f.plugin} is going through the video`}{#if f.done != null}, {Math.round(f.done * 100)}%{/if}</p><span class="bar1" class:busy={!f.done} role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(100 * (f.done ?? 0))}><i style="width:{100 * (f.done || 1)}%"></i></span></div>
+    {#if looking}<div class="going"><div class="gsay"><p><span role="status">{f.looking === 'waiting' ? waitsFor : f.note || `${f.plugin} is going through the video`}</span>{#if f.done != null}<span class="far" aria-hidden="true">{Math.round(f.done * 100)}%</span>{/if}</p><button class="do" disabled={busy || stopping} onclick={halt}>{stopping ? 'Stopping' : 'Stop'}</button></div>{#if f.looking === 'working'}<span class="bar1" class:busy={!f.done} role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(100 * (f.done ?? 0))}><i style="width:{100 * (f.done || 1)}%"></i></span>{/if}</div>
     {:else if f.looking === 'failed'}<p class="wrong" role="alert">{f.plugin} couldn't go through this video: {f.error}</p>
     {:else if missing && !f.at && !rows.length}<p class="say">The video is missing, so {f.plugin} can't go through it.</p>
     {:else if !f.at && !rows.length}<p class="say">{f.plugin} can go through this video and make a timeline of what happens when, with the moments worth keeping.</p>{/if}
@@ -126,7 +133,7 @@
     {#if wrong && !w}<p class="wrong" role="alert">{wrong}</p>{/if}
     {#if fixing}<MomentEditor {scene} {length} draft={draft(fixing)} {keep} close={() => (fixing = null)} />{/if}
     {#if naming}<FoundTag plugin={f.plugin} words={naming} close={() => (naming = null)} done={() => { naming = null; api.get<Found>(at).then(show, () => {}); changed() }} />{/if}
-    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>{f.plugin} went through this {ago(f.at)}</span>{/if}{#if !missing}<button class="lnk" disabled={busy} onclick={look}>Run again</button>{/if}{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
+    {#if !looking && (f.at || rows.length)}<p class="fend">{#if f.at}<span>{halted && !f.changed ? 'Stopped. This is from before: ' : halted ? 'Stopped. ' : ''}{f.plugin} went through this {ago(f.at)}{f.changed ? ', and has changed since' : ''}</span>{/if}{#if !missing}<button class="lnk" disabled={busy} onclick={look}>Run again</button>{/if}{#if app.me?.administrator}<a class="lnk" href="#/settings/plugins/{id}">Settings</a>{/if}</p>{/if}
     {#if w}<div class="walk" role="region" aria-label="Going through what {f.plugin} found">
       {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
       <b role="status">{#if over}{later ? `${later} left for later` : 'That was all'}<small>{total.moments + total.tags ? `Added ${some(total.moments, total.tags)}` : 'Nothing was added'}</small>{:else}{place + 1} of {w.ids.length}{/if}</b>
@@ -146,6 +153,7 @@
   .found { display: grid; gap: 10px; }
   .say { margin: 0; color: var(--dim); font-size: 14.5px; } .first1 { justify-self: start; }
   .fend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 4px 0 0; color: var(--dim); font-size: 14px; } .fend .lnk { display: inline-flex; align-items: center; min-height: 36px; }
+  .gsay { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .gsay .far { margin-left: 8px; } .gsay .do { flex: none; }
   .going { display: grid; gap: 8px; } .going p { margin: 0; color: var(--dim); font-size: 14.5px; font-variant-numeric: tabular-nums; }
   .bar1 { display: block; height: 4px; overflow: hidden; border-radius: 2px; background: var(--up); } .bar1 i { display: block; height: 100%; border-radius: 2px; background: var(--accent2); transition: width 1.2s linear; } .bar1.busy i { width: 35% !important; animation: go 1.4s ease-in-out infinite; }
   .fnew { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 8px; } .fnew > div:first-child { flex: 1 1 240px; } .fnew h3 { margin: 0 0 2px; font-size: 17px; }

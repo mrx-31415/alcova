@@ -251,8 +251,8 @@ pub struct By { pub plugin: String, pub name: String, /** `moments`, `portrait-c
 struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held> }
 #[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
-enum Held { /** Its plugin is off */ Off, /** Its plugin works on other computers only, and none is chosen for it */ NoMachine, /** Those it works on are asleep, off or unreachable */ Asleep }
-fn held(c: &rusqlite::Connection, plugin: &str) -> Result<Option<Held>> {
+pub enum Held { /** Its plugin is off */ Off, /** Its plugin works on other computers only, and none is chosen for it */ NoMachine, /** Those it works on are asleep, off or unreachable */ Asleep }
+pub fn held(c: &rusqlite::Connection, plugin: &str) -> Result<Option<Held>> {
     let row: Option<(String, String)> = c.prepare_cached("SELECT state,place FROM plugins WHERE id=?1")?.query_row([plugin], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     let Some((state, place)) = row else { return Ok(Some(Held::Off)) };
     if state != "on" { return Ok(Some(Held::Off)) }

@@ -366,9 +366,18 @@ fn lease(a: &App, worker: i64, token: &str) -> Result<Lease> {
 fn results(a: &App, l: &Lease) -> std::path::PathBuf { plugins::folder(a, &l.plugin).join("work").join(format!("remote-{}", l.job.id)) }
 /// Ends a job a worker held, as a job that ran here ends.
 fn finish(a: &App, l: Lease, done: Result<()>) -> Result<()> {
+    // Someone may have stopped it meanwhile: it ends once.
+    if a.db.write(|c| Ok(c.execute("DELETE FROM job_leases WHERE job_id=?1", [l.job.id])?))? == 0 { return Ok(()) }
     let _ = std::fs::remove_dir_all(results(a, &l));
-    a.db.write(|c| Ok(c.execute("DELETE FROM job_leases WHERE job_id=?1", [l.job.id])?))?;
     work::close_taken(a, l.job, (now() - l.since) as f64, done)
+}
+
+/// Ends a stopped job a worker holds without waiting for its next word, which can take a while during a copy.
+/// The worker is told the job isn't its any more, and drops it.
+pub fn stop(a: &App, job: i64) -> Result<()> {
+    let held: Option<(i64, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT worker_id,token FROM job_leases WHERE job_id=?1")?.query_row([job], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
+    if let Some((worker, token)) = held && let Ok(l) = lease(a, worker, &token) { finish(a, l, Ok(()))?; }
+    Ok(())
 }
 
 /// Gives back the jobs of workers that stopped answering: they wait again, and fail after a few tries.
@@ -471,6 +480,8 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             // Until the plugin there says something: a large video takes longer to get there than one thinks.
             if files.values().any(|f| f.at.is_none()) { n.say(&format!("Copying {} to {name}", if kind == crate::found::MOMENTS { "the video" } else { "its files" })); }
             a.work.now.lock().unwrap().insert(id, n);
+            // Stopped just as it was taken.
+            if plugins::stopped(&a, id) { stop(&a, id)?; continue }
             let _ = a.work.events.send(work::Event::Work);
             let job = WorkJob { plugin: plugins::kind_plugin(&options), most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
             return Ok(axum::Json(job).into_response());
@@ -523,7 +534,7 @@ struct WorkProgress {
     #[serde(default)] #[schema(value_type = Option<Object>)] tracks: Option<Value>,
 }
 #[derive(Serialize, ToSchema)]
-struct Heard { /** Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
+struct Heard { /** Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine */ cancel: bool, until: i64 }
 /// Say how far the job is. This keeps the lease
 #[utoipa::path(post, path = "/work/{lease}/progress", tag = "Workers", security(("worker" = [])), params(("lease" = String, Path)), request_body = WorkProgress, responses((status = 200, body = Heard), (status = 410, description = "The lease is gone")))]
 async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b): Json<WorkProgress>) -> R<Json<Heard>> {
@@ -535,6 +546,7 @@ async fn progress(State(a): S, h: HeaderMap, Path(token): Path<String>, Json(b):
             finish(&a, l, Err(anyhow!("{why}")))?;
             return Err(Problem::field("done", why).into());
         }
+        if plugins::stopped(&a, l.job.id) { finish(&a, l, Ok(()))?; return Ok(Json(Heard { cancel: true, until: now() })) }
         let wanted: bool = a.db.read(|c| Ok(c.query_row("SELECT state='on' AND place<>'here' AND EXISTS(SELECT 1 FROM plugin_workers WHERE plugin=p.id AND worker=?2) FROM plugins p WHERE id=?1", params![l.plugin, wid], |r| r.get(0)).optional()?.unwrap_or(false)))?;
         if !wanted { finish(&a, l, Err(anyhow!("It was cancelled")))?; return Ok(Json(Heard { cancel: true, until: now() })) }
         let until = now() + LEASE;

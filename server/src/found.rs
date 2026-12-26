@@ -47,7 +47,7 @@ fn scans_of(c: &Connection, plugin: &str) -> Result<Scans> {
     Ok(row.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default())
 }
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(found, answer)).routes(routes!(look)).routes(routes!(scans, scan_many, stop)).routes(routes!(waiting)).routes(routes!(give_tags)).routes(routes!(labels, set_labels)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(found, answer)).routes(routes!(look, stop_look)).routes(routes!(scans, scan_many, stop)).routes(routes!(waiting)).routes(routes!(give_tags)).routes(routes!(labels, set_labels)) }
 
 // The kind ----------------------------------------------------------------------------------------
 
@@ -391,6 +391,8 @@ pub struct FoundMoment {
 #[derive(Serialize, ToSchema)]
 pub struct FoundMoments {
     /** The plugin that looks for moments. Without one there is nothing to ask */ pub plugin: Option<String>, pub looking: Looking,
+    /** The plugin has another version or other settings than when it last looked */ pub changed: bool,
+    /** Why nothing happens while this waits */ #[serde(skip_serializing_if = "Option::is_none")] pub held: Option<crate::admin::Held>, /** All work in the background is paused */ pub paused: bool, /** How many scenes wait before this one */ pub ahead: i64,
     /** How far it is, from 0 to 1 */ pub done: Option<f64>, /** What the plugin says it is doing */ pub note: Option<String>, /** Why it didn't work */ pub error: Option<String>, /** When it last looked */ pub at: Option<i64>,
     /** What waits for an answer, in order */ pub moments: Vec<FoundMoment>,
     /** Tags for the whole scene that wait for one */ pub tags: Vec<FoundTag>,
@@ -398,7 +400,7 @@ pub struct FoundMoments {
 #[derive(Serialize, ToSchema)]
 pub struct FoundTag { /** The plugin's own word for it */ pub label: String, /** The tag it is. Without one, adding it makes a tag with this name */ pub tag: Option<Ref>, /** From 0 to 1, if the plugin says */ pub sure: Option<f64> }
 fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
-    let mut f = FoundMoments { plugin: None, looking: Looking::No, done: None, note: None, error: None, at: None, moments: vec![], tags: vec![] };
+    let mut f = FoundMoments { plugin: None, looking: Looking::No, changed: false, held: None, paused: false, ahead: 0, done: None, note: None, error: None, at: None, moments: vec![], tags: vec![] };
     let Some((plugin, name, base)) = finder(a)? else { return Ok(f) };
     f.plugin = Some(name);
     let job: Option<(i64, String, Option<String>)> = a.db.read(|c| {
@@ -408,6 +410,8 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
         if let Some((b, at)) = look {
             f.at = Some(at);
             if b == base { f.looking = Looking::Done }
+            // Empty while it is to look again, and after someone stopped that.
+            f.changed = !b.is_empty() && b != base;
             let rows: Vec<(FoundMoment, Option<i64>)> = c.prepare_cached("SELECT f.id,f.seconds,f.end_seconds,f.label,f.sure,l.tag_id FROM plugin_found f LEFT JOIN plugin_labels l ON l.plugin=f.plugin AND l.label=f.label WHERE f.scene_id=?1 AND f.plugin=?2 AND f.state='open' ORDER BY f.seconds,f.id")?
                 .query_map(params![scene, plugin], |r| Ok((FoundMoment { id: r.get(0)?, seconds: r.get(1)?, end: r.get(2)?, label: r.get(3)?, sure: r.get(4)?, tag: None }, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
             // A tag only found on what someone can't see isn't named.
@@ -422,7 +426,11 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
         match state.as_str() {
             "failed" => { f.looking = Looking::Failed; f.error = error }
             "running" => { f.looking = Looking::Working; if let Some(n) = a.work.now.lock().unwrap().get(&id) { f.done = n.done; f.note = n.note.clone(); } }
-            _ => f.looking = Looking::Waiting,
+            _ => {
+                f.looking = Looking::Waiting; f.paused = a.work.settings.lock().unwrap().paused;
+                (f.held, f.ahead) = a.db.read(|c| Ok((crate::admin::held(c, &plugin)?,
+                    c.prepare_cached("SELECT count(*) FROM jobs o JOIN jobs me ON me.id=?1 WHERE o.kind='plugin' AND o.state='waiting' AND o.options=me.options AND (o.priority>me.priority OR o.priority=me.priority AND o.id<me.id)")?.query_row([id], |r| r.get(0))?)))?;
+            }
         }
     }
     Ok(f)
@@ -466,6 +474,25 @@ async fn waiting(State(a): S, who: Who, Query(p): Query<Part>) -> R<Json<FoundWa
     }).await
 }
 
+/// Stop the plugin from looking at a scene: at once if it still waits or a worker machine has it, or at its next step. What it found before stays
+#[utoipa::path(delete, path = "/scenes/{id}/found/look", tag = "Moments", params(("id" = i64, Path)), responses((status = 204, description = "It stops")))]
+async fn stop_look(State(a): S, who: Who, Path(id): Path<i64>) -> R<axum::http::StatusCode> {
+    who.must_edit()?;
+    blocking(move || {
+        seen(&a, &who, id)?;
+        let Some((plugin, ..)) = finder(&a)? else { return Ok(axum::http::StatusCode::NO_CONTENT) };
+        let options = options(&plugin).to_string();
+        let running: Option<i64> = a.db.write(|c| {
+            c.execute("DELETE FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state='waiting'", params![id, options])?;
+            let running = c.query_row("SELECT id FROM jobs WHERE kind='plugin' AND item=?1 AND options=?2 AND state='running'", params![id, options], |r| r.get(0)).optional()?;
+            if let Some(j) = running { a.work.stops.lock().unwrap().insert(j); }
+            Ok(running)
+        })?;
+        if let Some(j) = running { crate::remote::stop(&a, j)?; }
+        a.work.changed();
+        Ok(axum::http::StatusCode::NO_CONTENT)
+    }).await
+}
 /// Let the plugin look for moments in a scene's video. It looks again if it did before; what was answered stays answered
 #[utoipa::path(post, path = "/scenes/{id}/found/look", tag = "Moments", params(("id" = i64, Path)), responses((status = 200, body = FoundMoments)))]
 async fn look(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<FoundMoments>> {

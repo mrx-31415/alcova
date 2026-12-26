@@ -494,6 +494,26 @@ async fn turning_it_off_cancels_the_job_it_is_doing() {
 }
 
 #[tokio::test]
+async fn stopping_a_job_ends_it_without_a_failure() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"selection": {"query": {"sort": "name", "desc": true}, "limit": 1}}))).await;
+    turn_on(&admin, json!({"ffmpeg": which("ffmpeg"), "mode": "slow"})).await;
+    let b = a.clone();
+    let worker = std::thread::spawn(move || run(&b));
+    let mut told = false;
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Some(n) = a.work.now.lock().unwrap().values_mut().find(|n| n.kind == "plugin") { n.stop = true; told = true; break }
+    }
+    worker.join().unwrap();
+    assert!(told, "it never ran");
+    assert_eq!(failures(&a), Vec::<String>::new());
+    assert!(clip_of(&admin, 1).await.is_null());
+}
+
+#[tokio::test]
 async fn a_running_job_shows_its_last_picture_and_note_to_administrators() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path()).await;
@@ -575,7 +595,7 @@ async fn join(c: &Client<'_>, code: &str) -> String {
 fn worker_list(a: &App) -> Vec<(String, bool, Option<String>)> {
     a.db.read(|c| Ok(c.prepare("SELECT name,hash IS NOT NULL,state FROM workers ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap()
 }
-async fn claim(c: &Client<'_>, key: &str) -> Value {
+pub(crate) async fn claim(c: &Client<'_>, key: &str) -> Value {
     let r = c.as_worker(key, "POST", "/work/claim", None).await;
     if r.status == 204 { return Value::Null }
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
@@ -851,8 +871,15 @@ async fn a_worker_key_is_good_for_its_plugins_jobs_and_nothing_else() {
     admin.ask("PUT", "/plugins/fake", Some(json!({"place": "here"}))).await;
     let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5}).to_string().into_bytes())).await;
     assert_eq!(heard.json()["cancel"], true);
+    // Someone stopped it: it hears that too, and that is no failure.
+    admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away", "workers": mine}))).await;
+    a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap(); plugins::passes(&a).unwrap();
+    let job = claim(&w, &key).await;
+    let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+    for n in a.work.now.lock().unwrap().values_mut() { n.stop = true; }
+    let heard = w.as_worker(&key, "POST", &format!("{lease}/progress"), Some(json!({"done": 0.5}).to_string().into_bytes())).await;
+    assert_eq!((heard.json()["cancel"].clone(), failures(&a)), (json!(true), vec![]));
 }
-
 
 #[tokio::test]
 async fn a_worker_machine_joins_once_with_its_setup_line_and_gets_only_its_plugins() {

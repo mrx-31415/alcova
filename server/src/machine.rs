@@ -353,7 +353,7 @@ impl Machine {
         let job = n.job.clone();
         match self.try_job(&job, n) {
             Ok(what) => what,
-            Err(e) if e.is::<Gone>() => "gone: the server gave it to someone else".into(),
+            Err(e) if e.is::<Gone>() => "dropped: it was stopped, or someone else got it".into(),
             Err(e) => {
                 let lease = job["lease"].as_str().unwrap_or_default();
                 let _ = self.s.post(&format!("/work/{lease}/error"), json!({"message": format!("{e:#}").chars().take(200).collect::<String>()}));

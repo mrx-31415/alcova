@@ -5050,6 +5050,39 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Stop the plugin from looking at a scene: at once if it still waits or a worker machine has it, or at its next step. What it found before stays",
+        "operationId": "stop_look",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It stops"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/scenes/{id}/frame": {
@@ -10330,10 +10363,18 @@
         "type": "object",
         "required": [
           "looking",
+          "changed",
+          "paused",
+          "ahead",
           "moments",
           "tags"
         ],
         "properties": {
+          "ahead": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many scenes wait before this one"
+          },
           "at": {
             "type": [
               "integer",
@@ -10341,6 +10382,10 @@
             ],
             "format": "int64",
             "description": "When it last looked"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "The plugin has another version or other settings than when it last looked"
           },
           "done": {
             "type": [
@@ -10356,6 +10401,17 @@
               "null"
             ],
             "description": "Why it didn't work"
+          },
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Held",
+                "description": "Why nothing happens while this waits"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "looking": {
             "$ref": "#/components/schemas/Looking"
@@ -10373,6 +10429,10 @@
               "null"
             ],
             "description": "What the plugin says it is doing"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "All work in the background is paused"
           },
           "plugin": {
             "type": [
@@ -10613,7 +10673,7 @@
         "properties": {
           "cancel": {
             "type": "boolean",
-            "description": "Stop and drop the job: the plugin was turned off, is to run here only, or no longer picks this machine"
+            "description": "Stop and drop the job: someone stopped it, the plugin was turned off, is to run here only, or no longer picks this machine"
           },
           "until": {
             "type": "integer",
