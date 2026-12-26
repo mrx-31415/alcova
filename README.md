@@ -112,10 +112,11 @@ What you filled in yourself is never replaced, and everything can be undone.
 | Look for new files | 0.13 s |
 | Check every single file | 0.58 s |
 | Make cover, preview and timeline for a 28-minute video | 2.1 s |
-| Start the server | 0.18 s |
-| Memory in use | 184 MB |
+| Start the server | 0.3 s |
+| Memory in use | 253 MB |
 
 <sub>Server times on a 12th-generation Intel laptop processor; your network and screen come on top.
+Pages, start and memory were measured again with 0.3.0; scans and pictures are from an earlier version.
 [All measurements](docs/findings.md), or try your own library with `scripts/speed.py`.</sub>
 
 ## Get started
