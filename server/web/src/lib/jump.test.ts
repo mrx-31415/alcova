@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { RINGS, follow, lap, signed, turned, unknown } from './jump'
+import { RINGS, follow, lap, pace, signed, turned, unknown } from './jump'
 test('a turn is finer near the middle', () => {
   expect([5, 25, 60, 200].map(r => lap(r))).toEqual([{ seconds: 0, name: '' }, { seconds: 10, name: 'Fine' }, { seconds: 45, name: 'Coarse' }, { seconds: 45, name: 'Coarse' }])
   // Along the edge it stays what it was.
@@ -19,4 +19,7 @@ test('small steps ask for a frame near the place, large ones for the quickest, a
 })
 test('the wheel is pointed out until it was turned twice, or shown three times', () => {
   expect([unknown(0), unknown(1, 2), unknown(2), unknown(0, 3)]).toEqual([true, true, false, false])
+})
+test('two fingers go further the faster they slide, within limits', () => {
+  expect([pace(0.1), pace(0.5), pace(1), pace(50)]).toEqual([0.02, 0.02, 0.04, 0.2])
 })

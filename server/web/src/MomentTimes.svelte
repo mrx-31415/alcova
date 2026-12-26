@@ -59,7 +59,7 @@
     // Round and round between the start and the end, or the first few seconds when there is no end.
     const round = () => { if (el.paused) return; const last = end ?? start + 8; if (el.currentTime > last || el.currentTime < start - 1) el.currentTime = start }
     el.addEventListener('timeupdate', round)
-    jumps = untrack(() => jumping({ box, video: el, len: () => most, mouse: true, from: () => now, forget: hold, aim: t => (drag = t), go: t => set(which, t),
+    jumps = untrack(() => jumping({ box, video: el, len: () => most, moment: true, from: () => now, forget: hold, aim: t => (drag = t), go: t => set(which, t),
       frame: (at, exact, near) => `/api/v1/scenes/${scene}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` }))
     // From the start, also while the preview plays by itself. A remote can't turn it.
     if (!television()) jumps.hint(true)

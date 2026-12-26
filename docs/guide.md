@@ -73,6 +73,7 @@ Start by opening a scene.
 2. To skip, press twice at the left or right side on a touch screen, or use **Back 10 seconds** and **Forward 10 seconds**. Drag the
    line to go anywhere; small pictures show where you are, once Alcova has made them.
    On a touch screen, hold the picture and turn around your finger for small steps: near it is finer, further out is faster.
+   A mouse can do that too. On a touchpad, slide two fingers sideways over the picture: slow is exact, fast goes far. With a mouse wheel, hold Shift.
 3. With a keyboard: space plays, the arrows skip, `m` is the sound, `f` is full screen, and `n` and `p` go to the next and previous moment.
 
 You should see **Resume** with a time when you come back to a scene you didn't finish. It counts as watched after a minute, or 10% of
@@ -95,7 +96,7 @@ You should see the moment under **Moments** on the scene's page, and as a mark o
 For an end, a title or more tags, press **More…** there, or **Add a moment** under **Moments** below the video. There,
 tap **Start** or **End** to choose which one you set:
 
-- **Near:** put a finger on the picture and turn around it, or drag with the mouse. The arrow keys go a tenth of a second.
+- **Near:** put a finger on the picture and turn around it, or drag with the mouse. On a touchpad, slide two fingers sideways. The arrow keys go a tenth of a second.
 - **Far:** drag the line below the picture. The arrow keys go a second.
 - **Exact:** type the time, or press **Here** to take the time the video is at.
 
