@@ -517,7 +517,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
       // The rest isn't there for someone who can only look, not in the menu either.
       for (const n of [/^Add a moment/, 'Edit']) await expect(page.getByRole('button', { name: n })).toHaveCount(0)
       await page.locator('.menub').first().click(); await expect(menu.getByRole('link', { name: 'Settings' })).toBeVisible()
-      for (const n of [/New scenes/, 'Library health', 'Changes']) await expect(menu.getByRole('link', { name: n })).toHaveCount(0)
+      await expect(menu.getByRole('link', { name: /^Library/ })).toHaveCount(0)
       await page.goto('/#/tags'); await expect(page.locator('.tile').first()).toBeVisible(); await expect(page.getByRole('link', { name: 'Tidy up' })).toHaveCount(0)
       await page.goto('/#/settings/account'); await expect(page.getByRole('heading', { name: 'Account' }).first()).toBeVisible()
       for (const n of ['Libraries', 'Metadata']) await expect(page.locator('#main').getByRole('link', { name: n })).toHaveCount(0)
@@ -542,7 +542,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await press(/Ada Birch/, one); await press('Yes, use it', one); await expect(page.locator('.npart', { hasText: 'Filled in' }).locator(`a[href="${at}"]`)).toBeVisible()
 
     // Undo a change
-    await page.locator('.menub').first().click(); await menu.getByRole('link', { name: 'Changes' }).click(); await page.locator('.chr').first().click()
+    await page.locator('.menub').first().click(); await menu.getByRole('link', { name: /^Library/ }).click(); await page.getByRole('tab', { name: 'Changes' }).click(); await page.locator('.chr').first().click()
     await expect(page.locator('.chst').first()).toHaveText('Changed'); await expect(page.getByRole('button', { name: 'Undo all' })).toBeVisible(); await press('Undo', page.locator('.chc').first())
     await expect(page.locator('.chst').first()).toHaveText('Undone')
     await page.goto('/' + at); await press('Edit'); const edit = page.getByRole('dialog', { name: 'Edit scene' })

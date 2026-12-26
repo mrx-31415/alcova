@@ -16,7 +16,7 @@
   import Duplicates from './Duplicates.svelte'
   import ForYou from './ForYou.svelte'
   import PluginPage from './PluginPage.svelte'
-  import Health from './Health.svelte'
+  import Library from './Library.svelte'
   import Tags from './Tags.svelte'
   import TagsPanel from './TagsPanel.svelte'
   import StudiosPanel from './StudiosPanel.svelte'
@@ -30,7 +30,6 @@
   import Find from './Find.svelte'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
-  import New from './New.svelte'
   import Panel from './Panel.svelte'
   import Scene from './Scene.svelte'
   import Scenes from './Scenes.svelte'
@@ -91,7 +90,17 @@
   $effect(() => { addEventListener('sfw', sfw); return () => removeEventListener('sfw', sfw) })
   const working = $derived(app.me?.administrator && !!app.jobs?.running.length)
   const shut = () => document.getElementById('menu')?.hidePopover()
-  // On wide screens the menu opens under the More button, wherever that is. On phones it sits above the dock.
+  const MODES = [['dark', 'Dark', 'Dark colours'], ['light', 'Light', 'Light colours'], ['auto', 'Auto', 'Like the device']] as const
+  /** The plugin that makes the lists for you, if one is on. */
+  const lister = $derived(app.me?.made_by.find(m => m.kind === 'recommendations'))
+  /** One line for each plugin with something to open. Its other pages are reached from there. */
+  const plugins = $derived.by(() => {
+    const all = lister ? [{ plugin: lister.plugin, name: lister.name, href: '#/for-you', icon: 'heart' }] : []
+    for (const p of app.me?.pages ?? []) if (!all.some(a => a.plugin === p.plugin)) all.push({ plugin: p.plugin, name: app.me?.made_by.find(m => m.plugin === p.plugin)?.name ?? p.name, href: `#/page/${p.plugin}/${p.id}`, icon: 'chart' })
+    if (app.me?.can_edit) for (const m of app.me.made_by) if (m.kind === 'moments' && !all.some(a => a.plugin === m.plugin)) all.push({ plugin: m.plugin, name: m.name, href: '#/results', icon: 'check' })
+    return all
+  })
+  // On wide screens the menu opens under the Menu button, wherever that is. On phones it sits above the dock.
   const place = (e: ToggleEvent) => {
     const m = e.currentTarget as HTMLElement, b = document.querySelector<HTMLElement>('.menub')
     if (e.newState !== 'open' || !b?.offsetParent) { m.style.left = m.style.top = ''; return }
@@ -108,7 +117,7 @@
 {:else}
   <header id="bar">
     {#if working}<a class="logo working" href="#/settings/work" aria-label="Alcova, work is running" title="Background work is running"><Logo /></a>{:else}<a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>{/if}
-    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a><a class="wide2" href="#/collections" aria-current={app.page === 'collections' || app.page === 'collection' ? 'page' : undefined}><Icon name="collection" /><span>Collections</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>More</span></button></nav>
+    <nav class="pages"><a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" /><span>Scenes</span></a><a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" /><span>Performers</span></a><a class="wide1" href="#/moments" aria-current={app.page === 'moments' ? 'page' : undefined}><Icon name="marker" /><span>Moments</span></a><a class="wide1" href="#/tags" aria-current={app.page === 'tags' || app.page === 'tag' ? 'page' : undefined}><Icon name="tag" /><span>Tags</span></a><a href="#/studios" aria-current={app.page === 'studios' || app.page === 'studio' ? 'page' : undefined}><Icon name="studio" /><span>Studios</span></a><a class="wide2" href="#/collections" aria-current={app.page === 'collections' || app.page === 'collection' ? 'page' : undefined}><Icon name="collection" /><span>Collections</span></a>{#if app.me?.can_edit && app.fresh}<a href="#/new" aria-current={app.page === 'new' ? 'page' : undefined}><Icon name="new" /><span>New</span><i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i></a>{/if}<button popovertarget="menu" class="menub"><span>Menu</span></button></nav>
     <button id="all" class="icon" aria-label="Search everything" title="Search everything (Ctrl K)" onclick={() => (app.finding = true)}><Icon name="search" /><span>Search everything</span></button>
     <label class="search"><Icon name="search" /><input id="q" type="search" placeholder={bar.asks} aria-label={bar.asks} autocomplete="off" bind:value={() => bar.words, v => bar.type(v)} /></label>
     <button class="icon sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}><Icon name={device.sfw ? 'hide' : 'show'} /></button>
@@ -124,7 +133,7 @@
       {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
       {#if opened.studios}<div hidden={here !== 'studios'}><Studios bind:total={studiosTotal} visible={here === 'studios'} /></div>{/if}
       {#if opened.collections}<div hidden={here !== 'collections'}><Collections visible={here === 'collections'} /></div>{/if}
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'new' && app.me?.can_edit}<New />{:else if app.page === 'changes' && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health'}<Health />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -139,19 +148,21 @@
   </nav>
   {#if app.finding}<Find />{/if}
   <div id="menu" popover onbeforetoggle={place}>
-    {#if app.me?.can_edit}<a href="#/new" class:phone1={!!app.fresh} onclick={shut}><Icon name="new" /><span>New scenes</span>{#if app.fresh}<i class="newn">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
-    <button class="sfwb" aria-pressed={device.sfw} onclick={() => { sfw(); shut() }}><Icon name={device.sfw ? 'hide' : 'show'} /><span>SFW mode</span></button>
-    <button id="mode" onclick={() => device.set('mode', device.dark ? 'light' : 'dark')}><Icon name="mode" /><span>{device.dark ? 'Light' : 'Dark'} colours</span></button>
-    <a href="#/for-you" onclick={shut}><Icon name="heart" /><span>{app.forYou}</span></a>
-    {#each app.me?.pages ?? [] as p (p.plugin + p.id)}<a href="#/page/{p.plugin}/{p.id}" onclick={shut}><Icon name="chart" /><span>{p.name}</span></a>{/each}
-    <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
-    <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
-    <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
-    <a class="narrow2" href="#/collections" onclick={shut}><Icon name="collection" /><span>Collections</span></a>
-    {#if app.me?.can_edit}<a href="#/health" onclick={shut}><Icon name="health" /><span>Library health</span></a>{/if}
-    {#if app.me?.can_edit}{#each app.me.made_by.filter(m => m.kind === 'moments') as m (m.plugin)}<a href="#/results" onclick={shut}><Icon name="check" /><span>{m.name} results</span></a>{/each}{/if}
-    {#if app.me?.can_edit}<a href="#/changes" onclick={shut}><Icon name="history" /><span>Changes</span></a>{/if}
-    <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+    <section class="browse" class:narrow2={!!lister} aria-label="Browse"><h2>Browse</h2><div>
+      {#if !lister}<a href="#/for-you" onclick={shut}><Icon name="heart" /><span>{app.forYou}</span></a>{/if}
+      <a class="narrow1" href="#/moments" onclick={shut}><Icon name="marker" /><span>Moments</span></a>
+      <a class="narrow1" href="#/tags" onclick={shut}><Icon name="tag" /><span>Tags</span></a>
+      <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
+      <a class="narrow2" href="#/collections" onclick={shut}><Icon name="collection" /><span>Collections</span></a>
+    </div></section>
+    {#if plugins.length}<section aria-label="Plugins"><h2>Plugins</h2>{#each plugins as p (p.plugin)}<a href={p.href} onclick={shut}><Icon name={p.icon} /><span>{p.name}</span></a>{/each}</section>{/if}
+    {#if app.me?.can_edit}<section class="mline" aria-label="Library"><a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a></section>{/if}
+    <!-- What these change shows behind the menu, so it stays open. -->
+    <div class="qset">
+      <div class="seg" role="group" aria-label="Colours">{#each MODES as [k, name, title] (k)}<button aria-pressed={device.mode === k} {title} onclick={() => device.set('mode', k)}>{name}</button>{/each}</div>
+      <button class="sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}>SFW</button>
+      <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+    </div>
   </div>
 {/if}
 
