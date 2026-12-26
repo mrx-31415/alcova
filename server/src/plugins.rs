@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, recommend, sources, work};
+use crate::{App, found, pages, recommend, sources, trial, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -53,6 +53,8 @@ struct RawManifest {
     #[serde(default)] help: std::collections::BTreeMap<String, String>,
     /// The values a setting can have, when it is one of a few
     #[serde(default)] choices: std::collections::BTreeMap<String, Vec<String>>,
+    /// Whether it can measure how fast it is with each of its choices: see docs/v1/plugin-moments.md
+    #[serde(default)] trial: bool,
 }
 
 /// What a plugin asks for, as it is written in a manifest and in a source's list.
@@ -102,7 +104,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String> }
+pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -139,7 +141,8 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         return Err(format!("Runtime {r} is unknown: use python-3.12, or leave it out"))
     }
     if let Some(s) = &m.setup && !plain_name(s) { return Err("Its setup must be a file in its folder".into()) }
-    Ok(Manifest { id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    if m.trial && (m.choices.is_empty() || !permissions.reads.iter().any(|r| r == found::VIDEO)) { return Err(format!("To try its speed it needs choices, and has to ask to read {}", found::VIDEO)) }
+    Ok(Manifest { trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -245,6 +248,8 @@ pub struct Plugin {
     pub before: Option<String>,
     /// What it runs on when it doesn't bring that itself. A worker machine sets it up; on this server it has to be there
     #[schema(example = "python-3.12")] pub runtime: Option<String>,
+    /// Whether it can try how fast it is with each choice: see `/plugins/{id}/trial`
+    pub trial: bool,
 }
 
 fn bytes_in(dir: &std::path::Path) -> u64 {
@@ -261,7 +266,7 @@ fn describe(a: &App, id: &str, m: &Result<Manifest, String>) -> Result<Plugin> {
     let chosen: Map<String, Value> = serde_json::from_str(&chosen).unwrap_or_default();
     let (source, before) = sources::history(a, id);
     Ok(Plugin {
-        source, before, runtime: m.as_ref().ok().and_then(|m| m.runtime.clone()),
+        trial: m.as_ref().is_ok_and(|m| m.trial), source, before, runtime: m.as_ref().ok().and_then(|m| m.runtime.clone()),
         id: id.into(), state, name: m.as_ref().ok().map(|m| m.name.clone()), version: m.as_ref().ok().map(|m| m.version.clone()), problem: m.as_ref().err().cloned(),
         asks: m.as_ref().ok().map(|m| m.permissions.clone()), granted, settings: m.as_ref().map(|m| settings_of(m, &chosen)).unwrap_or_default(), help: m.as_ref().map(|m| m.help.clone()).unwrap_or_default(), choices: m.as_ref().map(|m| m.choices.clone()).unwrap_or_default(),
         selection: serde_json::from_str(&selection).unwrap_or_default(), scans: serde_json::from_str(&scans).unwrap_or_default(), media, media_bytes, store_bytes: bytes_in(&folder(a, id).join("store")),
@@ -574,11 +579,11 @@ pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwra
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), recommend::KIND => recommend::job(a, item, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.
@@ -586,7 +591,7 @@ pub fn working(a: &App, id: &str, kind: &str) -> Result<Option<(Manifest, String
     let Some(m) = manifest(a, id)? else { return Ok(None) };
     let row: Option<(String, String, String)> = a.db.read(|c| Ok(c.query_row("SELECT state,base,settings FROM plugins WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?))?;
     let Some((state, base, chosen)) = row else { return Ok(None) };
-    if state != "on" || !m.permissions.adds.iter().any(|k| k == kind) { return Ok(None) }
+    if state != "on" || !(m.permissions.adds.iter().any(|k| k == kind) || kind == trial::KIND && m.trial) { return Ok(None) }
     let settings = Value::Object(settings_of(&m, &serde_json::from_str(&chosen).unwrap_or_default()));
     Ok(Some((m, base, settings)))
 }

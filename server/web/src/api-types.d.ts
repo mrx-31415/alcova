@@ -1346,6 +1346,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plugins/{id}/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How fast a plugin is with each choice of its settings, where that was tried, and how far a try is */
+        get: operations["get"];
+        put?: never;
+        /** Try how fast a plugin is, where its jobs run. It is given a video of the library, and nothing about that is kept */
+        post: operations["start"];
+        /** Stop a try. What was measured before stays */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -2768,7 +2787,7 @@ export interface components {
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `portrait-clip` or `recommendations` */
+            /** @description `moments`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
@@ -4233,6 +4252,16 @@ export interface components {
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
         };
+        Measured: {
+            options: components["schemas"]["TriedChoice"][];
+            /** @description Which of the options the plugin would take, counted from 0 */
+            suggested: number;
+            /**
+             * @description What it ran on
+             * @example the graphics card
+             */
+            with: string;
+        };
         /**
          * @example {
          *       "into": 2,
@@ -5117,6 +5146,8 @@ export interface components {
             state: string;
             /** Format: int64 */
             store_bytes: number;
+            /** @description Whether it can try how fast it is with each choice: see `/plugins/{id}/trial` */
+            trial: boolean;
             version?: string | null;
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
@@ -6351,6 +6382,39 @@ export interface components {
             /** @description Those it worked for */
             files: number[];
         };
+        Trial: {
+            /**
+             * Format: double
+             * @description From 0 to 1, while it runs
+             */
+            done?: number | null;
+            /** @description Why the last try didn't work */
+            error?: string | null;
+            held?: components["schemas"]["Held"] | null;
+            /** @description What it is doing */
+            note?: string | null;
+            state: components["schemas"]["Trying"];
+            /** @description The last try of each computer, newest first */
+            tried: components["schemas"]["Tried"][];
+        };
+        Tried: components["schemas"]["Measured"] & {
+            /** Format: int64 */
+            at: number;
+            /** @description The worker machine it was tried on. None is this server */
+            machine?: string | null;
+        };
+        /** @description One combination of settings, and how long an hour of video takes with it. */
+        TriedChoice: {
+            /**
+             * Format: double
+             * @description For an hour of video
+             * @example 45.5
+             */
+            seconds: number;
+            settings: Record<string, never>;
+        };
+        /** @enum {string} */
+        Trying: "no" | "waiting" | "running";
         /** @example {} */
         Undo: {
             /** @description Also take back found moments that were changed after they were added, to answer them again */
@@ -9669,6 +9733,95 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Plugin"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trial"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trial"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It stops */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

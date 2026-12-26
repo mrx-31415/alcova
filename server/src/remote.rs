@@ -478,7 +478,7 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             let at = |f: &plugins::Input| crate::wake::there(&shared, &f.path).and_then(|path| Some(At { path, print: crate::machine::print(&f.path).ok()? }));
             let files: BTreeMap<String, File> = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), at: at(&f), hash: f.hash, bytes: f.bytes })).collect();
             // Until the plugin there says something: a large video takes longer to get there than one thinks.
-            if files.values().any(|f| f.at.is_none()) { n.say(&format!("Copying {} to {name}", if kind == crate::found::MOMENTS { "the video" } else { "its files" })); }
+            if files.values().any(|f| f.at.is_none()) { n.say(&format!("Copying {} to {name}", if [crate::found::MOMENTS, crate::trial::KIND].contains(&kind.as_str()) { "the video" } else { "its files" })); }
             a.work.now.lock().unwrap().insert(id, n);
             // Stopped just as it was taken.
             if plugins::stopped(&a, id) { stop(&a, id)?; continue }

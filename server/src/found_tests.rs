@@ -550,3 +550,78 @@ async fn a_look_that_is_stopped_as_it_begins_does_not_run() {
     assert!(!plugins::stopped(&a, id) && failures(&a).is_empty());
     assert_eq!(starts(&look(&a, &one, 1).await), [10.0]);
 }
+
+#[tokio::test]
+async fn a_plugin_tries_how_fast_it_is_where_it_runs() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let get = async || one.ask("GET", "/plugins/finder/trial", None).await.json();
+    let start = async || one.ask("POST", "/plugins/finder/trial", None).await;
+    // One that can't be tried has none.
+    assert_eq!((start().await.status, one.ask("GET", "/plugins", None).await.json()[0]["trial"].clone()), (StatusCode::NOT_FOUND, json!(false)));
+    let can = manifest("0.1.0").replace("[settings]", "trial = true\n[settings]\nmodel = \"Fast\"") + "[choices]\nmodel = [\"Fast\", \"Large\"]\n";
+    let e = plugins::parse_manifest(&can.replace("[choices]\nmodel = [\"Fast\", \"Large\"]\n", "")).unwrap_err();
+    assert_eq!(e, "To try its speed it needs choices, and has to ask to read scene.video");
+    install(&a, "finder", &can);
+    assert_eq!(start().await.json()["error"]["message"], "Turn it on first");
+    let choice = |model: &str, seconds: f64| json!({"settings": {"model": model}, "seconds": seconds});
+    let good = json!({"with": "the processor", "options": [choice("Fast", 30.0), choice("Large", 95.5)], "suggested": 1});
+    says(&one, good.clone()).await;
+    // Nobody else sees or starts it, and nothing is tried by itself.
+    assert_eq!(two.ask("POST", "/plugins/finder/trial", None).await.status, StatusCode::FORBIDDEN);
+    run(&a);
+    assert_eq!(get().await, json!({"state": "no", "done": null, "note": null, "held": null, "error": null, "tried": []}));
+    assert_eq!(start().await.json()["state"], "waiting");
+    assert_eq!(start().await.status, StatusCode::OK);
+    assert_eq!(count(&a, "SELECT count(*) FROM jobs"), 1, "asked twice is one try");
+    run(&a);
+    let got = get().await;
+    assert_eq!((failures(&a), got["state"].as_str(), got["tried"].as_array().map(Vec::len)), (vec![], Some("no"), Some(1)));
+    assert_eq!((&got["tried"][0]["machine"], &got["tried"][0]["options"][1], &got["tried"][0]["suggested"]), (&Value::Null, &choice("Large", 95.5), &json!(1)));
+    assert_eq!(count(&a, "SELECT (SELECT count(*) FROM plugin_looks)+(SELECT count(*) FROM plugin_found)"), 0, "it says nothing about the video");
+    // One that doesn't work says why, and what was measured before stays. Asking again forgets it.
+    says(&one, json!([])).await;
+    start().await; run(&a);
+    let got = get().await;
+    assert_eq!((got["error"].as_str(), got["tried"].as_array().map(Vec::len)), (Some("no card"), Some(1)));
+    assert_eq!(start().await.json()["error"], Value::Null);
+    assert_eq!(one.ask("DELETE", "/plugins/finder/trial", None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!((get().await["state"].clone(), count(&a, "SELECT count(*) FROM jobs")), (json!("no"), 0));
+    // On a worker machine it gets the video there, and its times are kept beside those of this server.
+    let key = new_worker(&one, "finder", "Box").await;
+    assert_eq!(one.ask("PUT", "/plugins/finder", Some(json!({"place": "away"}))).await.status, StatusCode::OK);
+    start().await;
+    let w = Client::new(&a);
+    let job = claim(&w, &key).await;
+    assert_eq!((&job["kind"], &job["input"]["kind"], job["files"]["video"]["bytes"].as_u64().is_some_and(|b| b > 0)), (&json!("trial"), &json!("trial"), true));
+    assert_eq!(get().await["state"], "running");
+    let lease = job["lease"].as_str().unwrap();
+    assert_eq!(w.as_worker(&key, "POST", &format!("/work/{lease}/result"), Some(good.to_string().into_bytes())).await.status, StatusCode::NO_CONTENT);
+    let got = get().await;
+    let on: Vec<&Value> = got["tried"].as_array().unwrap().iter().map(|x| &x["machine"]).collect();
+    assert!(on.len() == 2 && on.contains(&&json!("Box")) && on.contains(&&Value::Null), "{on:?}");
+    // Without a video there is nothing to try it with.
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=30")?)).unwrap();
+    assert_eq!(start().await.json()["error"]["message"], "The library has no video of at least a minute to try it with");
+    // It goes with the plugin.
+    one.ask("PUT", "/plugins/finder", Some(json!({"on": false}))).await;
+    assert_eq!(one.ask("DELETE", "/plugins/finder", None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(count(&a, "SELECT count(*) FROM plugin_trials"), 0);
+}
+
+#[test]
+fn what_a_plugin_may_say_it_measured() {
+    let m = plugins::parse_manifest(&(manifest("1").replace("[settings]", "trial = true\n[settings]\nmodel = \"Fast\"\nfree = \"\"") + "[choices]\nmodel = [\"Fast\", \"Large\"]\n")).unwrap();
+    let one = |k: &str, v: &str, s: f64| json!({"with": "the processor", "options": [{"settings": {k: v}, "seconds": s}], "suggested": 0});
+    assert!(crate::trial::check(&m, &one("model", "Large", 5.0)).is_ok());
+    let changed = |k: &str, v: Value| { let mut r = one("model", "Fast", 5.0); r[k] = v; r };
+    for (bad, why) in [
+        (one("model", "Huge", 5.0), "isn't one of its choices"), (one("free", "x", 5.0), "isn't one of its choices"), (one("other", "x", 5.0), "isn't one of its choices"),
+        (one("model", "Fast", 0.0), "can't be right"), (changed("suggested", json!(1)), "isn't there"), (changed("options", json!([])), "0 choices"), (changed("with", json!("a\nb")), "one line"),
+        (changed("options", json!([{"settings": {}, "seconds": 1}])), "without settings"), (changed("options", json!([{"settings": {"model": "Fast"}, "seconds": 1, "scene": 2}])), "can't be read"),
+    ] {
+        let e = crate::trial::check(&m, &bad).unwrap_err().to_string();
+        assert!(e.contains(why), "{bad}: {e}");
+    }
+}

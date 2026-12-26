@@ -4145,6 +4145,116 @@
         }
       }
     },
+    "/api/v1/plugins/{id}/trial": {
+      "get": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "How fast a plugin is with each choice of its settings, where that was tried, and how far a try is",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trial"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Try how fast a plugin is, where its jobs run. It is given a video of the library, and nothing about that is kept",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trial"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Stop a try. What was measured before stays",
+        "operationId": "stop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It stops"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -8331,7 +8441,7 @@
           },
           "task": {
             "type": "string",
-            "description": "`moments`, `portrait-clip` or `recommendations`"
+            "description": "`moments`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is"
           }
         }
       },
@@ -12174,6 +12284,33 @@
           }
         }
       },
+      "Measured": {
+        "type": "object",
+        "required": [
+          "with",
+          "options",
+          "suggested"
+        ],
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TriedChoice"
+            }
+          },
+          "suggested": {
+            "type": "integer",
+            "description": "Which of the options the plugin would take, counted from 0",
+            "minimum": 0
+          },
+          "with": {
+            "type": "string",
+            "description": "What it ran on",
+            "example": "the graphics card"
+          }
+        },
+        "additionalProperties": false
+      },
       "Merge": {
         "type": "object",
         "required": [
@@ -14914,7 +15051,8 @@
           "media_bytes",
           "store_bytes",
           "place",
-          "workers"
+          "workers",
+          "trial"
         ],
         "properties": {
           "asks": {
@@ -15034,6 +15172,10 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "trial": {
+            "type": "boolean",
+            "description": "Whether it can try how fast it is with each choice: see `/plugins/{id}/trial`"
           },
           "version": {
             "type": [
@@ -18368,6 +18510,112 @@
             "description": "Those it worked for"
           }
         }
+      },
+      "Trial": {
+        "type": "object",
+        "required": [
+          "state",
+          "tried"
+        ],
+        "properties": {
+          "done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From 0 to 1, while it runs"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last try didn't work"
+          },
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Held",
+                "description": "Why it can't start now, if it waits for something"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is doing"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Trying"
+          },
+          "tried": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tried"
+            },
+            "description": "The last try of each computer, newest first"
+          }
+        }
+      },
+      "Tried": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Measured"
+          },
+          {
+            "type": "object",
+            "required": [
+              "at"
+            ],
+            "properties": {
+              "at": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "machine": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The worker machine it was tried on. None is this server"
+              }
+            }
+          }
+        ]
+      },
+      "TriedChoice": {
+        "type": "object",
+        "description": "One combination of settings, and how long an hour of video takes with it.",
+        "required": [
+          "settings",
+          "seconds"
+        ],
+        "properties": {
+          "seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "For an hour of video",
+            "example": 45.5
+          },
+          "settings": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Trying": {
+        "type": "string",
+        "enum": [
+          "no",
+          "waiting",
+          "running"
+        ]
       },
       "Undo": {
         "type": "object",

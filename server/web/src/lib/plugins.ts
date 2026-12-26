@@ -7,6 +7,7 @@ export function rows(p: Schemas['Plugin']): { id: string; name: string; words: s
   const adds = p.asks?.adds ?? [], on = p.state === 'on', row = (id: string, name: string, words: string) => ({ id: `${p.id}..${id}`, name, words })
   return [
     ...(adds.includes('moments') ? [row('new', 'Run on new scenes by itself', 'automatic scan added'), row('keep', 'Moments and tags it finds', 'ask me add what it is sure of everything save results'), row('many', 'Run on many scenes', 'scan select studio collection batch')] : []),
+    ...(p.trial && on ? [row('speed', 'What suits this hardware', 'benchmark speed test try measure fast slow performance recommended settings computer')] : []),
     ...(adds.includes('portrait-clip') ? [row('who', 'For which performers', 'list selection'), row('most', 'At most', 'limit number of performers')] : []),
     ...(p.asks && !adds.includes('recommendations') ? [row('where', 'Where it runs', 'here elsewhere either server worker machine computer')] : []),
     ...(adds.includes('moments') && on ? [row('words', 'What its words mean', 'tags labels titles')] : []),
@@ -32,4 +33,19 @@ export const old = (s: { read_at?: number | null }, now = Date.now() / 1000) => 
 export const update = (all: Schemas['PluginSources'] | null, id: string) => {
   for (const s of all?.sources ?? []) { const p = s.plugins.find(p => p.id === id && p.offer === 'update'); if (p) return { ...p, source: s.address, from: s.name ?? s.address } }
   return null
+}
+/** Some settings in words, such as "Model Large, look every 1 second". */
+export const inWords = (s: Record<string, unknown>) => Object.entries(s).map(([k, v], i) => `${i ? called(k).toLowerCase() : called(k)} ${v}`).join(', ')
+/** How long something takes, about. */
+export const takes = (s: number) => s < 180 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 360) / 10} h`
+/** Whether a plugin is set like this already. */
+export const isSet = (now: Record<string, unknown>, s: Record<string, unknown>) => Object.entries(s).every(([k, v]) => now[k] === v)
+/** What was tried as a table, for choices of one or two settings: the one with fewer values across, the other down. None for others. */
+export function grid<T extends { settings: unknown }>(options: T[]) {
+  const all = options.map(o => o.settings as Record<string, unknown>), keys = Object.keys(all[0] ?? {})
+  if (!keys.length || keys.length > 2 || all.some(s => Object.keys(s).length !== keys.length || keys.some(k => !(k in s)))) return null
+  const values = (k: string) => [...new Set(all.map(s => String(s[k])))]
+  const [across, down] = keys.length < 2 ? [null, keys[0]] : values(keys[0]).length <= values(keys[1]).length ? keys : [keys[1], keys[0]]
+  const cols = across ? values(across) : ['']
+  return { across, down, cols, rows: values(down).map(name => ({ name, cells: cols.map(c => options[all.findIndex(s => String(s[down]) === name && (!across || String(s[across]) === c))] ?? null) })) }
 }

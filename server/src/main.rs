@@ -53,6 +53,7 @@ mod studios;
 mod tags;
 mod themes;
 mod trash;
+mod trial;
 mod work;
 mod worker;
 mod wake;
