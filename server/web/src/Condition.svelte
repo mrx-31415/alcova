@@ -5,7 +5,7 @@
   /** Asked again when the filters are opened, as a database can have been added. */
   export const load = (again = false) => ((again ? (asked = null) : asked) ?? (asked = api.get<Field[]>('/fields').then(l => [...l, ADDED]).catch(e => { asked = null; throw e })))
   /** Custom fields come and go, so they are asked for each time. */
-  export const owned = (kind: 'scene' | 'performer') => api.get<Schemas['CustomName'][]>('/custom/' + kind).then(l => l.map(n => custom(n.field, n.numbers)))
+  export const owned = (kind: 'scene' | 'performer') => api.get<Schemas['CustomName'][]>('/custom/' + kind).then(l => l.filter(n => !n.hidden).map(n => custom(n.field, n.numbers, n.label ?? undefined)))
   /** Where the conditions are kept, for another page than the scenes and moments. */
   export type Place = { load: () => Promise<Field[]>; list: () => Cond[]; put: (l: Cond[]) => void; count: (l: Cond[]) => Promise<number>; /** Before the number in `app.editing` */ key: string }
 </script>

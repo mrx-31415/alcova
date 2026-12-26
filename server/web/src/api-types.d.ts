@@ -158,6 +158,28 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Says what a field is called and means, or hides it, for everyone. Its own name stays, so filters go on working */
+        patch: operations["describe"];
+        trace?: never;
+    };
+    "/api/v1/custom/{kind}/removed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The fields removed everywhere whose values are still kept, newest first */
+        get: operations["removed"];
+        put?: never;
+        /**
+         * Removes fields from everything that has them, puts them back, or deletes for good what was removed. Nothing changes in
+         *     Stash, and a copy or sync from there doesn't bring a removed field back
+         */
+        post: operations["remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -3174,6 +3196,21 @@ export interface components {
         };
         /**
          * @example {
+         *       "about": "Counted from the left",
+         *       "field": "shelf",
+         *       "label": "Shelf in the attic"
+         *     }
+         */
+        CustomDescribe: {
+            /** @description What it is for */
+            about?: string | null;
+            field: string;
+            hidden?: boolean | null;
+            /** @description What to call it. `null` goes back to its own name */
+            label?: string | null;
+        };
+        /**
+         * @example {
          *       "fields": {
          *         "lent to": "Edda",
          *         "old": null,
@@ -3187,21 +3224,63 @@ export interface components {
                 [key: string]: components["schemas"]["CustomValue"];
             };
         };
-        CustomField: {
+        /** @enum {string} */
+        CustomFate: "remove" | "restore" | "forget";
+        CustomField: components["schemas"]["CustomMeaning"] & {
             /** @example shelf */
             field: string;
             value?: components["schemas"]["CustomValue"] | null;
         };
-        CustomName: {
+        /** @description What an administrator said about a field. */
+        CustomMeaning: {
+            /** @description What it is for */
+            about?: string | null;
+            /** @description It is only shown to those who ask for hidden ones */
+            hidden?: boolean;
+            /**
+             * @description What it is called instead of its own name
+             * @example Shelf in the attic
+             */
+            label?: string | null;
+        };
+        CustomName: components["schemas"]["CustomMeaning"] & {
             /**
              * Format: int64
              * @description How many have it, of those you can see
              */
             count: number;
+            /** @description What one of them has, shortened */
+            example?: string | null;
             /** @example shelf */
             field: string;
             /** @description It holds nothing but numbers there, so more and less can be asked */
             numbers: boolean;
+        };
+        /**
+         * @example {
+         *       "do": "remove",
+         *       "fields": [
+         *         "shelf"
+         *       ]
+         *     }
+         */
+        CustomRemove: {
+            do: components["schemas"]["CustomFate"];
+            fields: string[];
+        };
+        CustomRemoved: {
+            /**
+             * Format: int64
+             * @description When it was removed
+             */
+            at?: number | null;
+            /**
+             * Format: int64
+             * @description How many had it
+             */
+            count: number;
+            field: string;
+            label?: string | null;
         };
         /** @description Something asked of a custom field. */
         CustomTest: {
@@ -7064,6 +7143,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomName"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    describe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomDescribe"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomMeaning"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    removed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomRemoved"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "scene" | "performer";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomRemove"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomRemoved"][];
                 };
             };
             /** @description It didn't work. `code` says why */

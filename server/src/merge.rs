@@ -33,7 +33,7 @@ type Row = Map<String, Value>;
 /// is about the file it read, so it doesn't go to the scene that stays.
 const OF_SCENE: [&str; 13] = ["scene_tags", "scene_performers", "progress", "new_scenes", "not_found", "run_scenes", "collection_scenes", "scene_files", "history", "plugin_looks", "plugin_found", "plugin_tracks", "plugin_scene_tags"];
 /// Tables with rows of anything, by `kind` and `item`.
-const OF_ITEM: [&str; 8] = ["sources", "links", "external_ids", "custom_fields", "matches", "ratings", "favorites", "aliases"];
+const OF_ITEM: [&str; 9] = ["sources", "links", "external_ids", "custom_fields", "custom_removed", "matches", "ratings", "favorites", "aliases"];
 #[derive(Serialize, Deserialize, Default)]
 struct Gone {
     scene: Row, rows: Vec<(String, Vec<Row>)>,
@@ -88,7 +88,7 @@ fn take(r: &Run, id: i64, into: i64) -> Result<()> {
     }
     for f in ["performers", "tags", "links", "services"] { r.more("scene", into, f, lookup::get(c, "scene", id, f)?.as_array().cloned().unwrap_or_default())?; }
     // Someone's own rating of the one that stays counts; without one they keep that of the other.
-    for t in ["ratings", "favorites", "custom_fields"] {
+    for t in ["ratings", "favorites", "custom_fields", "custom_removed"] {
         for mut row in of(&g, t) { row.insert("item".into(), json!(into)); if insert(c, t, &row)? { g.got.push((t.into(), row)); } }
     }
     for mut row in of(&g, "collection_scenes") { row.insert("scene_id".into(), json!(into)); if insert(c, "collection_scenes", &row)? { g.got.push(("collection_scenes".into(), row)); } }
@@ -172,7 +172,7 @@ pub fn undo(c: &Connection, into: i64, field: &str, before: &str) -> Result<i64>
         match t.as_str() {
             "ratings" => { c.execute("DELETE FROM ratings WHERE person_id=?1 AND kind='scene' AND item=?2 AND rating=?3", params![int(row, "person_id"), into, int(row, "rating")])?; }
             "favorites" => { c.execute("DELETE FROM favorites WHERE person_id=?1 AND kind='scene' AND item=?2", params![int(row, "person_id"), into])?; }
-            "custom_fields" => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute("DELETE FROM custom_fields WHERE kind='scene' AND item=?1 AND field=?2 AND value IS ?3", params![into, row["field"].as_str(), v])?; }
+            t @ ("custom_fields" | "custom_removed") => { let v = match &row["value"] { Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or_default()), Sql::Integer), Value::String(s) => Sql::Text(s.clone()), _ => Sql::Null }; c.execute(&format!("DELETE FROM {t} WHERE kind='scene' AND item=?1 AND field=?2 AND value IS ?3"), params![into, row["field"].as_str(), v])?; }
             "collection_scenes" => { c.execute("DELETE FROM collection_scenes WHERE collection_id=?1 AND scene_id=?2", params![int(row, "collection_id"), into])?; }
             "progress" => { c.execute("DELETE FROM progress WHERE person_id=?1 AND scene_id=?2 AND updated_at=?3", params![int(row, "person_id"), into, int(row, "updated_at")])?; }
             _ => {}

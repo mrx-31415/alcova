@@ -59,6 +59,10 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'lookups', name: 'Look up scenes', words: 'library details automatic', sometimes: true },
       { id: 'icons', name: 'Show the icons of linked sites', words: 'links favicon privacy' },
     ] },
+    { id: 'fields', name: 'Custom fields', icon: 'pen', about: 'Names, descriptions, removing', words: 'own keys values', needs: 'administrator', settings: [
+      { id: 'scenes', name: 'Fields of scenes', words: 'custom key rename describe description hide remove delete put back' },
+      { id: 'performers', name: 'Fields of performers', words: 'custom key rename describe description hide remove delete put back' },
+    ] },
     { id: 'stash', name: 'Connect to Stash', icon: 'down', about: 'Copy, and keep in sync', words: 'import copy migrate move address api key database file blobs folder', needs: 'administrator', settings: [
       { id: 'sync', name: 'Keep in sync', words: 'stash synchronise synchronize sync now how often', sometimes: true },
       { id: 'two-way', name: 'Two-way sync', words: 'stash send changes back both synchronise synchronize', sometimes: true },

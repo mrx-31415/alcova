@@ -10,6 +10,7 @@
   import ConfigFile from './ConfigFile.svelte'
   import Log from './Log.svelte'
   import Metadata from './Metadata.svelte'
+  import Fields from './Fields.svelte'
   import StashConnect from './StashConnect.svelte'
   import Work from './Work.svelte'
   import SharedThemes from './SharedThemes.svelte'
@@ -133,6 +134,7 @@
     {:else if here === 'libraries' && app.me?.administrator}<Libraries />
     {:else if here === 'stash' && app.me?.administrator}<StashConnect />
     {:else if here === 'metadata' && app.me?.administrator}<Metadata />
+    {:else if here === 'fields' && app.me?.administrator}<Fields />
     {:else if here === 'work' && app.me?.administrator}<Work />
     {:else if here === 'plugins' && app.me?.administrator}<Plugins />
     {:else if here === 'system' && app.me?.administrator}<h2>System</h2><p class="scope">For everyone on this server</p>
