@@ -2493,6 +2493,84 @@
         }
       }
     },
+    "/api/v1/moments/results": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Every scene the plugin that finds moments went through, those it looked at last first, with what came of it",
+        "operationId": "results",
+        "parameters": [
+          {
+            "name": "show",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "waiting",
+                "added",
+                "nothing",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "label",
+            "in": "query",
+            "description": "Only scenes with this word of the plugin, unless someone said no to it there",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 60",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Results"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/scan": {
       "get": {
         "tags": [
@@ -12935,6 +13013,29 @@
           }
         }
       },
+      "Outcome": {
+        "type": "object",
+        "required": [
+          "open",
+          "added",
+          "refused"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "open": {
+            "type": "integer",
+            "description": "Waiting for an answer",
+            "minimum": 0
+          },
+          "refused": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "Page": {
         "type": "object",
         "required": [
@@ -15283,6 +15384,52 @@
           "required": true
         }
       },
+      "Results": {
+        "type": "object",
+        "required": [
+          "scenes",
+          "moments",
+          "tags",
+          "words",
+          "total",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SceneResult"
+            }
+          },
+          "moments": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenes": {
+            "$ref": "#/components/schemas/ScenesBy"
+          },
+          "tags": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "total": {
+            "type": "integer",
+            "description": "Scenes that fit what was asked for",
+            "minimum": 0
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordCount"
+            },
+            "description": "The words there are, those in most scenes first"
+          }
+        }
+      },
       "RunCollection": {
         "type": "object",
         "description": "What a run did with one collection.",
@@ -16113,6 +16260,98 @@
         },
         "additionalProperties": false
       },
+      "SceneResult": {
+        "type": "object",
+        "required": [
+          "scene",
+          "moments",
+          "tags",
+          "words",
+          "line",
+          "sure",
+          "unsure",
+          "sure_tags",
+          "unsure_tags"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last looked"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it didn't work the last time"
+          },
+          "line": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Stretch"
+            },
+            "description": "What there is most of at each time"
+          },
+          "moments": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last run that added something here, for `/runs/{id}/undo`"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "sure": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The moments that wait and that it is sure of, to add all of them"
+          },
+          "sure_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The tags that wait and that it is sure of"
+          },
+          "tags": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "unsure": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The others that wait"
+          },
+          "unsure_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The others that wait"
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordCount"
+            },
+            "description": "What it found, most often first"
+          }
+        }
+      },
       "SceneTag": {
         "type": "object",
         "required": [
@@ -16175,6 +16414,39 @@
           "scenes": [
             1
           ]
+        }
+      },
+      "ScenesBy": {
+        "type": "object",
+        "description": "How many scenes each choice of `show` has.",
+        "required": [
+          "all",
+          "waiting",
+          "added",
+          "nothing",
+          "failed"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "all": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nothing": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       },
       "ScenesMerged": {
@@ -16971,6 +17243,35 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "Stretch": {
+        "type": "object",
+        "description": "A stretch of a scene's line.",
+        "required": [
+          "from",
+          "to",
+          "name"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "type": "number",
+            "format": "double"
+          },
+          "name": {
+            "type": "string",
+            "description": "The tag's name, or the plugin's word"
+          },
+          "to": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -18365,6 +18666,34 @@
           "label": {
             "type": "string",
             "description": "The plugin's own word"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref",
+                "description": "The tag it stands for"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "WordCount": {
+        "type": "object",
+        "description": "A word of the plugin, and in how many scenes or how often it is.",
+        "required": [
+          "label",
+          "n"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 0
           },
           "tag": {
             "oneOf": [

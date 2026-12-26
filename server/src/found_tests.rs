@@ -444,6 +444,38 @@ async fn a_scene_says_why_it_waits_can_be_stopped_and_knows_when_the_plugin_chan
 }
 
 #[tokio::test]
+async fn results_list_every_scene_it_went_through_with_what_came_of_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    let get = async |q: &str| one.ask("GET", &format!("/moments/results{q}"), None).await.json();
+    assert_eq!((get("").await["plugin"].clone(), get("").await["total"].clone()), (Value::Null, json!(0)));
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=100 WHERE id=3; DELETE FROM scene_tags WHERE scene_id IN (1,3,5)")?)).unwrap(); a.library_changed(&[1, 3, 5]).unwrap();
+    let ids = |r: &Value| { let mut v: Vec<i64> = r["items"].as_array().unwrap().iter().map(|i| i["scene"]["id"].as_i64().unwrap()).collect(); v.sort(); v };
+    // One with something, one with nothing, and one that didn't work.
+    says(&one, json!({"moments": [{"label": "tag3", "start": 10, "sure": 0.9}, {"label": "tag3", "start": 30}, {"label": "Leap", "start": 60, "sure": 0.2}], "tags": [{"label": "tag5"}], "tracks": {"spacing": 10, "rows": [{"label": "tag3", "blocks": [[10, 40]], "color": "#ff8800"}]}})).await;
+    look(&a, &one, 1).await;
+    says(&one, json!([])).await; look(&a, &one, 5).await;
+    says(&one, json!([{"label": "x", "start": -1}])).await; look(&a, &one, 3).await;
+    let r = get("").await;
+    assert_eq!((ids(&r), &r["scenes"]), (vec![1, 3, 5], &json!({"all": 3, "waiting": 1, "added": 0, "nothing": 1, "failed": 1})), "{r}");
+    let of = |r: &Value, id: i64| r["items"].as_array().unwrap().iter().find(|i| i["scene"]["id"] == id).unwrap().clone();
+    let s = of(&r, 1);
+    assert_eq!((&s["moments"], &s["tags"]["open"], s["sure"].as_array().unwrap().len(), s["unsure"].as_array().unwrap().len(), &s["sure_tags"]), (&json!({"open": 3, "added": 0, "refused": 0}), &json!(1), 2, 1, &json!(["tag5"])));
+    assert_eq!((&s["line"], &s["words"][0]["n"], &s["words"][0]["tag"]["id"]), (&json!([{"from": 10.0, "to": 40.0, "name": "tag3", "color": "#ff8800"}]), &json!(2), &json!(3)));
+    assert!(of(&r, 3)["error"].as_str().unwrap().contains("outside the video"), "{r}");
+    for (q, want) in [("?show=waiting", vec![1]), ("?show=nothing", vec![5]), ("?show=failed", vec![3]), ("?show=added", vec![]), ("?label=Leap", vec![1]), ("?label=Gone", vec![])] { assert_eq!(ids(&get(q).await), want, "{q}"); }
+    assert_eq!((ids(&get("?limit=1").await).len(), ids(&get("?offset=2").await).len(), get("?limit=1").await["total"].clone()), (1, 1, json!(3)));
+    // What was added knows its run, and undoing that leaves it waiting again.
+    let run = one.ask("POST", "/scenes/1/found", Some(json!({"add": s["sure"], "refuse": s["unsure"], "add_tags": ["tag5"]}))).await.json()["run"].clone();
+    let r = get("?show=added").await;
+    assert_eq!((&of(&r, 1)["run"], &of(&r, 1)["moments"], &r["words"].as_array().unwrap().iter().any(|w| w["label"] == "Leap")), (&run, &json!({"open": 0, "added": 2, "refused": 1}), &false));
+    one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({"scenes": [1]}))).await;
+    assert_eq!((ids(&get("?show=waiting").await), ids(&get("?show=added").await)), (vec![1], vec![]));
+    assert_eq!(two.ask("GET", "/moments/results", None).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn a_look_on_a_worker_machine_stops_at_once() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path()).await;

@@ -198,3 +198,17 @@ async fn a_worker_machine_fetches_the_next_video_while_it_works_on_one() {
     assert!(one.ask("GET", "/jobs", None).await.json()["running"].as_array().unwrap().is_empty());
     assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='plugin' AND state='waiting'", [], |r| r.get::<_, i64>(0))?)).unwrap(), 2);
 }
+
+#[test]
+fn the_line_of_a_scene_is_the_one_its_page_shows() {
+    // The same as in lib/acts.test.ts.
+    let row = |label: &str, blocks: Value, scores: Vec<i64>| json!({"label": label, "blocks": blocks, "scores": scores});
+    let line = |rows: Vec<Value>, length: f64| tracks::mostly(&serde_json::from_value(json!({"spacing": 10, "rows": rows})).unwrap(), length);
+    let a = row("a", json!([[0, 100]]), vec![90, 90, 90, 80, 90, 90, 60, 60, 60, 60]);
+    let b = row("b", json!([[30, 200]]), [vec![0, 0, 0, 95, 0, 0], vec![90; 14]].concat());
+    assert_eq!(line(vec![a.clone(), b.clone()], 600.0), [(0, 0.0, 60.0), (1, 60.0, 200.0)]);
+    assert_eq!(line(vec![b.clone(), a], 600.0), [(1, 0.0, 60.0), (0, 60.0, 200.0)], "whatever order they were said in");
+    assert_eq!(line(vec![row("a", json!([[0, 20], [50, 70]]), vec![90, 90, 0, 0, 0, 90, 90])], 600.0), [(0, 0.0, 20.0), (0, 50.0, 70.0)]);
+    assert_eq!(line(vec![b], 60.0), [(0, 30.0, 60.0)]);
+    assert_eq!(line(vec![], 60.0), []);
+}

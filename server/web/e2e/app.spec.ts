@@ -2517,6 +2517,37 @@ test('a scene says why it waits for a plugin, can be stopped, and tells when the
   await expect(box.locator('.going')).toHaveCount(0); await expect(box.locator('.fend')).toContainText('has changed since'); await noSideScroll(page)
 })
 
+test('results show every scene a plugin went through, what came of it, and what waits can be answered there', async ({ page }) => {
+  const real = await page.request.get('/api/v1/scenes/4').then(r => r.json()), length = 100
+  const card = (id: number, title: string) => ({ ...real, id, title, duration: length, moments: 0 }), none = { open: 0, added: 0, refused: 0 }, line = [{ from: 0, to: 40, name: 'Walking', color: '#ff8800' }, { from: 40, to: 90, name: 'A rather long name for a thing', color: '#5b9dff' }]
+  const base = { at: 1, error: null, tags: none, line, sure: [], unsure: [], sure_tags: [], unsure_tags: [], run: null }
+  const all = [{ ...base, scene: card(4, 'The first of them with quite a long title that has to fit somewhere'), moments: { open: 3, added: 0, refused: 0 }, words: [{ label: 'walk', tag: { id: 3, name: 'Walking' }, n: 2 }, { label: 'Leap', tag: null, n: 1 }], sure: [1, 2], unsure: [3] },
+    { ...base, scene: card(5, 'Added before'), moments: { open: 0, added: 5, refused: 0 }, words: [{ label: 'Leap', tag: null, n: 5 }], run: 70 }, { ...base, scene: card(6, 'Without anything'), moments: none, words: [], line: [] }, { ...base, scene: card(7, 'Broken'), moments: none, words: [], line: [], error: 'The video ended early' }]
+  const asked: string[] = [], sent: unknown[] = []
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } }) })
+  await page.route('**/api/v1/moments/results?*', route => {
+    const q = new URL(route.request().url()).searchParams, show = q.get('show'), label = q.get('label'); asked.push(`${show} ${label ?? ''}`.trim())
+    const fits = all.filter(i => (show === 'all' || (show === 'waiting' && i.moments.open) || (show === 'added' && i.moments.added) || (show === 'nothing' && i.scene.id === 6) || (show === 'failed' && i.error)) && (!label || i.words.some(w => w.label === label)))
+    return route.fulfill({ json: { plugin: 'Finder', scenes: { all: 4, waiting: 1, added: 1, nothing: 1, failed: 1 }, moments: { open: 3, added: 5, refused: 0 }, tags: none, words: [{ label: 'Leap', tag: null, n: 2 }, { label: 'walk', tag: { id: 3, name: 'Walking' }, n: 1 }], total: fits.length, items: +q.get('offset')! ? [] : fits } })
+  })
+  await page.route('**/api/v1/scenes/4/found', route => { if (route.request().method() === 'GET') return route.fallback(); sent.push(route.request().postDataJSON()); return route.fulfill({ json: { run: 77, added: 2, tags: 0, found: {} } }) })
+  await page.route('**/api/v1/runs/*/undo', route => { sent.push(route.request().url().split('/v1')[1]); return route.fulfill({ status: 204 }) })
+  await page.goto('/#/results'); const list = page.getByRole('list', { name: 'Scenes' }), rows = list.getByRole('listitem'), one = rows.first(), tabs = page.getByRole('group', { name: 'Which scenes' })
+  await expect(page.getByRole('heading', { name: 'Finder results' })).toBeVisible(); await expect(rows).toHaveCount(4); await expect(page.locator('.rsum')).toHaveText('4 scenes · 5 moments added · 3 moments waiting'); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/results-${test.info().project.name}.png`, fullPage: true })
+  await expect(one).toContainText('3 moments wait'); await expect(rows.nth(2)).toContainText('Nothing found'); await expect(rows.nth(3)).toContainText('The video ended early')
+  // What it is sure of is added from here, what is left waits on, and it can be taken back.
+  await one.getByRole('button', { name: 'Add 2 moments' }).click(); await expect(one.getByRole('status')).toHaveText('Added 2 moments'); await expect(one).toContainText('2 moments added · 1 moment waits'); await expect(page.locator('.rsum')).toContainText('7 moments added · 1 moment waiting')
+  await one.getByRole('button', { name: 'Undo' }).click(); await expect(one.getByRole('button', { name: 'Add 2 moments' })).toBeVisible(); await expect(page.locator('.rsum')).toContainText('5 moments added · 3 moments waiting')
+  expect(sent).toEqual([{ add: [1, 2], add_tags: [], refuse: [], refuse_tags: [], run: null }, '/runs/77/undo'])
+  // Only some of them, and only those with one thing.
+  await tabs.getByRole('button', { name: /^Failed/ }).click(); await expect(rows).toHaveCount(1); await expect(rows).toContainText('Broken'); await tabs.getByRole('button', { name: /^All/ }).click(); await expect(rows).toHaveCount(4)
+  await page.getByLabel('Only scenes with').selectOption({ label: 'Walking (1)' }); await expect(rows).toHaveCount(1); expect(asked.at(-1)).toBe('all walk'); await noSideScroll(page)
+  // A tap on the line goes to that place, and coming back finds the list as it was.
+  const l = one.getByRole('link', { name: /^Timeline of The first/ }), b = (await l.boundingBox())!; await l.click({ position: { x: b.width / 2, y: b.height / 2 } }); await expect(page).toHaveURL(/#\/scene\/4\/(49|50|51)$/)
+  await page.goBack(); await expect(rows).toHaveCount(1); await expect(page.getByLabel('Only scenes with')).toHaveValue('walk')
+})
+
 test('a look that is stopped leaves the timeline from before, and only one that is done draws it anew', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
   let looking = 'done', upto: number | null = null

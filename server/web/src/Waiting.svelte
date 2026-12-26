@@ -20,6 +20,7 @@
   <section class="unanswered" aria-label="Found moments">
     <h2>{w.plugin} found {counted(w.moments, w.tags)} in {num(w.total)} {w.total === 1 ? 'scene' : 'scenes'}</h2>
     {#if w.total > 1 && w.ids?.length}<a class="do main go1" href="#/scene/{w.ids[0]}/found" onclick={start}>Go through them</a>{/if}
+    <a class="lnk" href="#/results">All {w.plugin} results</a>
     <ul>{#each w.scenes as s (s.scene.id)}<li><a href="#/scene/{s.scene.id}/found" onclick={start}>{#if s.scene.cover}<img class="wpic" src={picture(s.scene.cover, 480)} alt="" loading="lazy" decoding="async" />{:else}<span class="wpic"></span>{/if}<span class="ft1"><b>{s.scene.title}</b><small>{counted(s.found, s.tags)}</small></span></a></li>{/each}</ul>
     {#if w.scenes.length < w.total}<button class="do" onclick={more}>Show more</button>{/if}
   </section>
