@@ -95,7 +95,7 @@ class Shown {
   #before: View | null = null
   /** What decides which settings there are for me. */
   get rights(): Need[] {
-    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['signing-in', this.status?.sign_in]]
+    const all: [Need, unknown][] = [['administrator', this.me?.administrator], ['portraits', this.me?.made_by.some(m => m.kind === 'portrait-clip')], ['lists', this.me?.made_by.some(m => m.kind === 'recommendations')], ['signing-in', this.status?.sign_in]]
     return all.filter(([, yes]) => yes).map(([n]) => n)
   }
   /** What is typed in the bar while in Settings. */

@@ -24,6 +24,8 @@
   import Changes from './Changes.svelte'
   import Results from './Results.svelte'
   import { chosen, parts } from './lib/filter'
+  import { api, type Schemas } from './lib/api'
+  import { num } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { forget, listen as warmLinks } from './lib/pages'
   import Door from './Door.svelte'
@@ -100,9 +102,13 @@
     if (app.me?.can_edit) for (const m of app.me.made_by) if (m.kind === 'moments' && !all.some(a => a.plugin === m.plugin)) all.push({ plugin: m.plugin, name: m.name, href: '#/results', icon: 'check' })
     return all
   })
+  /** In how many scenes something a plugin found waits for an answer. */
+  let toCheck = $state(0)
+  const checks = async () => { if (app.me?.can_edit && app.me.made_by.some(m => m.kind === 'moments')) try { toCheck = (await api.get<Schemas['FoundWaiting']>('/moments/found?limit=0')).total } catch { /* the next time it opens counts again */ } }
   // On wide screens the menu opens under the Menu button, wherever that is. On phones it sits above the dock.
   const place = (e: ToggleEvent) => {
     const m = e.currentTarget as HTMLElement, b = document.querySelector<HTMLElement>('.menub')
+    if (e.newState === 'open') checks()
     if (e.newState !== 'open' || !b?.offsetParent) { m.style.left = m.style.top = ''; return }
     const r = b.getBoundingClientRect(), w = parseFloat(getComputedStyle(m).width) || 230
     m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; m.style.top = r.bottom + 8 + 'px'
@@ -155,7 +161,7 @@
       <a class="phone1" href="#/studios" onclick={shut}><Icon name="studio" /><span>Studios</span></a>
       <a class="narrow2" href="#/collections" onclick={shut}><Icon name="collection" /><span>Collections</span></a>
     </div></section>
-    {#if plugins.length}<section aria-label="Plugins"><h2>Plugins</h2>{#each plugins as p (p.plugin)}<a href={p.href} onclick={shut}><Icon name={p.icon} /><span>{p.name}</span></a>{/each}</section>{/if}
+    {#if plugins.length}<section aria-label="Plugins"><h2>Plugins</h2>{#each plugins as p (p.plugin)}<a href={p.href} onclick={shut}><Icon name={p.icon} /><span>{p.name}</span>{#if p.href === '#/results' && toCheck}<small>{num(toCheck)} to check</small>{/if}</a>{/each}</section>{/if}
     {#if app.me?.can_edit}<section class="mline" aria-label="Library"><a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a></section>{/if}
     <!-- What these change shows behind the menu, so it stays open. -->
     <div class="qset">
