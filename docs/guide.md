@@ -91,8 +91,14 @@ If it says **Couldn't play this**, the reason is behind it. A disk that is off i
 
 You should see the moment under **Moments** on the scene's page, and as a mark on the line of the player.
 
-For an end, a title or more tags, press **More…** there, or **Add a moment** under **Moments** below the video. **Here** takes the time the video is at. The
-pen on a moment changes it later.
+For an end, a title or more tags, press **More…** there, or **Add a moment** under **Moments** below the video. There,
+tap **Start** or **End** to choose which one you set:
+
+- **Near:** put a finger on the picture and turn around it, or drag with the mouse. The arrow keys go a tenth of a second.
+- **Far:** drag the line below the picture. The arrow keys go a second.
+- **Exact:** type the time, or press **Here** to take the time the video is at.
+
+The pen on a moment changes it later.
 
 **Undo:** press the pen, then **Remove**. **Undo** right after puts it back.
 
