@@ -2681,7 +2681,7 @@ async function lister(page: Page, start: 'off' | 'ready') {
 
 test('a plugin tries what suits the hardware, and one press uses it', async ({ page }) => {
   await open(page)
-  const asks = { adds: ['moments'], reads: ['scene.video'], store: null, sites: [], gpu: true }, choices = { model: ['Fast', 'Accurate', 'Large'], look_every: ['10 seconds', '1 second'] }
+  const asks = { adds: ['moments'], reads: ['scene.video'], store: null, sites: [], gpu: true }, choices = { model: ['Fast', 'Accurate', 'Large'], look_every: ['10 seconds', '5 seconds', '2 seconds', '1 second'] }
   let settings = { model: 'Fast', look_every: '10 seconds' } as Record<string, string>, step = 0
   const options = choices.model.flatMap((model, i) => choices.look_every.map((look_every, j) => ({ settings: { model, look_every }, seconds: 40 + i * 20 + j * 100 })))
   const plugin = () => ({ id: 'finder', name: 'Finder', version: '1.0.0', state: 'on', problem: null, asks, granted: asks, settings, help: {}, choices, trial: true, scans: { new_scenes: false, keep: 'ask' }, selection: { query: {}, limit: null }, media: 0, media_bytes: 0, store_bytes: 0, place: 'away', workers: [], source: null, before: null, runtime: null })
@@ -2693,7 +2693,7 @@ test('a plugin tries what suits the hardware, and one press uses it', async ({ p
     if (route.request().method() === 'POST') { step = 1; return route.fulfill({ json: trial({ state: 'waiting' }) }) }
     if (step) step++
     return route.fulfill({ json: !step ? trial({}) : step === 2 ? trial({ state: 'waiting', held: 'asleep' }) : step === 3 ? trial({ state: 'running', done: 0.42, note: 'Trying the large model' })
-      : trial({ tried: [{ machine: 'A worker machine with a rather long name', with: 'the graphics card', at: Math.floor(Date.now() / 1000) - 5, options, suggested: 4 }] }) })
+      : trial({ tried: [{ machine: 'A worker machine with a rather long name', with: 'the graphics card', at: Math.floor(Date.now() / 1000) - 5, options, suggested: 8 }] }) })
   })
   await page.goto('/#/settings/plugins/finder..speed')
   const row = page.locator('[id="s-finder..speed"]'), tried = page.locator('.tried1')
@@ -2703,7 +2703,7 @@ test('a plugin tries what suits the hardware, and one press uses it', async ({ p
   await tried.getByRole('button', { name: 'Use this' }).click(); await expect(tried).toContainText('In use'); expect(settings).toEqual({ model: 'Large', look_every: '10 seconds' })
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('Large')
   // Any other of them can be taken as well.
-  await tried.getByText('All it tried').click(); await expect(tried.getByRole('listitem')).toHaveCount(6); await noSideScroll(page)
+  await expect(tried.getByRole('columnheader')).toHaveText(['Look every', 'Fast', 'Accurate', 'Large']); await expect(tried.getByRole('row')).toHaveCount(5); await expect(tried.locator('td button')).toHaveText(['40 s', '60 s', '80 s', '140 s', '160 s', '3 min', '4 min', '4 min', '5 min', '6 min', '6 min', '6 min']); await noSideScroll(page)
   await tried.getByRole('button', { name: /^Model Fast, look every 1 second/ }).click(); await expect(tried.getByRole('button', { name: 'Use this' })).toBeVisible(); expect(settings).toEqual({ model: 'Fast', look_every: '1 second' })
 })
 
