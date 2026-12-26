@@ -33,6 +33,7 @@ mod phash;
 mod pictures;
 mod play;
 mod plugins;
+mod load;
 mod machine;
 mod remote;
 mod problem;

@@ -66,6 +66,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'make', name: 'Make what is missing', words: 'generate pictures previews' },
       { id: 'power', name: 'Use the computer', words: 'cpu power speed gently normally fully performance load threads' },
       { id: 'night', name: 'Only at night', words: 'schedule hours time makes pictures' },
+      { id: 'busy', name: 'This server', words: 'machine status processor memory ram gpu graphics card busy usage' },
       { id: 'machines', name: 'Other computers', words: 'add worker machine remote gpu graphics card plugins' },
     ] },
     { id: 'plugins', name: 'Plugins', words: 'extensions addons add-ons permissions', needs: 'administrator', settings: [] },
