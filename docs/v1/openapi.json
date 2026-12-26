@@ -15084,6 +15084,7 @@
         "type": "object",
         "required": [
           "address",
+          "built_in",
           "plugins"
         ],
         "properties": {
@@ -15091,6 +15092,10 @@
             "type": "string",
             "description": "Its address, or a file on the server",
             "example": "https://plugins.example.org/alcova.toml"
+          },
+          "built_in": {
+            "type": "boolean",
+            "description": "It comes with Alcova, for its own plugins. `built_in = false` in the file leaves these out"
           },
           "name": {
             "type": [

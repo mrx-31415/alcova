@@ -5136,6 +5136,8 @@ export interface components {
              * @example https://plugins.example.org/alcova.toml
              */
             address: string;
+            /** @description It comes with Alcova, for its own plugins. `built_in = false` in the file leaves these out */
+            built_in: boolean;
             name?: string | null;
             plugins: components["schemas"]["Offered"][];
             /** @description What went wrong the last time. The list read before still counts */

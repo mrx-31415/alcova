@@ -23,7 +23,7 @@
   api.get<Schemas['PluginSources']>('/plugin-sources').then(s => { from = s; if (s.sources.some(x => old(x))) look() }, () => {})
   const looked = $derived(Math.min(...(from?.sources ?? []).map(s => s.read_at ?? 0)))
   const newer = $derived((all ?? []).filter(p => update(from, p.id)).length)
-  const others = $derived((from?.sources ?? []).flatMap(s => s.plugins.filter(p => !all?.some(a => a.id === p.id)).map(p => ({ ...p, source: s.address, from: s.name ?? s.address }))))
+  const others = $derived((from?.sources ?? []).flatMap(s => s.plugins.filter(p => !all?.some(a => a.id === p.id)).map(p => ({ ...p, source: s.address, from: s.built_in ? '' : s.name ?? s.address }))))
   const recalled = (p: Plugin) => from?.sources.flatMap(s => s.plugins).find(l => l.id === p.id && l.withdrawn != null)?.withdrawn
   async function get(p: Offered & { source: string }, allow = false) {
     getting = p.id
@@ -120,7 +120,7 @@
     {#each others as p (p.source + p.id)}
       <section class="sets offer1" id="s-{p.id}" data-offer={p.id}>
         {@render tile(p.name)}<div><h4>{p.name}<small>{p.version}</small></h4><p>{p.about || p.asks.adds.map(a => KINDS[a] ?? a).join('. ')}</p>
-          <small>From {p.from}{#if p.page}. <a href={p.page} target="_blank" rel="noreferrer">Read more</a>{/if}</small>
+          <small>{p.from ? `From ${p.from}` : 'One of Alcova’s own'}{#if p.page}. <a href={p.page} target="_blank" rel="noreferrer">Read more</a>{/if}</small>
           {#if p.cant}<small class="cant1">{p.cant}</small>{:else}<details><summary>What it may do</summary><div class="may">{#each may(p.asks) as m (m)}<small>{m}</small>{/each}</div></details>{/if}</div>
         {#if !p.cant}<button class="do main" disabled={busy} aria-label="Install {p.name}" onclick={() => get(p)}>{getting === p.id ? 'Installing' : 'Install'}</button>{/if}
       </section>
@@ -129,7 +129,7 @@
   {#if from}
     <h3 class="phalf" id="s-sources">Where they come from</h3>
     <div class="sets">
-      {#each from.sources as s (s.address)}<div class="set1"><div><h3>{s.name ?? 'A source'}</h3><p class="path">{s.address}</p>{#if s.problem}<p class="new1">{s.problem}</p>{/if}</div><span class="many">{s.read_at ? `${num(s.plugins.length)} ${s.plugins.length === 1 ? 'plugin' : 'plugins'}` : ''}</span></div>{/each}
+      {#each from.sources as s (s.address)}<div class="set1"><div><h3>{s.name ?? (s.built_in ? 'Alcova’s own' : 'A source')}</h3>{#if s.built_in}<p>Comes with Alcova</p>{/if}<p class="path">{s.address}</p>{#if s.problem}<p class="new1">{s.problem}</p>{/if}</div><span class="many">{s.read_at ? `${num(s.plugins.length)} ${s.plugins.length === 1 ? 'plugin' : 'plugins'}` : ''}</span></div>{/each}
       {#if from.problem}<div class="set1 tall"><div><h3>The list of sources can’t be used</h3><p class="new1">{from.problem}</p></div></div>{/if}
       <div class="set1 tall"><div><h3>{from.sources.length ? 'Another source' : 'Name a source'}</h3><p>Write its address in <code>{from.file}</code> on the server:</p></div>
         <pre><code>sources = ["https://plugins.example.org/alcova.toml"]</code></pre>

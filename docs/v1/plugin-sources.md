@@ -1,7 +1,7 @@
 # Where plugins come from
 
 Alcova installs, updates and removes plugins under Settings, Plugins. It gets them from **sources**: lists that anyone
-can put on a web server or in a folder.
+can put on a web server or in a folder. The sources of Alcova's own plugins, which are Auto Seek so far, are built in.
 
 ## Naming a source
 
@@ -12,6 +12,7 @@ sources = ["https://plugins.example.org/alcova.toml", "/srv/plugins/list.toml"]
 ```
 
 - An address needs `https`, or is on the server itself (`http://127.0.0.1:…`). Anything else is a file on the server.
+- `built_in = false` leaves out the ones that come with Alcova. Then it asks nobody but the sources named here.
 - The file is read each time, so a change counts at once.
 - **It is edited on the server only.** Plugins are programs with the server's own rights, so whoever adds a source can
   run programs on the server. The app shows the sources and can't change them.
