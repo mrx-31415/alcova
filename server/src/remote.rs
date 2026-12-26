@@ -7,6 +7,7 @@
 use crate::api::{S, blocking};
 use crate::auth::Who;
 use crate::db::now;
+use crate::load::MachineLoad;
 use crate::plugins::{self, Prepared};
 use crate::problem::{Json, Path, Problem, R};
 use crate::{App, work};
@@ -18,6 +19,7 @@ use axum::response::{IntoResponse, Response};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -28,7 +30,7 @@ pub const LEASE: i64 = 60;
 const AHEAD: usize = 2;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
+    OpenApiRouter::new().routes(routes!(here)).routes(routes!(busy)).routes(routes!(list, add)).routes(routes!(remove)).routes(routes!(again))
         .routes(routes!(script)).routes(routes!(program)).routes(routes!(join)).routes(routes!(hello)).routes(routes!(package))
         .routes(routes!(claim)).routes(routes!(file, put_file)).routes(routes!(progress)).routes(routes!(result)).routes(routes!(fail))
 }
@@ -60,6 +62,29 @@ pub struct Worker {
     pub wakes: bool,
     /// How waking it goes, if it sleeps and a job needed it
     #[schema(example = "Waking it")] pub waking: Option<String>,
+    /// Folders of this server that the machine has too, from `workers.toml`: it reads files there instead of copying them
+    pub folders: Vec<Shared>,
+    /// How busy it is, as it says every ten seconds. Null while it sleeps, or runs an older version
+    pub load: Option<MachineLoad>,
+}
+#[derive(Serialize, ToSchema, Clone, Debug)]
+pub struct Shared {
+    #[schema(example = "/mnt/videos")] pub here: String,
+    #[schema(example = "/media/videos")] pub there: String,
+    /// Whether the machine finds it. Null: it hasn't said yet
+    pub found: Option<bool>,
+}
+/// What a machine said last, as long as this server runs.
+#[derive(Default, Clone)]
+pub struct Said { /** The folders it was told of and looked for, and whether it found each */ pub folders: BTreeMap<String, bool>, pub load: Option<MachineLoad> }
+/// How busy this server is
+#[derive(Serialize, ToSchema)]
+struct ServerLoad { /** Null in the first second after a start */ load: Option<MachineLoad> }
+/// How busy this server is, over the last minute
+#[utoipa::path(get, path = "/server/load", tag = "Server", responses((status = 200, body = ServerLoad)))]
+async fn here(State(a): S, who: Who) -> R<Json<ServerLoad>> {
+    who.must_administer()?;
+    Ok(Json(ServerLoad { load: a.load.lock().unwrap().clone() }))
 }
 /// The worker machines
 #[utoipa::path(get, path = "/workers", tag = "Server", responses((status = 200, body = Vec<Worker>)))]
@@ -67,11 +92,14 @@ async fn list(State(a): S, who: Who) -> R<Json<Vec<Worker>>> {
     who.must_administer()?;
     blocking(move || {
         let told = crate::wake::Told::of(&a);
+        let said = a.machines.lock().unwrap().clone();
         Ok(Json(a.db.read(|c| Ok(c.prepare_cached("SELECT w.id,w.name,w.created_at,w.seen_at,(SELECT job_id FROM job_leases WHERE worker_id=w.id ORDER BY since,job_id LIMIT 1),w.hash IS NOT NULL,w.state,w.system FROM workers w ORDER BY w.id")?
             .query_map([], |r| {
                 let (id, name, seen_at): (i64, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(3)?);
                 let asleep = crate::wake::asleep(seen_at);
-                Ok(Worker { wakes: told.wakes(&name), waking: if asleep { told.say(id) } else { None }, asleep, id, name, seen_at, created_at: r.get(2)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() })
+                let folders = told.folders(&name).into_iter().map(|(here, there)| Shared { found: said.get(&id).and_then(|s| s.folders.get(&there).copied()), here, there }).collect();
+                let load = said.get(&id).and_then(|s| s.load.clone()).filter(|l| !asleep && l.fresh());
+                Ok(Worker { folders, load, wakes: told.wakes(&name), waking: if asleep { told.say(id) } else { None }, asleep, id, name, seen_at, created_at: r.get(2)?, job: r.get(4)?, joined: r.get(5)?, state: r.get(6)?, system: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default() })
             })?.collect::<rusqlite::Result<_>>()?))?))
     }).await
 }
@@ -202,7 +230,9 @@ async fn join(State(a): S, Json(b): Json<Join>) -> R<Json<Joined>> {
 
 #[derive(Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Hello { pub system: System, /** What it is doing, in a few words */ #[schema(example = "Ready")] pub state: String }
+pub struct Hello { pub system: System, /** What it is doing, in a few words */ #[schema(example = "Ready")] pub state: String,
+    /// The folders it was told of, and whether it finds each
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub folders: BTreeMap<String, bool> }
 /// A plugin a machine is to have ready: its package and how to prepare it.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug, PartialEq)]
 pub struct Wanted {
@@ -219,12 +249,15 @@ pub struct Welcome {
     pub plugins: Vec<Wanted>,
     /// The hash of this server's program. A machine with another one fetches it and starts again
     pub program: String,
+    /// Folders where it is to find files of the library itself, by their paths on the machine
+    #[serde(default)] pub folders: Vec<String>,
 }
 /// Say how the machine is. The answer says which plugins to have ready
 #[utoipa::path(post, path = "/work/hello", tag = "Workers", security(("worker" = [])), request_body = Hello, responses((status = 200, body = Welcome)))]
 async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcome>> {
     blocking(move || {
-        let (wid, _) = worker(&a, &h)?;
+        let (wid, name) = worker(&a, &h)?;
+        a.machines.lock().unwrap().entry(wid).or_default().folders = b.folders;
         let state: String = b.state.chars().filter(|c| !c.is_control()).take(120).collect();
         a.db.write(|c| Ok(c.execute("UPDATE workers SET system=?2,state=?3,seen_at=?4 WHERE id=?1", params![wid, serde_json::to_string(&b.system)?, state, now()])?))?;
         let ids: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT p.id FROM plugin_workers pw JOIN plugins p ON p.id=pw.plugin WHERE pw.worker=?1 AND p.state='on' ORDER BY p.id")?.query_map([wid], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
@@ -233,7 +266,18 @@ async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcom
             let Some(m) = plugins::manifest(&a, &id)? else { continue };
             plugins.push(Wanted { hash: package_hash(&plugins::folder(&a, &id))?, id, version: m.version, runtime: m.runtime, setup: m.setup });
         }
-        Ok(Json(Welcome { plugins, program: program_hash()?.to_string() }))
+        let folders = crate::wake::folders(&a.data, &name).into_values().collect();
+        Ok(Json(Welcome { plugins, folders, program: program_hash()?.to_string() }))
+    }).await
+}
+
+/// Say how busy the machine is. It also counts as a sign of life
+#[utoipa::path(post, path = "/work/load", tag = "Workers", security(("worker" = [])), request_body = MachineLoad, responses((status = 204, description = "Shown until the next one")))]
+async fn busy(State(a): S, h: HeaderMap, Json(b): Json<MachineLoad>) -> R<StatusCode> {
+    blocking(move || {
+        let (wid, _) = worker(&a, &h)?;
+        a.machines.lock().unwrap().entry(wid).or_default().load = Some(b.sane());
+        Ok(StatusCode::NO_CONTENT)
     }).await
 }
 
@@ -359,7 +403,11 @@ pub fn lapsed(a: &App) -> Result<()> {
 
 /// A file a job reads: where to fetch it, and its hash, so a worker that has it already needn't.
 #[derive(Serialize, Deserialize, ToSchema)]
-struct File { #[schema(example = "/api/v1/work/Zk3…/files/photo")] url: String, #[schema(example = "9e107d9d372bb6826bd81d3542a419d6")] hash: String, bytes: u64 }
+struct File { #[schema(example = "/api/v1/work/Zk3…/files/photo")] url: String, #[schema(example = "9e107d9d372bb6826bd81d3542a419d6")] hash: String, bytes: u64,
+    /// Where the machine has it too, if it does. It checks that before using it, and otherwise fetches the file
+    #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<At> }
+#[derive(Serialize, Deserialize, ToSchema)]
+struct At { #[schema(example = "/media/videos/Harbour.mp4")] path: String, /** What `print` in machine.rs makes of the right file */ #[schema(example = "5f1c…")] print: String }
 /// A job for a worker. The worker knows no kinds: it gives the plugin `input`, with each file's local path under its
 /// name and its own `out` and `store` folders, as Alcova does here.
 #[derive(Serialize, ToSchema)]
@@ -374,7 +422,7 @@ struct WorkJob {
     /// The plugin's input besides its files and folders
     #[schema(value_type = Object, example = json!({"kind": "portrait-clip", "photo_hash": "9e107d9d372bb6826bd81d3542a419d6"}))] input: Value,
     /// The files it reads, by name
-    files: std::collections::BTreeMap<String, File>,
+    files: BTreeMap<String, File>,
     #[schema(value_type = Object)] settings: Value,
     /// The most its result's files may take, in all
     most_bytes: u64,
@@ -425,13 +473,16 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
             let only = work::part_of("plugin", &options);
             work::begins(&a, "plugin", only.as_deref(), item, Some(&name));
             let mut n = work::Now { machine: Some(name.clone()), ..work::Now::new("plugin", only, item) };
+            let shared = crate::wake::folders(&a.data, &name);
+            // A file that can't be read here can't be checked there: fetching it says what is wrong.
+            let at = |f: &plugins::Input| crate::wake::there(&shared, &f.path).and_then(|path| Some(At { path, print: crate::machine::print(&f.path).ok()? }));
+            let files: BTreeMap<String, File> = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), at: at(&f), hash: f.hash, bytes: f.bytes })).collect();
             // Until the plugin there says something: a large video takes longer to get there than one thinks.
-            if !files.is_empty() { n.say(&format!("Copying {} to {name}", if kind == crate::found::MOMENTS { "the video" } else { "its files" })); }
+            if files.values().any(|f| f.at.is_none()) { n.say(&format!("Copying {} to {name}", if kind == crate::found::MOMENTS { "the video" } else { "its files" })); }
             a.work.now.lock().unwrap().insert(id, n);
             // Stopped just as it was taken.
             if plugins::stopped(&a, id) { stop(&a, id)?; continue }
             let _ = a.work.events.send(work::Event::Work);
-            let files = files.into_iter().map(|f| (f.name.clone(), File { url: format!("/api/v1/work/{token}/files/{}", f.name), hash: f.hash, bytes: f.bytes })).collect();
             let job = WorkJob { plugin: plugins::kind_plugin(&options), most_bytes: plugins::most_bytes(&kind), lease: token, until, kind, input: Value::Object(fields), files, settings };
             return Ok(axum::Json(job).into_response());
         }

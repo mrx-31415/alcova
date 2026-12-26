@@ -1,6 +1,7 @@
-//! Wakes a worker machine that sleeps when a job waits for it, with a command of the administrator's own.
+//! Wakes a worker machine that sleeps when a job waits for it, with a command of the administrator's own, and knows
+//! where a machine has the library's folders itself.
 //!
-//! The commands are in `workers.toml` in the data folder and only there: no request reads or changes that file, as
+//! Both are in `workers.toml` in the data folder and only there: no request reads or changes that file, as
 //! whoever could would run programs on this server.
 use crate::db::now;
 use crate::{App, work};
@@ -22,7 +23,11 @@ const PAUSE: i64 = 3600;
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Commands { wake: Option<String> }
+struct Commands {
+    wake: Option<String>,
+    /// Folders of this server that the machine has too: the path here, and the path there
+    #[serde(default)] folders: BTreeMap<String, String>,
+}
 
 /// What came of waking a machine, kept until it is heard again.
 #[derive(Clone, Debug)]
@@ -38,12 +43,29 @@ fn commands(data: &Path) -> Result<BTreeMap<String, Commands>> {
     }
 }
 
+/// The folders a machine has too, by its name. A mistake in the file is said with the machine, and nothing is mapped.
+pub fn folders(data: &Path, name: &str) -> BTreeMap<String, String> { commands(data).ok().and_then(|mut c| c.remove(name)).map(|c| c.folders).unwrap_or_default() }
+/// Where a machine has a file of this server, if one of its folders holds it. The closest folder counts. The path is
+/// put together the way of that machine's system, which may not be this one's.
+pub fn there(folders: &BTreeMap<String, String>, file: &Path) -> Option<String> {
+    let (rest, there) = folders.iter().filter_map(|(here, there)| file.strip_prefix(here).ok().map(|r| (r, there))).min_by_key(|(r, _)| r.components().count())?;
+    let windows = there.contains('\\') || there.as_bytes().get(1) == Some(&b':');
+    let sep = if windows { "\\" } else { "/" };
+    let mut path = there.trim_end_matches(['/', '\\']).to_string();
+    for c in rest.components() {
+        let std::path::Component::Normal(c) = c else { return None };
+        path.push_str(sep); path.push_str(c.to_str()?);
+    }
+    Some(path)
+}
+
 pub fn asleep(seen_at: Option<i64>) -> bool { seen_at.is_some_and(|s| now() - s > QUIET) }
 
 /// Whether each machine that sleeps has a command, and how waking it goes, in a few words. For the list of machines.
 pub struct Told { commands: Result<BTreeMap<String, Commands>>, tries: HashMap<i64, Tried> }
 impl Told {
     pub fn of(a: &App) -> Told { Told { commands: commands(&a.data), tries: a.waking.lock().unwrap().clone() } }
+    pub fn folders(&self, name: &str) -> BTreeMap<String, String> { self.commands.as_ref().ok().and_then(|c| c.get(name)).map(|c| c.folders.clone()).unwrap_or_default() }
     pub fn wakes(&self, name: &str) -> bool { self.commands.as_ref().is_ok_and(|c| c.get(name).is_some_and(|c| c.wake.is_some())) }
     pub fn say(&self, id: i64) -> Option<String> {
         if let Err(e) = &self.commands { return Some(format!("Can't wake it: {e:#}")) }

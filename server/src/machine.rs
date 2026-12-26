@@ -24,6 +24,11 @@ const PART: u64 = 8 << 20;
 /// A plugin that couldn't be set up is tried again after this long, or when it changes.
 const RETRY: Duration = Duration::from_secs(600);
 
+/// A folder of its own is looked for again after this long, and one it didn't find each time it says how it is.
+const LOOK: Duration = Duration::from_secs(300);
+/// How long a folder or file may take to answer. A network folder whose server is away can keep one waiting for good.
+const ANSWER: Duration = if cfg!(test) { Duration::from_millis(1500) } else { Duration::from_secs(10) };
+
 /// The folder it keeps everything in.
 pub fn home() -> Result<PathBuf> { home_in(&|k| std::env::var_os(k)) }
 
@@ -130,6 +135,8 @@ impl Server {
     fn post(&self, path: &str, body: impl Serialize) -> Result<ureq::http::Response<ureq::Body>> {
         Self::check(self.http.post(self.url(path)).header("authorization", &self.auth).send_json(body)?)
     }
+    /// Says how busy this machine is. One that doesn't get there is followed by another soon. False once it was removed.
+    pub(crate) fn busy(&self, l: &crate::load::MachineLoad) -> bool { self.post("/work/load", l).err().is_none_or(|e| !e.is::<Removed>()) }
     fn get(&self, path: &str, range: Option<String>) -> Result<ureq::http::Response<ureq::Body>> {
         let mut q = self.http.get(self.url(path)).header("authorization", &self.auth);
         if let Some(r) = range { q = q.header("range", r) }
@@ -146,6 +153,8 @@ struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker> }
 /// Works until stopped, or until the machine is removed in Alcova.
 pub fn run(home: &Path) -> Result<()> {
     let mut m = Machine::of(home)?;
+    let s = m.s.clone();
+    crate::load::watch(move |l| s.busy(&l));
     while m.keep_on() {}
     println!("Removed in Alcova: stopping.");
     Ok(())
@@ -158,9 +167,11 @@ pub(crate) struct Machine {
     state: String, system: System,
     /// The job after this one, with its files already on their way
     next: Option<Next>,
+    /// The library's folders it has itself, whether it found each, and when it looked
+    folders: BTreeMap<String, bool>, looked: Option<Instant>,
 }
 impl Machine {
-    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system(), next: None } }
+    pub(crate) fn new(home: &Path, s: Server) -> Machine { Machine { home: home.into(), s, ready: BTreeMap::new(), failed: BTreeMap::new(), state: "Starting".into(), system: system(), next: None, folders: BTreeMap::new(), looked: None } }
     /// The machine as it joined: its server and key from its folder.
     pub(crate) fn of(home: &Path) -> Result<Machine> {
         let c = config(home)?;
@@ -169,7 +180,7 @@ impl Machine {
 
     fn hello(&mut self, state: &str) -> Result<Welcome> {
         self.state = state.into();
-        Ok(self.s.post("/work/hello", Hello { system: self.system.clone(), state: state.into() })?.body_mut().read_json()?)
+        Ok(self.s.post("/work/hello", Hello { system: self.system.clone(), state: state.into(), folders: self.folders.clone() })?.body_mut().read_json()?)
     }
 
     /// Says how it is, gets ready what changed, then works until it is time to say how it is again. `jobs` stops
@@ -201,7 +212,8 @@ impl Machine {
         let state = if !self.failed.is_empty() {
             format!("Needs attention: {}", self.failed.iter().map(|(id, f)| format!("{id} couldn't be set up ({})", f.2)).collect::<Vec<_>>().join("; "))
         } else if w.plugins.is_empty() { "Ready. No plugin picked it yet".into() } else { "Ready".into() };
-        if state != self.state { self.hello(&state)?; }
+        let found = self.look(&w.folders);
+        if state != self.state || found { self.hello(&state)?; }
         let start = Instant::now();
         while start.elapsed() < HELLO && jobs.is_none_or(|n| done < n) {
             if ids.is_empty() { std::thread::sleep(WAIT); continue }
@@ -211,6 +223,17 @@ impl Machine {
             self.one(now, jobs.is_none_or(|n| done < n));
         }
         Ok(done)
+    }
+
+    /// Looks for the library's folders it is said to have. True if that changed what it knows.
+    fn look(&mut self, told: &[String]) -> bool {
+        let same = self.folders.len() == told.len() && told.iter().all(|t| self.folders.get(t) == Some(&true));
+        if same && self.looked.is_none_or(|t| t.elapsed() < LOOK) { return false }
+        let now: BTreeMap<String, bool> = told.iter().map(|t| { let p = PathBuf::from(t); (t.clone(), answered(move || p.is_dir()) == Some(true)) }).collect();
+        self.looked = Some(Instant::now());
+        let changed = now != self.folders;
+        self.folders = now;
+        changed
     }
 
     /// Whether the plugin of the job it took ahead is still the one it has ready.
@@ -274,7 +297,7 @@ impl Machine {
             self.ready.remove(&w.id);
             self.hello(&format!("Setting up {}", w.id))?;
             // Setting up may take many minutes. Without a word meanwhile it would seem asleep.
-            let hello = Hello { system: self.system.clone(), state: format!("Setting up {}", w.id) };
+            let hello = Hello { system: self.system.clone(), state: format!("Setting up {}", w.id), folders: self.folders.clone() };
             let (done, wait) = std::sync::mpsc::channel::<()>();
             let made = std::thread::scope(|s| {
                 let server = &self.s;
@@ -406,7 +429,15 @@ impl Next {
     }
     fn fetch(s: &Server, job: Value, home: &Path, ahead: bool) -> Next {
         let beat = Beat::start(s, job["lease"].as_str().unwrap_or_default());
-        let files = job["files"].as_object().into_iter().flatten().map(|(name, f)| Ok((name.clone(), fetch(s, f, &home.join("cache/files"), PART)?))).collect();
+        let files = job["files"].as_object().into_iter().flatten().map(|(name, f)| {
+            match own(f) {
+                Some(Ok(path)) => return Ok((name.clone(), path)),
+                // Copied after all, and it says why: otherwise nobody learns that the folder isn't right.
+                Some(Err(why)) => { eprintln!("copying a file: {why}"); beat.say(&format!("Copying the file, as {why}")); }
+                None => {}
+            }
+            Ok((name.clone(), fetch(s, f, &home.join("cache/files"), PART)?))
+        }).collect();
         if ahead { beat.waits(); }
         Next { job, files, beat: Some(beat) }
     }
@@ -446,6 +477,7 @@ impl Beat {
         });
         Beat { shared, thread: Some(thread) }
     }
+    fn say(&self, note: &str) { let mut s = self.shared.lock().unwrap(); s.note = Some(note.into()); s.new = true; }
     /// Its files are here, and the job before it isn't done.
     fn waits(&self) { let mut s = self.shared.lock().unwrap(); s.note = Some("Waiting for the one before it".into()); s.new = true; }
     /// Its turn: the plugin says what it does from here.
@@ -469,6 +501,42 @@ impl Beat {
 }
 
 impl Drop for Beat { fn drop(&mut self) { self.shared.lock().unwrap().stop = true; } }
+
+/// What `f` says, unless it takes too long. It goes on by itself then: a read that hangs can't be stopped.
+fn answered<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { let _ = tx.send(f()); });
+    rx.recv_timeout(ANSWER).ok()
+}
+/// Tells a file from others by its size and a little of its start, middle and end: enough to notice that a folder
+/// holds something else, without reading a whole video on either side.
+pub(crate) fn print(path: &Path) -> Result<String> {
+    use sha2::Digest;
+    use std::io::{Seek, SeekFrom};
+    const BIT: u64 = 64 << 10;
+    let mut f = std::fs::File::open(path)?;
+    let size = f.metadata()?.len();
+    let mut h = sha2::Sha256::new();
+    h.update(size.to_le_bytes());
+    for at in [0, (size / 2).saturating_sub(BIT / 2), size.saturating_sub(BIT)] {
+        f.seek(SeekFrom::Start(at))?;
+        let mut b = vec![];
+        (&mut f).take(BIT).read_to_end(&mut b)?;
+        h.update(&b);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+/// A file of a job where this machine has it itself, or why that one can't be used. None: it isn't said to have it.
+fn own(f: &Value) -> Option<Result<PathBuf, &'static str>> {
+    let (path, right) = (PathBuf::from(f["at"]["path"].as_str()?), f["at"]["print"].as_str()?.to_string());
+    let p = path.clone();
+    Some(match answered(move || if p.is_file() { print(&p).ok() } else { None }) {
+        None => Err("this machine's folder doesn't answer"),
+        Some(None) => Err("it isn't in this machine's folder"),
+        Some(Some(is)) if is != right => Err("this machine's folder has another file there"),
+        Some(Some(_)) => Ok(path),
+    })
+}
 
 /// How many parts of a file are asked for at once. The server reads one while it sends another: with one at a time,
 /// each waited for the other, which took twice as long.
