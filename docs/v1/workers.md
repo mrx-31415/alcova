@@ -111,7 +111,10 @@ about it later is dropped. X12 tried this with plain requests and it held: a dea
 later, and late and second results were refused.
 
 A worker keeps a plugin's program running between its jobs, so its models stay loaded. Before a job of another plugin
-it stops that program: two sets of models seldom fit on one graphics card.
+it stops that program: two sets of models seldom fit on one graphics card. A program that had no job for five minutes
+is stopped too, on a worker and on the server: it would keep its share of the graphics card and memory from other
+programs, and may keep the computer from going to sleep. The next job starts it again, which takes as long as loading
+its models.
 
 ### 3. Data: named files, by hash
 
