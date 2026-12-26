@@ -2322,6 +2322,9 @@ test('what a plugin found in many scenes is gone through one after the other', a
   await expect(page.locator('.found')).toContainText('Taken back.')
   await page.keyboard.press('g'); await expect(page).toHaveURL(/#\/scene\/6\/found$/)
   await expect(head).toHaveText('1 tag to look at'); await bar.getByRole('button', { name: 'Later' }).click()
+  // There is one way back: to a scene left for later there is nothing to undo.
+  await expect(page).toHaveURL(/#\/scene\/8\/found$/); await expect(bar.getByRole('button', { name: 'Undo' })).toHaveCount(0); await bar.getByRole('button', { name: 'Back' }).click()
+  await expect(page).toHaveURL(/#\/scene\/6\/found$/); await expect(bar.getByRole('button', { name: 'Undo' })).toBeVisible(); await expect(bar.getByRole('button', { name: 'Back' })).toHaveCount(0); await bar.getByRole('button', { name: 'Later' }).click()
   await expect(page).toHaveURL(/#\/scene\/8\/found$/); await expect(head).toHaveText('2 moments to look at'); await bar.getByRole('button', { name: 'None of these' }).click()
   // At the end it says what came of it, and goes back to what was left.
   await expect(bar.getByRole('status')).toHaveText('1 left for laterAdded 1 moment'); await noSideScroll(page)
@@ -2357,7 +2360,7 @@ test('coming back to a scene that was answered says so, and it can be taken back
   await page.goto('/#/scene/4/found')
   const bar = page.getByRole('region', { name: 'Going through what Finder found' }), head = page.locator('.found h3'), here = page.locator('.found .strip')
   await bar.getByRole('button', { name: 'Add 1 and go on' }).click(); await expect(page).toHaveURL(/#\/scene\/6\/found$/)
-  await bar.getByRole('button', { name: 'The scene before' }).click(); await expect(page).toHaveURL(/#\/scene\/4\/found$/)
+  await page.evaluate(() => location.replace('#/scene/4/found')); await expect(page).toHaveURL(/#\/scene\/4\/found$/)
   await expect(here).toContainText('Added 1 moment here'); await noSideScroll(page)
   // If it can't be taken back, the bar says why, as that is always on the screen.
   await here.getByRole('button', { name: 'Undo' }).click(); await expect(bar.getByRole('alert')).toContainText('It broke'); await noSideScroll(page); refuses = false
