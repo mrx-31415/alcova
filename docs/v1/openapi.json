@@ -5562,6 +5562,36 @@
         }
       }
     },
+    "/api/v1/server/load": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "How busy this server is, over the last minute",
+        "operationId": "here",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerLoad"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server/sign-in": {
       "put": {
         "tags": [
@@ -7292,6 +7322,45 @@
         }
       }
     },
+    "/api/v1/work/load": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Say how busy the machine is. It also counts as a sign of life",
+        "operationId": "busy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MachineLoad"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Shown until the next one"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "worker": []
+          }
+        ]
+      }
+    },
     "/api/v1/work/plugins/{id}": {
       "get": {
         "tags": [
@@ -8048,6 +8117,24 @@
           }
         }
       },
+      "At": {
+        "type": "object",
+        "required": [
+          "path",
+          "print"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "example": "/media/videos/Harbour.mp4"
+          },
+          "print": {
+            "type": "string",
+            "description": "What `print` in machine.rs makes of the right file",
+            "example": "5f1c…"
+          }
+        }
+      },
       "BTreeMap": {
         "type": "object",
         "additionalProperties": {
@@ -8406,6 +8493,31 @@
           "title": {
             "type": "string",
             "description": "The file name if it has no title"
+          }
+        }
+      },
+      "CardLoad": {
+        "type": "object",
+        "required": [
+          "busy",
+          "memory_used",
+          "memory_total"
+        ],
+        "properties": {
+          "busy": {
+            "type": "number",
+            "format": "float",
+            "description": "From 0 to 1, over the last minute"
+          },
+          "memory_total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "memory_used": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -10584,6 +10696,16 @@
           "state"
         ],
         "properties": {
+          "folders": {
+            "type": "object",
+            "description": "The folders it was told of, and whether it finds each",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "state": {
             "type": "string",
             "description": "What it is doing, in a few words",
@@ -11724,6 +11846,48 @@
           "failed",
           "done"
         ]
+      },
+      "MachineLoad": {
+        "type": "object",
+        "required": [
+          "cpu",
+          "memory_used",
+          "memory_total"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was said, by the server's clock"
+          },
+          "cpu": {
+            "type": "number",
+            "format": "float",
+            "description": "The part of all its processors in use, from 0 to 1, over the last minute"
+          },
+          "gpu": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardLoad",
+                "description": "The graphics card, if there is one that says how busy it is"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "memory_used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Memory in use that can't be given to another program at once",
+            "minimum": 0
+          }
+        }
       },
       "Made": {
         "type": "object",
@@ -16135,6 +16299,23 @@
           }
         }
       },
+      "ServerLoad": {
+        "type": "object",
+        "description": "How busy this server is",
+        "properties": {
+          "load": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineLoad",
+                "description": "Null in the first second after a start"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Service": {
         "type": "object",
         "required": [
@@ -16288,6 +16469,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "Shared": {
+        "type": "object",
+        "required": [
+          "here",
+          "there"
+        ],
+        "properties": {
+          "found": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the machine finds it. Null: it hasn't said yet"
+          },
+          "here": {
+            "type": "string",
+            "example": "/mnt/videos"
+          },
+          "there": {
+            "type": "string",
+            "example": "/media/videos"
+          }
+        }
       },
       "SharedTheme": {
         "type": "object",
@@ -18087,6 +18292,13 @@
           "program"
         ],
         "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Folders where it is to find files of the library itself, by their paths on the machine"
+          },
           "plugins": {
             "type": "array",
             "items": {
@@ -18315,7 +18527,8 @@
           "joined",
           "system",
           "asleep",
-          "wakes"
+          "wakes",
+          "folders"
         ],
         "properties": {
           "asleep": {
@@ -18325,6 +18538,13 @@
           "created_at": {
             "type": "integer",
             "format": "int64"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Shared"
+            },
+            "description": "Folders of this server that the machine has too, from `workers.toml`: it reads files there instead of copying them"
           },
           "id": {
             "type": "integer",
@@ -18341,6 +18561,17 @@
           "joined": {
             "type": "boolean",
             "description": "Whether it has joined with its setup line"
+          },
+          "load": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineLoad",
+                "description": "How busy it is, as it says every ten seconds. Null while it sleeps, or runs an older version"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": "string",
