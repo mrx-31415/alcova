@@ -840,6 +840,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The words the plugin that finds moments has used so far, to choose which of them end the intro */
+        get: operations["words"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/{id}": {
         parameters: {
             query?: never;
@@ -1630,6 +1647,23 @@ export interface paths {
         /** A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time */
         get: operations["frame"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/intro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say where a scene's intro ends, for everyone. That stays when a plugin looks again */
+        put: operations["set_intro"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3741,6 +3775,13 @@ export interface components {
             source: string;
             /** @description The version that was shown, so that nothing else is installed than what was agreed to */
             version: string;
+        };
+        Intro: {
+            /**
+             * Format: double
+             * @description Where it ends, in seconds. 0 is no intro, and `null` leaves it to the plugin again
+             */
+            seconds?: number | null;
         };
         Jobs: {
             /** @description At most 100 */
@@ -6158,12 +6199,14 @@ export interface components {
             tag?: components["schemas"]["Ref"] | null;
         };
         Tracks: {
+            /** @description Someone said where it ends, or that it has none */
+            by_hand: boolean;
             /** @description The plugin they are from. None while no such plugin is on */
             plugin?: string | null;
             rows: components["schemas"]["Track"][];
             /**
              * Format: double
-             * @description Where the intro ends, if it has one
+             * @description Where to skip the intro to, if it has one: a little before it ends
              */
             skip?: number | null;
             /**
@@ -6336,6 +6379,11 @@ export interface components {
         };
         /** @enum {string} */
         Why: "resolution" | "quality" | "smaller" | "filled" | "plays" | "first";
+        Word: {
+            /** @description The plugin's own word */
+            label: string;
+            tag?: components["schemas"]["Ref"] | null;
+        };
         /**
          * @example {
          *       "words": "golden morning"
@@ -8387,6 +8435,34 @@ export interface operations {
             };
         };
     };
+    words: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Word"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     one: {
         parameters: {
             query?: never;
@@ -10196,6 +10272,43 @@ export interface operations {
                 content: {
                     "image/jpeg": unknown;
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    set_intro: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "seconds": 95.5
+                 *     }
+                 */
+                "application/json": components["schemas"]["Intro"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

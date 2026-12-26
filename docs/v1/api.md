@@ -178,6 +178,8 @@ Built. For whoever may edit; services for administrators only.
 | `GET /plugin-sources`, `POST /plugin-sources/look` | Where plugins come from and what is there, as read last; and reading it again ([sources](plugin-sources.md)) |
 | `POST /plugins/{id}/install`, `POST /plugins/{id}/back` | Install or update a plugin from a source, with a yes to what it newly asks for; and go back to the version before |
 | `GET /plugins/{id}/labels`, `PUT /plugins/{id}/labels` | The words a plugin has used for what it found, and the tag each one adds. The administrator changes them: `{"jump": 12, "run": null}` |
+| `PUT /scenes/{id}/intro` | Says where the intro ends in a scene, `0` for none, `null` for what the plugin says. For those who may edit |
+| `GET /moments/words` | The words the plugin that finds moments has used so far |
 | `GET /scenes/{id}/tracks` | What a plugin saw over the whole video, for everyone who sees the scene: rows with stretches, a score for every few seconds and where each first starts. `skip` is where the intro ends: the first of the labels in your own setting `skip_to`, or of those the plugin suggests |
 | Moment filters | `moment.seconds` (start in seconds), `moment.length` (end minus start in seconds, absent without an end) and `moment.created_at` (Unix seconds) take numeric comparisons or `is_null`. `moment.title` takes `contains` or `is_null`. |
 | `POST /performers/{id}/look-up` | Asks each database with a key about a performer: by the entry they are linked to, by their name, or by other words or a link to their page. Each answer is a match, whose photo `/matches/{id}/picture` loads; saving with `match` ties them to it and can take its photo (`photo_from_match`) |

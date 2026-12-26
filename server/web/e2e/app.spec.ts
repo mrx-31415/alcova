@@ -2442,18 +2442,20 @@ test('tags a plugin found for the whole scene are chosen beside its moments', as
 test('tracks a plugin made show below the player, and the intro is skipped to where each person chose', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here. Scene 4 is long enough to have an intro.
   await page.route('**/api/v1/me', async route => {
-    if (route.request().method() !== 'GET') { const b = route.request().postDataJSON(); chosen = b.settings.skip_to; return route.fulfill({ status: 204 }) }
+    if (route.request().method() !== 'GET') { const b = route.request().postDataJSON().settings; if ('skip_to' in b) chosen = b.skip_to; if ('skip_intro' in b) itself = b.skip_intro; return route.fulfill({ status: 204 }) }
     const r = await route.fetch(), j = await r.json()
-    await route.fulfill({ response: r, json: { ...j, settings: { ...j.settings, skip_to: chosen }, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
+    await route.fulfill({ response: r, json: { ...j, settings: { ...j.settings, skip_to: chosen, skip_intro: itself }, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } })
   })
-  let chosen: string[] | null = null
+  let chosen: string[] | null = null, itself = false, hand: number | null = null
   const row = (label: string, first: number, start = false) => ({ label, tag: null, blocks: [[first, first + 2]], scores: [0, 40, 90, 95, -1, 20], first, start })
   const rows = [row('Walking', 9), row('Jumping over a rather long and high fence', 12, true), ...['Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'].map((l, i) => row(l, 14 + i))]
   await page.route('**/api/v1/scenes/4/tracks', route => {
     const all = rows.map(({ start, ...r }) => ({ ...r, skip_to: chosen ? chosen.includes(r.label) : start })), first = all.filter(r => r.skip_to).map(r => r.first)
-    return route.fulfill({ json: { plugin: 'Finder', spacing: 4, skip: first.length ? Math.min(...first) : null, rows: all } })
+    return route.fulfill({ json: { plugin: 'Finder', spacing: 4, skip: hand ?? (first.length ? Math.min(...first) : null), by_hand: hand != null, rows: all } })
   })
   await page.route('**/api/v1/scenes/4/found', route => route.fulfill({ json: { plugin: 'Finder', looking: 'done', done: null, error: null, at: 1, moments: [], tags: [] } }))
+  await page.route('**/api/v1/moments/words', route => route.fulfill({ json: rows.map(r => ({ label: r.label, tag: null })) }))
+  await page.route('**/api/v1/scenes/4/intro', route => { hand = route.request().postDataJSON().seconds; return route.fulfill({ status: 204 }) })
   await page.goto('/#/scene/4')
   const box = page.locator('.vmore'), line = page.locator('.vline'), video = page.locator('.player video'), skip = page.locator('.player').getByRole('button', { name: 'Skip intro' }), at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime)
   const shot = async (name: string) => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}-${test.info().project.name}.png`, fullPage: true }) }
@@ -2474,13 +2476,22 @@ test('tracks a plugin made show below the player, and the intro is skipped to wh
     await video.evaluate((v: HTMLVideoElement) => { v.pause(); v.currentTime = 1 }); await expect(skip).toBeVisible()
   }
   // Another choice of one's own.
-  await box.getByRole('button', { name: 'Skip to…' }).click(); await noSideScroll(page)
-  await box.getByRole('checkbox', { name: 'Walking' }).check()
-  await expect.poll(() => chosen).toEqual(['Jumping over a rather long and high fence', 'Walking'])
+  await box.getByRole('button', { name: 'Intro…' }).click(); const intro = page.getByRole('dialog', { name: 'Skip intro' }); await noSideScroll(page)
+  await expect(intro.getByRole('radio', { name: 'What Finder suggests' })).toBeChecked(); await intro.getByRole('radio', { name: 'Those I choose' }).check()
+  await intro.getByRole('checkbox', { name: 'Walking' }).click()
+  await expect.poll(() => chosen).toEqual(['Jumping over a rather long and high fence', 'Walking']); await expect(intro.getByRole('checkbox', { name: 'Walking' })).toBeChecked(); await expect(intro.getByRole('status')).toHaveText('It goes to 0:09.')
+  await shot('intro'); await noSideScroll(page)
+  // Or by hand for this scene, and back to what was found.
+  if (plays) { await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 6 }); await intro.getByRole('button', { name: 'Ends here, at 0:06' }).click(); await expect(intro.getByRole('status')).toHaveText('It goes to 0:06, set by hand.'); expect(hand).toBe(6); await intro.getByRole('button', { name: 'As Finder found it' }).click(); await expect(intro.getByRole('status')).toHaveText('It goes to 0:09.'); expect(hand).toBe(null); await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 1 }) }
+  await intro.getByRole('switch', { name: 'Skip it by itself' }).click(); await expect.poll(() => itself).toBe(true); await intro.getByRole('button', { name: 'Close' }).click(); await expect(intro).toHaveCount(0)
   await expect(skip).toBeVisible()
   if (!plays) return
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await page.keyboard.press('s')
   await expect.poll(at).toBeGreaterThanOrEqual(8.9); expect(await at()).toBeLessThan(12)
+  // By itself as it plays from the start, with a way back. Offering to go on from before goes first, so that is taken away here.
+  await page.route('**/api/v1/scenes/4', async route => { const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, my: { ...j.my, resume_at: 0 } } }) })
+  await page.reload(); await expect(skip).toBeVisible(); await video.evaluate((v: HTMLVideoElement) => v.play()); await expect.poll(at).toBeGreaterThanOrEqual(8.9)
+  const again = page.locator('.player').getByRole('button', { name: 'Play the intro' }); await again.click(); await expect.poll(at).toBeLessThan(8); await expect(again).toHaveCount(0)
 })
 
 test('For you lists what one hasn’t watched, says why, and follows a new favourite', async ({ page }) => {

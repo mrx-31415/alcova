@@ -63,9 +63,13 @@ in memory only, and ones that break the rules are left out while the job goes on
 They show as one line under the video, whichever part of the page is open, with the rest in a tab of the plugin's own. Everyone who sees the scene sees them, and they need no review: they change nothing in the library. Each
 look replaces them.
 
-**Skip intro** is a button in the player, and the key *s*, until the first of the rows that count as the start. Each
-person can choose their own rows, for every scene at once, and no video is looked at again for it. An intro shorter than
-five seconds has no button.
+**Skip intro** is a button in the player, and the key *s*, until three seconds before the first of the rows that count as
+the start. Under *Intro…* each person can choose their own rows, from all the words the plugin has used, for every scene at
+once, and no video is looked at again for it. An intro shorter than five seconds has no button.
+
+Someone who may edit can say where it ends in one scene, or that it has none (`PUT /scenes/{id}/intro`). That is for
+everyone, and stays when the plugin looks again. A person can also have it skipped by itself when a video plays from its
+start. Going on from where one stopped before goes first, and *Play the intro* goes back.
 
 ## Words and tags
 
