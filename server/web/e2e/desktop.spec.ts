@@ -148,3 +148,17 @@ test('nothing in the bar lies over anything else, however wide the window is', a
     expect((await page.locator('#bar .search').boundingBox())!.width, `search at ${width}`).toBeGreaterThan(90)
   }
 })
+
+test('two fingers on a touchpad slide through a video, and a mouse turns through it', async ({ page }) => {
+  await open(page); await page.goto('/#/scene/4'); const player = page.locator('.player'), video = player.locator('video'), hud = player.locator('.jhud'); await expect(player).toBeVisible()
+  await video.evaluate((v: HTMLVideoElement) => { let at = 50; Object.defineProperty(v, 'currentTime', { get: () => at, set: (t: number) => { at = t }, configurable: true }) })
+  const at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime), b = (await player.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, top = () => page.evaluate(() => scrollY)
+  await page.mouse.move(x, y); await page.mouse.wheel(20, 2); await page.mouse.wheel(20, 2); await expect.poll(at).toBeGreaterThan(50.3); await expect(hud).toBeHidden()
+  const later = await at(); expect(later).toBeLessThan(59); expect(await top()).toBe(0)
+  await page.mouse.wheel(-20, 0); await expect.poll(at).toBeLessThan(later); await expect(hud).toBeHidden()
+  // Up and down is the page's.
+  const was = await at(); await page.mouse.wheel(3, 60); await expect.poll(top).toBeGreaterThan(0); await expect(hud).toBeHidden(); expect(await at()).toBe(was); await page.evaluate(() => scrollTo(0, 0)); await expect.poll(top).toBe(0)
+  // A quarter turn with the mouse, which isn't a click: what plays or waits goes on doing so.
+  const still = await video.evaluate((v: HTMLVideoElement) => v.paused); await page.mouse.move(x, y); await page.mouse.down(); for (let i = 0; i <= 5; i++) await page.mouse.move(x + 25 * Math.cos(i * Math.PI / 10), y + 25 * Math.sin(i * Math.PI / 10)); await expect(hud).toContainText('Fine'); await page.mouse.up(); await expect(hud).toBeHidden()
+  expect(await at() - was).toBeCloseTo(2.5, 0); expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(still)
+})

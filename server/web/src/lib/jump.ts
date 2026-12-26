@@ -13,6 +13,8 @@ export function lap(r: number, was: Speed = ''): { seconds: number; name: Speed 
 }
 /** The shorter way round between two angles, as a part of a turn. */
 export const turned = (a: number, b: number) => { const d = (b - a) / (2 * Math.PI); return d - Math.round(d) }
+/** Seconds for each pixel two fingers slide on a touchpad, by how many pixels go by in a millisecond: slow is exact, fast goes far. */
+export const pace = (speed: number) => 0.02 * within(speed / 0.5, 1, 10)
 export const signed = (s: number) => (s < 0 ? '−' : '+') + (Math.abs(s) < 60 ? `${Math.abs(s).toFixed(Math.abs(s) < 10 ? 1 : 0)} s` : time(Math.abs(s)))
 
 /** Frames that follow a finger: always the newest place, one question at a time, and the exact frame once the finger rests. */
@@ -33,21 +35,36 @@ export function follow(url: (at: number, exact: boolean, near: boolean) => strin
   }
 }
 
+/** Whether someone still has to be shown the wheel. Turning it twice is knowing it, and in the player three showings are enough. Kept on this device,
+    for each place by itself: who knows it in the player may not expect it where a moment is set. */
+export const unknown = (turned: number, shown = 0) => turned < 2 && shown < 3
+const count = (k: string) => Number(localStorage[k]) || 0, more = (k: string) => { localStorage[k] = count(k) + 1 }
+
 type Sheet = { url: string; w: number; h: number } | null
 type With = {
   box: HTMLElement; video: HTMLVideoElement; len(): number
   /** Where a frame of the video is, if the server can make them */ frame: ((at: number, exact: boolean, near: boolean) => string) | null
   /** Where it would go, shown on the line; nothing when it is over */ aim(t: number | null): void
-  /** A mouse turns it too, where no other line is at hand for it */ mouse?: boolean; /** What it turns from, if not where the video is */ from?(): number
+  /** Where a moment is set, which is not the player */ moment?: boolean; /** What it turns from, if not where the video is */ from?(): number
   go(t: number): void; /** The tap before this isn't one */ forget(): void
 }
 const TILES = 81, HOLD = 280
-export function jumping({ box, video, frame, len, aim, go, forget, mouse = false, from = () => video.currentTime }: With) {
-  let sheet: Sheet = null, at = 0, start = 0, on = false, id = -1, x0 = 0, y0 = 0, hold = 0, angle: number | null = null, speed: Speed = '', began = 0, ended = -Infinity, settling = 0, url = '', looking = false
+export function jumping({ box, video, frame, len, aim, go, forget, moment = false, from = () => video.currentTime }: With) {
+  let sheet: Sheet = null, at = 0, start = 0, on = false, id = -1, x0 = 0, y0 = 0, hold = 0, angle: number | null = null, speed: Speed = '', began = 0, ended = -Infinity, settling = 0, url = '', looking = false, sliding = false
   const small = el('span', { class: 'shot' }), real = el('img', { class: 'jreal', alt: '', hidden: true }) as HTMLImageElement, big = el('b'), word = el('span'), hud = el('div', { class: 'jhud', hidden: true }, small, big, word)
   // The largest first, so that the smaller ones lie on it.
   const rings = [...RINGS].reverse().map(({ name, to }) => { const i = el('i', { 'data-said': name }); i.style.width = i.style.height = 2 * to + 'px'; return i })
   const dot = el('b'), ring = el('div', { class: 'jring', hidden: true, 'aria-hidden': 'true' }, ...rings, dot)
+  // A faint wheel in the middle, for who doesn't know it is there. It never takes a tap.
+  const faint = el('div', { class: 'jhint', hidden: true, 'aria-hidden': 'true' }, ...RINGS.toReversed().map(({ to }) => { const i = el('i'); i.style.width = i.style.height = 2 * to + 'px'; return i }), el('span', {}, matchMedia('(pointer: coarse)').matches ? 'Hold and turn' : 'Hold and turn, or slide two fingers'))
+  const TURNED = moment ? 'wheelTurnedMoment' : 'wheelTurned'
+  let leaving = 0
+  const hint = (show: boolean) => { clearTimeout(leaving); faint.hidden = !(show && !on && unknown(count(TURNED))) }
+  /** For a moment, after a finger paused the video. */
+  const remind = () => {
+    if (!frame || !unknown(count(TURNED), count('wheelShown'))) return
+    hint(true); more('wheelShown'); leaving = window.setTimeout(() => hint(false), 2200)
+  }
   // The frame fills the player, as if the video itself moved along. It stays until the video is there too.
   const clear = () => { clearTimeout(settling); settling = 0; real.hidden = true; video.removeEventListener('seeked', clear) }
   const frames = frame && follow(frame, b => { const old = url; real.src = url = URL.createObjectURL(b); real.decode().catch(() => {}).then(() => { if (looking) { real.hidden = false; small.hidden = true } if (old) URL.revokeObjectURL(old) }) })
@@ -64,7 +81,7 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
     // Small pictures only while there is no frame.
     small.hidden = !sheet || !real.hidden
     if (sheet && !small.hidden) { const i = Math.min(TILES - 1, Math.floor((TILES * at) / (len() || 1))), k = 130 / sheet.w; small.style.cssText = `width:130px;height:${sheet.h * k}px;background-size:900% 900%;background-image:url(${sheet.url});background-position:${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%` }
-    big.textContent = time(at); word.textContent = [at === start ? '' : signed(at - start), speed || 'Turn around here'].filter(Boolean).join(' · '); look(at, true); aim(at)
+    big.textContent = time(at); word.textContent = [at === start ? '' : signed(at - start), sliding ? '' : speed || 'Turn around here'].filter(Boolean).join(' · '); look(at, true); aim(at)
   }
   const begin = () => {
     clearTimeout(hold); on = true; at = start = from(); clear(); box.classList.add('jumping'); forget()
@@ -74,9 +91,10 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
   const over = (keep: boolean) => {
     clearTimeout(hold); id = -1
     if (!on) return
-    on = false; angle = null; speed = ''
+    on = sliding = false; angle = null; speed = ''
     if (at !== start || performance.now() - began > 450) ended = performance.now()
     hud.hidden = ring.hidden = true; box.classList.remove('jumping'); aim(null)
+    if (keep && at !== start) more(TURNED)
     settle(keep && at !== start ? at : null)
   }
   const turn = (px: number, py: number) => {
@@ -89,8 +107,10 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
     dot.hidden = !speed; dot.style.transform = `translate(${dx}px,${dy}px)`; show()
   }
   box.addEventListener('pointerdown', e => {
+    hint(false)
     const finger = e.pointerType === 'touch'
-    if (!(finger || (mouse && e.button === 0)) || !(e.target === video || (e.target as HTMLElement).closest('.shade,.big'))) return
+    if (!(finger || (e.pointerType === 'mouse' && e.button === 0)) || !(e.target === video || (e.target as HTMLElement).closest('.shade,.big'))) return
+    if (sliding) over(true)
     // A second finger is something else.
     if (id !== -1) return over(false)
     const r = box.getBoundingClientRect()
@@ -107,11 +127,29 @@ export function jumping({ box, video, frame, len, aim, go, forget, mouse = false
   })
   box.addEventListener('pointerup', e => { if (e.pointerId === id) over(true) })
   box.addEventListener('pointercancel', e => { if (e.pointerId === id) over(false) })
+  // Two fingers sideways on a touchpad, or a mouse wheel with Shift. Up and down stay with the page, also when they are a little askew.
+  let last = -Infinity, down = false, quiet = 0
+  box.addEventListener('wheel', e => {
+    if (e.ctrlKey || id !== -1 || !len()) return
+    const unit = [1, 16, box.clientWidth][e.deltaMode], dx = e.deltaX * unit, dy = e.deltaY * unit, since = performance.now() - last
+    if (!dx && !dy) return
+    last = performance.now()
+    if (since > 200) down = false
+    if (!sliding) {
+      down = Math.abs(dx) <= Math.abs(dy) * (down ? 2 : 1)
+      if (down) return
+      hint(false); on = sliding = true; began = last; at = start = from(); clear(); box.classList.add('jumping'); forget()
+    }
+    // Also keeps the browser from going back a page.
+    e.preventDefault()
+    at = within(at + dx * pace(Math.abs(dx) / within(since, 8, 100)), 0, Math.max(0, len() - 0.2)); show()
+    clearTimeout(quiet); quiet = window.setTimeout(() => { if (sliding) over(true) }, 250)
+  }, { passive: false })
   // The page doesn't scroll along.
   box.addEventListener('touchmove', e => { if (on && e.cancelable) e.preventDefault() }, { passive: false })
   box.addEventListener('contextmenu', e => { if (id !== -1) e.preventDefault() })
   // The click that follows a turn isn't a tap.
   box.addEventListener('click', e => { if (performance.now() - ended < 80) e.stopImmediatePropagation() }, { capture: true })
-  video.after(real); box.append(ring, hud)
-  return { sheet(s: Sheet) { sheet = s }, look, settle, close() { over(false); settle(null); if (url) URL.revokeObjectURL(url) } }
+  video.after(real); box.append(faint, ring, hud)
+  return { sheet(s: Sheet) { sheet = s }, look, settle, hint, remind, close() { hint(false); over(false); settle(null); if (url) URL.revokeObjectURL(url) } }
 }
