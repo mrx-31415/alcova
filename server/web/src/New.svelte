@@ -51,7 +51,6 @@
 {#snippet other(s: New)}{#if s.askable && all?.services}<form class="lookup" onsubmit={e => { e.preventDefault(); search(s) }}><input aria-label="Other words for {s.file}" placeholder="Other words, or a link" bind:value={words[s.scene.id]} required maxlength="300" autocomplete="off" /><button class="do" disabled={searching === s.scene.id}>{searching === s.scene.id ? 'Searching…' : 'Search'}</button></form>{/if}{/snippet}
 {#snippet head(title: string, l: New[], help: string, select = true)}<h2>{title} <span class="n">{num(l.length)}</span>{#if select}{@const on = l.every(s => chosen.includes(s.scene.id))}<button class="lnk" onclick={() => (chosen = on ? chosen.filter(i => !ids(l).includes(i)) : [...new Set([...chosen, ...ids(l)])])}>{on ? 'Select none' : 'Select all'}</button>{/if}</h2><p class="mock">{help}</p>{/snippet}
 <div class="newp">
-  <div class="head"><h1>New scenes</h1>{#if app.me?.administrator}<a class="do tolib" href="#/settings/libraries">Look for new files</a>{/if}</div>
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   {#if all}
     {@const raw = of('new')}{@const busy = of('asked', 'adding')}{@const ready = of('ready')}{@const done = of('done')}{@const askable = raw.filter(s => s.askable)}

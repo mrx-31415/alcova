@@ -87,9 +87,9 @@ test('the API explorer lists every request and runs one', async ({ page, request
   expect((await (await answer).json()).signed_in).toBe(true)
 })
 
-test('the menu opens under the More button, wherever the button is, and each page in it has its own icon', async ({ page }) => {
+test('the menu opens under the Menu button, wherever the button is, and each page in it has its own icon', async ({ page }) => {
   await open(page)
-  const more = page.getByRole('button', { name: 'More', exact: true }), menu = page.locator('#menu')
+  const more = page.getByRole('button', { name: 'Menu', exact: true }), menu = page.locator('#menu')
   // Narrower, Moments and Tags move into the menu, and the button moves left.
   for (const width of [1280, 900]) {
     await page.setViewportSize({ width, height: 800 })
@@ -104,7 +104,7 @@ test('the menu opens under the More button, wherever the button is, and each pag
   }
   await more.click()
   const icon = (name: string) => menu.getByRole('link', { name }).locator('use').getAttribute('href')
-  expect(await icon('Library health')).not.toEqual(await icon('Changes'))
+  expect(await icon('Library')).not.toEqual(await icon('Collections'))
 })
 
 test('a worker machine joins with the program itself, and stops once removed', async ({ page, browserName }, info) => {
