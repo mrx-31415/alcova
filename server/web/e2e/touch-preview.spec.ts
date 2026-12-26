@@ -194,9 +194,10 @@ test('a faint wheel shows where to turn, until someone knows it', async ({ page 
   await page.clock.runFor(1500); await pause(false); await expect(hint).toBeHidden()
   for (let i = 0; i < 2; i++) { await pause(true); await expect(hint).toBeVisible(); await page.clock.runFor(2500); await expect(hint).toBeHidden() }
   await pause(true); await expect(hint).toBeHidden()
-  // Where a moment is set it stays while the picture is still, and goes for good once the wheel was turned twice.
+  // Where a moment is set it is there from the start, also for who knows it in the player, and goes for good once the wheel was turned twice there.
+  await page.evaluate(() => { localStorage.wheelTurned = 2 })
   await page.getByRole('tab', { name: 'Moments' }).click(); await page.locator('section.marks').getByRole('button', { name: 'Add a moment' }).click()
-  const view = page.locator('.mview'), film = view.locator('video'), here = view.locator('.jhint span'); await film.dispatchEvent('pause'); await page.clock.runFor(4000); await expect(here).toBeVisible()
+  const view = page.locator('.mview'), film = view.locator('video'), here = view.locator('.jhint span'); await film.dispatchEvent('play'); await page.clock.runFor(4000); await expect(here).toBeVisible()
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hint2-${test.info().project.name}.png` })
   const b = (await view.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, send = (type: string, dx: number, dy: number) => film.dispatchEvent(type, { ...touch, clientX: x + dx, clientY: y + dy })
   for (let i = 0; i < 2; i++) { await expect(here).toBeVisible(); await send('pointerdown', 0, 0); await expect(here).toBeHidden(); await send('pointermove', 25, 0); await send('pointermove', 0, 25); await send('pointerup', 0, 25); await film.dispatchEvent('pause') }

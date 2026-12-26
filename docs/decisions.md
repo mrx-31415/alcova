@@ -141,8 +141,8 @@ Three directions were tried with a real library; this is what was chosen from th
 - **A moment's start and end are set the same way**, with the wheel on the picture and a line below it, for whichever of the
   two is chosen. Buttons for fixed steps took many presses and showed nothing on the way. There a mouse turns the wheel
   too, and for a keyboard or a remote the picture and the line are two sliders, a tenth of a second and a second a press.
-- **A faint wheel shows that there is one**: on a still picture where a moment is set, and in the player for two seconds after
-  a finger pauses it, three times at most. Turning it twice ends both. Nothing about it can be pressed.
+- **A faint wheel shows that there is one**: on the picture where a moment is set until it is touched, and in the player for two seconds after
+  a finger pauses it, three times at most. Turning it twice ends it, in each place by itself. Nothing about it can be pressed.
 - **Every filter list can include and exclude.** Tap a name to include it, the minus to exclude it. Tags and
   scene performers can mean all or any of the chosen ones. Studio, cup, hair and country always mean any.
 - **A scene's page** is the player first, with title, rating and performers (and their age then) beside it, or
