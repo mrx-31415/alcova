@@ -101,7 +101,7 @@
 {#if kind === 'extra' && extra?.files.length}
   <section class="dp-group" aria-label="Files that can go">
     <div class="dp-top"><h2>{num(extra.files.length)} {extra.files.length === 1 ? 'file' : 'files'} <small>Deleting {extra.files.length === 1 ? 'it' : 'them'} would free {bytes(extra.size)}</small></h2><span class="dp-acts">{#if list}<a class="do" href={list} download="can-go.txt">Save the list</a>{/if}{#if trash?.on}<button class="do" disabled={busy} onclick={() => send('/trash', extra!.files.slice(0, 1000).map(x => x.file.id), 'moved to the trash', '/trash/restore')}>Move {extra.files.length === 1 ? 'it' : extra.files.length > 1000 ? 'the first 1,000' : 'all'} to the trash</button>{/if}</span></div>
-    {#if trash && !trash.on}<p class="mock">Alcova can move them to a trash folder for you. Turn it on under <a href="#/settings/libraries">Settings, Libraries</a>.</p>{/if}
+    {#if trash && !trash.on}<p class="mock">Alcova can move them to a trash folder for you. Turn it on under <a href="#/settings/libraries">Settings, Folders and files</a>.</p>{/if}
     <ul class="dp-can">{#each extra.files as x (x.file.id)}<li><a class="dp-title" href="#/scene/{x.scene}">{x.title}</a><p>{#each facts(x.file) as t (t)}<b>{t}</b>{/each}</p><small class="dp-path">{x.path ?? place(x.file)}</small><small class="dp-path">Keep {x.keep}</small>{#if trash?.on}<button class="do" disabled={busy} aria-label="Move {x.file.name} to the trash" onclick={() => send('/trash', [x.file.id], 'moved to the trash', '/trash/restore')}>Move to the trash</button>{/if}</li>{/each}</ul>
   </section>{/if}
 {#if kind === 'trash' && trash?.files.length}

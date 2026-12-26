@@ -66,7 +66,7 @@
   const make = () => save(async () => { const n = (await api.post<Schemas['HowMany']>('/scenes/make-pictures', {})).scenes; note = n ? `${num(n)} ${n === 1 ? 'scene gets its' : 'scenes get their'} pictures, after anything new` : 'Every scene has its pictures' })
 </script>
 {#snippet flip(id: string, label: string, help: string, on: boolean, f: (v: boolean) => void)}<div class="set1" id="s-{id}"><div><h3>{label}</h3>{#if help}<p>{help}</p>{/if}</div><button class="flip" role="switch" aria-checked={on} aria-label={label} onclick={() => f(!on)}><i></i></button></div>{/snippet}
-<h2>Background work</h2>
+<h2>Background work</h2><p class="scope">For everyone on this server</p>
 {#if wrong || app.jobsError}<p class="wrong" role="alert">{wrong || app.jobsError}</p>{/if}{#if note}<p role="status" class="mock">{note}</p>{/if}
 {#if jobs && set}
   <div class="sets">
@@ -104,7 +104,7 @@
   {#if jobs.recent.length}<h2>Recently done</h2>
   <div class="sets"><div class="set1 tall"><div class="lines done1">{#each jobs.recent.slice(0, 12) as d, i (i)}<div><span>{#if of(d.by)}<b>{of(d.by)!.name} {d.ok ? of(d.by)!.did : of(d.by)!.failed}</b>{#if d.title ?? d.name}{#if link(d)}<a class="lnk subj" href={link(d)}>{d.title ?? d.name}</a>{:else}<small class="subj">{d.title ?? d.name}</small>{/if}{/if}{#if d.result}<small class="got">{d.result[0].toUpperCase() + d.result.slice(1)}</small>{/if}<small>{d.machine ? `On ${d.machine}` : 'On this server'} · {ago(d.at)}</small>
       {:else}<b>{d.kind === 'pictures' && !d.ok ? 'Picture work' : DONE[d.kind] ?? d.kind}{#if !d.ok}<em> · didn't work</em>{/if}</b>{#if d.name}<small class="path">{d.name}</small>{/if}{/if}{#if d.parts.length}<small>{steps(d)}</small>{/if}</span><time>{length(d.seconds)}</time></div>{/each}</div>
-    <a class="lnk" href="#/settings/log">The whole log</a></div></div>{/if}
+    <a class="lnk" href="#/settings/system/log">The whole log</a></div></div>{/if}
   <h2>Pictures</h2>
   <div class="sets">
     {@render flip('previews', 'Previews of scenes', 'Played under the mouse. About 1 MB each.', set.previews, v => change({ previews: v }))}

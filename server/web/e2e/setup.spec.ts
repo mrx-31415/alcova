@@ -167,7 +167,7 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
 
 test('who is hidden among performers is one’s own setting, and the list says so', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/settings/people'); const women = page.locator('.settings').getByRole('checkbox', { name: 'Women', exact: true }); await women.uncheck()
+  await page.goto('/#/settings/account'); const women = page.locator('.settings').getByRole('checkbox', { name: 'Women', exact: true }); await women.uncheck()
   await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(1)
   // The filters start from the setting, and can show them for now.
   const side = page.locator('#side'), panelWomen = side.getByRole('checkbox', { name: 'Women', exact: true })
@@ -175,7 +175,7 @@ test('who is hidden among performers is one’s own setting, and the list says s
   await side.getByRole('button', { name: 'Clear' }).click(); await expect(page.locator('.person')).toHaveCount(1)
   // Back on the list before the setting is saved, the list still follows it.
   await page.route('**/api/v1/me', async r => { if (r.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 700)); await r.continue() })
-  await page.goto('/#/settings/people'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
+  await page.goto('/#/settings/account'); await women.check(); await page.goto('/#/performers'); await expect(page.locator('.person')).toHaveCount(6)
   await context.close()
 })
 
@@ -263,10 +263,10 @@ test('someone who lacks a birthday is found, all of them are chosen, and once fi
 
 test('the settings are a file, shown in colour, changed, refused when wrong, and kept', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
-  await page.goto('/#/settings/config'); await expect(page.locator('main h2:visible')).toHaveText('Config file')
+  await page.goto('/#/settings/system/config'); await expect(page.locator('main h2:visible')).toHaveText('System')
   const file = page.locator('.toml pre'); await expect(file.locator('.t-sec', { hasText: '[settings]' })).toBeVisible(); await expect(file.locator('.t-com').first()).toContainText("Alcova's settings")
   await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/v1/config/file')
-  await page.getByRole('button', { name: 'Edit' }).click(); const box = page.getByLabel('Config file', { exact: true })
+  await page.getByRole('button', { name: 'Edit' }).click(); const box = page.getByRole('textbox', { name: 'Config file', exact: true })
   await box.fill((await box.inputValue()) + '\nwhat = is this\n'); await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('alert')).toContainText('line'); await expect(box).toBeVisible()
   await box.fill((await box.inputValue()).replace('\nwhat = is this\n', '\n# kept by the test\n')); await page.getByRole('button', { name: 'Save' }).click()
@@ -520,7 +520,7 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
       await expect(menu.getByRole('link', { name: /^Library/ })).toHaveCount(0)
       await page.goto('/#/tags'); await expect(page.locator('.tile').first()).toBeVisible(); await expect(page.getByRole('link', { name: 'Tidy up' })).toHaveCount(0)
       await page.goto('/#/settings/account'); await expect(page.getByRole('heading', { name: 'Account' }).first()).toBeVisible()
-      for (const n of ['Libraries', 'Metadata']) await expect(page.locator('#main').getByRole('link', { name: n })).toHaveCount(0)
+      for (const n of ['Folders and files', 'Metadata']) await expect(page.locator('#main').getByRole('link', { name: n })).toHaveCount(0)
       return
     }
 

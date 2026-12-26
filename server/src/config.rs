@@ -131,7 +131,7 @@ pub fn keep(a: &App, s: &Settings) -> Result<()> {
     let f = &a.config_file;
     let text = std::fs::read_to_string(&f.path).unwrap_or_default();
     // A file with a mistake isn't changed: what someone is writing in it would be lost.
-    if read(&text).is_err() { anyhow::bail!("{NAME} has a mistake, so this can't be saved there. Correct it under Settings, Config file"); }
+    if read(&text).is_err() { anyhow::bail!("{NAME} has a mistake, so this can't be saved there. Correct it under Settings, System, Config file"); }
     write(&f.path, &with(&text, s)?)?;
     *f.seen.lock().unwrap() = modified(&f.path);
     Ok(())

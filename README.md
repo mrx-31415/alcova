@@ -82,7 +82,7 @@ of the database, and [what we measured](docs/findings.md) has the details.
 
    Leave out `--listen` to reach it only from the same computer.
 
-4. **Choose your folders** in Settings → Libraries. After a move from Stash they are there already, and Alcova waits with looking
+4. **Choose your folders** in Settings → Folders and files. After a move from Stash they are there already, and Alcova waits with looking
    for new files until you choose how often. If Stash was told to skip some files, name those there first.
 
 <details>

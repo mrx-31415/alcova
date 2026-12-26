@@ -19,8 +19,7 @@
   $effect(() => { const t = setInterval(() => { if (!document.hidden) read() }, 2000); return () => clearInterval(t) })
   const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 </script>
-<h2>Log</h2>
-<p class="hint2">What the server did since it started: the last {num(5000)} lines. Times are in seconds.</p>
+<p class="hint2" id="s-log"><span class="sr">Log. </span>What the server did since it started: the last {num(5000)} lines. Times are in seconds.</p>
 <div class="logbar">
   <input type="search" aria-label="Only lines with" placeholder="Only lines with…" bind:value={q} autocomplete="off" />
   <div class="seg" role="group" aria-label="Which lines">{#each [['info', 'All'], ['warn', 'Warnings'], ['error', 'Errors']] as [v, t] (v)}<button aria-pressed={level === v} onclick={() => (level = v)}>{t}</button>{/each}</div>

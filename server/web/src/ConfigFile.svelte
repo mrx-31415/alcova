@@ -20,8 +20,7 @@
   }
   const follow = (e: Event) => { const t = e.currentTarget as HTMLElement; if (pre) { pre.scrollTop = t.scrollTop; pre.scrollLeft = t.scrollLeft } }
 </script>
-<h2>Config file</h2>
-<p class="hint2">The server’s settings, as a file you can also edit elsewhere and keep a copy of{f ? `: ${f.path}` : ''}. A change in the file is used within a few seconds. Keys for databases are kept apart.</p>
+<p class="hint2" id="s-config"><span class="sr">Config file. </span>The server’s settings, as a file you can also edit elsewhere and keep a copy of{f ? `: ${f.path}` : ''}. A change in the file is used within a few seconds. Keys for databases are kept apart.</p>
 <div class="logbar">
   {#if editing}<button class="do main" disabled={busy} onclick={save}>{busy ? 'Saving…' : 'Save'}</button><button class="do" onclick={() => { editing = false; wrong = ''; said = ''; text = f?.text ?? '' }}>Cancel</button>
   {:else}<button class="do" onclick={() => { editing = true; said = '' }}>Edit</button>{/if}

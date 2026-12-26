@@ -786,7 +786,7 @@ test('a timed scene opens paused and leaving sends no play report', async ({ pag
 
 test('scene autoplay is remembered and a denied attempt leaves Play usable', async ({ page }) => {
   await open(page)
-  await page.goto('/#/settings/look')
+  await page.goto('/#/settings/playback')
   const setting = page.getByRole('switch', { name: 'Play scenes automatically' })
   await expect(setting).toHaveAttribute('aria-checked', 'false')
   await setting.click()
@@ -892,7 +892,7 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'sfw', 'account', 'devices', 'keys', 'libraries', 'stash', 'work', 'plugins', 'log', 'access', 'api']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'playback', 'sfw', 'account', 'api', 'libraries', 'metadata', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
@@ -2204,13 +2204,13 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
     if (j.items[0]) j.items[0].clip = { src: plan.url, type }
     await route.fulfill({ response: r, json: j })
   })
-  await page.goto('/#/settings/look')
+  await page.goto('/#/settings/playback')
   await expect(page.locator('.set1', { hasText: 'Moving portraits' }).getByRole('link', { name: 'Moving portraits' })).toHaveAttribute('title', 'Made by the Moving portraits plugin')
   await page.getByRole('button', { name: 'Never' }).click()
   await page.goto('/#/performers'); const first = page.locator('.person').first()
   await expect(first.locator('.photo')).toBeVisible(); await first.hover()
   await expect(first.locator('video')).toHaveCount(0)
-  await page.goto('/#/settings/look'); await page.getByRole('button', { name: 'Always' }).click()
+  await page.goto('/#/settings/playback'); await page.getByRole('button', { name: 'Always' }).click()
   await page.goto('/#/performers'); await expect(first.locator('.photo')).toBeVisible()
   if (await page.evaluate(t => !!document.createElement('video').canPlayType(t), type)) await expect(first.locator('video.clip.on')).toBeVisible()
   else await expect(first.locator('video')).toHaveCount(0)
@@ -2694,4 +2694,19 @@ test('a plugin has one line in the menu, under its own name', async ({ page }) =
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), made_by: [{ kind: 'recommendations', plugin: 'lister', name: 'Lister' }], pages: [{ plugin: 'lister', id: 'insights', name: 'Insights' }, { plugin: 'other', id: 'one', name: 'One' }, { plugin: 'other', id: 'two', name: 'Two' }] } }) })
   await page.reload(); await page.getByRole('button', { name: /^Menu/ }).click()
   await expect(page.locator('#menu').getByRole('region', { name: 'Plugins' }).getByRole('link')).toHaveText(['Lister', 'One'])
+})
+
+test('settings that moved open by their old address, and System has tabs', async ({ page }) => {
+  await open(page)
+  for (const [old, now] of [['devices', 'account/devices'], ['keys', 'api/keys'], ['look/autoplay', 'playback/autoplay'], ['log', 'system/log']]) { await page.goto('/#/settings/' + old); await expect(page).toHaveURL(new RegExp(`#/settings/${now}$`)) }
+  const tabs = page.getByRole('tablist', { name: 'System' }), tab = (name: string) => tabs.getByRole('tab', { name })
+  await expect(tab('Log')).toHaveAttribute('aria-selected', 'true'); await expect(page.locator('.sbody h2')).toHaveText('System')
+  await tab('Signing in').click(); await expect(page).toHaveURL(/#\/settings\/system$/); await expect(page.getByRole('switch', { name: 'Ask for a password' })).toBeVisible()
+  await tab('Signing in').press('ArrowRight'); await expect(tab('Config file')).toBeFocused(); await noSideScroll(page)
+})
+
+test('someone who isn’t an administrator only has their own settings', async ({ page }) => {
+  await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), administrator: false } }) })
+  await open(page); await page.goto('/#/settings'); const menu = page.locator('.snav')
+  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(5)
 })

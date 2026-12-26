@@ -5,6 +5,7 @@ import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
 import { backdrop, cards, theme, type Backdrop, type Cards, type Choice, type Theme } from './themes'
 import { check, put } from './page-theme'
+import { moved } from './settings'
 import type { Custom } from './custom'
 import { unpack, withFile } from './own'
 
@@ -153,7 +154,9 @@ class Shown {
     on.stranger = () => { this.me = null; this.filterOwner(); this.listen(); if (this.status) this.status.signed_in = false }
   }
   read() { if (this.grouping) this.grouped(true)
-    this.path = location.hash.replace(/^#\/?/, '').split('/'); this.panel = false
+    const path = location.hash.replace(/^#\/?/, '').split('/'), now = moved(path)
+    if (now) history.replaceState(history.state, '', '#/' + now.join('/'))
+    this.path = now ?? path; this.panel = false
     // Opening one of its scenes and coming back is still the same look.
     if (this.#before && !['scenes', 'scene'].includes(this.page)) { this.scenes = this.#before; this.#before = null; this.changed() }
   }

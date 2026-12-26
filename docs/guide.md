@@ -16,7 +16,7 @@ You can also type what you're after in **Search everything**, also the name of a
 **Who may do what.** Whoever set Alcova up is its administrator, and can do everything here. Alcova also knows people who may edit,
 and people who can only look: they browse, filter, play and rate, and don't see the buttons they can't use. There is no screen
 yet to add those people, so for now you are most likely the administrator. Unless **Ask for a password** is on, under Settings →
-**Signing in**, everyone who can reach the server uses it as you.
+**System**, everyone who can reach the server uses it as you.
 
 **What leaves your computer.** Of the tasks here, only looking up details asks other sites, such as StashDB, and only once an
 administrator has added a key for one. With a key, **Tidy up** also reads that database's list of tags. Apart from that the server
@@ -146,7 +146,7 @@ An undo can't be undone itself.
 
 *Needs an administrator.*
 
-1. Go to Settings → **Libraries**, and press **Add folder**.
+1. Go to Settings → **Folders and files**, and press **Add folder**.
 2. Open the folders until you see the right one, and press **Use this folder**.
 3. Choose how often to **Look for new files**, or press **Look now**.
 4. If some files shouldn't be in Alcova, name them under **Skip files and folders named**.
