@@ -11,7 +11,6 @@
 </script>
 {#if id}<Run {id} />
 {:else}
-  <div class="head"><h1>Changes</h1></div>
   <p class="hint2 chint">What was filled in, looked up or edited. Each can be undone, all of it or scene by scene.</p>
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   {#if runs}<div class="chl">{#each runs as r (r.id)}<a class="chr" href="#/changes/{r.id}"><span><b>{r.name}</b><small>{ago(r.at)}{r.by ? ` · ${r.by}` : ''}</small></span><small class="chn">{r.undone ? 'Undone' : parts(r.counts)}</small></a>{:else}<p class="mock">Nothing has been changed yet.</p>{/each}</div>{/if}
