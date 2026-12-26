@@ -6603,6 +6603,8 @@ export interface components {
         Welcome: {
             /** @description Folders where it is to find files of the library itself, by their paths on the machine */
             folders?: string[];
+            /** @description Every plugin that is installed, also those that are off. A machine deletes what it has of others after a while. None if that isn't known now */
+            installed?: string[] | null;
             /** @description The plugins that picked it and are on */
             plugins: components["schemas"]["Wanted"][];
             /** @description The hash of this server's program. A machine with another one fetches it and starts again */

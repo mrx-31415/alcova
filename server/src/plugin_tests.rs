@@ -997,6 +997,21 @@ async fn a_worker_machine_sets_up_its_plugin_and_does_its_jobs_with_the_servers_
     // The photo it fetched is kept by its hash, so a second job of the same photo doesn't fetch it again.
     let photo: String = a.db.read(|c| Ok(c.query_row("SELECT photo FROM plugin_media WHERE plugin='fake'", [], |r| r.get(0))?)).unwrap();
     assert!(home.join(format!("cache/files/{photo}")).exists());
+    // Off, or for a moment not to be seen on the server, its files stay. Uninstalled, they go after a while.
+    m.lock().unwrap().keeps = std::time::Duration::ZERO;
+    admin.ask("PUT", "/plugins/fake", Some(json!({"on": false}))).await;
+    round(0).await.unwrap();
+    assert!(here.join("prepared").exists());
+    let (all, aside) = (a.data.join("plugins"), a.data.join("plugins-aside"));
+    std::fs::rename(&all, &aside).unwrap(); round(0).await.unwrap(); std::fs::rename(&aside, &all).unwrap();
+    assert!(here.join("prepared").exists(), "a folder that can't be read says nothing about what is installed");
+    m.lock().unwrap().keeps = std::time::Duration::from_secs(600);
+    assert_eq!(admin.ask("DELETE", "/plugins/fake", None).await.status, 204);
+    round(0).await.unwrap();
+    assert!(here.join("prepared").exists(), "not at once");
+    m.lock().unwrap().keeps = std::time::Duration::ZERO;
+    round(0).await.unwrap();
+    assert!(!here.exists() && home.join("plugins").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
