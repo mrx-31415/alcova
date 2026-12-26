@@ -13,7 +13,7 @@ reads = ["scene.video"]
 It gets a job when someone runs it on a scene in its tab or on many at once, and for new scenes if an administrator chose that, over the [worker protocol](plugin-media.md):
 
 ```json
-{"type":"start","job":"job-7","input":{"kind":"moments","video":"/abs/scene.mp4","length":1830.5,"store":null,"out":"/abs/out/job-7/"},"settings":{}}
+{"type":"start","job":"job-7","input":{"kind":"moments","video":"/abs/scene.mp4","length":1830.5,"understands":["more","detail"],"store":null,"out":"/abs/out/job-7/"},"settings":{}}
 {"type":"progress","job":"job-7","done":0.4,"note":"Looking"}
 {"type":"result","job":"job-7","moments":[{"label":"jump","start":312.5,"end":340,"sure":0.93}],"tags":[{"label":"Beach","sure":0.8}]}
 ```
@@ -28,8 +28,12 @@ The input holds nothing else about the scene: no title, tags, people or path of 
 | `label` | The plugin's own word, 1–60 characters on one line |
 | `start`, `end` | Seconds, within the video. `end` is optional and after `start` |
 | `sure` | Optional, 0–1. Below 0.5 it is shown but not chosen |
+| `more` | Optional: up to 5 further words for the moment, such as which kind it is |
 | `tags` | Optional: up to 100 words that fit the whole scene, each once, with an optional `sure` |
 | How many | At most 1,000 for a video |
+
+A part Alcova doesn't know is refused. `understands` names what was added after the first version, so a plugin leaves out
+what isn't in there and works with older ones as well.
 
 One wrong moment fails the whole answer, and what was found before stays. An answer about a file that was replaced
 meanwhile is dropped.
@@ -50,6 +54,7 @@ With its moments, a plugin may say what it saw over the whole video:
 | `scores` | 0–100 from the start of the video on, −1 where it couldn't tell. At most 108,000 in all rows |
 | `first` | Optional: when it is first clearly seen. Otherwise the first block counts |
 | `start` | Whether the plugin would call this the start of the video |
+| `detail` | Optional: this is seen beside what happens, such as clothes |
 | `color` | Optional, such as `"#ff8800"`. Its stretches, its found moments and the player's own line are drawn in it |
 
 **Showing what it has so far.** A progress line may carry `tracks` as well, with `upto`: how far into the video, in
@@ -59,6 +64,9 @@ in memory only, and ones that break the rules are left out while the job goes on
 ```json
 {"type":"progress","job":"job-7","done":0.4,"tracks":{"spacing":10,"upto":240,"rows":[{"label":"run","color":"#ff8800","blocks":[[30,60]],"scores":[0,5,20,95,97,90,-1]}]}}
 ```
+
+Rows with `detail` aren't in the one line. They are listed as *Also seen*, with lanes of their own. Between their blocks it
+may be there as well, and the page says so.
 
 They show as one line under the video, whichever part of the page is open, with the rest in a tab of the plugin's own. Everyone who sees the scene sees them, and they need no review: they change nothing in the library. Each
 look replaces them.
@@ -78,6 +86,8 @@ start. Going on from where one stopped before goes first, and *Play the intro* g
 
 A word becomes the tag with that name, or the only tag with that other name. An administrator can choose another tag, or
 none, under Settings, Plugins. Without a tag the word becomes the moment's title.
+
+A moment's further words (`more`) become more tags of it. One that is no tag is shown but left out when the moment is added.
 
 Who goes through what was found can give a word without a tag one of the tags there are, or a new one with its name. That
 holds from then on, and also for the moments added before with only the word as their title, if wanted

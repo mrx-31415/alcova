@@ -37,6 +37,8 @@ pub struct Row {
     #[serde(default)] pub start: bool,
     /// Its colour, as `#rrggbb`
     #[serde(default, skip_serializing_if = "Option::is_none")] pub color: Option<String>,
+    /// Something seen beside what happens, such as clothes. Between its blocks it may be there as well
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub detail: bool,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -102,7 +104,7 @@ pub fn mostly(t: &Said, length: f64) -> Vec<(usize, f64, f64)> {
     if step <= 0.0 { return out }
     let need = ((length / 20.0).min(30.0) / step).round().max(1.0) as usize;
     // In the order they come, as on the scene's page: that decides between two that are as sure.
-    let mut order: Vec<usize> = (0..t.rows.len()).collect();
+    let mut order: Vec<usize> = (0..t.rows.len()).filter(|&k| !t.rows[k].detail).collect();
     order.sort_by(|&x, &y| { let f = |k: usize| t.rows[k].first.or(t.rows[k].blocks.first().map(|b| b.0)).unwrap_or(f64::MAX); f(x).total_cmp(&f(y)) });
     let on = |r: &Row, t: f64| r.blocks.iter().any(|&(a, b)| t >= a && t < b);
     let score = |r: &Row, i: usize| r.scores.get(i.min(r.scores.len().saturating_sub(1))).copied().unwrap_or(-1);
@@ -141,6 +143,7 @@ struct Track {
     /** From 0 to 100 every `spacing` seconds from the start, or -1 where it couldn't tell */ scores: Vec<i8>,
     /** When it is first clearly seen */ first: Option<f64>, /** Whether you skip to it */ skip_to: bool,
     /** Its colour, as `#rrggbb` */ color: Option<String>,
+    /** Something seen beside what happens, such as clothes. Between its blocks it may be there as well */ detail: bool,
 }
 #[derive(Serialize, ToSchema)]
 struct Tracks {
@@ -179,7 +182,7 @@ async fn tracks(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<Tracks>> {
         // Whatever a client wrote there: anything but a list of words is as if nothing was chosen.
         let own: Option<Vec<String>> = own.and_then(|o| serde_json::from_str(&o).ok());
         t.spacing = said.spacing; t.upto = said.upto;
-        t.rows = said.rows.into_iter().map(|r| Track { skip_to: own.as_ref().map_or(r.start, |o| o.contains(&r.label)), tag: tags.remove(&r.label), first: r.first.or(r.blocks.first().map(|b| b.0)), label: r.label, color: r.color, blocks: r.blocks, scores: r.scores }).collect();
+        t.rows = said.rows.into_iter().map(|r| Track { skip_to: own.as_ref().map_or(r.start, |o| o.contains(&r.label)), tag: tags.remove(&r.label), first: r.first.or(r.blocks.first().map(|b| b.0)), label: r.label, color: r.color, detail: r.detail, blocks: r.blocks, scores: r.scores }).collect();
         t.by_hand = hand.is_some();
         if t.upto.is_none() {
             t.skip = match hand {

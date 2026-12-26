@@ -10394,7 +10394,8 @@
         "required": [
           "id",
           "seconds",
-          "label"
+          "label",
+          "more"
         ],
         "properties": {
           "end": {
@@ -10411,6 +10412,13 @@
           "label": {
             "type": "string",
             "description": "The plugin's own word for it"
+          },
+          "more": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoreWord"
+            },
+            "description": "More words for it, such as of which kind it is. Those that are tags are added with it"
           },
           "seconds": {
             "type": "number",
@@ -12530,6 +12538,29 @@
             "items": {
               "$ref": "#/components/schemas/Theirs"
             }
+          }
+        }
+      },
+      "MoreWord": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The plugin's own word"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ref",
+                "description": "The tag it stands for"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -18143,7 +18174,8 @@
           "label",
           "blocks",
           "scores",
-          "skip_to"
+          "skip_to",
+          "detail"
         ],
         "properties": {
           "blocks": {
@@ -18170,6 +18202,10 @@
               "null"
             ],
             "description": "Its colour, as `#rrggbb`"
+          },
+          "detail": {
+            "type": "boolean",
+            "description": "Something seen beside what happens, such as clothes. Between its blocks it may be there as well"
           },
           "first": {
             "type": [

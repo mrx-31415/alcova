@@ -3544,6 +3544,8 @@ export interface components {
             id: number;
             /** @description The plugin's own word for it */
             label: string;
+            /** @description More words for it, such as of which kind it is. Those that are tags are added with it */
+            more: components["schemas"]["MoreWord"][];
             /** Format: double */
             seconds: number;
             /**
@@ -4377,6 +4379,11 @@ export interface components {
             links: string[];
             studio?: components["schemas"]["Theirs"] | null;
             tags: components["schemas"]["Theirs"][];
+        };
+        MoreWord: {
+            /** @description The plugin's own word */
+            label: string;
+            tag?: components["schemas"]["Ref"] | null;
         };
         /**
          * @example {
@@ -6277,6 +6284,8 @@ export interface components {
             ][];
             /** @description Its colour, as `#rrggbb` */
             color?: string | null;
+            /** @description Something seen beside what happens, such as clothes. Between its blocks it may be there as well */
+            detail: boolean;
             /**
              * Format: double
              * @description When it is first clearly seen

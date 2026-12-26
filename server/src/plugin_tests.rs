@@ -41,7 +41,7 @@ fn fake_portrait_plugin() {
         // Asked to look for moments: says what the setting tells it to, if it got the video and nothing else.
         if input["kind"] == "moments" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
-            if keys != ["kind", "length", "out", "store", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
+            if keys != ["kind", "length", "out", "store", "understands", "video"] || !Path::new(input["video"].as_str().unwrap_or("")).is_file() { say(&error(&format!("unexpected input {keys:?}"))); continue }
             let said: Value = serde_json::from_str(settings["moments"].as_str().unwrap_or("")).unwrap_or_default();
             // Shows what it has so far, and takes its time, so a test can look.
             if said["so_far"].is_array() {

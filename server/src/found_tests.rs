@@ -476,6 +476,34 @@ async fn results_list_every_scene_it_went_through_with_what_came_of_it() {
 }
 
 #[tokio::test]
+async fn a_moment_gets_the_tags_of_its_further_words_and_keeps_them_through_a_merge() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    a.db.write(|c| Ok(c.execute("UPDATE files SET duration=100 WHERE id=3", [])?)).unwrap();
+    // One that is a tag with two kinds, of which one is a tag, and one that isn't a tag but whose kind is.
+    says(&one, json!([{"label": "tag3", "start": 10, "more": ["tag4", "Unheard of"]}, {"label": "Leap", "start": 40, "more": ["tag5"]}])).await;
+    let f = look(&a, &one, 3).await;
+    assert_eq!(failures(&a), Vec::<String>::new());
+    let more = |f: &Value, i: usize| f["moments"][i]["more"].as_array().unwrap().iter().map(|m| (m["label"].as_str().unwrap().to_string(), m["tag"]["id"].as_i64())).collect::<Vec<_>>();
+    let want = [("tag4".to_string(), Some(4)), ("Unheard of".to_string(), None)];
+    assert_eq!((more(&f, 0), more(&f, 1)), (want.to_vec(), vec![("tag5".to_string(), Some(5))]));
+    // Part of another scene and back: what waits still knows its further words.
+    let merged = one.ask("POST", "/scenes/merge", Some(json!({"into": 1, "scenes": [3]}))).await.json()["run"].as_i64().unwrap();
+    assert_eq!(one.ask("POST", &format!("/runs/{merged}/undo"), Some(json!({}))).await.status, StatusCode::OK);
+    let f = one.ask("GET", "/scenes/3/found", None).await.json();
+    assert_eq!(more(&f, 0), want);
+    let run = one.ask("POST", "/scenes/3/found", Some(json!({"add": [f["moments"][0]["id"], f["moments"][1]["id"]]}))).await.json()["run"].clone();
+    let rows: String = a.db.read(|c| Ok(c.query_row("SELECT json_group_array(json_array(tag_id,title,(SELECT group_concat(tag_id) FROM marker_tags WHERE marker_id=m.id))) FROM (SELECT * FROM markers ORDER BY seconds) m", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(rows, r#"[[3,null,"4"],[5,"Leap",null]]"#);
+    one.ask("POST", &format!("/runs/{run}/undo"), Some(json!({}))).await;
+    assert_eq!((more(&one.ask("GET", "/scenes/3/found", None).await.json(), 0), count(&a, "SELECT count(*) FROM markers")), (want.to_vec(), 0));
+    for (bad, why) in [(json!(["tag3"]), "twice"), (json!(["a", "a"]), "twice"), (json!([""]), "label"), (json!(["a", "b", "c", "d", "e", "f"]), "more than 5")] {
+        let e = found::check(&json!({"moments": [{"label": "tag3", "start": 5, "more": bad}]}), 100.0).unwrap_err().to_string(); assert!(e.contains(why), "{e}");
+    }
+}
+
+#[tokio::test]
 async fn a_look_on_a_worker_machine_stops_at_once() {
     let t = tempfile::tempdir().unwrap();
     let a = setup(t.path()).await;

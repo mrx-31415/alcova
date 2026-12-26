@@ -2517,6 +2517,21 @@ test('a scene says why it waits for a plugin, can be stopped, and tells when the
   await expect(box.locator('.going')).toHaveCount(0); await expect(box.locator('.fend')).toContainText('has changed since'); await noSideScroll(page)
 })
 
+test('what is seen beside what happens has its own names and lanes, and a moment says which kind it is', async ({ page }) => {
+  const row = (label: string, a: number, b: number, more = {}) => ({ label, tag: null, blocks: [[a, b]], scores: [0, 40, 90, 95, 60, 20], first: a, skip_to: false, color: '#ff8800', detail: false, ...more }), sent: unknown[] = []
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } }) })
+  await page.route('**/api/v1/scenes/4/tracks', route => route.fulfill({ json: { plugin: 'Finder', spacing: 4, skip: null, by_hand: false, rows: [row('Walking', 4, 12), row('Running', 12, 18), row('A hat with a rather long name', 2, 9, { scores: [], color: null, detail: true }), row('Boots', 6, 16, { scores: [], color: null, detail: true })] } }))
+  const m = { id: 1, seconds: 12, end: 18, label: 'Running', tag: { id: 3, name: 'Running' }, sure: 0.9, more: [{ label: 'Uphill', tag: { id: 5, name: 'Uphill' } }, { label: 'Barefoot', tag: null }] }
+  await page.route('**/api/v1/scenes/4/found', route => { const w = route.request().method() === 'POST'; if (w) sent.push(route.request().postDataJSON()); const f = { plugin: 'Finder', looking: 'done', changed: false, paused: false, ahead: 0, done: null, error: null, at: 1, moments: w ? [] : [m], tags: [] }; return route.fulfill({ json: w ? { run: 77, added: 1, tags: 0, found: f } : f }) })
+  await page.goto('/#/scene/4'); await page.getByRole('tab', { name: 'Finder' }).click(); const box = page.locator('.vmore')
+  // The one line is only of what happens.
+  await expect(page.locator('.vline .tmost > span')).toHaveCount(2); await expect(box.getByRole('group', { name: 'What is in it' }).getByRole('button')).toHaveCount(2)
+  await expect(box.getByRole('group', { name: 'Also seen' }).getByRole('button')).toHaveCount(2); await noSideScroll(page)
+  await box.getByRole('button', { name: 'All lanes' }).click(); await expect(box.locator('.arow')).toHaveCount(4); await expect(box.locator('.arow .aname > span')).toHaveText(['Walking', 'Running', 'A hat with a rather long name', 'Boots']); await expect(box.getByText('Also seen')).toHaveCount(1); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/detail-${test.info().project.name}.png`, fullPage: true })
+  await expect(page.locator('.found .fmore')).toHaveText('Uphill, Barefoot'); await page.getByRole('button', { name: 'Add 1 moment' }).click(); await expect(page.getByRole('status').filter({ hasText: 'Added 1 moment' })).toBeVisible(); expect(sent).toEqual([{ add: [1], add_tags: [] }])
+})
+
 test('results show every scene a plugin went through, what came of it, and what waits can be answered there', async ({ page }) => {
   const real = await page.request.get('/api/v1/scenes/4').then(r => r.json()), length = 100
   const card = (id: number, title: string) => ({ ...real, id, title, duration: length, moments: 0 }), none = { open: 0, added: 0, refused: 0 }, line = [{ from: 0, to: 40, name: 'Walking', color: '#ff8800' }, { from: 40, to: 90, name: 'A rather long name for a thing', color: '#5b9dff' }]
