@@ -453,6 +453,10 @@ impl Running {
         if let Some(w) = had { w.lock().unwrap().stop("its files change"); }
         f()
     }
+    /// Stops the programs that had nothing to do for this long. One whose lock is held is working.
+    pub fn rest_after(&self, idle: Duration) { for w in self.all.lock().unwrap().values() { if let Ok(mut w) = w.try_lock() { w.rest_after(idle); } } }
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> usize { self.all.lock().unwrap().values().filter(|w| w.lock().unwrap().is_running()).count() }
     pub fn stop(&self, id: &str) { if let Some(w) = self.all.lock().unwrap().remove(id) { w.lock().unwrap().stop("turned off"); } }
 }
 

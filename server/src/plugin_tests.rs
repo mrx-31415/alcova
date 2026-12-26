@@ -329,6 +329,9 @@ async fn a_clip_is_made_kept_and_shown_like_the_photo() {
     run(&a);
     let again = clip_of(&member, 1).await;
     assert!(again.is_object());
+    // Its program stays for the next job, but not for long without one. Below it starts again.
+    a.plugins.rest_after(crate::worker::REST); assert_eq!(a.plugins.running(), 1);
+    a.plugins.rest_after(std::time::Duration::ZERO); assert_eq!(a.plugins.running(), 0);
 
     // Changed settings and a new version are stale too.
     admin.ask("PUT", "/plugins/fake", Some(json!({"settings": {"mode": "webm"}}))).await;
@@ -1015,6 +1018,15 @@ async fn a_worker_machine_runs_one_plugins_program_at_a_time() {
             assert_eq!(m.lock().unwrap().running(), [plugin]);
         }
     }
+    // Without a job it stays loaded for a while, and then lets go of the machine, also when Alcova is away.
+    let round = |m: &std::sync::Arc<std::sync::Mutex<crate::machine::Machine>>, jobs| { let m = m.clone(); tokio::task::spawn_blocking(move || m.lock().unwrap().round(Some(jobs))) };
+    round(&m, 0).await.unwrap().unwrap(); assert_eq!(m.lock().unwrap().running(), ["second"]);
+    m.lock().unwrap().rest = std::time::Duration::ZERO;
+    round(&m, 0).await.unwrap().unwrap(); assert!(m.lock().unwrap().running().is_empty());
+    // The next job starts it again.
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs; DELETE FROM plugin_media")?)).unwrap();
+    plugins::passes(&a).unwrap();
+    assert_eq!((round(&m, 1).await.unwrap().unwrap(), failures(&a), m.lock().unwrap().running().len()), (1, vec![], 1));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -293,6 +293,7 @@ pub fn start(a: &Arc<App>) {
     let a = a.clone();
     std::thread::spawn(move || for round in 0u64.. {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
+        a.plugins.rest_after(crate::worker::REST);
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
         if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
         else if let Err(e) = crate::recommend::passes(&a) { tracing::error!("recommendations: {e:#}"); }
