@@ -4,7 +4,8 @@ A plugin can turn frames of a video into vectors: lists of numbers that are alik
 them, so that search and other programs can use them while the computer that made them sleeps. It is one shared base for
 whatever needs it, and knows nothing about what the vectors are used for.
 
-**So far:** the plugin's side and the keeping. Nothing asks for vectors yet: requests to make, fetch and search them come next.
+**So far:** plugins can hand over vectors, and programs can ask for frames, pictures and vectors, and search. Making them
+for many scenes at once comes next.
 
 ## The manifest and the job
 
@@ -49,6 +50,38 @@ second. Never work out a time from the window: say what the decoder said.
 - The video is still the same file. Otherwise the result is dropped.
 
 One mistake fails the whole result, and what was kept before stays.
+
+## Asking for them
+
+Any program can, with a key that only reads (`Authorization: Bearer`, made under Me). It sees what its owner sees. For a
+program that other people run, make a member of its own, who sees only the libraries it needs. The details are in the
+[description](openapi.json).
+
+| | |
+|---|---|
+| `GET /visual/profiles` | The models there are vectors of. Every other request needs the number of one |
+| `GET /visual/scenes/{id}/frames?profile=1` | A scene's frames with their times, and which windows have none |
+| `GET /visual/frames/{frame}/picture?size=review` | Exactly that frame as a JPEG, at most 480 (`preview`) or 1,280 (`review`) on its longest side |
+| `POST /visual/vectors` | The vectors of up to 1,000 frames, as numbers or as bytes in base64 |
+| `POST /visual/search` | The scenes with the frames most like another, or furthest in any direction |
+
+```json
+{"profile": 1, "queries": [{"name": "like this", "frame": "812-45"}], "filter": {"field": "tags", "op": "any", "value": [12]}, "exclude": [812], "limit": 24, "views": 3}
+```
+```json
+{"compared": 340, "results": [{"name": "like this", "scenes": [{"scene": 77, "frames": [{"id": "1290-12", "seconds": 124.5, "score": 0.81}]}]}]}
+```
+
+- **A search compares every frame** of the scenes you can see and that fit the conditions, so nothing is missed and hidden
+  scenes change nothing.
+- **A score** is how alike two pictures are to the model, from −1 to 1. It isn't how sure anything is.
+- **A direction of your own** (`vector`) can be what a classifier learned. A constant it adds changes no order, so leave it out.
+- **Keep the scene and the seconds** beside a frame's id if you want to remember it: an id ends when its video is
+  replaced or looked at again.
+- A picture is cut from the video when it is asked for. The last ones are kept in memory, up to 64 MB. If the video
+  doesn't give that frame, the answer is `no_frame`, never another frame.
+
+In Python, bytes become vectors with `np.frombuffer(base64.b64decode(v), np.int8).astype('f')`, then divide by the length.
 
 ## A new version of a model
 

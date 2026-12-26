@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -28,7 +28,7 @@ const EDGE_US: i128 = 1000;
 
 /// Held while the files change.
 #[derive(Default)]
-pub struct Store { writing: Mutex<()> }
+pub struct Store { writing: Mutex<()>, pub asking: crate::visual_api::Asking }
 
 /// Exactly which numbers a plugin makes. Vectors with another one of these can't be compared with them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -82,6 +82,7 @@ pub struct Said {
     #[serde(default)] pub start_us: i64,
     #[serde(default)] pub missed: Vec<Missed>,
 }
+/// Windows and times, and a vector for each, one after another.
 pub struct Frames { pub times: Vec<(u32, i64)>, pub vectors: Vec<u8> }
 
 /// A frame's time in the video, in millionths of a second.
@@ -235,21 +236,45 @@ pub fn forget(a: &App, plugin: &str) -> Result<()> {
     Ok(())
 }
 
-/// The frames of a scene's video as it is now, checked against what was written.
-#[cfg(test)]
-pub fn read(a: &App, scene: i64, profile: i64) -> Result<Option<(i64, Frames)>> {
-    use std::io::Read;
-    let row: Option<(i64, i64, i64, i64, i64, String)> = a.db.read(|c| {
-        let Some(v) = found::video(c, scene)? else { return Ok(None) };
-        Ok(c.prepare_cached("SELECT id,segment,at_byte,bytes,frames,hash FROM visual_sets WHERE profile_id=?1 AND file_id=?2 AND size=?3 AND mtime_ns=?4")?
-            .query_row(params![profile, v.file, v.bytes() as i64, v.mtime_ns], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?)
-    })?;
-    let Some((id, n, at, bytes, frames, hash)) = row else { return Ok(None) };
-    let mut f = std::fs::File::open(segment(a, profile, n))?;
-    f.seek(SeekFrom::Start(at as u64))?;
-    let mut data = vec![0; bytes as usize];
+// Reading -----------------------------------------------------------------------------------------
+
+/// A set of frames whose file is there as it was, and the scene it is of.
+#[derive(Clone, Debug)]
+pub struct SetRow { pub id: i64, pub profile: i64, pub scene: i64, pub path: String, pub size: i64, pub spacing: i64, pub stream: i32, pub time_base: (i64, i64), pub start_us: i64, pub frames: i64, pub missed: String, segment: i64, at: i64, bytes: i64, hash: String }
+fn rows(c: &Connection, which: &str, values: impl rusqlite::Params) -> Result<Vec<SetRow>> {
+    Ok(c.prepare_cached(&format!("SELECT v.id,v.profile_id,s.id,{},v.spacing,v.stream,v.tb_num,v.tb_den,v.start_us,v.frames,v.missed,v.segment,v.at_byte,v.bytes,v.hash,v.size
+        FROM visual_sets v JOIN files f ON f.id=v.file_id AND f.size=v.size AND f.mtime_ns=v.mtime_ns AND f.missing_since IS NULL JOIN scenes s ON s.file_id=f.id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE {which}", crate::scenes::PATH))?
+        .query_map(values, |r| Ok(SetRow { id: r.get(0)?, profile: r.get(1)?, scene: r.get(2)?, path: r.get(3)?, spacing: r.get(4)?, stream: r.get(5)?, time_base: (r.get(6)?, r.get(7)?), start_us: r.get(8)?, frames: r.get(9)?, missed: r.get(10)?, segment: r.get(11)?, at: r.get(12)?, bytes: r.get(13)?, hash: r.get(14)?, size: r.get(15)? }))?.collect::<rusqlite::Result<_>>()?)
+}
+pub fn set(c: &Connection, id: i64) -> Result<Option<SetRow>> { Ok(rows(c, "v.id=?1", [id])?.pop()) }
+pub fn set_of(c: &Connection, scene: i64, profile: i64) -> Result<Option<SetRow>> { Ok(rows(c, "s.id=?1 AND v.profile_id=?2", [scene, profile])?.pop()) }
+pub fn sets(c: &Connection, profile: i64) -> Result<Vec<SetRow>> { rows(c, "v.profile_id=?1", [profile]) }
+/// Every profile, with the plugin that made it.
+pub fn profiles(c: &Connection) -> Result<Vec<(i64, String, Profile)>> {
+    Ok(c.prepare_cached("SELECT id,plugin,model,weights,preparation,dims FROM visual_profiles ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, Profile { model: r.get(2)?, weights: r.get(3)?, preparation: r.get(4)?, dims: r.get::<_, i64>(5)? as usize })))?.collect::<rusqlite::Result<_>>()?)
+}
+
+impl Frames {
+    pub fn dims(&self) -> usize { self.vectors.len() / self.times.len().max(1) }
+    /// The vector of the frame in this window.
+    pub fn vector(&self, window: u32) -> Option<&[u8]> { let i = self.times.binary_search_by_key(&window, |t| t.0).ok()?; self.vectors.chunks_exact(self.dims()).nth(i) }
+}
+fn bytes(a: &App, s: &SetRow, most: usize) -> Result<Vec<u8>> {
+    let mut f = std::fs::File::open(segment(a, s.profile, s.segment))?;
+    f.seek(SeekFrom::Start(s.at as u64))?;
+    let mut data = vec![0; most.min(s.bytes as usize)];
     f.read_exact(&mut data)?;
-    ensure!(sha(&data) == hash, "the vectors of scene {scene} were damaged");
-    let vectors = data.split_off(frames as usize * HEAD);
-    Ok(Some((id, Frames { times: data.chunks_exact(HEAD).map(|t| (u32::from_le_bytes(t[..4].try_into().unwrap()), i64::from_le_bytes(t[4..].try_into().unwrap()))).collect(), vectors })))
+    Ok(data)
+}
+fn heads(data: &[u8]) -> Vec<(u32, i64)> { data.chunks_exact(HEAD).map(|t| (u32::from_le_bytes(t[..4].try_into().unwrap()), i64::from_le_bytes(t[4..].try_into().unwrap()))).collect() }
+fn split(s: &SetRow, mut data: Vec<u8>) -> Frames { let vectors = data.split_off(s.frames as usize * HEAD); Frames { times: heads(&data), vectors } }
+/// Only when the frames are.
+pub fn times(a: &App, s: &SetRow) -> Result<Vec<(u32, i64)>> { Ok(heads(&bytes(a, s, s.frames as usize * HEAD)?)) }
+/// As it is on the disk, for comparing many.
+pub fn load(a: &App, s: &SetRow) -> Result<Frames> { Ok(split(s, bytes(a, s, usize::MAX)?)) }
+/// Checked against what was written.
+pub fn open(a: &App, s: &SetRow) -> Result<Frames> {
+    let data = bytes(a, s, usize::MAX)?;
+    ensure!(sha(&data) == s.hash, "The vectors of scene {} were damaged on the disk. Let them be made again", s.scene);
+    Ok(split(s, data))
 }

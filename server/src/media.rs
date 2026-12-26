@@ -41,6 +41,7 @@ unsafe extern "C" {
     fn video_at(v: *mut RawVideo, us: i64, keyframes_only: c_int) -> c_int;
     fn video_on(v: *mut RawVideo, us: i64) -> c_int;
     fn video_toward(v: *mut RawVideo, us: i64, within: i64) -> c_int;
+    fn video_exactly(v: *mut RawVideo, stream: c_int, num: i64, den: i64, pts: i64) -> c_int;
     fn video_next(v: *mut RawVideo, keyframes_only: c_int) -> c_int;
     fn video_time(v: *mut RawVideo) -> f64;
     fn video_fps(v: *mut RawVideo) -> f64;
@@ -87,6 +88,8 @@ impl Video {
     fn toward(&mut self, t: f64, within: Option<Duration>) -> Result<()> {
         check(unsafe { video_toward(self.raw, (t * 1e6) as i64, within.map_or(0, |d| (d.as_micros() as i64).max(1))) }).with_context(|| format!("picture at {t:.1} s"))
     }
+    /// The frame with exactly this time, or an error.
+    fn exactly(&mut self, e: &Exact) -> Result<()> { check(unsafe { video_exactly(self.raw, e.stream, e.time_base.0, e.time_base.1, e.pts) }).with_context(|| format!("frame {} of stream {}", e.pts, e.stream)) }
     fn time(&self) -> f64 { unsafe { video_time(self.raw) } }
     fn rgb(&mut self, w: u32, h: u32) -> Result<RgbImage> {
         let mut b = vec![0; (w * h * 3) as usize];
@@ -368,8 +371,11 @@ fn cover(w: &Wanted, jumps: bool, t: f64, dest: &Path, say: &(dyn Fn(Made) -> Re
 }
 /// Frames of one video, asked for one after another: the file stays open between them. Each question is a line, each answer
 /// four bytes with its length and then a JPEG, or no bytes when there is none.
-#[derive(Serialize, Deserialize)]
-pub struct Frame { pub at: f64, /** Else the nearest one before that stands by itself, which is far quicker to get */ pub exact: bool, /** As close as it comes in a moment */ #[serde(default)] pub near: bool, pub width: u32 }
+/// A frame as a decoder names it: its stream, the steps its times are in, and its time.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub struct Exact { pub stream: i32, pub time_base: (i64, i64), pub pts: i64 }
+#[derive(Serialize, Deserialize, Default)]
+pub struct Frame { pub at: f64, /** Else the nearest one before that stands by itself, which is far quicker to get */ pub exact: bool, /** As close as it comes in a moment */ #[serde(default)] pub near: bool, pub width: u32, /** This one and no other, with `width` for its longest side */ #[serde(default)] pub pts: Option<Exact> }
 /// How long it looks for a near one, how close is close enough, and how far apart and how many of those it passed are kept.
 const LOOK: Duration = Duration::from_millis(150);
 const CLOSE: f64 = 0.3;
@@ -422,19 +428,27 @@ pub fn frames() -> Result<()> {
 }
 fn frame(open: &mut Option<Around>, path: &Path, q: &Frame) -> Result<Vec<u8>> {
     let v = match open { Some(v) => v, None => open.insert(Around::open(path)?) };
+    if let Some(e) = &q.pts {
+        v.v.exactly(e)?;
+        let (w, h) = (v.v.width, v.v.height);
+        let width = if w >= h { w.min(q.width) } else { (w as u64 * h.min(q.width) as u64 / h as u64) as u32 }.max(2) & !1;
+        return jpeg(&v.v.rgb(width, Video::other(width, w, h))?, 85);
+    }
     let (at, width) = (q.at.max(0.0), v.v.width.min(q.width).max(2) & !1);
     let height = Video::other(width, v.v.width, v.v.height);
     let p = if q.near && !q.exact { v.near(at, width, height, LOOK)? } else {
         if q.exact { v.v.toward(at, None)?; } else { v.v.at(at, true)?; }
         v.v.rgb(width, height)?
     };
+    jpeg(&p, 72)
+}
+fn jpeg(img: &RgbImage, quality: u8) -> Result<Vec<u8>> {
     let mut buf = vec![];
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 72).encode_image(&p)?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(img)?;
     Ok(buf)
 }
 fn save_jpeg(img: &RgbImage, dest: &Path, quality: u8) -> Result<()> {
-    let mut buf = vec![];
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(img)?;
+    let buf = jpeg(img, quality)?;
     let part = dest.with_extension("part");
     std::fs::write(&part, buf)?;
     Ok(std::fs::rename(part, dest)?)
@@ -476,10 +490,10 @@ mod tests {
         let f = t.path().join("v.mp4");
         ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=20", "-c:v", "libx264", "-g", "50", "-sc_threshold", "0", "-pix_fmt", "yuv420p", f.to_str().unwrap()]);
         let mut open = None;
-        let mut get = |at: f64, exact: bool| frame(&mut open, &f, &Frame { at, exact, near: false, width: 320 }).unwrap();
+        let mut get = |at: f64, exact: bool| frame(&mut open, &f, &Frame { at, exact, width: 320, ..Frame::default() }).unwrap();
         assert_eq!(image::load_from_memory(&get(7.0, true)).unwrap().to_rgb8().dimensions(), (320, 180));
         assert!(get(7.0, false) == get(5.0, true) && get(7.0, true) != get(5.0, true) && get(7.0, true) == get(7.0, true));
-        assert!(frame(&mut None, &t.path().join("none.mp4"), &Frame { at: 1.0, exact: false, near: false, width: 320 }).is_err());
+        assert!(frame(&mut None, &t.path().join("none.mp4"), &Frame { at: 1.0, width: 320, ..Frame::default() }).is_err());
     }
 
     /// Going on from where it is ends at the same picture as jumping there, in any order. One that stopped halfway goes on.

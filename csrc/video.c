@@ -148,6 +148,24 @@ int video_at(Video *v, int64_t us, int keyframes_only) {
     return video_next(v, keyframes_only);
 }
 
+// The picture with exactly this timestamp in this stream, or an error: never one beside it.
+int video_exactly(Video *v, int stream, int64_t num, int64_t den, int64_t pts) {
+    if (stream != v->st->index || num != v->st->time_base.num || den != v->st->time_base.den) return AVERROR_STREAM_NOT_FOUND;
+    // Times in an index can be a little off, and a few files start decoding later than asked.
+    for (int back = 0; back < 2; back++) {
+        int64_t from = pts - av_rescale_q(back ? 10 * AV_TIME_BASE : 3 * AV_TIME_BASE / 23, AV_TIME_BASE_Q, v->st->time_base);
+        int r = avformat_seek_file(v->fmt, v->st->index, INT64_MIN, from, from, 0);
+        if (r < 0) r = avformat_seek_file(v->fmt, v->st->index, INT64_MIN, from, pts, 0);
+        if (r < 0) continue;
+        avcodec_flush_buffers(v->dec);
+        v->draining = 0;
+        v->want = pts;
+        v->until = 0;
+        if (video_next(v, 0) >= 0 && v->frame->best_effort_timestamp == pts) return 0;
+    }
+    return AVERROR_INVALIDDATA;
+}
+
 // The same picture as video_at, but reads on from where it is when that is the shorter way. With `within` it
 // gives up after that many microseconds, and the last picture it came to stays: the next call goes on from there.
 int video_toward(Video *v, int64_t us, int64_t within) {
