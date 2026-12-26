@@ -58,6 +58,7 @@ mod work;
 mod worker;
 mod wake;
 mod visual;
+mod visual_api;
 #[cfg(test)]
 mod visual_tests;
 

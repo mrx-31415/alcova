@@ -1,5 +1,5 @@
 //! Vectors of videos: the same fake plugin program as in `plugin_tests`, playing one that makes them.
-use crate::plugin_tests::{claim, failures, install, new_worker, run};
+use crate::plugin_tests::{claim, failures, install, new_worker, run, which};
 use crate::tests::{Client, library};
 use crate::visual::{self, Missed, Profile, Said};
 use crate::{App, plugins, work};
@@ -32,6 +32,7 @@ pub(crate) fn plays(input: &Value, settings: &Value, out: &Path) -> Result<Value
     let bytes = file(&name, 0..windows, spacing);
     let mut frames = said(&bytes, &input["profile"]);
     match settings["mode"].as_str().unwrap_or_default() {
+        "sees" => return sees(video, input, settings["ffmpeg"].as_str().unwrap(), out),
         // A machine that still has the version before.
         "old" => frames["profile"]["weights"] = json!("0".repeat(64)),
         "escape" => frames["file"] = json!("../frames.bin"),
@@ -43,9 +44,29 @@ pub(crate) fn plays(input: &Value, settings: &Value, out: &Path) -> Result<Value
     Ok(json!({"frames": frames}))
 }
 
+/// Really looks: the first picture of each window, made four by four, is its vector.
+fn sees(video: &Path, input: &Value, ffmpeg: &str, out: &Path) -> Result<Value, String> {
+    let ask = |program: &str, args: &[&str]| std::process::Command::new(program).args(["-v", "error"]).args(args).output().unwrap().stdout;
+    let v = video.to_str().unwrap();
+    let about: Value = serde_json::from_slice(&ask(&ffmpeg.replace("ffmpeg", "ffprobe"), &["-select_streams", "v:0", "-show_entries", "frame=pts:stream=index,time_base:format=start_time", "-of", "json", v])).unwrap();
+    let small = ask(ffmpeg, &["-i", v, "-map", "0:v:0", "-fps_mode", "passthrough", "-vf", "scale=4:4", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]);
+    let (n, d) = about["streams"][0]["time_base"].as_str().unwrap().split_once('/').unwrap();
+    let (base, start) = ((n.parse::<i64>().unwrap(), d.parse::<i64>().unwrap()), (about["format"]["start_time"].as_str().unwrap().parse::<f64>().unwrap() * 1e6).round() as i64);
+    let (mut bytes, mut next) = (vec![], 0u32);
+    for (f, rgb) in about["frames"].as_array().unwrap().iter().zip(small.chunks_exact(48)) {
+        let pts = f["pts"].as_i64().unwrap();
+        let w = (visual::time_us(pts, base, start) / (input["spacing"].as_i64().unwrap() as i128 * 1_000_000)) as u32;
+        if w < next { continue }
+        bytes.extend([w.to_le_bytes().to_vec(), pts.to_le_bytes().to_vec(), rgb.iter().map(|b| b.wrapping_sub(128)).collect()].concat());
+        next = w + 1;
+    }
+    std::fs::write(out.join("frames.bin"), &bytes).unwrap();
+    Ok(json!({"frames": {"file": "frames.bin", "count": bytes.len() / 60, "sha256": sha(&bytes), "profile": input["profile"], "stream": about["streams"][0]["index"], "time_base": [base.0, base.1], "start_us": start}}))
+}
+
 fn manifest(id: &str, weights: char) -> String {
     let p = profile(weights);
-    format!("manifest = 1\nid = \"{id}\"\nname = \"Fake eyes\"\nversion = \"0.1.{}\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"frame-embeddings\"]\nreads = [\"scene.video\"]\n[settings]\nmode = \"\"\n[profile]\nmodel = \"{}\"\nweights = \"{}\"\npreparation = \"{}\"\ndims = {}\n", weights as u32, p.model, p.weights, p.preparation, p.dims)
+    format!("manifest = 1\nid = \"{id}\"\nname = \"Fake eyes\"\nversion = \"0.1.{}\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"frame-embeddings\"]\nreads = [\"scene.video\"]\n[settings]\nmode = \"\"\nffmpeg = \"\"\n[profile]\nmodel = \"{}\"\nweights = \"{}\"\npreparation = \"{}\"\ndims = {}\n", weights as u32, p.model, p.weights, p.preparation, p.dims)
 }
 /// Scenes 1 and 3 last 95 seconds and have a file each.
 async fn setup(t: &Path) -> Arc<App> {
@@ -66,13 +87,14 @@ fn name_of(a: &App, scene: i64) -> String { a.db.read(|c| Ok(c.query_row("SELECT
 /// What is kept is what the plugin made of this video, for the profile with these weights.
 fn fits(a: &App, scene: i64, weights: char, spacing: i64) -> i64 {
     let p = count(a, &format!("SELECT id FROM visual_profiles WHERE weights='{}'", weights.to_string().repeat(64)));
-    let (id, f) = visual::read(a, scene, p).unwrap().expect("vectors");
+    let (id, f) = read(a, scene, p).unwrap().expect("vectors");
     let windows: Vec<u32> = (0..(95 + spacing - 1) as u32 / spacing as u32).collect();
     assert_eq!(f.times, windows.iter().map(|w| (*w, pts(*w, spacing))).collect::<Vec<_>>());
     let name = name_of(a, scene);
     assert_eq!(f.vectors, windows.iter().flat_map(|w| vector(&name, *w)).collect::<Vec<_>>());
     id
 }
+fn read(a: &App, scene: i64, profile: i64) -> anyhow::Result<Option<(i64, visual::Frames)>> { a.db.read(|c| visual::set_of(c, scene, profile))?.map(|s| Ok((s.id, visual::open(a, &s)?))).transpose() }
 fn on_disk(a: &App, profile: i64) -> Vec<(String, u64)> {
     let mut l: Vec<(String, u64)> = std::fs::read_dir(a.data.join(format!("visual/{profile}"))).into_iter().flatten().flatten().map(|e| (e.file_name().to_string_lossy().into(), e.metadata().unwrap().len())).collect();
     l.sort();
@@ -163,12 +185,12 @@ async fn vectors_are_kept_for_the_video_they_are_of() {
     assert!(second > first);
     // Another file in its place: they are gone at once, and don't come back under their old number.
     sql(&a, "UPDATE files SET size=size+1 WHERE id=(SELECT file_id FROM scenes WHERE id=1)");
-    assert!(visual::read(&a, 1, 1).unwrap().is_none());
+    assert!(read(&a, 1, 1).unwrap().is_none());
     assert_eq!(look(&a, "eyes", 1, 10), Vec::<String>::new());
     assert!(fits(&a, 1, 'a', 10) > second);
     // Gone for now, such as a disk that is off.
     sql(&a, "UPDATE files SET missing_since=1");
-    assert!(visual::read(&a, 3, 1).unwrap().is_none());
+    assert!(read(&a, 3, 1).unwrap().is_none());
     sql(&a, "UPDATE files SET missing_since=NULL");
     fits(&a, 3, 'a', 10);
 }
@@ -186,7 +208,7 @@ async fn a_new_model_goes_beside_the_old_one() {
     assert_eq!(look(&a, "eyes", 1, 10), Vec::<String>::new());
     assert_eq!(fits(&a, 1, 'a', 10), old);
     assert_ne!(fits(&a, 1, 'b', 10), old);
-    assert!(visual::read(&a, 3, 2).unwrap().is_none(), "and nothing of one is taken for the other");
+    assert!(read(&a, 3, 2).unwrap().is_none(), "and nothing of one is taken for the other");
     // Another plugin with a model of its own may be on as well.
     install(&a, "ears", &manifest("ears", 'c'));
     turn(&one, "ears", "").await;
@@ -231,12 +253,12 @@ async fn whatever_stopped_it_nothing_half_done_counts() {
     let end = std::fs::metadata(segment(2)).unwrap().len();
     let f = std::fs::OpenOptions::new().write(true).open(segment(2)).unwrap();
     f.set_len(end - 1).unwrap(); f.set_len(end).unwrap();
-    assert!(visual::read(&a, 3, 1).err().unwrap().to_string().contains("damaged"));
+    assert!(read(&a, 3, 1).err().unwrap().to_string().contains("damaged"));
     f.set_len(end - 1).unwrap();
     std::fs::create_dir_all(a.data.join("visual/99")).unwrap();
     std::fs::create_dir_all(a.data.join("visual/mine")).unwrap();
     visual::tidy(&a).unwrap();
-    assert!(visual::read(&a, 3, 1).unwrap().is_none());
+    assert!(read(&a, 3, 1).unwrap().is_none());
     fits(&a, 1, 'a', 5);
     assert_eq!((a.data.join("visual/99").exists(), a.data.join("visual/mine").exists()), (false, true), "only its own folders go");
     assert_eq!(look(&a, "eyes", 3, 5), Vec::<String>::new());
@@ -285,7 +307,7 @@ async fn a_worker_elsewhere_hands_over_a_large_file() {
     let result = json!({"frames": said(&bytes, &job["input"]["profile"])}).to_string().into_bytes();
     let r = w.as_worker(&key, "POST", &format!("{lease}/result"), Some(result.clone())).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", String::from_utf8_lossy(&r.body));
-    assert_eq!(visual::read(&a, 1, 1).unwrap().unwrap().1.times.len(), 100_000);
+    assert_eq!(read(&a, 1, 1).unwrap().unwrap().1.times.len(), 100_000);
     // Handed over a second time, it is too late and nothing doubles.
     assert_eq!(w.as_worker(&key, "POST", &format!("{lease}/result"), Some(result)).await.status, StatusCode::GONE);
     assert_eq!(count(&a, "SELECT count(*) FROM visual_sets"), 1);
@@ -305,4 +327,180 @@ async fn a_worker_elsewhere_hands_over_a_large_file() {
     let r = w.as_worker(&key, "PUT", &format!("/work/{}/files/frames.bin", job["lease"].as_str().unwrap()), Some(vec![1; visual::MOST_BYTES as usize + 1])).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(failures(&a)[0].contains("more than 32768 KB"));
+}
+
+// From a video to a search ------------------------------------------------------------------------
+
+/// Ten seconds of each colour.
+fn paint(to: &Path, size: &str, colours: &[&str]) {
+    let mut c = std::process::Command::new(which("ffmpeg"));
+    c.args(["-v", "error", "-y"]);
+    for x in colours { c.args(["-f", "lavfi", "-i", &format!("color={x}:s={size}:r=5:d=10")]); }
+    let part = to.with_extension("part");
+    assert!(c.args(["-filter_complex", &format!("concat=n={}", colours.len()), "-c:v", "libx264", "-preset", "ultrafast", "-g", "17", "-bf", "2", "-pix_fmt", "yuv420p", "-f", "mpegts"]).arg(&part).status().unwrap().success());
+    std::fs::rename(part, to).unwrap();
+}
+/// Puts a video where a scene's file is, and lets the scan know.
+fn place(a: &App, scene: i64, size: &str, colours: &[&str]) {
+    let (id, path): (i64, String) = a.db.read(|c| Ok(c.query_row(&format!("SELECT f.id,{} FROM scenes s JOIN files f ON f.id=s.file_id JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id WHERE s.id=?1", crate::scenes::PATH), [scene], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
+    paint(Path::new(&path), size, colours);
+    let bytes = std::fs::metadata(&path).unwrap().len() as i64;
+    a.db.write(|c| Ok(c.execute("UPDATE files SET size=?2,mtime_ns=mtime_ns+1,duration=?3 WHERE id=?1", rusqlite::params![id, bytes, colours.len() as f64 * 10.0])?)).unwrap();
+    a.library_changed(&[scene]).unwrap();
+}
+async fn get(c: &Client<'_>, path: &str) -> Value { let r = c.ask("GET", path, None).await; assert_eq!(r.status, StatusCode::OK, "{path}: {}", String::from_utf8_lossy(&r.body)); r.json() }
+async fn find(c: &Client<'_>, body: Value) -> Value { let r = c.ask("POST", "/visual/search", Some(body)).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); r.json() }
+fn scenes(r: &Value, query: usize) -> Vec<i64> { r["results"][query]["scenes"].as_array().unwrap().iter().map(|s| s["scene"].as_i64().unwrap()).collect() }
+async fn ids(c: &Client<'_>, scene: i64) -> Vec<String> { get(c, &format!("/visual/scenes/{scene}/frames?profile=1")).await["frames"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap().to_string()).collect() }
+/// Its size, and the colour in its middle.
+async fn shows(c: &Client<'_>, frame: &str, size: &str) -> ((u32, u32), [u8; 3]) {
+    let r = c.ask("GET", &format!("/visual/frames/{frame}/picture?size={size}"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let p = image::load_from_memory(&r.body).unwrap().to_rgb8();
+    (p.dimensions(), p.get_pixel(p.width() / 2, p.height() / 2).0)
+}
+fn near(a: [u8; 3], b: [u8; 3]) -> bool { a.iter().zip(b).all(|(x, y)| x.abs_diff(y) < 20) }
+
+#[tokio::test]
+async fn from_two_videos_to_a_frame_like_another() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    place(&a, 1, "320x180", &["red", "lime", "blue"]);
+    place(&a, 3, "360x1600", &["blue", "yellow", "red", "red"]);
+    // In a library the second person doesn't see, with what is most like everything.
+    place(&a, 5, "320x180", &["red", "lime", "blue", "yellow"]);
+    install(&a, "eyes", &manifest("eyes", 'a').replace("dims = 16", "dims = 48"));
+    assert_eq!(get(&one, "/visual/profiles").await, json!([]));
+    assert_eq!(one.ask("PUT", "/plugins/eyes", Some(json!({"on": true, "settings": {"mode": "sees", "ffmpeg": which("ffmpeg")}}))).await.status, StatusCode::OK);
+    // The hidden one first: until there is more, nobody else hears that there is anything.
+    assert_eq!(look(&a, "eyes", 5, 10), Vec::<String>::new());
+    assert_eq!((get(&one, "/visual/profiles").await[0]["scenes"].clone(), get(&two, "/visual/profiles").await), (json!(1), json!([])));
+    let any = |v: Vec<f32>| json!({"profile": 1, "queries": [{"name": "x", "vector": v}]});
+    assert_eq!(two.ask("POST", "/visual/search", Some(any(vec![1.0; 48]))).await.status, StatusCode::NOT_FOUND);
+    // One here, one on a worker machine that fetches the video.
+    assert_eq!(look(&a, "eyes", 1, 10), Vec::<String>::new());
+    one.ask("PUT", "/plugins/eyes", Some(json!({"place": "away"}))).await;
+    let key = new_worker(&one, "eyes", "Box").await;
+    let w = Client::new(&a);
+    ask(&a, "eyes", 3, 10);
+    let far = async || {
+        let job = claim(&w, &key).await;
+        let there = tempfile::tempdir().unwrap();
+        std::fs::write(there.path().join("video"), w.as_worker(&key, "GET", job["files"]["video"]["url"].as_str().unwrap().trim_start_matches("/api/v1"), None).await.body).unwrap();
+        let r = sees(&there.path().join("video"), &job["input"], &which("ffmpeg"), there.path()).unwrap();
+        let lease = format!("/work/{}", job["lease"].as_str().unwrap());
+        assert_eq!(w.as_worker(&key, "PUT", &format!("{lease}/files/frames.bin"), Some(std::fs::read(there.path().join("frames.bin")).unwrap())).await.status, StatusCode::NO_CONTENT);
+        let r = w.as_worker(&key, "POST", &format!("{lease}/result"), Some(r.to_string().into_bytes())).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", String::from_utf8_lossy(&r.body));
+    };
+    far().await;
+    let p = get(&two, "/visual/profiles").await;
+    assert_eq!((&p[0]["model"], &p[0]["dims"], &p[0]["current"], &p[0]["scenes"], &p[0]["frames"]), (&json!("made-up"), &json!(48), &json!(true), &json!(2), &json!(7)));
+
+    // Its frames, with the time the video gives them, counted from where it starts.
+    let f = get(&two, "/visual/scenes/1/frames?profile=1").await;
+    assert_eq!((&f["spacing"], &f["missed"]), (&json!(10), &json!([])));
+    assert_eq!(f["frames"].as_array().unwrap().iter().map(|x| x["seconds"].as_f64().unwrap()).collect::<Vec<_>>(), [0.0, 10.0, 20.0]);
+    let (first, third, hidden) = (ids(&two, 1).await, ids(&two, 3).await, ids(&one, 5).await);
+    // Like the red one: the red ones of the other. The second red is ten seconds on, so it only counts when that is enough.
+    let red = |more: Value| { let mut q = json!({"profile": 1, "queries": [{"name": "red", "frame": first[0]}]}); q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); q };
+    let r = find(&two, red(json!({"exclude": [1], "views": 2}))).await;
+    assert_eq!((&r["compared"], scenes(&r, 0)), (&json!(1), vec![3]));
+    let l = &r["results"][0]["scenes"][0]["frames"];
+    assert_eq!((l.as_array().unwrap().len(), &l[0]["id"], &l[0]["seconds"]), (1, &json!(third[2]), &json!(20.0)));
+    assert!(l[0]["score"].as_f64().unwrap() > 0.99);
+    let r = find(&two, red(json!({"exclude": [1], "views": 3, "apart": 5}))).await;
+    assert_eq!(r["results"][0]["scenes"][0]["frames"].as_array().unwrap().iter().map(|x| x["seconds"].as_f64().unwrap()).collect::<Vec<_>>(), [20.0, 30.0, 10.0]);
+    // Several at once, a direction of one's own, a part of the video, other conditions, and further down the list.
+    let vector = two.ask("POST", "/visual/vectors", Some(json!({"frames": [third[1]]}))).await.json()["vectors"][0].clone();
+    let r = find(&two, json!({"profile": 1, "queries": [{"name": "a", "frame": first[2]}, {"name": "b", "vector": vector}]})).await;
+    assert_eq!((scenes(&r, 0), &r["results"][1]["name"], &r["results"][1]["scenes"][0]["frames"][0]["id"]), (vec![1, 3], &json!("b"), &json!(third[1])));
+    let r = find(&two, red(json!({"scenes": [3], "from": 0, "to": 20}))).await;
+    assert!(r["results"][0]["scenes"][0]["frames"][0]["seconds"].as_f64().unwrap() < 20.0);
+    assert_eq!(find(&two, red(json!({"from": 25}))).await["compared"], 1);
+    assert_eq!(scenes(&find(&two, red(json!({"filter": {"field": "duration", "op": "gt", "value": 35}}))).await, 0), [3]);
+    assert_eq!(scenes(&find(&two, red(json!({"offset": 1, "limit": 1}))).await, 0), [3]);
+    // What is hidden isn't there: not in lists, counts or as an example, and it takes nobody's place.
+    let green = json!({"profile": 1, "queries": [{"name": "green", "frame": first[1]}], "limit": 2});
+    assert_eq!(scenes(&find(&one, green.clone()).await, 0), [1, 5], "it is more like it than what the other person sees");
+    let r = find(&two, green).await;
+    assert_eq!((scenes(&r, 0), &r["compared"]), (vec![1, 3], &json!(2)));
+    assert_eq!(scenes(&find(&two, red(json!({"scenes": [5]}))).await, 0), Vec::<i64>::new());
+    assert_eq!(two.ask("POST", "/visual/search", Some(json!({"profile": 1, "queries": [{"name": "x", "frame": hidden[0]}]}))).await.status, StatusCode::NOT_FOUND);
+    for path in [format!("/visual/frames/{}/picture", hidden[0]), "/visual/scenes/5/frames?profile=1".into(), "/visual/scenes/1/frames?profile=2".into(), format!("/visual/frames/{}/picture", first[0].replace("-0", "-7"))] { assert_eq!(two.ask("GET", &path, None).await.status, StatusCode::NOT_FOUND, "{path}"); }
+    let v = two.ask("POST", "/visual/vectors", Some(json!({"frames": [third[2], hidden[0], "7-7", first[0], "x"], "as": "base64"}))).await.json();
+    assert_eq!((v["vectors"][0].as_str().unwrap().len(), v["vectors"].as_array().unwrap().iter().map(Value::is_null).collect::<Vec<_>>()), (64, vec![false, true, true, false, true]));
+    let v = two.ask("POST", "/visual/vectors", Some(json!({"frames": [hidden[0]]}))).await.json();
+    assert_eq!(v, json!({"profile": null, "vectors": [null]}));
+
+    // Exactly the frame, small and large, lying and standing.
+    assert_eq!(shows(&two, &first[1], "preview").await.0, (320, 180));
+    assert!(near(shows(&two, &first[1], "preview").await.1, [0, 255, 0]));
+    assert_eq!((shows(&two, &third[1], "preview").await.0, shows(&two, &third[1], "review").await.0), ((108, 480), (288, 1280)));
+    assert!(near(shows(&two, &third[1], "review").await.1, [255, 255, 0]) && near(shows(&two, &third[2], "review").await.1, [255, 0, 0]));
+    let r = two.ask("GET", &format!("/visual/frames/{}/picture", first[1]), None).await;
+    assert_eq!(r.headers["x-frame-seconds"], "10.000000");
+
+    // A key that only reads can do all of it.
+    let key = two.ask("POST", "/me/keys", Some(json!({"name": "studio", "scope": "read"}))).await.json()["key"].as_str().unwrap().to_string();
+    for (path, body) in [("/visual/search", red(json!({}))), ("/visual/vectors", json!({"frames": [first[0]]}))] {
+        assert_eq!(w.send("POST", &format!("/api/v1{path}"), Some(body.to_string().into_bytes()), &[("authorization", &format!("Bearer {key}")), ("content-type", "application/json")]).await.status, StatusCode::OK, "{path}");
+    }
+    // Taken out of the library everyone sees: gone at once, also a picture that was just shown.
+    sql(&a, "UPDATE roots SET library_id=2 WHERE id=1"); a.names_changed().unwrap();
+    assert_eq!(two.ask("GET", &format!("/visual/frames/{}/picture", first[1]), None).await.status, StatusCode::NOT_FOUND);
+    sql(&a, "UPDATE roots SET library_id=1 WHERE id=1"); a.names_changed().unwrap();
+
+    // Another video in its place: nothing of the old one is found or shown, and then what is new is.
+    place(&a, 3, "320x180", &["yellow", "lime"]);
+    assert_eq!(scenes(&find(&two, red(json!({}))).await, 0), [1]);
+    assert_eq!(two.ask("GET", &format!("/visual/frames/{}/picture?size=review", third[2]), None).await.status, StatusCode::NOT_FOUND);
+    ask(&a, "eyes", 3, 10);
+    far().await;
+    let new = ids(&two, 3).await;
+    assert!(new.len() == 2 && !third.contains(&new[0]));
+    let r = find(&two, json!({"profile": 1, "queries": [{"name": "green", "frame": first[1]}], "exclude": [1]})).await;
+    assert_eq!(r["results"][0]["scenes"][0]["frames"][0]["id"], json!(new[1]));
+    // Rewritten, and the scan hasn't seen it: a frame that isn't in there is none, not one beside it.
+    let path = a.db.read(|c| visual::set_of(c, 3, 1)).unwrap().unwrap().path;
+    let was = (std::fs::read(&path).unwrap(), std::fs::metadata(&path).unwrap().len() as usize);
+    paint(Path::new(&path), "320x180", &["red"]);
+    assert_eq!(two.ask("GET", &format!("/visual/frames/{}/picture", new[0]), None).await.code(), "no_frame", "another file");
+    // Even one that is as long: its times aren't these.
+    let mut other = std::fs::read(&path).unwrap(); other.resize(was.1, 0); std::fs::write(&path, other).unwrap();
+    assert_eq!(two.ask("GET", &format!("/visual/frames/{}/picture", new[1]), None).await.code(), "no_frame");
+    std::fs::write(&path, was.0).unwrap();
+    assert!(near(shows(&two, &new[1], "preview").await.1, [0, 255, 0]), "and it is tried again");
+}
+
+#[tokio::test]
+async fn a_search_says_what_is_wrong_with_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    turn(&one, "eyes", "").await;
+    look(&a, "eyes", 1, 10);
+    install(&a, "ears", &manifest("ears", 'c'));
+    turn(&one, "ears", "").await;
+    look(&a, "ears", 1, 10);
+    let v = vec![1.0; DIMS];
+    let ok = json!({"profile": 1, "queries": [{"name": "a", "vector": v}]});
+    find(&one, ok.clone()).await;
+    for (key, value, field) in [
+        ("queries", json!([]), "queries"), ("queries", json!(vec![json!({"name": "a", "vector": v}); 2]), "queries"), ("queries", json!([{"name": "a"}]), "queries"), ("queries", json!([{"name": "a", "frame": "1-0", "vector": v}]), "queries"),
+        ("queries", json!([{"name": "a", "vector": [1.0]}]), "queries"), ("queries", json!([{"name": "a", "vector": vec![0.0; DIMS]}]), "queries"), ("queries", json!([{"name": "a", "frame": "2-0"}]), "queries"),
+        ("limit", json!(0), "limit"), ("limit", json!(101), "limit"), ("views", json!(6), "views"), ("apart", json!(-1), "apart"), ("offset", json!(100_001), "offset"),
+    ] {
+        let mut b = ok.clone(); b[key] = value.clone();
+        let r = one.ask("POST", "/visual/search", Some(b)).await;
+        assert_eq!((r.status, r.json()["error"]["field"].as_str()), (StatusCode::BAD_REQUEST, Some(field)), "{key} {value}");
+    }
+    for (f, status) in [(json!(["1-0", "2-0"]), 400), (json!([]), 400), (json!(vec!["1-0"; 1001]), 400), (json!(vec!["1-0"; 1000]), 200)] { assert_eq!(one.ask("POST", "/visual/vectors", Some(json!({"frames": f}))).await.status, status); }
+    let mut b = ok.clone(); b["profile"] = json!(9);
+    assert_eq!(one.ask("POST", "/visual/search", Some(b)).await.status, StatusCode::NOT_FOUND);
+    // After the plugin's model changed, what it made before says so.
+    install(&a, "eyes", &manifest("eyes", 'b'));
+    let p = get(&one, "/visual/profiles").await;
+    assert_eq!((&p[0]["current"], &p[1]["current"]), (&json!(false), &json!(true)));
 }

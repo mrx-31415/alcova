@@ -7486,6 +7486,222 @@
         }
       }
     },
+    "/api/v1/visual/frames/{id}/picture": {
+      "get": {
+        "tags": [
+          "Frames"
+        ],
+        "summary": "What a frame looks like: exactly that one, cut from the video when asked for. If it can't be had there is none, never another",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "review"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The frame. `X-Frame-Seconds` says when it is",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "409": {
+            "description": "The video doesn't give this frame any more"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/visual/profiles": {
+      "get": {
+        "tags": [
+          "Frames"
+        ],
+        "summary": "The models there are vectors of",
+        "operationId": "profiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VisualProfile"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/visual/scenes/{id}/frames": {
+      "get": {
+        "tags": [
+          "Frames"
+        ],
+        "summary": "The frames of a scene that have vectors",
+        "operationId": "frames_of",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "description": "See `/visual/profiles`",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneFrames"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/visual/search": {
+      "post": {
+        "tags": [
+          "Frames"
+        ],
+        "summary": "Which frames are most like another, or lie furthest in a direction, scene by scene",
+        "operationId": "search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/visual/vectors": {
+      "post": {
+        "tags": [
+          "Frames"
+        ],
+        "summary": "The vectors of frames, such as to train something with",
+        "operationId": "vectors",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WantVectors"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vectors"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/work/claim": {
       "post": {
         "tags": [
@@ -8327,6 +8543,103 @@
         },
         "additionalProperties": false
       },
+      "Alike": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "frame": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Like this frame",
+            "example": "812-45"
+          },
+          "name": {
+            "type": "string",
+            "description": "To tell the answers apart",
+            "example": "like this"
+          },
+          "vector": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "description": "Or in this direction, such as what a classifier learned. Its length doesn't count"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlikeFrame": {
+        "type": "object",
+        "required": [
+          "id",
+          "seconds",
+          "score"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "812-45"
+          },
+          "score": {
+            "type": "number",
+            "format": "float",
+            "description": "From −1 to 1: how alike, not how sure",
+            "example": 0.81
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double",
+            "example": 453.5
+          }
+        }
+      },
+      "AlikeScene": {
+        "type": "object",
+        "required": [
+          "scene",
+          "frames"
+        ],
+        "properties": {
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlikeFrame"
+            },
+            "description": "The best first"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AlikeScenes": {
+        "type": "object",
+        "required": [
+          "name",
+          "scenes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlikeScene"
+            },
+            "description": "The most alike first"
+          }
+        }
+      },
       "Answer": {
         "type": "object",
         "properties": {
@@ -8433,6 +8746,13 @@
             "minimum": 0
           }
         }
+      },
+      "As": {
+        "type": "string",
+        "enum": [
+          "numbers",
+          "base64"
+        ]
       },
       "Asked": {
         "type": "object",
@@ -11032,6 +11352,25 @@
             "type": "integer",
             "description": "Scenes with some",
             "minimum": 0
+          }
+        }
+      },
+      "FrameAt": {
+        "type": "object",
+        "required": [
+          "id",
+          "seconds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "For the other requests. It never comes to mean another frame: when the video is replaced or looked at again, there is nothing under it any more",
+            "example": "812-45"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double",
+            "example": 453.5
           }
         }
       },
@@ -16689,6 +17028,42 @@
           "title": "Golden Morning"
         }
       },
+      "SceneFrames": {
+        "type": "object",
+        "required": [
+          "spacing",
+          "frames",
+          "missed"
+        ],
+        "properties": {
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FrameAt"
+            },
+            "description": "In order"
+          },
+          "missed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Windows that have none, and why",
+            "example": [
+              {
+                "from": 90,
+                "to": 90,
+                "why": "no picture"
+              }
+            ]
+          },
+          "spacing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds in a window, which has at most one frame"
+          }
+        }
+      },
       "SceneQuery": {
         "type": "object",
         "properties": {
@@ -16948,6 +17323,27 @@
           "edit",
           "admin"
         ]
+      },
+      "SearchAnswer": {
+        "type": "object",
+        "required": [
+          "compared",
+          "results"
+        ],
+        "properties": {
+          "compared": {
+            "type": "integer",
+            "description": "Scenes that were compared, of those you can see",
+            "minimum": 0
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlikeScenes"
+            },
+            "description": "In the order of the queries"
+          }
+        }
       },
       "Seen": {
         "type": "object",
@@ -19020,6 +19416,192 @@
           }
         }
       },
+      "Vectors": {
+        "type": "object",
+        "required": [
+          "vectors"
+        ],
+        "properties": {
+          "profile": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "None if none of them is there"
+          },
+          "vectors": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "In the order asked for. `null` for a frame that isn't there, or that you can't see",
+            "example": [
+              "f4EA…",
+              null
+            ]
+          }
+        }
+      },
+      "VisualProfile": {
+        "type": "object",
+        "description": "A model that frames were turned into vectors with",
+        "required": [
+          "id",
+          "model",
+          "weights",
+          "preparation",
+          "dims",
+          "plugin",
+          "current",
+          "scenes",
+          "frames"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "Whether the plugin, as it is installed now, makes these. One that isn't current is from a version before"
+          },
+          "dims": {
+            "type": "integer",
+            "description": "Numbers in a vector",
+            "minimum": 0
+          },
+          "frames": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For the other requests. Vectors of two profiles can't be compared"
+          },
+          "model": {
+            "type": "string",
+            "example": "example-b16"
+          },
+          "plugin": {
+            "type": "string",
+            "description": "The plugin that made them"
+          },
+          "preparation": {
+            "type": "string",
+            "description": "How pictures are prepared for it"
+          },
+          "scenes": {
+            "type": "integer",
+            "description": "Scenes you can see that have vectors",
+            "minimum": 0
+          },
+          "weights": {
+            "type": "string",
+            "description": "SHA-256 of the model's weights"
+          }
+        }
+      },
+      "VisualSearch": {
+        "type": "object",
+        "required": [
+          "profile",
+          "queries"
+        ],
+        "properties": {
+          "apart": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds between two frames of a scene, at least"
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Not these scenes, such as the one the frame is from, or those seen before"
+          },
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Only scenes this finds, as in `/scenes/query`"
+          },
+          "from": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Only frames from this second on"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Scenes for each query, 1 to 100",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "profile": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Alike"
+            },
+            "description": "At most 8, answered apart. Together they take little longer than one"
+          },
+          "scenes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Only these scenes"
+          },
+          "to": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Only frames before this second"
+          },
+          "views": {
+            "type": "integer",
+            "description": "The most frames of each scene, 1 to 5",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "exclude": [
+            812
+          ],
+          "filter": {
+            "field": "tags",
+            "op": "any",
+            "value": [
+              12
+            ]
+          },
+          "limit": 24,
+          "profile": 1,
+          "queries": [
+            {
+              "frame": "812-45",
+              "name": "like this"
+            }
+          ],
+          "views": 3
+        }
+      },
       "Waiting": {
         "type": "object",
         "required": [
@@ -19106,6 +19688,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "WantVectors": {
+        "type": "object",
+        "required": [
+          "frames"
+        ],
+        "properties": {
+          "as": {
+            "$ref": "#/components/schemas/As"
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "At most 1,000, all of one profile"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "as": "base64",
+          "frames": [
+            "812-45",
+            "812-46"
+          ]
+        }
       },
       "Wanted": {
         "type": "object",
@@ -19573,6 +20181,10 @@
     {
       "name": "Start",
       "description": "Is the server ready, and signing in"
+    },
+    {
+      "name": "Frames",
+      "description": "Frames of videos that a plugin turned into vectors: which there are, what they look like and which are alike"
     },
     {
       "name": "Me",

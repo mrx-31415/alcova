@@ -165,7 +165,7 @@ fn fake_portrait_plugin() {
     }
 }
 
-fn which(program: &str) -> String {
+pub(crate) fn which(program: &str) -> String {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join(program)).find(|p| p.is_file()).expect("ffmpeg on the path").display().to_string()
 }
 

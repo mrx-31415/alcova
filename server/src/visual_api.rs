@@ -1,0 +1,349 @@
+//! Asking for frames of videos and their vectors (docs/v1/visual-index.md): which there are, what they look like, and which
+//! are alike. Any program with a key can. What someone can't see is left out before anything is compared, so it can't
+//! show in a place, a count or a score.
+use crate::api::{S, blocking};
+use crate::auth::Who;
+use crate::media::{Exact, Frame};
+use crate::problem::{Json, Path, Problem, Query, R};
+use crate::visual::{self, Frames, SetRow};
+use crate::{App, frames, plugins};
+use anyhow::{Context, Result};
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderName, header};
+use axum::response::IntoResponse;
+use base64::Engine;
+use rayon::prelude::*;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
+use tokio::sync::{OnceCell, Semaphore};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(profiles)).routes(routes!(frames_of)).routes(routes!(vectors)).routes(routes!(search)) }
+pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(picture)) }
+
+/// The most frames whose vectors one request gives.
+const VECTORS: usize = 1000;
+const QUERIES: usize = 8;
+const SCENES: usize = 100;
+const VIEWS: usize = 5;
+/// The most scenes to pass over or leave out.
+const LISTED: usize = 100_000;
+
+pub struct Asking { /** Of its own, so a page full of frames keeps nobody from looking ahead in a video */ frames: frames::Frames, pictures: Mutex<Pictures>, turn: Semaphore }
+impl Default for Asking { fn default() -> Self { Self { frames: Default::default(), pictures: Default::default(), turn: Semaphore::new(2) } } }
+/// Comparing has threads of its own: lists are answered by the shared ones, and never wait for this.
+static THREADS: LazyLock<rayon::ThreadPool> = LazyLock::new(|| rayon::ThreadPoolBuilder::new().num_threads((std::thread::available_parallelism().map_or(2, |n| n.get()) * 3 / 4).max(1)).thread_name(|i| format!("compare-{i}")).build().expect("threads"));
+
+// Frames ------------------------------------------------------------------------------------------
+
+/// `812-45`: a set, and the window in it.
+fn parse(id: &str) -> Option<(i64, u32)> { let (s, w) = id.split_once('-')?; let all = (s.parse().ok()?, w.parse().ok()?); (id == name(all.0, all.1)).then_some(all) }
+fn name(set: i64, window: u32) -> String { format!("{set}-{window}") }
+fn seconds(s: &SetRow, pts: i64) -> f64 { visual::time_us(pts, s.time_base, s.start_us).max(0) as f64 / 1e6 }
+/// Those of these sets whose video this person can see, by their numbers.
+fn seen(a: &App, who: &Who, sets: Vec<SetRow>) -> HashMap<i64, SetRow> { sets.into_iter().filter(|s| a.index.can_see(&who.viewer, s.scene)).map(|s| (s.id, s)).collect() }
+fn sets_of(a: &App, who: &Who, frames: &[(i64, u32)]) -> Result<HashMap<i64, SetRow>> {
+    let ids: HashSet<i64> = frames.iter().map(|f| f.0).collect();
+    let rows = a.db.read(|c| ids.iter().map(|i| visual::set(c, *i)).collect::<Result<Vec<_>>>())?;
+    Ok(seen(a, who, rows.into_iter().flatten().collect()))
+}
+
+/// A model that frames were turned into vectors with
+#[derive(Serialize, ToSchema)]
+struct VisualProfile {
+    /** For the other requests. Vectors of two profiles can't be compared */ id: i64,
+    #[schema(example = "example-b16")] model: String, /** SHA-256 of the model's weights */ weights: String, /** How pictures are prepared for it */ preparation: String, /** Numbers in a vector */ dims: usize,
+    /** The plugin that made them */ plugin: String, /** Whether the plugin, as it is installed now, makes these. One that isn't current is from a version before */ current: bool,
+    /** Scenes you can see that have vectors */ scenes: usize, frames: i64,
+}
+/// The models there are vectors of
+#[utoipa::path(get, path = "/visual/profiles", tag = "Frames", responses((status = 200, body = Vec<VisualProfile>)))]
+async fn profiles(State(a): S, who: Who) -> R<Json<Vec<VisualProfile>>> {
+    blocking(move || {
+        let all = a.db.read(visual::profiles)?;
+        let mut now: HashMap<String, Option<visual::Profile>> = HashMap::new();
+        for (_, plugin, _) in &all { if !now.contains_key(plugin) { now.insert(plugin.clone(), std::fs::read_to_string(plugins::folder(&a, plugin).join("plugin.toml")).ok().and_then(|t| plugins::parse_manifest(&t).ok()).and_then(|m| m.profile)); } }
+        let mut l = vec![];
+        for (id, plugin, p) in all {
+            let sets = seen(&a, &who, a.db.read(|c| visual::sets(c, id))?);
+            // Also that there is one is only known to who sees something of it.
+            if sets.is_empty() { continue }
+            l.push(VisualProfile { id, current: now[&plugin].as_ref() == Some(&p), plugin, scenes: sets.values().map(|s| s.scene).collect::<HashSet<_>>().len(), frames: sets.values().map(|s| s.frames).sum(), model: p.model, weights: p.weights, preparation: p.preparation, dims: p.dims });
+        }
+        Ok(Json(l))
+    }).await
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct OfProfile { /** See `/visual/profiles` */ profile: i64 }
+#[derive(Serialize, ToSchema)]
+struct SceneFrames {
+    /** Seconds in a window, which has at most one frame */ spacing: i64, /** In order */ frames: Vec<FrameAt>,
+    /** Windows that have none, and why */ #[schema(value_type = Vec<Object>, example = json!([{"from": 90, "to": 90, "why": "no picture"}]))] missed: Value,
+}
+#[derive(Serialize, ToSchema)]
+struct FrameAt { /** For the other requests. It never comes to mean another frame: when the video is replaced or looked at again, there is nothing under it any more */ #[schema(example = "812-45")] id: String, #[schema(example = 453.5)] seconds: f64 }
+/// The frames of a scene that have vectors
+#[utoipa::path(get, path = "/visual/scenes/{id}/frames", tag = "Frames", params(("id" = i64, Path), OfProfile), responses((status = 200, body = SceneFrames)))]
+async fn frames_of(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<OfProfile>) -> R<Json<SceneFrames>> {
+    blocking(move || {
+        if !a.index.can_see(&who.viewer, id) { return Err(Problem::not_found().into()) }
+        let s = a.db.read(|c| visual::set_of(c, id, q.profile))?.ok_or_else(Problem::not_found)?;
+        let f = visual::open(&a, &s)?;
+        Ok(Json(SceneFrames { spacing: s.spacing, frames: f.times.iter().map(|(w, pts)| FrameAt { id: name(s.id, *w), seconds: seconds(&s, *pts) }).collect(), missed: serde_json::from_str(&s.missed)? }))
+    }).await
+}
+
+// Pictures ----------------------------------------------------------------------------------------
+
+/// The pictures asked for last, up to so many bytes. One that is asked for twice at once is made once.
+#[derive(Default)]
+struct Pictures { all: HashMap<(i64, u32, Size), Arc<OnceCell<Bytes>>>, order: VecDeque<(i64, u32, Size)>, bytes: usize }
+const KEPT: usize = 64 << 20;
+impl Pictures {
+    fn cell(&mut self, k: (i64, u32, Size)) -> Arc<OnceCell<Bytes>> { self.all.entry(k).or_default().clone() }
+    /// After it was made or used: it goes last. What didn't work is forgotten.
+    fn used(&mut self, k: (i64, u32, Size)) {
+        let had = self.order.iter().position(|o| *o == k).map(|i| self.order.remove(i));
+        let Some(len) = self.all.get(&k).and_then(|c| c.get()).map(|b| b.len()) else { self.all.remove(&k); return };
+        if had.is_none() { self.bytes += len; }
+        self.order.push_back(k);
+        while self.bytes > KEPT && let Some(o) = self.order.pop_front() { self.bytes -= self.all.remove(&o).and_then(|c| c.get().map(|b| b.len())).unwrap_or(0); }
+    }
+}
+#[derive(Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Size { /** Its longest side is at most 480 */ #[default] Preview, /** Its longest side is at most 1280 */ Review }
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct Look { #[serde(default)] #[param(inline)] size: Size }
+/// What a frame looks like: exactly that one, cut from the video when asked for. If it can't be had there is none, never another
+#[utoipa::path(get, path = "/visual/frames/{id}/picture", tag = "Frames", params(("id" = String, Path), Look), responses((status = 200, description = "The frame. `X-Frame-Seconds` says when it is", content_type = "image/jpeg"), (status = 409, description = "The video doesn't give this frame any more")))]
+async fn picture(State(a): S, who: Who, Path(id): Path<String>, Query(q): Query<Look>) -> R<impl IntoResponse> {
+    let f = parse(&id).ok_or_else(Problem::not_found)?;
+    let b = a.clone();
+    // Asked every time, also for one that is kept: who may see it can change.
+    let (path, exact, at, bytes) = blocking(move || {
+        let s = sets_of(&b, &who, &[f])?.remove(&f.0).ok_or_else(Problem::not_found)?;
+        let pts = visual::times(&b, &s)?.into_iter().find(|t| t.0 == f.1).ok_or_else(Problem::not_found)?.1;
+        Ok((s.path.clone(), Exact { stream: s.stream, time_base: s.time_base, pts }, seconds(&s, pts), s.size))
+    }).await?;
+    let k = (f.0, f.1, q.size);
+    let cell = a.visual.asking.pictures.lock().unwrap().cell(k);
+    let b = a.clone();
+    // Finished also when nobody waits for it any more, so its helper stays of use.
+    let made = tokio::spawn(async move {
+        let long = match q.size { Size::Preview => 480, Size::Review => 1280 };
+        let r = cell.get_or_try_init(|| async {
+            // Rewritten since the last scan: the same time in it is another picture.
+            anyhow::ensure!(tokio::fs::metadata(&path).await?.len() as i64 == bytes, "the file has another size than it had");
+            let jpeg = b.visual.asking.frames.get(&path, &Frame { exact: true, pts: Some(exact), width: long, ..Frame::default() }).await?;
+            Ok::<_, anyhow::Error>(Bytes::from(jpeg.context("no picture")?))
+        }).await.cloned();
+        b.visual.asking.pictures.lock().unwrap().used(k);
+        tokio::spawn(async move { tokio::time::sleep(frames::IDLE + std::time::Duration::from_secs(1)).await; b.visual.asking.frames.close_idle(); });
+        r
+    }).await.map_err(anyhow::Error::from)?;
+    let jpeg = made.map_err(|e| { tracing::info!("frame {id} couldn't be had: {e:#}"); Problem::new(axum::http::StatusCode::CONFLICT, "no_frame", "The video doesn't give this frame now") })?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg".to_string()), (header::CACHE_CONTROL, "private, max-age=600".into()), (HeaderName::from_static("x-frame-seconds"), format!("{at:.6}"))], jpeg))
+}
+
+// Vectors -----------------------------------------------------------------------------------------
+
+#[derive(Deserialize, ToSchema, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+enum As { /** A list of numbers, of length 1 as a vector */ #[default] Numbers, /** A signed byte for each number, in base64: a quarter of the size and quick to read. Only their direction counts, so make them as long as each other first */ Base64 }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"frames": ["812-45", "812-46"], "as": "base64"}))]
+struct WantVectors { /** At most 1,000, all of one profile */ frames: Vec<String>, #[serde(default)] r#as: As }
+#[derive(Serialize, ToSchema)]
+struct Vectors { /** None if none of them is there */ profile: Option<i64>, /** In the order asked for. `null` for a frame that isn't there, or that you can't see */ #[schema(value_type = Vec<Object>, example = json!(["f4EA…", null]))] vectors: Vec<Value> }
+/// The vectors of frames, such as to train something with
+#[utoipa::path(post, path = "/visual/vectors", tag = "Frames", request_body = WantVectors, responses((status = 200, body = Vectors)))]
+async fn vectors(State(a): S, who: Who, Json(b): Json<WantVectors>) -> R<Json<Vectors>> {
+    if !(1..=VECTORS).contains(&b.frames.len()) { return Err(Problem::field("frames", format!("1 to {VECTORS} frames"))) }
+    let _turn = a.visual.asking.turn.acquire().await.map_err(anyhow::Error::from)?;
+    let a = a.clone();
+    blocking(move || {
+        let want: Vec<Option<(i64, u32)>> = b.frames.iter().map(|f| parse(f)).collect();
+        let sets = sets_of(&a, &who, &want.iter().flatten().copied().collect::<Vec<_>>())?;
+        let mut profile = None;
+        for s in sets.values() { if *profile.get_or_insert(s.profile) != s.profile { return Err(Problem::field("frames", "They are of more than one profile").into()) } }
+        let mut open: HashMap<i64, Frames> = HashMap::new();
+        for s in sets.values() { if let Some(f) = there(visual::open(&a, s))? { open.insert(s.id, f); } }
+        let vectors = want.into_iter().map(|f| {
+            let Some(v) = f.and_then(|(s, w)| open.get(&s)?.vector(w)) else { return Value::Null };
+            match b.r#as { As::Base64 => json!(base64::engine::general_purpose::STANDARD.encode(v)), As::Numbers => { let n = length(v); json!(v.iter().map(|x| *x as i8 as f32 / n).collect::<Vec<_>>()) } }
+        }).collect();
+        Ok(Json(Vectors { profile, vectors }))
+    }).await
+}
+/// A set can go between finding its row and reading its file, as when it is made again. Then it isn't there.
+fn there<T>(r: Result<T>) -> Result<Option<T>> {
+    match r { Ok(v) => Ok(Some(v)), Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) => Ok(None), Err(e) => Err(e) }
+}
+fn length(v: &[u8]) -> f32 { (v.iter().map(|x| (*x as i8 as i32).pow(2)).sum::<i32>() as f32).sqrt() }
+
+// Search ------------------------------------------------------------------------------------------
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct Alike { /** To tell the answers apart */ #[schema(example = "like this")] name: String, /** Like this frame */ #[serde(default)] #[schema(example = "812-45")] frame: Option<String>, /** Or in this direction, such as what a classifier learned. Its length doesn't count */ #[serde(default)] #[schema(value_type = Option<Vec<f32>>)] vector: Option<Vec<f32>> }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"profile": 1, "queries": [{"name": "like this", "frame": "812-45"}], "filter": {"field": "tags", "op": "any", "value": [12]}, "exclude": [812], "limit": 24, "views": 3}))]
+struct VisualSearch {
+    profile: i64, /** At most 8, answered apart. Together they take little longer than one */ queries: Vec<Alike>,
+    /** Only scenes this finds, as in `/scenes/query` */ #[serde(default)] #[schema(value_type = Option<Object>)] filter: Option<Value>, /** Only these scenes */ #[serde(default)] scenes: Option<Vec<i64>>, /** Not these scenes, such as the one the frame is from, or those seen before */ #[serde(default)] exclude: Vec<i64>,
+    /** Only frames from this second on */ #[serde(default)] from: Option<f64>, /** Only frames before this second */ #[serde(default)] to: Option<f64>,
+    /** Scenes for each query, 1 to 100 */ #[serde(default = "few")] limit: usize, #[serde(default)] offset: usize, /** The most frames of each scene, 1 to 5 */ #[serde(default = "one")] views: usize, /** Seconds between two frames of a scene, at least */ #[serde(default = "half")] apart: f64,
+}
+fn few() -> usize { 24 }
+fn one() -> usize { 1 }
+fn half() -> f64 { 30.0 }
+#[derive(Serialize, ToSchema)]
+struct SearchAnswer { /** Scenes that were compared, of those you can see */ compared: usize, /** In the order of the queries */ results: Vec<AlikeScenes> }
+#[derive(Serialize, ToSchema)]
+struct AlikeScenes { name: String, /** The most alike first */ scenes: Vec<AlikeScene> }
+#[derive(Serialize, ToSchema)]
+struct AlikeScene { scene: i64, /** The best first */ frames: Vec<AlikeFrame> }
+#[derive(Serialize, ToSchema)]
+struct AlikeFrame { #[schema(example = "812-45")] id: String, #[schema(example = 453.5)] seconds: f64, /** From −1 to 1: how alike, not how sure */ #[schema(example = 0.81)] score: f32 }
+
+/// A direction to compare with, in whole numbers that can't overflow when added up.
+struct Direction { q: Vec<i16>, scale: f32 }
+impl Direction {
+    fn new(v: &[f32]) -> Option<Self> {
+        let (len, most) = (v.iter().map(|x| *x as f64 * *x as f64).sum::<f64>().sqrt(), v.iter().fold(0f32, |m, x| m.max(x.abs())) as f64);
+        if !(len.is_finite() && most > 0.0) { return None }
+        let fits = ((i32::MAX as usize / (v.len() * 128)) as f64 - 1.0).min(32_000.0) / most;
+        Some(Self { q: v.iter().map(|x| (*x as f64 * fits).round() as i16).collect(), scale: (1.0 / (len * fits)) as f32 })
+    }
+    fn score(&self, v: &[u8]) -> f32 {
+        let (dot, own) = v.iter().zip(&self.q).fold((0i32, 0i32), |(d, o), (x, q)| { let x = *x as i8 as i32; (d + x * *q as i32, o + x * x) });
+        dot as f32 * self.scale / (own as f32).sqrt()
+    }
+}
+
+/// Which frames are most like another, or lie furthest in a direction, scene by scene
+#[utoipa::path(post, path = "/visual/search", tag = "Frames", request_body = VisualSearch, responses((status = 200, body = SearchAnswer)))]
+async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<SearchAnswer>> {
+    if !(1..=QUERIES).contains(&b.queries.len()) { return Err(Problem::field("queries", format!("1 to {QUERIES} queries"))) }
+    if b.queries.iter().map(|q| &q.name).collect::<HashSet<_>>().len() < b.queries.len() { return Err(Problem::field("queries", "Each needs a name of its own")) }
+    if !(1..=SCENES).contains(&b.limit) { return Err(Problem::field("limit", format!("1 to {SCENES}"))) }
+    if b.offset > LISTED { return Err(Problem::field("offset", format!("At most {LISTED}"))) }
+    if !(1..=VIEWS).contains(&b.views) { return Err(Problem::field("views", format!("1 to {VIEWS}"))) }
+    if !(b.apart.is_finite() && b.apart >= 0.0) { return Err(Problem::field("apart", "Seconds, not below 0")) }
+    if b.exclude.len() > LISTED || b.scenes.as_ref().is_some_and(|s| s.len() > LISTED) { return Err(Problem::field("scenes", format!("At most {LISTED} scenes"))) }
+    let _turn = a.visual.asking.turn.acquire().await.map_err(anyhow::Error::from)?;
+    let a = a.clone();
+    blocking(move || {
+        let sets = a.db.read(|c| within(&a, c, &who, &b))?;
+        let dims = a.db.read(visual::profiles)?.into_iter().find(|p| p.0 == b.profile).map(|p| p.2.dims);
+        // A profile nobody may know of, and one that isn't there, are the same.
+        let Some(dims) = dims.filter(|_| !sets.0) else { return Err(Problem::not_found().into()) };
+        let queries = b.queries.iter().map(|q| direction(&a, &who, &b, q, dims)).collect::<Result<Vec<_>>>()?;
+        let sets = sets.1;
+        let (from, to) = (b.from.unwrap_or(0.0), b.to.unwrap_or(f64::INFINITY));
+        let scored: Vec<Option<Vec<f32>>> = THREADS.install(|| sets.par_iter().map(|s| {
+            let Some(f) = there(visual::load(&a, s))? else { return Ok(None) };
+            let mut best = vec![f32::NEG_INFINITY; queries.len()];
+            for (i, v) in f.vectors.chunks_exact(dims).enumerate() {
+                if !(from..to).contains(&seconds(s, f.times[i].1)) { continue }
+                for (b, q) in best.iter_mut().zip(&queries) { *b = b.max(q.score(v)); }
+            }
+            Ok(best[0].is_finite().then_some(best))
+        }).collect::<Result<_>>())?;
+        let mut results = vec![];
+        for (i, q) in queries.iter().enumerate() {
+            let mut order: Vec<(f32, &SetRow)> = scored.iter().zip(&sets).filter_map(|(b, s)| Some((b.as_ref()?[i], s))).collect();
+            order.sort_unstable_by(|x, y| y.0.total_cmp(&x.0).then(x.1.scene.cmp(&y.1.scene)));
+            let mut scenes = vec![];
+            for (_, s) in order.into_iter().skip(b.offset).take(b.limit) {
+                let Some(f) = there(visual::load(&a, s))? else { continue };
+                scenes.push(AlikeScene { scene: s.scene, frames: views(s, &f, q, (from, to), b.views, b.apart) });
+            }
+            results.push(AlikeScenes { name: b.queries[i].name.clone(), scenes });
+        }
+        Ok(Json(SearchAnswer { compared: scored.iter().flatten().count(), results }))
+    }).await
+}
+/// The best frames of a scene that are far enough from each other.
+fn views(s: &SetRow, f: &Frames, q: &Direction, (from, to): (f64, f64), most: usize, apart: f64) -> Vec<AlikeFrame> {
+    let mut all: Vec<AlikeFrame> = f.times.iter().zip(f.vectors.chunks_exact(f.dims())).map(|((w, pts), v)| AlikeFrame { id: name(s.id, *w), seconds: seconds(s, *pts), score: q.score(v) }).filter(|x| (from..to).contains(&x.seconds)).collect();
+    all.sort_by(|x, y| y.score.total_cmp(&x.score).then(x.seconds.total_cmp(&y.seconds)));
+    let mut l: Vec<AlikeFrame> = vec![];
+    for x in all { if l.len() < most && l.iter().all(|o| (o.seconds - x.seconds).abs() >= apart) { l.push(x); } }
+    l
+}
+/// The sets to compare, and whether this person sees nothing of the profile at all.
+fn within(a: &App, c: &Connection, who: &Who, b: &VisualSearch) -> Result<(bool, Vec<SetRow>)> {
+    let mut sets: Vec<SetRow> = seen(a, who, visual::sets(c, b.profile)?).into_values().collect();
+    let none = sets.is_empty();
+    let mut keep = |ids: Vec<i64>, those: bool| { let ids: HashSet<i64> = ids.into_iter().collect(); sets.retain(|s| ids.contains(&s.scene) == those) };
+    if let Some(f) = &b.filter { keep(a.index.query(c, &who.viewer, Some(f), "", "created_at", false)?, true); }
+    if let Some(l) = &b.scenes { keep(l.clone(), true); }
+    keep(b.exclude.clone(), false);
+    // As they are in the files, which is how disks like to be read.
+    sets.sort_unstable_by_key(|s| s.id);
+    Ok((none, sets))
+}
+fn direction(a: &App, who: &Who, b: &VisualSearch, q: &Alike, dims: usize) -> Result<Direction> {
+    let v = match (&q.frame, &q.vector) {
+        (Some(f), None) => {
+            let f = parse(f).ok_or_else(Problem::not_found)?;
+            let s = sets_of(a, who, &[f])?.remove(&f.0).ok_or_else(Problem::not_found)?;
+            if s.profile != b.profile { return Err(Problem::field("queries", format!("The frame of {} is of another profile", q.name)).into()) }
+            let all = there(visual::open(a, &s))?.ok_or_else(Problem::not_found)?;
+            all.vector(f.1).ok_or_else(Problem::not_found)?.iter().map(|x| *x as i8 as f32).collect()
+        }
+        (None, Some(v)) if v.len() == dims => v.clone(),
+        (None, Some(v)) => return Err(Problem::field("queries", format!("The vector of {} has {} numbers, not {dims}", q.name, v.len())).into()),
+        _ => return Err(Problem::field("queries", format!("{} needs a frame or a vector, not both", q.name)).into()),
+    };
+    Direction::new(&v).ok_or_else(|| Problem::field("queries", format!("The vector of {} has no direction", q.name)).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn frames_have_one_name_each() {
+        assert_eq!(parse("812-45"), Some((812, 45)));
+        for bad in ["", "812", "812-", "-1-4", "812-045", "+812-45", "812-45-1", "812--45", "99999999999999999999-1"] { assert_eq!(parse(bad).filter(|p| p.0 >= 0), None, "{bad}"); }
+    }
+    #[test]
+    fn whole_numbers_say_the_same_as_exact_ones() {
+        use rand::{Rng, RngExt, SeedableRng};
+        let r = &mut rand::rngs::StdRng::seed_from_u64(3);
+        for dims in [16, 1024, 4096] {
+            for size in [1e-6f32, 1.0, 1e6] {
+                let q: Vec<f32> = (0..dims).map(|_| (r.random::<f32>() - 0.5) * size).collect();
+                let mut v = vec![0u8; dims]; r.fill_bytes(&mut v);
+                let (mut dot, mut a, mut b) = (0f64, 0f64, 0f64);
+                for (x, y) in v.iter().zip(&q) { let (x, y) = (*x as i8 as f64, *y as f64); dot += x * y; a += x * x; b += y * y; }
+                assert!((Direction::new(&q).unwrap().score(&v) as f64 - dot / (a * b).sqrt()).abs() < 2e-4, "{dims} {size}");
+            }
+            // As far as it can go.
+            let all = Direction::new(&vec![-1.0; dims]).unwrap();
+            assert!((all.score(&vec![0x80; dims]) - 1.0).abs() < 1e-3);
+        }
+        for bad in [vec![0.0; 16], vec![f32::NAN; 16], vec![f32::INFINITY; 16]] { assert!(Direction::new(&bad).is_none()); }
+    }
+    #[test]
+    fn pictures_are_kept_up_to_a_size() {
+        let mut p = Pictures::default();
+        for w in 0..70 { let k = (1, w, Size::Review); p.cell(k).set(Bytes::from(vec![0; 1 << 20])).unwrap(); p.used(k); if w > 0 { p.used((1, 0, Size::Review)); } }
+        assert_eq!((p.order.len(), p.all.len(), p.bytes), (64, 64, KEPT));
+        assert!(p.all.contains_key(&(1, 0, Size::Review)) && !p.all.contains_key(&(1, 1, Size::Review)), "the one used most lately stays");
+        let k = (2, 1, Size::Preview); p.cell(k); p.used(k);
+        assert!(!p.all.contains_key(&k), "one that didn't work is tried again");
+    }
+}
