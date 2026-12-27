@@ -17,10 +17,12 @@ fn plays_a_plugin() {
         "old" => say(r#"{"type":"ready","protocol":7}"#), "chatter" => say(r#"{"type":"missing","id":"r-1"}"#), "ends" => std::process::exit(3),
         _ => say(r#"{"type":"ready","protocol":1}"#),
     }
-    let mut start = json!({});
+    let (mut start, mut told, mut open) = (json!({}), json!(null), json!(null));
     for l in std::io::stdin().lock().lines().map_while(Result::ok) {
         let m: Value = serde_json::from_str(&l).unwrap();
         if m["type"] == "serve" { start = m; continue }
+        // What Alcova says goes to who asked for it, or is kept for whoever asks what was told.
+        if m["type"] == "told" { if m["id"] == "late" { told = m; } else { say(&json!({"type": "answer", "id": open, "output": {"said": m.to_string()}}).to_string()); } continue }
         let answer = |v: Value| json!({"type": "answer", "id": m["id"], "output": v}).to_string();
         match m["input"]["do"].as_str().unwrap_or("") {
             "who" => say(&answer(json!({"said": m["person"]}))),
@@ -31,6 +33,11 @@ fn plays_a_plugin() {
             "more" => say(&answer(json!({"said": "x", "extra": 1}))),
             "twice" => { say(&answer(json!({"said": "first"}))); say(&answer(json!({"said": "second"}))); }
             "slow" => { let (a, id) = (answer(json!({"said": "slow"})), m["id"].clone()); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); let _ = id; println!("{a}"); let _ = std::io::stdout().flush(); }); }
+            "ask" => { open = m["id"].clone(); say(&json!({"type": "ask", "id": "now", "for": m["id"], "of": m["input"]["of"], "input": m["input"]["with"]}).to_string()); }
+            // Asks for someone it has answered already.
+            "learn" => { say(&answer(json!({"said": "yes"}))); say(&json!({"type": "ask", "id": "late", "for": m["id"], "of": "visual.now"}).to_string()); }
+            "told" => say(&answer(json!({"said": told.to_string()}))),
+            "other" => { open = m["id"].clone(); say(&json!({"type": "ask", "id": "now", "for": "r-9999", "of": "visual.now"}).to_string()); }
             "nonsense" => say("hello"),
             "ends" => { eprintln!("the disk is full"); std::process::exit(1) }
             "huge" => say(&answer(json!({"said": "x".repeat(5 << 20)}))),
@@ -45,9 +52,9 @@ fn plays_a_plugin() {
 
 fn put(a: &App, id: &str, name: &str, text: &str) { let d = a.data.join("plugins").join(id); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join(name), text).unwrap(); }
 fn played(a: &App) {
-    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = []\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
+    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
     let out = json!({"type": "object", "properties": {"said": {"type": "string"}, "one": {"type": "integer", "format": "scene"}, "scenes": {"type": "array", "items": {"type": "integer", "format": "scene"}}}});
-    let into = json!({"type": "object", "required": ["do"], "properties": {"do": {"type": "string"}, "list": {"type": "array", "items": {"type": "integer"}}}});
+    let into = json!({"type": "object", "required": ["do"], "properties": {"do": {"type": "string"}, "list": {"type": "array", "items": {"type": "integer"}}, "of": {"type": "string"}, "with": {"type": "object", "additionalProperties": true}}});
     put(a, "played", "api.json", &json!({
         "do": {"summary": "Do something", "for": "everyone", "in": into, "out": out},
         "look": {"summary": "Look at something", "for": "everyone", "reads": true, "in": into, "out": out},
@@ -157,9 +164,9 @@ async fn one_that_starts_wrongly_says_so_and_an_idle_one_rests() {
 #[test]
 fn requests_that_make_no_sense_are_refused_with_a_reason() {
     let t = tempfile::tempdir().unwrap();
-    let manifest = |more: &str| plugins::parse_manifest(&format!("manifest = 1\nid = \"p\"\nname = \"P\"\nversion = \"1\"\nprotocol = 1\nreads = []\n{more}"));
+    let manifest = |more: &str| plugins::parse_manifest(&format!("manifest = 1\nid = \"p\"\nname = \"P\"\nversion = \"1\"\nprotocol = 1\n{}{more}", if more.contains("reads") { "" } else { "reads = []\n" }));
     let m = manifest("adds = [\"api\"]\napi = \"a.json\"\nserve = \"s\"").unwrap();
-    for (bad, why) in [("adds = [\"api\"]", "names two files"), ("adds = [\"api\"]\napi = \"../a.json\"\nserve = \"s\"", "names two files"), ("adds = [\"api\"]\napi = \"a.json\"\nserve = \"s\"\ncommand = \"c\"", "has no command"), ("adds = [\"screens\"]\nscreens = [\"x\"]\nserve = \"s\"", "Only a plugin that adds an api")] {
+    for (bad, why) in [("adds = [\"api\"]", "names two files"), ("adds = [\"api\"]\napi = \"../a.json\"\nserve = \"s\"", "names two files"), ("adds = [\"api\"]\napi = \"a.json\"\nserve = \"s\"\ncommand = \"c\"", "has no command"), ("adds = [\"moments\"]\ncommand = \"c\"\nreads = [\"scene.video\", \"visual.frames\"]", "Only a plugin that adds an api can read"), ("adds = [\"screens\"]\nscreens = [\"x\"]\nserve = \"s\"", "Only a plugin that adds an api")] {
         let e = manifest(bad).unwrap_err(); assert!(e.contains(why), "{bad}: {e}");
     }
     let read = |v: Value| { std::fs::write(t.path().join("a.json"), v.to_string()).unwrap(); plugin_api::read(t.path(), &m) };
@@ -216,4 +223,50 @@ async fn the_example_keeps_notes_and_a_copy_of_them_outlives_it() {
     assert!(!to.exists());
     let last = rusqlite::Connection::open(copies().last().unwrap().join("notes.sqlite")).unwrap();
     assert_eq!(last.query_row("SELECT count(*) FROM notes", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+}
+
+/// While it answers someone, and shortly after, a program gets what that person would get.
+#[tokio::test]
+async fn a_program_asks_alcova_as_the_person_it_answers() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    a.db.write(|c| Ok(c.execute_batch("UPDATE files SET duration=95,missing_since=NULL; DELETE FROM jobs")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    crate::plugin_tests::install(&a, "eyes", &crate::visual_tests::manifest("eyes", 'a'));
+    played(&a);
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    for p in ["eyes", "played"] { turn(&one, p, json!({"on": true})).await; }
+    let asks = async |c: &Client<'_>, of: &str, with: Value| -> Value { let (s, v) = said(c, json!({"do": "ask", "of": of, "with": with})).await; assert_eq!(s, 200, "{v}"); let v: Value = serde_json::from_str(v.as_str().unwrap()).unwrap(); if v["error"].is_null() { v["output"].clone() } else { v["error"].clone() } };
+    // Nothing is indexed yet.
+    assert_eq!(asks(&one, "visual.now", json!({})).await["profile"], Value::Null);
+    assert_eq!(one.ask("POST", "/visual/indexing", Some(json!({"plugin": "eyes", "query": {}}))).await.status, StatusCode::OK);
+    crate::plugin_tests::run(&a);
+    let (now, theirs) = (asks(&one, "visual.now", json!({})).await, asks(&two, "visual.now", json!({})).await);
+    let p = now["profile"].as_i64().unwrap();
+    assert!(theirs["profile"] == p && now["scope"] != theirs["scope"] && now == asks(&one, "visual.now", json!({})).await);
+    // A first sample: every fifth scene is hidden from Two, and what is left out stays out.
+    let scenes = |v: &Value| { let mut l: Vec<i64> = v["scenes"].as_array().unwrap_or_else(|| panic!("{v}")).iter().map(|s| s["scene"].as_i64().unwrap()).collect(); l.sort(); l };
+    let all = asks(&two, "visual.sample", json!({"profile": p, "exclude": [1, 2], "limit": 100, "views": 2})).await;
+    assert_eq!(scenes(&all), (3..=20).filter(|s| s % 5 != 0).collect::<Vec<_>>());
+    assert_eq!((scenes(&asks(&one, "visual.sample", json!({"profile": p, "limit": 100})).await).len(), asks(&one, "visual.sample", json!({"profile": p, "limit": 3})).await["scenes"].as_array().unwrap().len()), (20, 3));
+    let frames = all["scenes"][0]["frames"].as_array().unwrap(); assert!(frames.len() == 2 && frames[0]["seconds"].as_f64() < frames[1]["seconds"].as_f64());
+    // A frame it was shown is found again at its own second. One nearby says how far off it is.
+    let (scene, at) = (all["scenes"][0]["scene"].as_i64().unwrap(), frames[0]["seconds"].as_f64().unwrap());
+    let near = asks(&two, "visual.at", json!({"profile": p, "times": [{"scene": scene, "at": at}, {"scene": scene, "at": at + 0.2}, {"scene": 5, "at": at}, {"scene": 999, "at": 1}]})).await["frames"].clone();
+    assert!(near[0]["id"] == frames[0]["id"] && near[0]["seconds"] == at && near[1]["seconds"] == at && near[0]["vector"].as_str().unwrap().len() > 8, "{near}");
+    assert_eq!((&near[2], &near[3]), (&Value::Null, &Value::Null));
+    // A search is the same as by the person themselves.
+    let q = json!({"profile": p, "queries": [{"name": "a", "frame": frames[0]["id"]}], "limit": 50});
+    assert_eq!(asks(&two, "visual.search", q.clone()).await, two.ask("POST", "/visual/search", Some(q)).await.json());
+    // What makes no sense, or isn't offered, is answered with why.
+    for (of, with, code) in [("visual.search", json!({"profile": p}), "invalid"), ("visual.search", json!({"profile": p, "queries": []}), "invalid"), ("visual.sample", json!({"profile": p, "limit": 0}), "invalid"), ("visual.at", json!({"profile": p, "times": [{"scene": 1, "at": -1}]}), "invalid"), ("people", json!({}), "unknown")] { assert_eq!(asks(&one, of, with.clone()).await["code"], code, "{of} {with}"); }
+    // Just after its answer it may still ask for that person, and never for a request there wasn't.
+    assert_eq!(said(&two, json!({"do": "learn"})).await.1, "yes");
+    let mut late = Value::Null;
+    for _ in 0..50 { late = serde_json::from_str(said(&two, json!({"do": "told"})).await.1.as_str().unwrap()).unwrap(); if !late.is_null() { break } tokio::time::sleep(Duration::from_millis(20)).await; }
+    assert_eq!(late["output"], theirs);
+    let r = said(&one, json!({"do": "other"})).await.1; assert!(r.as_str().unwrap().contains("too_late"), "{r}");
+    // Without the permission it is off until someone allows it again.
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET granted=json_set(granted,'$.reads',json('[]')) WHERE id='played'", [])?)).unwrap();
+    assert_eq!(said(&one, json!({"do": "ask", "of": "visual.now", "with": {}})).await.0, 404);
 }

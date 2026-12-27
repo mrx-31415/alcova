@@ -242,7 +242,8 @@ impl Direction {
 
 /// Which frames are most like another, or lie furthest in a direction, scene by scene
 #[utoipa::path(post, path = "/visual/search", tag = "Frames", request_body = VisualSearch, responses((status = 200, body = SearchAnswer)))]
-async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<SearchAnswer>> {
+async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<SearchAnswer>> { Ok(Json(searched(&a, who, b).await?)) }
+async fn searched(a: &Arc<App>, who: Who, b: VisualSearch) -> R<SearchAnswer> {
     if !(1..=QUERIES).contains(&b.queries.len()) { return Err(Problem::field("queries", format!("1 to {QUERIES} queries"))) }
     if b.queries.iter().map(|q| &q.name).collect::<HashSet<_>>().len() < b.queries.len() { return Err(Problem::field("queries", "Each needs a name of its own")) }
     if !(1..=SCENES).contains(&b.limit) { return Err(Problem::field("limit", format!("1 to {SCENES}"))) }
@@ -250,9 +251,9 @@ async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<Se
     if !(1..=VIEWS).contains(&b.views) { return Err(Problem::field("views", format!("1 to {VIEWS}"))) }
     if !(b.apart.is_finite() && b.apart >= 0.0) { return Err(Problem::field("apart", "Seconds, not below 0")) }
     if b.exclude.len() > LISTED || b.scenes.as_ref().is_some_and(|s| s.len() > LISTED) { return Err(Problem::field("scenes", format!("At most {LISTED} scenes"))) }
-    let _turn = turn(&a).await?;
+    let _turn = turn(a).await?;
     let a = a.clone();
-    blocking(move || Ok(Json(find(&a, &who, &b)?))).await
+    blocking(move || find(&a, &who, &b)).await
 }
 /// Two at a time: comparing takes all the processor it is given.
 pub async fn turn(a: &App) -> R<tokio::sync::SemaphorePermit<'_>> { Ok(a.visual.asking.turn.acquire().await.map_err(anyhow::Error::from)?) }
@@ -286,6 +287,82 @@ fn find(a: &App, who: &Who, b: &VisualSearch) -> Result<SearchAnswer> {
         results.push(AlikeScenes { name: b.queries[i].name.clone(), scenes });
     }
     Ok(SearchAnswer { compared, exact: !quick, results })
+}
+
+// What a plugin asks -------------------------------------------------------------------------------
+
+/// The permission of a plugin to ask what is below, as the person it answers.
+pub const READ: &str = "visual.frames";
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Nothing {}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sample { profile: i64, #[serde(default)] exclude: Vec<i64>, #[serde(default = "few")] limit: usize, #[serde(default = "one")] views: usize }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct At { profile: i64, times: Vec<Time> }
+
+/// docs/v1/plugin-api.md says what each gets and gives. This person sees no more here than anywhere.
+pub async fn asked(a: &Arc<App>, who: Who, of: &str, input: Value) -> R<Value> {
+    fn read<T: serde::de::DeserializeOwned>(v: Value) -> R<T> { serde_json::from_value(v).map_err(|e| Problem::field("input", e.to_string())) }
+    let b = a.clone();
+    match of {
+        "visual.now" => { let Nothing {} = read(input)?; blocking(move || Ok(json!({"profile": usual(&b, &who)?.map(|p| p.0), "scope": scope(&who)}))).await }
+        // By way of text, which writes a score as short as it is. As a value it gets twice the digits.
+        "visual.search" => { let r = searched(a, who, read(input)?).await?; Ok(serde_json::to_string(&r).and_then(|t| serde_json::from_str(&t)).map_err(anyhow::Error::from)?) }
+        "visual.sample" => {
+            let q: Sample = read(input)?;
+            if !(1..=SCENES).contains(&q.limit) || !(1..=VIEWS).contains(&q.views) || q.exclude.len() > LISTED { return Err(Problem::field("input", format!("1 to {SCENES} scenes with 1 to {VIEWS} views"))) }
+            blocking(move || sample(&b, &who, &q)).await
+        }
+        "visual.at" => {
+            let q: At = read(input)?;
+            if q.times.len() > VECTORS || q.times.iter().any(|t| !t.fits()) { return Err(Problem::field("times", format!("At most {VECTORS} times, each from 0 on"))) }
+            let _turn = turn(a).await?;
+            blocking(move || nearest(&b, &who, &q)).await
+        }
+        _ => Err(Problem::new(axum::http::StatusCode::NOT_FOUND, "unknown", format!("Alcova doesn't answer {of}"))),
+    }
+}
+/// Changes when this person gets to see other libraries, so what a plugin learned from what they saw is learned again.
+fn scope(who: &Who) -> String {
+    use sha2::{Digest, Sha256};
+    let mut l = who.viewer.libraries.clone();
+    if let Some(l) = &mut l { l.sort_unstable(); }
+    Sha256::digest(format!("{l:?} {}", who.viewer.edits)).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+/// Some scenes, others each time, with frames spread over them: for when there is nothing to go by yet.
+fn sample(a: &App, who: &Who, q: &Sample) -> Result<Value> {
+    use std::hash::BuildHasher;
+    let (not, by): (HashSet<i64>, _) = (q.exclude.iter().copied().collect(), std::hash::RandomState::new());
+    let mut sets: Vec<SetRow> = seen(a, who, a.db.read(|c| visual::sets(c, q.profile))?).into_values().filter(|s| s.frames > 0 && !not.contains(&s.scene)).collect();
+    sets.sort_by_cached_key(|s| by.hash_one(s.scene));
+    let mut scenes = vec![];
+    for s in sets {
+        if scenes.len() == q.limit { break }
+        let Some(t) = there(visual::times(a, &s))? else { continue };
+        let mut at: Vec<usize> = (1..=q.views).map(|i| t.len() * i / (q.views + 1)).filter(|i| *i < t.len()).collect();
+        at.dedup();
+        scenes.push(json!({"scene": s.scene, "frames": at.into_iter().map(|i| json!({"id": name(s.id, t[i].0), "seconds": seconds(&s, t[i].1)})).collect::<Vec<_>>()}));
+    }
+    Ok(json!({"scenes": scenes}))
+}
+/// The frame closest to each time. How far off it is shows from its seconds, and whether that will do is for who asks to say.
+fn nearest(a: &App, who: &Who, q: &At) -> Result<Value> {
+    let mut open: HashMap<i64, Option<(SetRow, Frames)>> = HashMap::new();
+    let mut all = Vec::with_capacity(q.times.len());
+    for t in &q.times {
+        if let std::collections::hash_map::Entry::Vacant(e) = open.entry(t.scene) {
+            let s = if a.index.can_see(&who.viewer, t.scene) { a.db.read(|c| visual::set_of(c, t.scene, q.profile))? } else { None };
+            e.insert(match s { Some(s) => there(visual::open(a, &s))?.map(|f| (s, f)), None => None });
+        }
+        all.push(open[&t.scene].as_ref().and_then(|(s, f)| {
+            let (window, at) = f.times.iter().map(|x| (x.0, seconds(s, x.1))).min_by(|x, y| (x.1 - t.at).abs().total_cmp(&(y.1 - t.at).abs()))?;
+            Some(json!({"id": name(s.id, window), "seconds": at, "vector": base64::engine::general_purpose::STANDARD.encode(f.vector(window)?)}))
+        }));
+    }
+    Ok(json!({"frames": all}))
 }
 
 /// Why a time someone chose doesn't count.
