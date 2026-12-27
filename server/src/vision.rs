@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// What the plugin with the model adds, and what it reads.
@@ -42,17 +43,33 @@ const LONG: u32 = 1024;
 const LEFT_OVER: Duration = Duration::from_secs(3 * 3600);
 const KEPT_DAYS: i64 = 180;
 
-struct Want { until: Instant, /** Scene and options of each job that isn't done */ jobs: HashSet<(i64, String)> }
+/// Without any progress for this long, work for later goes on again: the machine with the model may be off.
+const STUCK: Duration = Duration::from_secs(120);
+
+/// What one person wants by way of one plugin. One that stopped stays as an empty one for a minute, so an older question
+/// that was still being answered can't bring it back.
+struct Want { turn: u64, until: Instant, /** Scene and options of each job that isn't done */ jobs: HashSet<(i64, String)>, /** Since when nothing happened */ still: Instant }
 #[derive(Default)]
-pub struct Asking { wants: Mutex<HashMap<(String, i64), Want>>, failed: Mutex<HashMap<(i64, String), Instant>> }
+pub struct Asking { turns: AtomicU64, wants: Mutex<HashMap<(String, i64), Want>>, failed: Mutex<HashMap<(i64, String), Instant>> }
 impl Asking {
-    /// Whether someone waits for answers. Work for later stays out of the way then.
-    pub fn busy(&self) -> bool { self.wants.lock().unwrap().values().any(|w| w.until > Instant::now() && !w.jobs.is_empty()) }
+    /// Taken as a question comes in: the last one counts, not the one that is answered last.
+    pub fn turn(&self) -> u64 { self.turns.fetch_add(1, Ordering::Relaxed) + 1 }
+    /// Whether someone waits for answers, and they come. Work for later stays out of the way then.
+    pub fn busy(&self) -> bool { self.wants.lock().unwrap().values().any(|w| w.until > Instant::now() && !w.jobs.is_empty() && w.still.elapsed() < STUCK) }
     fn wanted(&self) -> HashSet<(i64, String)> { self.wants.lock().unwrap().values().filter(|w| w.until > Instant::now()).flat_map(|w| w.jobs.iter().cloned()).collect() }
-    fn wants(&self, item: i64, options: &str) -> bool { self.wants.lock().unwrap().values().any(|w| w.until > Instant::now() && w.jobs.contains(&(item, options.to_string()))) }
+    /// Who waits for this: the plugin that asked and the person.
+    fn who_wants(&self, job: &(i64, String)) -> Vec<(String, i64)> { self.wants.lock().unwrap().iter().filter(|(_, w)| w.until > Instant::now() && w.jobs.contains(job)).map(|(k, _)| k.clone()).collect() }
+    fn moves(&self, job: &(i64, String)) { for w in self.wants.lock().unwrap().values_mut().filter(|w| w.jobs.contains(job)) { w.still = Instant::now(); } }
     fn has_failed(&self, job: &(i64, String)) -> bool { self.failed.lock().unwrap().get(job).is_some_and(|t| t.elapsed() < FAILED) }
-    /// The queue doesn't keep these: nobody comes back to try one again by hand.
-    pub fn fail(&self, item: i64, options: &Value) { self.failed.lock().unwrap().insert((item, options.to_string()), Instant::now()); }
+    /// A job is over, so nobody waits for it: whoever asks again hears what became of it, or has it done again. What failed
+    /// is remembered here and not in the queue, as nobody comes back to try one again by hand.
+    pub fn ended(&self, item: i64, options: &Value, failed: bool) {
+        let job = (item, options.to_string());
+        if failed { self.failed.lock().unwrap().insert(job.clone(), Instant::now()); }
+        for w in self.wants.lock().unwrap().values_mut() { if w.jobs.remove(&job) { w.still = Instant::now(); } }
+    }
+    #[cfg(test)]
+    pub(crate) fn nothing_happened(&self) { for w in self.wants.lock().unwrap().values_mut() { w.still = Instant::now().checked_sub(STUCK).unwrap(); } }
     #[cfg(test)]
     pub(crate) fn a_minute_later(&self) { for w in self.wants.lock().unwrap().values_mut() { w.until = Instant::now(); } }
 }
@@ -82,12 +99,12 @@ fn known(c: &Connection, plugin: &str, base: &str, question: &str, v: &found::Vi
 }
 
 /// Answers at once with what is known, and has the rest looked at. Nothing asked is how to stop.
-pub fn asked(a: &App, who: &Who, by: &str, input: Value) -> Result<Value> {
+pub fn asked(a: &App, who: &Who, by: &str, turn: u64, input: Value) -> Result<Value> {
     let q: Ask = serde_json::from_value(input).map_err(|e| Problem::field("input", e.to_string()))?;
     let me = (by.to_string(), who.id);
     if q.scenes.is_empty() {
-        if a.vision.wants.lock().unwrap().remove(&me).is_some() { settle(a)?; }
-        return Ok(json!({"scenes": [], "left": 0}))
+        want(a, me, turn, HashSet::new())?;
+        return Ok(json!({"scenes": [], "left": 0, "moving": true}))
     }
     let question = q.question.trim();
     if question.is_empty() || question.chars().count() > QUESTION || question.chars().any(|c| c.is_control() && c != '\n') { return Err(Problem::field("question", format!("1 to {QUESTION} characters")).into()) }
@@ -109,7 +126,7 @@ pub fn asked(a: &App, who: &Who, by: &str, input: Value) -> Result<Value> {
                 // As it was asked, to the last digit: whoever asked compares.
                 Some((state, Some(i))) => json!({"scene": s.scene, "state": state, "at": s.at[i]}),
                 None => {
-                    let job = (s.scene, json!({"plugin": plugin, "kind": KIND, "base": base, "question": question, "at": at}).to_string());
+                    let job = (s.scene, json!({"plugin": plugin, "kind": KIND, "base": base, "video": v.id, "question": question, "at": at}).to_string());
                     let failed = a.vision.has_failed(&job);
                     if !failed { jobs.insert(job); }
                     json!({"scene": s.scene, "state": if failed { "failed" } else { "waiting" }})
@@ -119,13 +136,32 @@ pub fn asked(a: &App, who: &Who, by: &str, input: Value) -> Result<Value> {
         Ok(())
     })?;
     let left = jobs.len();
-    a.vision.wants.lock().unwrap().insert(me, Want { until: Instant::now() + WANTED, jobs });
+    let moving = want(a, me, turn, jobs)?;
+    Ok(json!({"scenes": all, "left": left, "moving": moving}))
+}
+/// Keeps what someone wants now, unless they asked something else since. Whether anything happened to it lately.
+fn want(a: &App, me: (String, i64), turn: u64, jobs: HashSet<(i64, String)>) -> Result<bool> {
+    let still = {
+        let mut wants = a.vision.wants.lock().unwrap();
+        let before = wants.get(&me).filter(|w| w.until > Instant::now());
+        if before.is_some_and(|w| w.turn > turn) { return Ok(true) }
+        // Asking the same again is no progress, and neither is asking for less.
+        let still = before.filter(|w| !w.jobs.is_empty() && jobs.is_subset(&w.jobs)).map_or_else(Instant::now, |w| w.still);
+        wants.insert(me, Want { turn, until: Instant::now() + WANTED, jobs, still });
+        still
+    };
     settle(a)?;
-    Ok(json!({"scenes": all, "left": left}))
+    Ok(still.elapsed() < STUCK)
 }
 
 /// Makes the queue what is wanted now. A job that runs goes on: it takes seconds, and its answer is kept.
 fn settle(a: &App) -> Result<()> {
+    // Given up after a few tries, as its machine went away each time.
+    let gone: Vec<(i64, i64, String)> = a.db.read(|c| Ok(c.prepare_cached("SELECT id,item,options FROM jobs WHERE kind='plugin' AND state='failed' AND json_extract(options,'$.kind')=?1")?.query_map([KIND], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
+    for (id, item, options) in gone {
+        a.vision.ended(item, &serde_json::from_str(&options)?, true);
+        a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE id=?1 AND state='failed'", [id])?))?;
+    }
     let rows = |c: &Connection| -> Result<Vec<(i64, i64, String, bool)>> {
         Ok(c.prepare_cached("SELECT id,item,options,state='waiting' FROM jobs WHERE kind='plugin' AND state IN ('waiting','running') AND json_extract(options,'$.kind')=?1")?
             .query_map([KIND], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?)
@@ -165,29 +201,37 @@ fn cut(v: &found::Video, at: &[i64]) -> Result<Vec<(i64, Vec<u8>)>> {
 
 pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
     let id = plugins::kind_plugin(options);
-    // Nobody waits for it any more, or it was asked before a restart.
-    if !a.vision.wants(scene, &options.to_string()) { return Ok(None) }
+    let job = (scene, options.to_string());
+    // Nobody waits for it any more, it was asked before a restart, or it failed just now.
+    let by = a.vision.who_wants(&job);
+    if by.is_empty() || a.vision.has_failed(&job) { return Ok(None) }
+    // Someone who waits has to see the scene still: that can have changed since they asked.
+    if !by.into_iter().map(|(plugin, person)| Ok(plugins::may_read(a, &plugin, READ)? && a.db.read(|c| crate::auth::person(c, person, crate::auth::Scope::Read, None))?.is_some_and(|w| a.index.can_see(&w.viewer, scene)))).collect::<Result<Vec<bool>>>()?.contains(&true) { return Ok(None) }
     let Some((m, base, settings)) = plugins::working(a, &id, KIND)? else { return Ok(None) };
     if options["base"] != base.as_str() { return Ok(None) }
     let (question, at): (&str, Vec<i64>) = (options["question"].as_str().context("no question")?, serde_json::from_value(options["at"].clone())?);
     let Some(v) = a.db.read(|c| found::video(c, scene))? else { bail!("The scene has no video to look at") };
+    // Another file by now, which is asked about anew.
+    if options["video"] != v.id.as_str() { return Ok(None) }
+    a.vision.moves(&job);
     let hashed = hash(question);
     if a.db.read(|c| known(c, &id, &base, &hashed, &v, &at))?.is_some() { return Ok(None) }
     let made = cut(&v, &at)?;
     // Half of what was asked about would be half an answer.
     ensure!(made.len() == at.len(), "Its video doesn't give a picture at one of the times");
-    let dir = pictures(a, &id);
+    // Of its own: two questions can be about the same picture, and each cleans up after itself.
+    let dir = pictures(a, &id).join(format!("{:016x}", rand::random::<u64>()));
     std::fs::create_dir_all(&dir)?;
     let mut files = vec![];
     for (i, (_, jpeg)) in made.iter().enumerate() {
         let name = hash_of(jpeg);
-        let path = dir.join(format!("{scene}-{name}.jpg"));
+        let path = dir.join(format!("{i}.jpg"));
         std::fs::write(&path, jpeg)?;
         files.push(Input { name: format!("picture-{i}"), path, hash: name, bytes: jpeg.len() as u64 });
     }
     let names: Vec<&String> = files.iter().map(|f| &f.name).collect();
     let fields = json!({"kind": KIND, "question": question, "pictures": names}).as_object().cloned().unwrap_or_default();
-    let ctx = json!({"base": base, "question": hashed, "file": v.file, "size": v.bytes(), "mtime_ns": v.mtime_ns, "at": at, "made": files.iter().map(|f| &f.path).collect::<Vec<_>>()});
+    let ctx = json!({"base": base, "question": hashed, "file": v.file, "size": v.bytes(), "mtime_ns": v.mtime_ns, "at": at, "made": dir});
     Ok(Some(Prepared { plugin: id, m, fields, files, settings, ctx }))
 }
 fn hash_of(jpeg: &[u8]) -> String { Sha256::digest(jpeg).iter().take(16).map(|b| format!("{b:02x}")).collect() }
@@ -203,7 +247,7 @@ struct Answer { picture: String, says: Says }
 enum Says { Yes, No, Unsure }
 
 pub fn result(a: &App, plugin: &str, ctx: &Value, result: &Value) -> Result<()> {
-    for f in ctx["made"].as_array().into_iter().flatten().filter_map(Value::as_str) { let _ = std::fs::remove_file(f); }
+    if let Some(d) = ctx["made"].as_str() { let _ = std::fs::remove_dir_all(d); }
     let said: Said = serde_json::from_value(json!({"answers": result["answers"]})).map_err(|e| anyhow!("Its answers can't be read: {e}"))?;
     let at: Vec<i64> = serde_json::from_value(ctx["at"].clone())?;
     let n = said.answers.len();
@@ -234,7 +278,7 @@ pub fn tidy(a: &App, all: bool) -> Result<()> {
     a.db.write(|c| Ok(c.execute("DELETE FROM picture_answers WHERE made_at<?1", [now() - KEPT_DAYS * 86400])?))?;
     let Some((id, _)) = model(a)? else { return Ok(()) };
     for f in std::fs::read_dir(pictures(a, &id)).into_iter().flatten().flatten() {
-        if f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e > LEFT_OVER) { let _ = std::fs::remove_file(f.path()); }
+        if f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e > LEFT_OVER) { let _ = std::fs::remove_dir_all(f.path()); }
     }
     Ok(())
 }

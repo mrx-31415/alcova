@@ -41,13 +41,17 @@ async fn setup(t: &Path) -> Arc<App> {
     place(&a, 5, "320x180", &["red", "red", "red"]);
     a.db.write(|c| Ok(c.execute_batch("DELETE FROM jobs")?)).unwrap();
     install(&a, "model", MANIFEST);
+    // Who asks, which needs nobody's word here: only what it may read counts.
+    crate::plugin_api_tests::played(&a);
+    let r = Client::signed_in(&a, "One").await.ask("PUT", "/plugins/played", Some(json!({"on": true}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
     a
 }
 async fn on(c: &Client<'_>, change: Value) { let r = c.ask("PUT", "/plugins/model", Some(change)).await; assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body)); }
 fn ask(a: &App, person: i64, question: &str, scenes: &[i64]) -> Value { asks(a, person, json!({"question": question, "scenes": scenes.iter().map(|s| json!({"scene": s, "at": [5.0, 15.0, 25.0]})).collect::<Vec<_>>()})).unwrap() }
 fn asks(a: &App, person: i64, input: Value) -> Result<Value, String> {
     let who = a.db.read(|c| crate::auth::person(c, person, crate::auth::Scope::Read, None)).unwrap().unwrap();
-    vision::asked(a, &who, "sorter", input).map_err(|e| e.downcast_ref::<crate::problem::Problem>().map_or(e.to_string(), |p| p.code.to_string()))
+    vision::asked(a, &who, "played", a.vision.turn(), input).map_err(|e| e.downcast_ref::<crate::problem::Problem>().map_or(e.to_string(), |p| p.code.to_string()))
 }
 fn jobs(a: &App) -> Vec<(i64, String)> { a.db.read(|c| Ok(c.prepare("SELECT item,json_extract(options,'$.question') FROM jobs WHERE kind='plugin' ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap() }
 fn states(v: &Value) -> Vec<&str> { v["scenes"].as_array().unwrap().iter().map(|s| s["state"].as_str().unwrap()).collect() }
@@ -62,12 +66,12 @@ async fn a_model_looks_at_pictures_once_and_only_while_someone_waits() {
     on(&one, json!({"on": true})).await;
     // At once what is known, and the rest when it was looked at. The first yes will do.
     let r = ask(&a, 1, "red", &[3, 1]);
-    assert_eq!(r, json!({"scenes": [{"scene": 3, "state": "waiting"}, {"scene": 1, "state": "waiting"}], "left": 2}));
+    assert_eq!(r, json!({"scenes": [{"scene": 3, "state": "waiting"}, {"scene": 1, "state": "waiting"}], "left": 2, "moving": true}));
     assert!(a.vision.busy());
     assert_eq!(ask(&a, 1, "red", &[3, 1])["left"], 2);
     assert_eq!(jobs(&a).len(), 2);
     run(&a);
-    assert_eq!(ask(&a, 1, "red", &[3, 1]), json!({"scenes": [{"scene": 3, "state": "yes", "at": 25.0}, {"scene": 1, "state": "yes", "at": 5.0}], "left": 0}));
+    assert_eq!(ask(&a, 1, "red", &[3, 1]), json!({"scenes": [{"scene": 3, "state": "yes", "at": 25.0}, {"scene": 1, "state": "yes", "at": 5.0}], "left": 0, "moving": true}));
     assert!(jobs(&a).is_empty() && !a.vision.busy() && left_over(&a) == 0);
     // The time comes back as it was asked, also with more digits than matter.
     let exact = 5.123456789012;
@@ -153,7 +157,58 @@ async fn a_worker_machine_answers_before_it_goes_on_indexing() {
     let answers = json!({"answers": [{"picture": "picture-0", "says": "no"}, {"picture": "picture-1", "says": "no"}, {"picture": "picture-2", "says": "yes"}]});
     let r = w.as_worker(&key, "POST", &format!("/work/{}/result", job["lease"].as_str().unwrap()), Some(answers.to_string().into_bytes())).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", String::from_utf8_lossy(&r.body));
-    assert_eq!(ask(&a, 1, "red", &[3]), json!({"scenes": [{"scene": 3, "state": "yes", "at": 25.0}], "left": 0}));
+    assert_eq!(ask(&a, 1, "red", &[3]), json!({"scenes": [{"scene": 3, "state": "yes", "at": 25.0}], "left": 0, "moving": true}));
     assert_eq!(left_over(&a), 0);
     assert_eq!(claim(&w, &key).await["plugin"], "eyes");
+}
+
+/// What an older question, a changed right or a machine that is off must not do.
+#[tokio::test]
+async fn only_the_last_question_counts_and_only_for_who_may_see_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    on(&one, json!({"on": true, "place": "away"})).await;
+    let key = new_worker(&one, "model", "Box").await;
+    let w = Client::new(&a);
+    // An older question that is finished after a stop doesn't bring it back.
+    let who = a.db.read(|c| crate::auth::person(c, 1, crate::auth::Scope::Read, None)).unwrap().unwrap();
+    let old = a.vision.turn();
+    asks(&a, 1, json!({"scenes": []})).unwrap();
+    vision::asked(&a, &who, "played", old, json!({"question": "red", "scenes": [{"scene": 1, "at": [5]}]})).unwrap();
+    assert!(jobs(&a).is_empty() && !a.vision.busy());
+    // Two questions about the same picture: one that is done leaves the other its files.
+    let q = |s: &str| json!({"question": s, "scenes": [{"scene": 1, "at": [5]}]});
+    asks(&a, 1, q("red")).unwrap(); asks(&a, 2, q("blue")).unwrap();
+    let hold = |l: Vec<Value>| Some(json!({"holding": l}).to_string().into_bytes());
+    let first = claim(&w, &key).await;
+    let second = w.as_worker(&key, "POST", "/work/claim", hold(vec![first["lease"].clone()])).await.json();
+    assert!(first["files"]["picture-0"]["hash"] == second["files"]["picture-0"]["hash"] && first["input"]["question"] != second["input"]["question"]);
+    let done = async |j: &Value| w.as_worker(&key, "POST", &format!("/work/{}/result", j["lease"].as_str().unwrap()), Some(json!({"answers": [{"picture": "picture-0", "says": "no"}]}).to_string().into_bytes())).await.status;
+    assert_eq!(done(&first).await, StatusCode::NO_CONTENT);
+    assert_eq!(w.as_worker(&key, "GET", second["files"]["picture-0"]["url"].as_str().unwrap().trim_start_matches("/api/v1"), None).await.status, StatusCode::OK);
+    assert_eq!(done(&second).await, StatusCode::NO_CONTENT);
+    assert_eq!(left_over(&a), 0);
+    // Someone who doesn't see the scene any more, or a plugin that may not ask any more: nobody looks at it.
+    asks(&a, 2, q("lime")).unwrap();
+    let before: String = a.db.read(|c| Ok(c.query_row("SELECT granted FROM plugins WHERE id='played'", [], |r| r.get(0))?)).unwrap();
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET granted='{\"reads\":[],\"adds\":[]}' WHERE id='played'", [])?)).unwrap();
+    assert_eq!(claim(&w, &key).await, Value::Null);
+    a.db.write(|c| Ok(c.execute("UPDATE plugins SET granted=?1 WHERE id='played'", [before])?)).unwrap();
+    // Another video by the time it is looked at.
+    asks(&a, 1, q("lime")).unwrap();
+    place(&a, 1, "320x180", &["lime"]);
+    a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE json_extract(options,'$.kind') IS NOT 'picture-answers'", [])?)).unwrap();
+    assert_eq!(claim(&w, &key).await, Value::Null);
+    // A machine that is off holds up nothing else for long, and whoever waits hears that nothing happens.
+    asks(&a, 1, q("lime")).unwrap();
+    assert!(a.vision.busy());
+    a.vision.nothing_happened();
+    assert!(!a.vision.busy());
+    assert_eq!(asks(&a, 1, q("lime")).unwrap()["moving"], false);
+    // One that failed isn't queued again by someone else's question.
+    a.db.write(|c| Ok(c.execute("UPDATE jobs SET state='failed',attempts=3 WHERE kind='plugin'", [])?)).unwrap();
+    ask(&a, 2, "red", &[3]);
+    assert_eq!(jobs(&a), [(3, "red".into())]);
+    assert_eq!(states(&asks(&a, 1, q("lime")).unwrap()), ["failed"]);
 }

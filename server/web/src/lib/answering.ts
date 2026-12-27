@@ -5,7 +5,7 @@ export type Item = { views: View[] }
 export type Pack = { name: string; says: Says }
 export type Group = { name: string; choices: { id: string; name: string }[] }
 /** Something said that isn't saved for certain yet. It is sent again with the same `request`, so it can't count twice. */
-export type Job = { ask: string; input: Record<string, unknown> & { request: string; scene: number; at: number }; item: Item; view: number; says: Says }
+export type Job = { ask: string; input: Record<string, unknown> & { request: string; scene: number; at: number }; item: Item; view: number; says: Says; /** What was looked at. Its picture only comes back there */ about?: string }
 
 /** Not crypto.randomUUID: that isn't there on a plain http address in the house. */
 export const word = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('')

@@ -110,13 +110,14 @@ With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is i
 
 ```json
 {"question": "Someone wears a red hat", "scenes": [{"scene": 812, "at": [10.5, 62]}, {"scene": 77, "at": [5]}]}
-{"scenes": [{"scene": 812, "state": "yes", "at": 62}, {"scene": 77, "state": "waiting"}], "left": 1}
+{"scenes": [{"scene": 812, "state": "yes", "at": 62}, {"scene": 77, "state": "waiting"}], "left": 1, "moving": true}
 ```
 
 - It takes a question of up to 1,000 characters and up to 48 scenes with 1 to 3 times each. It answers at once with what is known: `yes`, `no`,
   `unsure`, `waiting` or `failed`. A scene is a `yes` as soon as one picture is, with its time. Ask again, such as every two seconds, while `left` isn't 0.
 - What is asked last is all this person wants from this plugin. Everything else that waits is dropped, and so is all of it a minute after the last
   question. No scenes is how to stop. What someone waits for goes before indexing.
+- `moving` is false when nothing was looked at for two minutes, such as when the machine with the model is off. Indexing goes on then.
 - The same is never looked at twice, until the video, the model's plugin or its settings change. What failed is tried again after ten minutes.
 - `no_model` says that no plugin with a model is on.
 

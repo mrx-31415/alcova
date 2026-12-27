@@ -210,7 +210,7 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     let many = kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::visual::KIND;
     let asked = kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::vision::KIND;
     // Before the job goes, or whoever waits asks for it again at once.
-    if asked && (done.is_err() || a.work.stops.lock().unwrap().contains(&j.id)) { a.vision.fail(j.item, &j.options); }
+    if asked { let stopped = a.work.stops.lock().unwrap().contains(&j.id); a.vision.ended(j.item, &j.options, done.is_err() || stopped); }
     a.db.write(|c| {
         // While nothing else is written: the next job may get this one's number.
         a.work.stops.lock().unwrap().remove(&j.id);

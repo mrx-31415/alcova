@@ -49,7 +49,7 @@
   }
   $effect(() => { if (queue.length < 4 && !ended) untrack(fill) })
   // With enough to look at it isn't asked on, and the checking stops by itself.
-  $effect(() => { if (!checking?.left || ended || queue.length >= 4) return; const t = setInterval(fill, 2000); return () => clearInterval(t) })
+  $effect(() => { if (!checking?.left || ended || queue.length >= 4) return; const t = setInterval(() => { if (!document.hidden) fill() }, 2000); return () => clearInterval(t) })
   // The next pictures, once the one to look at is there: it goes first.
   const ahead = new Map<string, HTMLImageElement>()
   $effect(() => {
@@ -65,7 +65,7 @@
   function give(name: string, what?: Says) {
     if (!item || !now) return
     wrong = ''
-    jobs = [...jobs, { ask: name, input: inputOf(block.with, now, what), item, view, says: what ?? {} }]
+    jobs = [...jobs, { ask: name, input: inputOf(block.with, now, what), item, view, says: what ?? {}, about }]
     remember(); on(); send()
   }
   async function send() {
@@ -73,21 +73,21 @@
     sending = true; stuck = ''
     while (jobs.length) {
       const j = jobs[0]
-      try { const r = await ask<{ receipt?: string }>(j.ask, j.input); done = [...done.slice(-49), { receipt: r.receipt, job: j }]; jobs = jobs.slice(1); remember() }
+      try { const r = await ask<{ receipt?: string }>(j.ask, j.input); if (j.about === about) done = [...done.slice(-49), { receipt: r.receipt, job: j }]; jobs = jobs.slice(1); remember() }
       catch (e) {
         if (again(e)) { stuck = (e as Error).message; break }
-        jobs = jobs.slice(1); remember(); wrong = `Not saved: ${(e as Error).message}`; back(j)
+        jobs = jobs.slice(1); remember(); wrong = `Not saved: ${(e as Error).message}`; if (j.about === about) back(j)
       }
     }
     sending = false
   }
   $effect(() => { if (!stuck) return; const t = setInterval(send, 10000); return () => clearInterval(t) })
-  function takeBack() { const j = jobs[0]; stuck = ''; jobs = jobs.slice(1); remember(); back(j); send() }
+  function takeBack() { const j = jobs[0]; stuck = ''; jobs = jobs.slice(1); remember(); if (j.about === about) back(j); send() }
   async function undo() {
     const last = done.at(-1)
     if (!block.ask.undo || !last?.receipt || jobs.length || undoing) return
-    undoing = true; wrong = ''
-    try { const r = await ask<{ rating?: View['rating'] }>(block.ask.undo, { request: word(), receipt: last.receipt }); done = done.slice(0, -1); back({ ...last.job, item: rated(last.job.item, last.job.view, r.rating) }) } catch (e) { wrong = (e as Error).message } finally { undoing = false }
+    undoing = true; wrong = ''; const was = about
+    try { const r = await ask<{ rating?: View['rating'] }>(block.ask.undo, { request: word(), receipt: last.receipt }); if (was === about) { done = done.slice(0, -1); back({ ...last.job, item: rated(last.job.item, last.job.view, r.rating) }) } } catch (e) { if (was === about) wrong = (e as Error).message } finally { undoing = false }
   }
   const skip = () => { if (block.ask.skip) give(block.ask.skip); else on() }
   /** With something chosen already, a set is added to it. Else it is the whole answer. */
@@ -126,7 +126,7 @@
   </div>
 {:else if loading || !ended}<div class="rv"><section class="look"><div class="pic"></div></section></div>
 {:else}<Empty text={checking?.note ? checking.note : unavailable ? 'There is nothing to look at yet: the plugin can’t get pictures.' : 'Nothing more to look at for now.'} /><button class="do" onclick={() => { ended = false; wrong = '' }}>Look again</button>{/if}
-{#if checking?.left && !block.waits}<p class="had so" role="status">Checked {checking.done}, {checking.left} to go{#if !item}. What fits shows up here{/if}</p>{/if}
+{#if checking?.left && !block.waits}<p class="had so" role="status">Checked {checking.done}, {checking.left} to go{#if checking.note}. {checking.note}{:else if !item}. What fits shows up here{/if}</p>{/if}
 {#if !block.waits}<div class="act" role="group" aria-label="Answer">
   {#if block.ask.undo}<button class="do" disabled={!done.at(-1)?.receipt || !!jobs.length || undoing} onclick={undo}>Undo</button>{/if}
   <button class="do" disabled={!item} onclick={skip}>Skip</button>

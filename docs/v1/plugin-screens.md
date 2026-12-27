@@ -147,7 +147,7 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 - `next_with` names choices of the page that go with `next` only, such as `"next_with": {"last": "$order"}`. When one changes, the pictures that
   waited are dropped and asked for again.
 - `"checking": {"done": 17, "left": 31}` says that more may pass. The page shows how far it is and asks again every two seconds until it has
-  enough, so `items` holds only what passed. With `left` 0 and nothing found, a `note` of one line may say why, such as that no model is on.
+  enough, so `items` holds only what passed. A `note` of one line may say why nothing comes, such as that no model is on.
 - `says` is an object with an answer for each choice: `yes`, `no`, `unsure` or a word of the plugin's. What isn't in it
   wasn't judged.
 - The id of a choice is called `choice`. With `"key": "class"` it is called `class`.
