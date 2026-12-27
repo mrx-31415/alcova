@@ -62,6 +62,24 @@ impl Request {
         }
         Ok(())
     }
+    /// For a page that asks it: whether all of these can go in, and nothing else has to.
+    pub fn takes(&self, all: &[&str]) -> Result<(), String> {
+        if let Some(n) = all.iter().find(|n| self.r#in["properties"].get(**n).is_none()) { return Err(format!("doesn't take {n}")) }
+        match self.r#in["required"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|n| !all.contains(n)) { Some(n) => Err(format!("needs {n}, which the page doesn't send")), None => Ok(()) }
+    }
+    /// The same for what comes out, as `items[].scene`. It has to be there always.
+    pub fn gives(&self, all: &[&str]) -> Result<(), String> {
+        for path in all {
+            let mut s = &self.out;
+            for part in path.split('.') {
+                let n = part.trim_end_matches("[]");
+                if !s["required"].as_array().is_some_and(|l| l.iter().any(|x| x == n)) { return Err(format!("doesn't always give {path}")) }
+                s = &s["properties"][n];
+                if part.ends_with("[]") { s = &s["items"]; }
+            }
+        }
+        Ok(())
+    }
     fn may(&self, who: &Who) -> bool {
         (self.reads || who.scope >= Scope::Edit) && match self.r#for { For::Everyone => true, For::Editors => who.admin || who.can_edit, For::Administrators => who.admin && who.scope == Scope::Admin }
     }

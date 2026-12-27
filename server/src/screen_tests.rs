@@ -157,3 +157,57 @@ fn mistakes_in_a_page_are_found_when_the_plugin_is() {
         assert!(e.contains(why), "{e}, not {why}");
     }
 }
+
+/// A page to answer about pictures: the client asks the plugin itself, and the page says which requests are for what.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_review_asks_its_plugin_and_shows_nothing_hidden() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    put(&a, "picture-review");
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "picture-review", true).await;
+    // Its requests are for editors.
+    assert_eq!(two.ask("POST", "/plugins/picture-review/api/kinds", Some(json!({}))).await.status, StatusCode::FORBIDDEN);
+    sql(&a, "UPDATE people SET can_edit=1 WHERE name='Two'");
+    let p = page(&two, "picture-review/sort", json!({})).await;
+    assert_eq!((&p["shape"], &p["controls"][0]["from"]["ask"], &p["controls"][0]["now"], &p["main"][0]["waits"]), (&json!("review"), &json!("kinds"), &Value::Null, &json!(true)));
+    let p = page(&two, "picture-review/sort", json!({"values": {"kind": "toys"}})).await;
+    assert_eq!((&p["main"][0]["waits"], &p["main"][0]["with"], &p["main"][0]["ask"]["save"], &p["values"]), (&json!(false), &json!({"kind": "toys"}), &json!("save"), &json!({"kind": "toys"})));
+    let cuts = page(&two, "picture-review/cuts", json!({})).await;
+    assert_eq!((&cuts["main"][0]["waits"], &cuts["main"][0]["ask"]), (&json!(false), &json!({"next": "next-cut", "choices": "cut-choices", "save": "save-cut"})));
+    // Half an answer would be a wrong one, so an app that can't draw it says so.
+    assert_eq!(page(&two, "picture-review/cuts", json!({"draws": ["text"]})).await["main"][0]["block"], "text");
+    assert_eq!(two.ask("POST", "/screens/picture-review/sort/query", Some(json!({"values": {"kind": 5}}))).await.status, StatusCode::BAD_REQUEST);
+    let ask = async |c: &Client<'_>, name: &str, input: Value| c.ask("POST", &format!("/plugins/picture-review/api/{name}"), Some(input)).await;
+    let scenes = |v: Value| -> Vec<i64> { v["items"].as_array().unwrap_or_else(|| panic!("{v}")).iter().filter_map(|i| i["views"][0]["scene"].as_i64()).collect() };
+    // Every fifth scene is hidden from Two: its pictures are left out.
+    let next = json!({"kind": "toys", "count": 6, "waiting": []});
+    assert_eq!((scenes(ask(&one, "next", next.clone()).await.json()), scenes(ask(&two, "next", next.clone()).await.json())), (vec![1, 2, 3, 4, 5, 6], vec![1, 2, 3, 4, 6]));
+    let save = json!({"request": "a", "kind": "toys", "scene": 1, "at": 10.5, "says": {"kite": "yes"}});
+    for _ in 0..2 { assert_eq!(ask(&two, "save", save.clone()).await.json(), json!({"receipt": "a"})); }
+    assert_eq!(ask(&two, "save", json!({"request": "b", "kind": "toys", "scene": 5, "at": 10.5, "says": {"kite": "yes"}})).await.status, StatusCode::NOT_FOUND);
+    assert_eq!((scenes(ask(&one, "next", next.clone()).await.json())[0], scenes(ask(&two, "next", next.clone()).await.json())[0]), (1, 2));
+    assert_eq!(ask(&two, "undo", json!({"request": "c", "receipt": "a"})).await.status, StatusCode::OK);
+    assert_eq!(scenes(ask(&two, "next", next.clone()).await.json())[0], 1);
+    // In the middle of it, the plugin goes off.
+    turn(&one, "picture-review", false).await;
+    assert_eq!((ask(&two, "save", save).await.status, two.ask("POST", "/screens/picture-review/sort/query", Some(json!({}))).await.status), (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND));
+}
+
+/// What a page asks its plugin is checked when the plugin is found.
+#[test]
+fn a_review_that_its_plugin_cannot_answer_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    for f in std::fs::read_dir(fixture("picture-review")).unwrap().flatten() { std::fs::copy(f.path(), t.path().join(f.file_name())).unwrap(); }
+    let m = plugins::parse_manifest(&std::fs::read_to_string(t.path().join("plugin.toml")).unwrap()).unwrap();
+    let (page, api) = (std::fs::read_to_string(t.path().join("sort.json")).unwrap(), std::fs::read_to_string(t.path().join("api.json")).unwrap());
+    let read = |p: &str, a: &str| { std::fs::write(t.path().join("sort.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
+    assert_eq!(read(&page, &api), Ok(2));
+    let without = |r: &str, part: &str, f: &str| { let mut v: Value = serde_json::from_str(&api).unwrap(); v[r][part]["properties"].as_object_mut().unwrap().remove(f); if let Some(l) = v[r][part]["required"].as_array_mut() { l.retain(|x| x != f); } v.to_string() };
+    for (p, a, why) in [(page.replace("\"save\": \"save\"", "\"save\": \"store\""), api.clone(), "no request store"), (page.clone(), without("save", "in", "says"), "save doesn't take says"), (page.clone(), without("next", "out", "items"), "next doesn't always give"),
+        (page.clone(), without("skip", "out", "receipt"), "skip doesn't always give receipt"), (page.replace("\"with\": {\"kind\": \"$kind\"},", ""), api.clone(), "needs kind, which the page doesn't send"), (page.replace("\"list\": \"kinds\"", "\"list\": \"all\""), api.clone(), "kinds doesn't always give all[].id"),
+        (page.replace("\"with\"", "\"key\": \"class\", \"with\""), api.clone(), "groups[].choices[].class"), (page.replace("\"review\",\n", "\"explore\",\n"), api.clone(), "of the shape review"), (page.replace("{\"kind\": \"$kind\"}", "{\"kind\": \"$other\"}"), api.clone(), "There is no value $other")] {
+        let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
+    }
+}

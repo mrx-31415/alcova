@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { closeFilters, expect, filters, noSideScroll, open, phone, test, total } from './base'
 import { PARTS } from '../src/lib/settings'
 // What has to work on every client. The numbers follow from how fixtures/library.py makes its 150 scenes.
@@ -3130,4 +3130,54 @@ test('a page a plugin describes follows what is chosen, from the player and with
   // Back undoes a step, as each is an address of its own, and a page opened from its address is the same.
   await page.goBack(); await expect(things.first().locator('h3')).not.toHaveText(title)
   await page.reload(); await expect(things.first()).toBeVisible(); await expect(things.first().locator('h3')).not.toHaveText(title)
+})
+
+test('a plugin’s review page: answer with one tap or a few choices, undo, and nothing is lost when saving fails', async ({ page }, info) => {
+  // Played here, like the page above. The pictures are drawn boxes.
+  await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  type In = { request: string; scene: number; at: number; says?: Record<string, string>; receipt?: string; waiting?: { scene: number }[] }
+  const saved = new Map<string, In>(), got: { name: string; b: In }[] = []; let down = false
+  const page1 = (kind?: string) => ({ id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: kind ? { kind } : {}, controls: [{ block: 'pick', id: 'controls.0', title: 'Sort by', value: 'kind', from: { ask: 'kinds', list: 'kinds', id: 'id', name: 'name' }, now: kind ?? null }], main: [{ block: 'review', id: 'main.0', ask: { next: 'next', choices: 'choices', save: 'save', skip: 'skip', undo: 'undo' }, key: 'choice', with: kind ? { kind } : {}, waits: !kind }] })
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => route.fulfill({ json: page1(route.request().postDataJSON().values.kind) }))
+  await page.route('**/api/v1/scenes/*/frame?*', route => { const n = +/scenes\/(\d+)/.exec(route.request().url())![1]; return n === 903 && /at=10/.test(route.request().url()) ? route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'No' } } }) : route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="hsl(${(n * 47) % 360} 30% 45%)"/><text x="80" y="52" text-anchor="middle" fill="#fff">${n}</text></svg>` }) })
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON() as In; got.push({ name, b })
+    if (name === 'kinds') return route.fulfill({ json: { kinds: [{ id: 'toys', name: 'Toys' }, { id: 'colours', name: 'Colours' }] } })
+    if (name === 'choices') return route.fulfill({ json: { groups: ['Red', 'Blue'].map(c => ({ name: c, choices: ['kite', 'ball', 'hat', 'car'].map(t => ({ choice: `${c}-${t}`, name: `${c} ${t}` })) })), sets: [{ name: 'A kite', says: { kite: 'yes' } }, { name: 'No kite', says: { kite: 'no' } }, { name: 'Unsure', says: { kite: 'unsure' } }, { name: 'Red kite and blue ball', says: { 'Red-kite': 'yes', 'Blue-ball': 'yes' } }] } })
+    if (name === 'next') { const had = new Set([...[...saved.values()].map(s => s.scene), ...b.waiting!.map(w => w.scene)]); return route.fulfill({ json: { items: Array.from({ length: 8 }, (_, i) => 901 + i).filter(s => !had.has(s)).slice(0, 6).map(scene => ({ views: [{ scene, at: 10 }, { scene, at: 20 }] })) } }) }
+    if (down) return route.fulfill({ status: 502, json: { error: { code: 'plugin_failed', message: 'The plugin didn’t answer' } } })
+    if (name === 'undo') saved.delete(b.receipt!); else saved.set(b.request, b)
+    return route.fulfill({ json: name === 'undo' ? {} : { receipt: b.request } })
+  })
+  await page.goto('/#/screen/sorter/sort'); await page.reload()
+  await expect(page.getByText('Choose something above to begin.')).toBeVisible()
+  await page.getByLabel('Sort by').selectOption({ label: 'Toys' }); await expect(page).toHaveURL(/toys/)
+  const at = (n: number) => expect(page.locator('.look > .pic.ready img')).toHaveAttribute('src', new RegExp(`scenes/${n}/frame.*exact=true`)), answer = page.getByRole('group', { name: 'Answer', exact: true }), save = answer.getByRole('button', { name: /^Save/ }), undo = answer.getByRole('button', { name: 'Undo' })
+  await at(901); await expect(save).toBeDisabled(); await noSideScroll(page)
+  // One tap answers and goes on.
+  await press(page.getByRole('button', { name: /^No kite/ })); await at(902); await expect.poll(() => [...saved.values()].map(s => [s.scene, s.at, s.says])).toEqual([[901, 10, { kite: 'no' }]])
+  // Choices of two groups go together, and changing the group keeps the first. Another picture of the scene is what is judged.
+  await press(page.getByRole('button', { name: 'Red kite', exact: true })); await press(page.getByRole('group', { name: 'Kinds of choices' }).getByRole('button', { name: /^Blue/ })); await press(page.getByRole('button', { name: 'Blue ball', exact: true })); await press(page.getByRole('button', { name: 'Blue hat', exact: true }))
+  const mine = page.getByRole('list', { name: 'Your answer so far' }); await expect(mine.getByRole('listitem')).toHaveCount(3)
+  await press(mine.getByRole('button', { name: 'Blue ball: Yes. Change' })); await press(mine.getByRole('button', { name: 'Take out Blue hat' })); await press(page.getByRole('button', { name: 'At 0:20' })); await at(902)
+  await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/review-${info.project.name}.png` })
+  // The picture stays in sight while choosing, and the bar never lies over the last choice.
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); const [low, bar] = await Promise.all([page.getByRole('button', { name: 'Keep for the next ones' }).boundingBox(), answer.boundingBox()]); expect(low!.y + low!.height).toBeLessThanOrEqual(bar!.y + 1); if (page.viewportSize()!.width < 760) { await expect(page.locator('.look > .pic')).toBeInViewport({ ratio: .75 }); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/review-low-${info.project.name}.png` }) }
+  await press(save)
+  await expect.poll(() => [...saved.values()].at(-1)).toMatchObject({ scene: 902, at: 20, says: { 'Red-kite': 'yes', 'Blue-ball': 'no' } })
+  // A picture that can't be shown can't be judged. Another one of the scene can.
+  await expect(page.getByText('This picture can’t be shown.', { exact: false })).toBeVisible(); await expect(page.getByRole('button', { name: /^A kite/ })).toBeDisabled()
+  await press(page.getByRole('button', { name: 'At 0:20' })); await at(903)
+  // Undo brings back the picture with what was said.
+  await press(undo); await at(902); await expect(mine.getByRole('listitem')).toHaveCount(2); expect([...saved.values()].map(s => s.scene)).toEqual([901]); await press(save); await expect.poll(() => saved.size).toBe(2)
+  await press(answer.getByRole('button', { name: 'Skip' })); await at(904); expect(got.at(-1)!.name).toMatch(/skip|next/)
+  // While saving fails one can go on. After a reload it is sent again, once.
+  await expect.poll(() => saved.size).toBe(3); down = true; await press(page.getByRole('button', { name: /^A kite/ })); await at(905); await expect(page.getByText('One answer isn’t saved yet.', { exact: false })).toBeVisible(); await expect(undo).toBeDisabled()
+  const word = got.filter(g => g.name === 'save').at(-1)!.b.request; await page.reload(); await at(905); down = false; await press(page.getByRole('button', { name: 'Try again' }))
+  await expect.poll(() => saved.get(word)?.scene).toBe(904); await expect(page.getByText('saved yet', { exact: false })).toHaveCount(0)
+  // Kept choices are there for the next picture.
+  await press(page.getByRole('button', { name: 'Red ball', exact: true })); await press(page.getByRole('button', { name: 'Keep for the next ones' })); await press(save); await at(906); await expect(mine.getByRole('listitem')).toHaveCount(1)
+  if (!tv && page.viewportSize()!.width >= 1080) { await page.getByRole('heading', { name: 'Sort pictures' }).click(); await page.keyboard.press('s'); await at(907) } else { await press(answer.getByRole('button', { name: 'Skip' })); await at(907) }
+  await press(save); await at(908); await press(save); await expect(page.getByText('Nothing more to look at for now.')).toBeVisible()
 })

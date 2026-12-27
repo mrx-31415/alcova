@@ -5,7 +5,7 @@ export type Block = Schemas['ScreenBlock']
 export type Time = Schemas['SceneTime']
 export type Offer = { name: string; plugin: string; screen: string; set: string }
 /** The blocks this app draws. The server turns others into one of these, or leaves them out. */
-export const DRAWS = ['text', 'chosen', 'filter', 'choice', 'moments', 'scenes']
+export const DRAWS = ['text', 'chosen', 'filter', 'choice', 'moments', 'scenes', 'pick', 'review']
 export const address = (plugin: string, screen: string, values: Values = {}) => `#/screen/${plugin}/${screen}${Object.keys(values).length ? '/' + encodeURIComponent(JSON.stringify(values)) : ''}`
 /** What an address says was chosen. A broken one is as if nothing was. */
 export function chosenIn(part: string | undefined): Values {

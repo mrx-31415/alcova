@@ -10,6 +10,7 @@
   import type { Saved } from './lib/saved'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
+  import Review from './Review.svelte'
   import SceneCard from './SceneCard.svelte'
   import ThingCard from './ThingCard.svelte'
   /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
@@ -59,6 +60,12 @@
     const all = [...(NOW ? [{ name: `As on Scenes: ${NOW}`, filter: question(app.scenes).filter as object }] : []), ...saved.map(f => ({ name: f.name, filter: (f.query as unknown as { filter: object }).filter }))]
     return b.now && !all.some(f => f.name === b.now!.name) ? [b.now, ...all] : all
   }
+  // Lists of the plugin's own to choose from.
+  let lists = $state.raw<Record<string, { id: string; name: string }[]>>({})
+  $effect(() => {
+    const p = plugin, all = shown?.controls.flatMap(b => (b.block === 'pick' ? [b.from] : [])) ?? []
+    untrack(() => { for (const f of all) if (!lists[`${p} ${f.ask}`]) api.post<Record<string, Record<string, unknown>[]>>(`/plugins/${p}/api/${f.ask}`, {}).then(r => (lists = { ...lists, [`${p} ${f.ask}`]: r[f.list].map(x => ({ id: String(x[f.id]), name: String(x[f.name]) })) }), e => (wrong = (e as Error).message)) })
+  })
   const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
 </script>
 
@@ -75,6 +82,9 @@
     <label class="ctl1"><span>{b.title}</span><select value={b.now?.name ?? ''} onchange={e => { const f = all.find(x => x.name === e.currentTarget.value); set(b.value, f ? { name: f.name, filter: f.filter } : null) }}><option value="">All scenes</option>{#each all as f (f.name)}<option value={f.name}>{f.name}</option>{/each}</select></label>
   {:else if b.block === 'choice'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
+  {:else if b.block === 'pick'}
+    <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
+  {:else if b.block === 'review'}<Review {plugin} block={b} />
   {:else}
     {#if b.problem}<p class="wrong" role="alert">{b.problem}</p>{:else if !b.things.length}<Empty text="Nothing fits. Choose something else, or fewer conditions." />{/if}
     <div class="grid" class:mgrid={b.block === 'moments'} class:things={b.block === 'moments'} {@attach steady}>{#each b.things as t (t.scene.id)}{#if b.block === 'scenes' && t.at == null}<SceneCard scene={t.scene} />{:else}<ThingCard {t} actions={b.actions} {busy} press={i => press(b.id, { scene: t.scene.id, at: t.at ?? 0 }, i)} />{/if}{/each}</div>
@@ -83,13 +93,14 @@
 {/snippet}
 
 <div class="head"><h1>{shown?.name ?? app.me?.screens.find(s => s.plugin === plugin && s.id === id)?.name ?? ''}</h1>
-  {#if shown?.controls.length}<button class="headb opens" aria-expanded={sheet} aria-controls="picks" onclick={() => (sheet = !sheet)}><Icon name="filter" />Choices{#if picks}<b>{picks}</b>{/if}</button>{/if}</div>
+  {#if shown?.controls.length && shown.shape !== 'review'}<button class="headb opens" aria-expanded={sheet} aria-controls="picks" onclick={() => (sheet = !sheet)}><Icon name="filter" />Choices{#if picks}<b>{picks}</b>{/if}</button>{/if}</div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if gone}<Empty text="This page isn’t there. Its plugin may be off." />{/if}
 {#if shown}
   {#if shown.about}<p class="hint2">{shown.about}</p>{/if}
-  <div class="screen1" class:beside={shown.controls.length > 0} aria-busy={busy}>
-    {#if shown.controls.length}
+  <div class="screen1" class:beside={shown.controls.length > 0 && shown.shape !== 'review'} aria-busy={busy}>
+    {#if shown.shape === 'review'}{#if shown.controls.length}<div class="above">{#each shown.controls as b (b.id)}{@render draw(b)}{/each}</div>{/if}
+    {:else if shown.controls.length}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       {#if sheet}<div class="shade1" onclick={() => (sheet = false)}></div>{/if}
       <aside id="picks" class:open={sheet} aria-label="Choices"><div class="stop"><b>Choices</b><button class="no" aria-label="Close" onclick={() => (sheet = false)}><Icon name="close" /></button></div>{#each shown.controls as b (b.id)}{@render draw(b)}{/each}</aside>
@@ -108,6 +119,7 @@
   .ctl1 { display: grid; gap: 6px; font-weight: 600; font-size: 15px; } .ctl1 select { width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }
   .head .opens { width: auto; padding: 0 14px; font-size: inherit; }
   .opens b { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on); font-size: 13px; text-align: center; }
+  .above { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; } .above .ctl1 { flex: 1 1 220px; max-width: 420px; }
   .things { grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); }
   .stop { display: flex; align-items: center; justify-content: space-between; font-size: 18px; }
   @media (min-width: 1080px) { .beside { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; align-items: start; } aside { position: sticky; top: 96px; max-height: calc(100vh - 110px); overflow-y: auto; padding: 4px; } .opens, .stop { display: none; } }

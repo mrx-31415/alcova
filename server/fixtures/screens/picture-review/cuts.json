@@ -1,0 +1,5 @@
+{
+  "id": "cuts", "name": "Where parts begin", "shape": "review",
+  "about": "Does a new part begin at this picture?",
+  "main": [{"block": "review", "ask": {"next": "next-cut", "choices": "cut-choices", "save": "save-cut"}}]
+}

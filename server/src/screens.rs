@@ -3,6 +3,7 @@
 //! who asks, so a client only draws and says what was pressed.
 use crate::api::{S, blocking};
 use crate::auth::Who;
+use crate::plugin_api::{self, Requests};
 use crate::plugins::{self, Manifest, plain_name};
 use crate::problem::{Json, Path, Problem, R};
 use crate::scenes::{self, Card, SceneQuery};
@@ -42,7 +43,7 @@ pub struct Screen {
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ScreenShape)]
-pub enum Shape { /** Only `main` */ Read, /** Controls, and results that follow them */ Explore }
+pub enum Shape { /** Only `main` */ Read, /** Controls, and results that follow them */ Explore, /** One thing after another to answer about. Its few controls stay small, above it */ Review }
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Kind {
@@ -50,7 +51,19 @@ enum Kind {
     Times { #[serde(default = "sixteen")] most: usize },
     SceneFilter,
     Choice { of: Vec<Choice>, /** The first of them if left out */ #[serde(default)] first: Option<String> },
+    /// One of what a request of the plugin lists, kept by its id
+    Listed(Listed),
 }
+/// Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = PluginList)]
+pub struct Listed { /** The plugin's request, asked with `{}` */ #[schema(example = "classes")] ask: String, /** The list in the answer */ #[schema(example = "classes")] list: String, /** What to keep of each */ #[schema(example = "class")] id: String, /** What to show of each */ #[schema(example = "name")] name: String }
+/// The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = ReviewRequests)]
+struct Asks { /** What to show, a few at a time */ next: String, /** What can be said about each */ choices: String, save: String, /** Not now */ #[serde(default, skip_serializing_if = "Option::is_none")] skip: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] undo: Option<String> }
 fn sixteen() -> usize { 16 }
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -70,7 +83,10 @@ enum Block {
     Choice { title: String, of: String },
     Moments { of: String, #[serde(default)] more: Vec<Action> },
     Scenes { of: String },
+    Pick { title: String, of: String },
+    Review { ask: Asks, /** How a choice's id is called in `choices` */ #[serde(default = "choice")] key: String, /** What goes with every request, from the page's values */ #[serde(default)] with: BTreeMap<String, String> },
 }
+fn choice() -> String { "choice".into() }
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 struct Action { name: String, r#do: Do, to: String }
@@ -117,7 +133,7 @@ impl Screen {
                     for c in of { line("A choice", &c.name, 1, 40)?; }
                     ensure!(first.as_ref().is_none_or(|f| of.iter().any(|c| &c.name == f)), "What {n} starts with isn't one of its choices");
                 }
-                Kind::SceneFilter => {}
+                Kind::SceneFilter | Kind::Listed(_) => {}
             }
         }
         for s in self.sources.values() {
@@ -130,7 +146,7 @@ impl Screen {
                 }
             }
         }
-        ensure!(self.shape == Shape::Explore || self.controls.is_empty(), "A page to read has no controls");
+        ensure!(self.shape != Shape::Read || self.controls.is_empty(), "A page to read has no controls");
         ensure!((1..=10).contains(&self.main.len()) && self.controls.len() <= 10 && self.start.len() <= 10, "Each part can have 10 blocks, and main needs one");
         for b in self.start.iter().chain(&self.controls).chain(&self.main) {
             match b {
@@ -144,8 +160,14 @@ impl Screen {
                     for a in more { line("An action", &a.name, 1, 30)?; self.times(&a.to)?; }
                 }
                 Block::Scenes { of } => { self.source(of)?; }
+                Block::Pick { title, of } => { line("A title", title, 1, 40)?; ensure!(matches!(self.kind(of)?, Kind::Listed(_)), "{of} isn't chosen from a list"); }
+                Block::Review { with, .. } => {
+                    ensure!(self.shape == Shape::Review && self.main.len() == 1, "A review is a page of its own, of the shape review");
+                    for v in with.values() { ensure!(matches!(self.kind(v)?, Kind::Listed(_)), "{v} isn't chosen from a list"); }
+                }
             }
         }
+        ensure!(self.shape != Shape::Review || matches!(self.main[0], Block::Review { .. }), "A page of the shape review has one in main");
         ensure!(self.offers.len() <= 4, "It can offer 4 actions");
         for o in &self.offers {
             line("An action", &o.name, 1, 30)?;
@@ -155,16 +177,43 @@ impl Screen {
         Ok(())
     }
 }
+impl Screen {
+    /// Whether the plugin answers what this page asks it, with the fields a client goes by.
+    fn asks(&self, all: &Requests) -> Result<()> {
+        let get = |n: &str| all.get(n).with_context(|| format!("The plugin has no request {n}"));
+        let has = |n: &str, r: Result<(), String>| r.map_err(|e| anyhow::anyhow!("The request {n} {e}"));
+        for v in self.values.values() {
+            let Kind::Listed(l) = v else { continue };
+            let r = get(&l.ask)?;
+            has(&l.ask, r.takes(&[]))?; has(&l.ask, r.gives(&[&format!("{}[].{}", l.list, l.id), &format!("{}[].{}", l.list, l.name)]))?;
+        }
+        for b in &self.main {
+            let Block::Review { ask, key, with } = b else { continue };
+            let also: Vec<&str> = with.keys().map(String::as_str).collect();
+            let takes = |n: &str, own: &[&str]| has(n, get(n)?.takes(&[own, &also[..]].concat()));
+            takes(&ask.next, &["count", "waiting"])?; has(&ask.next, get(&ask.next)?.gives(&["items[].views[].scene", "items[].views[].at"]))?;
+            takes(&ask.choices, &[])?; has(&ask.choices, get(&ask.choices)?.gives(&[&format!("groups[].choices[].{key}"), "groups[].choices[].name", "groups[].name", "sets[].name", "sets[].says"]))?;
+            takes(&ask.save, &["request", "scene", "at", "says", "revision"])?;
+            if let Some(s) = &ask.skip { takes(s, &["request", "scene", "at"])?; }
+            if let Some(u) = &ask.undo {
+                has(u, get(u)?.takes(&["request", "receipt"]))?;
+                for n in std::iter::once(&ask.save).chain(&ask.skip) { has(n, get(n)?.gives(&["receipt"]))?; }
+            }
+        }
+        Ok(())
+    }
+}
 /// The pages a plugin describes in the files its manifest names.
 pub fn read(folder: &std::path::Path, m: &Manifest) -> Result<Vec<Screen>, String> {
     let mut all: Vec<Screen> = vec![];
+    let asked = if m.screens.is_empty() { Requests::new() } else { plugin_api::read(folder, m)? };
     for f in &m.screens {
         let one = || -> Result<Screen> {
             ensure!(plain_name(f), "It must be a file in its folder");
             let path = folder.join(f);
             ensure!(std::fs::metadata(&path).context("It isn't there")?.len() <= MOST_BYTES, "It is larger than {} KB", MOST_BYTES >> 10);
             let s: Screen = serde_json::from_str(&std::fs::read_to_string(&path).context("It can't be read")?)?;
-            s.check()?;
+            s.check()?; s.asks(&asked)?;
             ensure!(all.iter().all(|o| o.id != s.id), "Another page is called {} too", s.id);
             Ok(s)
         }().map_err(|e| format!("The page {f}: {e}"))?;
@@ -224,7 +273,7 @@ struct AskScreen {
     /** What was chosen so far, as the last answer gave it, with what changed. The server keeps none of it */ #[schema(value_type = Object)] values: Map<String, Value>,
     /** What was pressed, if anything */ press: Option<Press>,
     /** Only this block, from here on */ more: Option<GoOn>,
-    /** The blocks this client can draw. What it doesn't know becomes something simpler, or is left out. All of them if left out */ #[schema(example = json!(["text", "moments", "scenes", "chosen", "filter", "choice"]))] draws: Option<Vec<String>>,
+    /** The blocks this client can draw. What it doesn't know becomes something simpler, or is left out. All of them if left out */ #[schema(example = json!(["text", "moments", "scenes", "chosen", "filter", "choice", "pick", "review"]))] draws: Option<Vec<String>>,
 }
 
 // What it gets ------------------------------------------------------------------------------------
@@ -251,6 +300,10 @@ enum ShownBlock {
     Moments(Things),
     /// Cards of scenes. With `at` they play from there
     Scenes(Things),
+    /// One of what the plugin lists, asked at `/plugins/{plugin}/api/{ask}`. Its id goes in `values` under `value`
+    Pick { id: String, title: String, value: String, from: Listed, now: Option<String> },
+    /// Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`
+    Review { id: String, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Something has to be chosen above first */ waits: bool },
 }
 #[derive(Serialize, ToSchema)]
 #[schema(as = ScreenTime)]
@@ -265,11 +318,11 @@ struct Thing { scene: Card, #[schema(example = 124.5)] at: Option<f64>, #[schema
 /// What is wrong, for the block it is about. The rest of the page stays.
 fn why(e: anyhow::Error) -> String { Problem::from(e).message }
 
-struct Chosen { times: HashMap<String, Vec<Time>>, filters: HashMap<String, Named>, picks: HashMap<String, usize> }
+struct Chosen { times: HashMap<String, Vec<Time>>, filters: HashMap<String, Named>, picks: HashMap<String, usize>, listed: HashMap<String, String> }
 impl Chosen {
     /// What of it fits this page. Scenes that person can't see are passed over like ones that are gone.
     fn read(a: &App, who: &Who, s: &Screen, mut from: Map<String, Value>) -> Result<Self> {
-        let mut c = Self { times: HashMap::new(), filters: HashMap::new(), picks: HashMap::new() };
+        let mut c = Self { times: HashMap::new(), filters: HashMap::new(), picks: HashMap::new(), listed: HashMap::new() };
         for (n, k) in &s.values {
             let v = from.remove(n).filter(|v| !v.is_null());
             let bad = |e: serde_json::Error| Problem::field("values", format!("{n}: {e}"));
@@ -280,6 +333,7 @@ impl Chosen {
                     c.times.insert(n.clone(), l.into_iter().filter(|t| a.index.can_see(&who.viewer, t.scene)).collect());
                 }
                 Kind::SceneFilter => if let Some(v) = v { let f: Named = serde_json::from_value(v).map_err(bad)?; line("A filter's name", &f.name, 1, 200)?; c.filters.insert(n.clone(), f); },
+                Kind::Listed(_) => match v { Some(Value::String(x)) if (1..=40).contains(&x.len()) => { c.listed.insert(n.clone(), x); } None => {} _ => return Err(Problem::field("values", format!("{n} is an id")).into()) },
                 Kind::Choice { of, first } => {
                     let name = match v { Some(Value::String(s)) => Some(s), None => first.clone(), _ => return Err(Problem::field("values", format!("{n} is a name")).into()) };
                     // One an older address has, and the page no longer: the first.
@@ -331,6 +385,7 @@ impl Chosen {
                 Kind::Times { .. } => if let Some(l) = self.times.get(n).filter(|l| !l.is_empty()) { m.insert(n.clone(), json!(l)); },
                 Kind::SceneFilter => if let Some(f) = self.filters.get(n) { m.insert(n.clone(), json!(f)); },
                 Kind::Choice { of, .. } => if let Some(i) = self.picks.get(n) { m.insert(n.clone(), json!(of[*i].name)); },
+                Kind::Listed(_) => if let Some(x) = self.listed.get(n) { m.insert(n.clone(), json!(x)); },
             }
         }
         m.into()
@@ -404,6 +459,13 @@ async fn show(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>,
                     Block::Moments { of, more } if draws("moments") => ShownBlock::Moments(things(id, of, more)?),
                     Block::Moments { of, more } if draws("scenes") => ShownBlock::Scenes(things(id, of, more)?),
                     Block::Scenes { of } if draws("scenes") => ShownBlock::Scenes(things(id, of, &[])?),
+                    Block::Pick { title, of } if draws("pick") => { let Kind::Listed(l) = s.kind(of)? else { bail!("{of} isn't chosen from a list") }; ShownBlock::Pick { id, title: title.clone(), value: of[1..].into(), from: l.clone(), now: c.listed.get(&of[1..]).cloned() } }
+                    Block::Review { ask, key, with } if draws("review") => {
+                        let with: BTreeMap<String, Option<String>> = with.iter().map(|(k, v)| (k.clone(), c.listed.get(&v[1..]).cloned())).collect();
+                        ShownBlock::Review { id, ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
+                    }
+                    // Half an answer would be a wrong one, so it isn't made simpler.
+                    Block::Review { .. } => ShownBlock::Text { id, text: "This app can't show this page yet. Open it in a browser.".into() },
                     _ => continue,
                 });
             }
