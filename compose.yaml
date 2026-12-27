@@ -5,7 +5,7 @@
 #      computer's address in place of localhost.
 services:
   alcova:
-    image: ghcr.io/mrx-31415/alcova:latest
+    image: mrx31415/alcova:latest
     container_name: alcova
     restart: unless-stopped
     init: true
