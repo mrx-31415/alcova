@@ -192,8 +192,8 @@ impl Screen {
             ensure!(l.link.is_none() || l.tag.is_some(), "A list with link says where its tag is");
             if let Some(n) = &l.new { has(n, get(n)?.takes(&["request", &l.name].into_iter().chain(l.tag.as_deref()).collect::<Vec<_>>()))?; }
             if let (Some(n), Some(t)) = (&l.link, &l.tag) { has(n, get(n)?.takes(&["request", &l.id, t]))?; }
-            for f in l.tag.iter().chain(&l.parents) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
             has(&l.ask, r.takes(&[]))?; has(&l.ask, r.gives(&[&format!("{}[].{}", l.list, l.id), &format!("{}[].{}", l.list, l.name)]))?;
+            for f in l.tag.iter().chain(&l.parents) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
         }
         for b in &self.main {
             let Block::Review { ask, key, with } = b else { continue };
