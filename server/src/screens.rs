@@ -33,6 +33,8 @@ pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!
 #[serde(deny_unknown_fields)]
 pub struct Screen {
     pub id: String, pub name: String, #[serde(default)] pub about: String, shape: Shape,
+    /// How it is drawn in the menu, and where it is offered
+    #[serde(default)] icon: Option<Icon>,
     #[serde(default)] values: BTreeMap<String, Kind>, #[serde(default)] sources: BTreeMap<String, Source>,
     /// Instead of `main` while a source has nothing to go by
     #[serde(default)] start: Vec<Block>, #[serde(default)] controls: Vec<Block>, main: Vec<Block>,
@@ -43,6 +45,11 @@ pub struct Screen {
 #[serde(rename_all = "snake_case")]
 #[schema(as = ScreenShape)]
 pub enum Shape { /** Only `main` */ Read, /** Controls, and results that follow them */ Explore }
+/// A picture a page or an action goes with, for each client to draw in its own way
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = ScreenIcon)]
+pub enum Icon { /** What two things share */ Alike, /** A tag that was looked at */ Label, History, Heart, Moment, Scene, Person, Tag, Studio, Collection, Search, Chart, Plus, Minus }
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Kind {
@@ -73,7 +80,7 @@ enum Block {
 }
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
-struct Action { name: String, r#do: Do, to: String }
+struct Action { name: String, #[serde(default)] icon: Option<Icon>, r#do: Do, to: String }
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 enum Do { Add }
@@ -181,7 +188,7 @@ pub fn named(files: &[String], asked: bool) -> Result<(), String> {
 
 /// An interactive page of a plugin that is on
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
-pub struct MyScreen { #[schema(example = "more-like-this")] pub plugin: String, #[schema(example = "alike")] pub id: String, #[schema(example = "More like this")] pub name: String, /** What the plugin offers elsewhere, that opens this page */ pub offers: Vec<Offered> }
+pub struct MyScreen { #[schema(example = "more-like-this")] pub plugin: String, #[schema(example = "alike")] pub id: String, #[schema(example = "More like this")] pub name: String, /** None if the plugin named none */ pub icon: Option<Icon>, /** What the plugin offers elsewhere, that opens this page */ pub offers: Vec<Offered> }
 /// An action of a plugin in a place of Alcova's. It opens the page with one value set to what it was pressed on
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq)]
 #[schema(as = ScreenOffer)]
@@ -190,7 +197,7 @@ pub struct Offered { #[schema(example = "More like this")] pub name: String, pub
 pub fn mine(a: &App, found: &[(String, Result<Manifest, String>)], on: &[String]) -> Vec<MyScreen> {
     found.iter().filter(|(id, _)| on.contains(id)).filter_map(|(id, m)| Some((id, m.as_ref().ok()?))).filter(|(_, m)| !m.screens.is_empty()).flat_map(|(id, m)| {
         read(&plugins::folder(a, id), m).unwrap_or_default().into_iter().map(move |s| MyScreen {
-            plugin: id.clone(), offers: s.offers.iter().map(|o| Offered { name: o.name.clone(), places: o.r#in.clone(), set: o.set.keys().next().cloned().unwrap_or_default() }).collect(), id: s.id, name: s.name })
+            plugin: id.clone(), offers: s.offers.iter().map(|o| Offered { name: o.name.clone(), places: o.r#in.clone(), set: o.set.keys().next().cloned().unwrap_or_default() }).collect(), id: s.id, name: s.name, icon: s.icon })
     }).collect()
 }
 
@@ -257,7 +264,10 @@ enum ShownBlock {
 struct ChosenTime { #[serde(flatten)] time: Time, title: String, #[schema(example = "/api/v1/scenes/812/frame?at=453.5")] picture: String, /** Why it doesn't count yet, if it doesn't */ problem: Option<String> }
 #[derive(Serialize, ToSchema)]
 #[schema(as = ScreenThings)]
-struct Things { id: String, things: Vec<Thing>, /** What else can be done with each, by name. Its place in this list is the `action` of a press */ actions: Vec<String>, /** For `more`, if there is more */ next: Option<usize>, /** Why there is nothing, if something is wrong */ problem: Option<String> }
+struct Things { id: String, things: Vec<Thing>, /** What else can be done with each. Its place in this list is the `action` of a press */ actions: Vec<ShownAction>, /** For `more`, if there is more */ next: Option<usize>, /** Why there is nothing, if something is wrong */ problem: Option<String> }
+#[derive(Serialize, ToSchema)]
+#[schema(as = ScreenAction)]
+struct ShownAction { #[schema(example = "More")] name: String, icon: Option<Icon> }
 #[derive(Serialize, ToSchema)]
 #[schema(as = ScreenThing)]
 struct Thing { scene: Card, #[schema(example = 124.5)] at: Option<f64>, #[schema(example = "/api/v1/visual/frames/812-45/picture")] picture: Option<String> }
@@ -386,7 +396,7 @@ async fn show(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>,
                 let offset = b.more.as_ref().map_or(0, |m| m.offset);
                 let things = |id: String, of: &str, more: &[Action]| -> Result<Things> {
                     let (things, next, problem) = match answer(&a, &who, &s, &c, s.source(of)?, offset) { Ok((t, n)) => (t, n, None), Err(e) => (vec![], None, Some(why(e))) };
-                    Ok(Things { id, things, actions: more.iter().map(|a| a.name.clone()).collect(), next, problem })
+                    Ok(Things { id, things, actions: more.iter().map(|a| ShownAction { name: a.name.clone(), icon: a.icon }).collect(), next, problem })
                 };
                 out.push(match k {
                     Block::Text { text } => ShownBlock::Text { id, text: text.clone() },

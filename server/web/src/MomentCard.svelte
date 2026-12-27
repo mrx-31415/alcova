@@ -44,7 +44,7 @@
       <span class="len">{time(m.seconds)}</span>
     </span>
   </a>
-  {#if offers.length}<button class="mcedit offer1" class:beside={edit} title={named} aria-label="{named}: {m.title || 'moment'} at {time(m.seconds)}" onclick={() => app.offer('moment', at(m.scene.id, m.seconds, m.end))}><Icon name="plug" /></button>{/if}
+  {#if offers.length}<button class="mcedit offer1" class:beside={edit} title={named} aria-label="{named}: {m.title || 'moment'} at {time(m.seconds)}" onclick={() => app.offer('moment', at(m.scene.id, m.seconds, m.end))}><Icon name={offers.length > 1 ? 'plug' : offers[0].icon} /></button>{/if}
   {#if edit}<button class="mcedit" aria-label="Edit {m.title || 'moment'}" onclick={() => edit(m.id)}><Icon name="pen" /></button>{/if}
   <div class="text">
     <h3>{m.title || 'Moment'}</h3>

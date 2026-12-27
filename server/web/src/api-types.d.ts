@@ -5085,6 +5085,7 @@ export interface components {
         };
         /** @description An interactive page of a plugin that is on */
         MyScreen: {
+            icon?: components["schemas"]["ScreenIcon"] | null;
             /** @example alike */
             id: string;
             /** @example More like this */
@@ -6371,6 +6372,11 @@ export interface components {
         };
         /** @enum {string} */
         Scope: "read" | "edit" | "admin";
+        ScreenAction: {
+            icon?: components["schemas"]["ScreenIcon"] | null;
+            /** @example More */
+            name: string;
+        };
         /** @description One part of a page. `id` is for `press` and `more` */
         ScreenBlock: {
             /** @enum {string} */
@@ -6405,6 +6411,11 @@ export interface components {
             /** @enum {string} */
             block: "scenes";
         });
+        /**
+         * @description A picture a page or an action goes with, for each client to draw in its own way
+         * @enum {string}
+         */
+        ScreenIcon: "alike" | "label" | "history" | "heart" | "moment" | "scene" | "person" | "tag" | "studio" | "collection" | "search" | "chart" | "plus" | "minus";
         ScreenMore: {
             /** @example main.0 */
             block: string;
@@ -6448,8 +6459,8 @@ export interface components {
             scene: components["schemas"]["Card"];
         };
         ScreenThings: {
-            /** @description What else can be done with each, by name. Its place in this list is the `action` of a press */
-            actions: string[];
+            /** @description What else can be done with each. Its place in this list is the `action` of a press */
+            actions: components["schemas"]["ScreenAction"][];
             id: string;
             /** @description For `more`, if there is more */
             next?: number | null;

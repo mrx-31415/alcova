@@ -21,6 +21,7 @@ async fn seen(t: &std::path::Path) -> Arc<App> {
     let a = library(t, 20);
     sql(&a, "UPDATE files SET duration=95,missing_since=NULL; DELETE FROM jobs");
     a.index.load(&a.db).unwrap();
+    sql(&a, "DELETE FROM history; INSERT INTO history(person_id,scene_id,what,at) SELECT 2,id,'play',unixepoch()-3600*(10-id) FROM scenes WHERE id<4");
     install(&a, "eyes", &crate::visual_tests::manifest("eyes", 'a'));
     put(&a, "more-like-this"); put(&a, "not-seen-for-long");
     a
@@ -42,10 +43,12 @@ async fn a_page_follows_what_is_pressed() {
     assert_eq!(one.ask("GET", "/me", None).await.json()["screens"], json!([]));
     turn(&one, "more-like-this", true).await;
     let mine = two.ask("GET", "/me", None).await.json()["screens"].clone();
-    assert_eq!(mine, json!([{"plugin": "more-like-this", "id": "alike", "name": "More like this", "offers": [{"name": "More like this", "places": ["player", "moment"], "set": "like"}]}]));
+    assert_eq!(mine, json!([{"plugin": "more-like-this", "id": "alike", "name": "More like this", "icon": "alike", "offers": [{"name": "More like this", "places": ["player", "moment"], "set": "like"}]}]));
     // Before anything is chosen it says how to begin.
     let r = page(&two, ALIKE, json!({})).await;
     assert_eq!((&r["main"][0]["block"], &r["shape"], &r["by"], &r["values"]), (&json!("text"), &json!("explore"), &json!("More like this"), &json!({})));
+    // And with what this person watched lately, the last first.
+    assert_eq!((&r["main"][1]["block"], ids(&r["main"][1])), (&json!("scenes"), vec![3, 2, 1]));
     // Before anything is indexed it says so in the block, and the rest of the page is there.
     let start = json!({"like": [{"scene": 1, "at": 42.0}]});
     let r = page(&two, ALIKE, json!({"values": start})).await;
@@ -55,7 +58,7 @@ async fn a_page_follows_what_is_pressed() {
     index(&a, &one).await;
     let r = page(&two, ALIKE, json!({"values": start})).await;
     let found = &r["main"][0];
-    assert_eq!((&found["block"], &found["problem"], &found["actions"], &found["next"]), (&json!("moments"), &Value::Null, &json!(["More like this", "Less like this"]), &Value::Null));
+    assert_eq!((&found["block"], &found["problem"], &found["actions"], &found["next"]), (&json!("moments"), &Value::Null, &json!([{"name": "More", "icon": "plus"}, {"name": "Less", "icon": "minus"}]), &Value::Null));
     let all = ids(found);
     assert!(all.len() > 5 && !all.contains(&1) && all.iter().all(|i| i % 5 > 0), "not where it is from, nor what is hidden: {all:?}");
     assert_eq!((&r["controls"][0]["times"][0]["problem"], &r["controls"][0]["times"][0]["picture"]), (&Value::Null, &json!("/api/v1/scenes/1/frame?at=42")));
@@ -94,7 +97,7 @@ async fn a_page_follows_what_is_pressed() {
 
     // An app that doesn't know a block gets a simpler one, with the same things and actions.
     let r = page(&two, ALIKE, json!({"values": start, "draws": ["text", "scenes"]})).await;
-    assert_eq!((&r["main"][0]["block"], ids(&r["main"][0]), &r["main"][0]["actions"][0], &r["controls"]), (&json!("scenes"), all, &json!("More like this"), &json!([])));
+    assert_eq!((&r["main"][0]["block"], ids(&r["main"][0]), &r["main"][0]["actions"][0]["name"], &r["controls"]), (&json!("scenes"), all, &json!("More"), &json!([])));
     assert_eq!(r["values"], start, "and what it can't draw is still chosen");
     // A key that only reads can look, and so can nobody without one.
     let bad = |b: Value| { let two = &two; async move { two.ask("POST", &format!("/screens/{ALIKE}/query"), Some(b)).await.status } };

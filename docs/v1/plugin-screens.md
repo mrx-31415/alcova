@@ -71,16 +71,20 @@ A plugin that also does other work has its `command` and the rest as before. The
 
 ```json
 {
-  "id": "alike", "name": "More like this", "shape": "explore",
+  "id": "alike", "name": "More like this", "icon": "alike", "shape": "explore",
   "values": {
     "like": {"kind": "times", "most": 16},
     "unlike": {"kind": "times", "most": 16},
     "filter": {"kind": "scene_filter"}
   },
   "sources": {
-    "found": {"ask": "visual.search", "like": "$like", "unlike": "$unlike", "filter": "$filter"}
+    "found": {"ask": "visual.search", "like": "$like", "unlike": "$unlike", "filter": "$filter"},
+    "lately": {"ask": "scenes", "sort": "my.last_played", "desc": true, "where": {"field": "my.last_played", "op": "gt", "value": {"days_ago": 3650}}}
   },
-  "start": [{"block": "text", "text": "Choose “More like this” in the player or on a moment to begin."}],
+  "start": [
+    {"block": "text", "text": "Open a scene and press “More like this” near its title, where the video shows what you look for. These are the ones you watched last."},
+    {"block": "scenes", "of": "@lately"}
+  ],
   "controls": [
     {"block": "chosen", "title": "More like", "of": "$like"},
     {"block": "chosen", "title": "Less like", "of": "$unlike"},
@@ -88,8 +92,8 @@ A plugin that also does other work has its `command` and the rest as before. The
   ],
   "main": [
     {"block": "moments", "of": "@found", "more": [
-      {"name": "More like this", "do": "add", "to": "$like"},
-      {"name": "Less like this", "do": "add", "to": "$unlike"}]}
+      {"name": "More", "icon": "plus", "do": "add", "to": "$like"},
+      {"name": "Less", "icon": "minus", "do": "add", "to": "$unlike"}]}
   ],
   "offers": [{"in": ["player", "moment"], "name": "More like this", "set": {"like": "here"}}]
 }
@@ -106,8 +110,10 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 | Blocks | `text`, `chosen`, `filter`, `choice`, `moments` with up to 4 actions in `more`, `scenes` |
 | Actions | `add` to a list of times. It leaves the other lists of the page. Opening it is always there and needs no words |
 | Offered in | `player`, `moment` |
+| Icons | `alike`, `label`, `history`, `heart`, `moment`, `scene`, `person`, `tag`, `studio`, `collection`, `search`, `chart`, `plus`, `minus`. One for the page, which goes with it in the menu and where it is offered, and one for each action |
 
 - In `where`, `"$age"` becomes the value of that choice, and `{"days_ago": 30}` the time that many days ago.
+- `player` is wherever a client has room for it beside a video. The web app has it near the title, so the player's own bar stays short.
 - `start` shows in place of `main` while a visual search has nothing to look for.
 - A stretch counts as the middle of its frames, and what is unlike counts half as much as what is like. Scenes something was
   chosen from aren't among the results. With several models the one with the most frames is used.

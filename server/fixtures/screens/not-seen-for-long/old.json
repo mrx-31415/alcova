@@ -1,5 +1,5 @@
 {
-  "id": "old", "name": "Not seen for long", "shape": "explore",
+  "id": "old", "name": "Not seen for long", "icon": "history", "shape": "explore",
   "about": "Scenes you watched once, and not lately",
   "values": {
     "age": {"kind": "choice", "first": "A year", "of": [

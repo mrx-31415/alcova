@@ -14572,6 +14572,17 @@
           "offers"
         ],
         "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenIcon",
+                "description": "None if the plugin named none"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "example": "alike"
@@ -18587,6 +18598,28 @@
           "admin"
         ]
       },
+      "ScreenAction": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenIcon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "More"
+          }
+        }
+      },
       "ScreenBlock": {
         "oneOf": [
           {
@@ -18765,6 +18798,26 @@
         ],
         "description": "One part of a page. `id` is for `press` and `more`"
       },
+      "ScreenIcon": {
+        "type": "string",
+        "description": "A picture a page or an action goes with, for each client to draw in its own way",
+        "enum": [
+          "alike",
+          "label",
+          "history",
+          "heart",
+          "moment",
+          "scene",
+          "person",
+          "tag",
+          "studio",
+          "collection",
+          "search",
+          "chart",
+          "plus",
+          "minus"
+        ]
+      },
       "ScreenMore": {
         "type": "object",
         "required": [
@@ -18881,9 +18934,9 @@
           "actions": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ScreenAction"
             },
-            "description": "What else can be done with each, by name. Its place in this list is the `action` of a press"
+            "description": "What else can be done with each. Its place in this list is the `action` of a press"
           },
           "id": {
             "type": "string"
