@@ -20,6 +20,8 @@ use utoipa::ToSchema;
 #[derive(Serialize, ToSchema, Debug)]
 pub struct BeforeLeaving {
     /** Previews, timelines and pictures of moments Alcova shows from Stash's folder */ pub files: usize, /** How large they are together */ pub bytes: u64,
+    /** How many of them are clips of moments */ pub clips: usize, /** How large those are */ pub clip_bytes: u64,
+    /** About how large they are if Alcova makes its own. None while it makes no previews */ pub new_clip_bytes: Option<u64>,
     /** Bytes the disk with Alcova's previews has left */ pub room: u64,
 }
 /// How moving for good goes, or why it stopped.
@@ -27,7 +29,11 @@ pub struct BeforeLeaving {
 pub struct Leaving { /** `waiting`, `running` or `failed` */ pub state: String, /** Bytes copied, of all */ pub done: u64, pub of: u64, pub error: Option<String>, pub at: i64 }
 /// When Alcova became the only home of the library.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Default, Debug)]
-pub struct Left { pub at: i64, /** Files copied from Stash's folder */ pub files: usize, /** Files that were gone, or that Alcova may not read */ pub skipped: usize }
+pub struct Left { pub at: i64, /** Files copied from Stash's folder */ pub files: usize, /** Files that were gone, or that Alcova may not read */ pub skipped: usize, /** Clips of moments that Alcova makes itself instead */ #[serde(default)] pub clips: usize }
+/// What happens to the clips of moments that Alcova shows from Stash's folder.
+#[derive(Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Clips { /** Alcova makes its own, in the background after the move */ Make, /** Copy them as they are */ Copy }
 
 /// The move that runs now, by data folder: tests run several servers in one program.
 static NOW: Mutex<BTreeMap<PathBuf, Leaving>> = Mutex::new(BTreeMap::new());
@@ -46,26 +52,25 @@ pub fn state(a: &App) -> Result<Option<Leaving>> {
 }
 pub fn busy(a: &App) -> Result<bool> { Ok(state(a)?.is_some_and(|l| l.state != "failed")) }
 
-/// Each file shown from Stash's folder, its size, and where Alcova keeps its own.
-fn shown_from_stash(a: &App) -> Result<Vec<(PathBuf, u64, PathBuf)>> {
+/// A file shown from Stash's folder, and where Alcova keeps its own. For a clip of a moment also how long Alcova's would be.
+struct Shown { from: PathBuf, size: u64, to: PathBuf, scene: i64, clip: Option<f64> }
+fn shown_from_stash(a: &App) -> Result<Vec<Shown>> {
     let Some(g) = &a.config.stash_generated else { return Ok(vec![]) };
-    let hashes: Vec<(i64, String)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,p.value FROM scenes s JOIN fingerprints p ON p.file_id=s.file_id AND p.type='oshash' ORDER BY s.id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?))?;
-    let mut moments: std::collections::HashMap<i64, Vec<f64>> = Default::default();
-    a.db.read(|c| { for x in c.prepare("SELECT DISTINCT scene_id,seconds FROM markers")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? { let (s, t) = x?; moments.entry(s).or_default().push(t); } Ok(()) })?;
+    let hashes: Vec<(i64, String, Option<f64>)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,p.value,f.duration FROM scenes s JOIN files f ON f.id=s.file_id JOIN fingerprints p ON p.file_id=f.id AND p.type='oshash' ORDER BY s.id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
     let (mut out, mut seen) = (vec![], HashSet::new());
-    let mut take = |from: Option<PathBuf>, to: PathBuf| {
+    let mut take = |scene: i64, from: Option<PathBuf>, to: PathBuf, clip: Option<f64>| {
         let Some(from) = from.filter(|f| f.starts_with(g)) else { return };
         // Two scenes can have the same file.
-        if seen.insert(to.clone()) { let size = scenes::made_size(a, &from); out.push((from, size, to)); }
+        if seen.insert(to.clone()) { let size = scenes::made_size(a, &from); out.push(Shown { from, size, to, scene, clip }); }
     };
-    for (scene, h) in hashes {
+    for (scene, h, long) in hashes {
         if h.len() != 16 || !h.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
-        take(scenes::preview_file(a, &h), work::made_file(a, "previews", &h, "mp4"));
-        take(scenes::sprite_file(a, &h), work::made_file(a, "sprites", &h, "jpg"));
-        for t in moments.remove(&scene).unwrap_or_default() {
+        take(scene, scenes::preview_file(a, &h), work::made_file(a, "previews", &h, "mp4"), None);
+        take(scene, scenes::sprite_file(a, &h), work::made_file(a, "sprites", &h, "jpg"), None);
+        for (t, seconds) in a.db.read(|c| crate::moments::lengths(a, c, scene, long))? {
             let (picture, clip) = crate::moments::files(a, &h, t);
-            take(picture, crate::moments::own_file(a, &h, t, "jpg"));
-            take(clip, crate::moments::own_file(a, &h, t, "mp4"));
+            take(scene, picture, crate::moments::own_file(a, &h, t, "jpg"), None);
+            take(scene, clip, crate::moments::own_file(a, &h, t, "mp4"), Some(seconds));
         }
     }
     Ok(out)
@@ -75,18 +80,23 @@ fn room(a: &App) -> Result<u64> {
     let to = work::made_file(a, "previews", "0000", "mp4");
     disk::free(to.ancestors().find(|d| d.is_dir()).unwrap_or(&a.data))
 }
+fn new_bytes(all: &[Shown]) -> u64 { (all.iter().filter_map(|x| x.clip).sum::<f64>() * crate::moments::CLIP_BYTES) as u64 }
 pub fn look(a: &App) -> Result<BeforeLeaving> {
     let all = shown_from_stash(a)?;
-    Ok(BeforeLeaving { files: all.len(), bytes: all.iter().map(|x| x.1).sum(), room: room(a)? })
+    let clips = || all.iter().filter(|x| x.clip.is_some());
+    Ok(BeforeLeaving {
+        files: all.len(), bytes: all.iter().map(|x| x.size).sum(), clips: clips().count(), clip_bytes: clips().map(|x| x.size).sum(),
+        new_clip_bytes: a.work.settings().previews.then(|| new_bytes(&all)), room: room(a)?,
+    })
 }
 
 /// Starts it, unless it runs already.
-pub fn start(a: &App, files: bool) -> Result<()> {
+pub fn start(a: &App, files: bool, clips: Clips) -> Result<()> {
     if job(a)?.is_some() { return Ok(()); }
     a.db.write(|c| {
         db::set_setting(c, "stash_leave", &None::<Leaving>)?;
         // `sync` is there because a job of this kind without it is a copy.
-        work::add(c, &work::NewJob { kind: "stash", item: 0, options: json!({"leave": true, "files": files, "only": "leave", "sync": false}), priority: 60, delay_s: 0 }).map(drop)
+        work::add(c, &work::NewJob { kind: "stash", item: 0, options: json!({"leave": true, "files": files, "clips": if clips == Clips::Make { "make" } else { "copy" }, "only": "leave", "sync": false}), priority: 60, delay_s: 0 }).map(drop)
     })?;
     a.work.changed();
     Ok(())
@@ -100,11 +110,11 @@ pub fn stop(a: &App) -> Result<()> {
 }
 
 /// The job. What goes wrong is told on the page, and the connection stays as it was.
-pub fn work(a: &Arc<App>, job: i64, files: bool) -> Result<()> {
+pub fn work(a: &Arc<App>, job: i64, files: bool, make: bool) -> Result<()> {
     let saved: Saved = a.db.setting("stash")?.unwrap_or_default();
     if saved.left.is_some() { return Ok(()); }
     NOW.lock().unwrap().insert(a.data.clone(), Leaving { state: "running".into(), at: db::now(), ..Default::default() });
-    let done = leave(a, job, saved, files);
+    let done = leave(a, job, saved, files, make);
     let end = NOW.lock().unwrap().remove(&a.data).unwrap_or_default();
     if let Err(e) = done && !crate::plugins::stopped(a, job) {
         tracing::warn!("moving for good from Stash: {e:#}");
@@ -114,12 +124,14 @@ pub fn work(a: &Arc<App>, job: i64, files: bool) -> Result<()> {
     let _ = a.work.events.send(work::Event::Work);
     Ok(())
 }
-fn leave(a: &Arc<App>, job: i64, mut saved: Saved, files: bool) -> Result<()> {
-    let (copied, skipped) = if files { copy(a, job)? } else { (0, 0) };
+fn leave(a: &Arc<App>, job: i64, mut saved: Saved, files: bool, make: bool) -> Result<()> {
+    let all = shown_from_stash(a)?;
+    let (own, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|x| make && x.clip.is_some());
+    let (copied, skipped) = if files { copy(a, job, &all, new_bytes(&own))? } else { (0, 0) };
     ensure!(!crate::plugins::stopped(a, job), "stopped");
     // The key goes first: if that fails, nothing has ended yet.
     crate::services::set_stash_key(a, None)?;
-    saved.left = Some(Left { at: db::now(), files: copied, skipped });
+    saved.left = Some(Left { at: db::now(), files: copied, skipped, clips: own.len() });
     saved.sync.on = false;
     saved.send = Default::default();
     a.db.write(|c| db::set_setting(c, "stash", &saved))?;
@@ -127,18 +139,21 @@ fn leave(a: &Arc<App>, job: i64, mut saved: Saved, files: bool) -> Result<()> {
     work::step(a, job, "connection", None, Some("ended"));
     // Copied pictures of moments are new files, so the small ones for cards are made again.
     if copied > 0 { work::make_moment_cards(a)?; }
-    Ok(())
+    // The clip in Stash's folder plays until the new one is ready, while that folder is there.
+    let mut scenes: Vec<i64> = own.iter().map(|x| x.scene).collect();
+    scenes.dedup();
+    crate::moments::queue_clips(a, &scenes, true)
 }
 
-fn copy(a: &App, job: i64) -> Result<(usize, usize)> {
+/// `more` is what will be made besides, in bytes.
+fn copy(a: &App, job: i64, all: &[Shown], more: u64) -> Result<(usize, usize)> {
     let started = Instant::now();
-    let all = shown_from_stash(a)?;
     let Some(g) = a.config.stash_generated.as_ref().filter(|_| !all.is_empty()) else { return Ok((0, 0)) };
     // Not where a disk that is off would be.
     let _writing = a.folders.hold(crate::folders::Kind::Previews)?;
-    let of: u64 = all.iter().map(|x| x.1).sum();
+    let of: u64 = all.iter().map(|x| x.size).sum();
     let room = room(a)?;
-    ensure!(room >= of + SPARE, "There isn’t enough room: the files take {:.1} GB, and the disk with Alcova’s previews has {:.1} GB left", of as f64 / 1e9, room as f64 / 1e9);
+    ensure!(room >= of + more + SPARE, "There isn’t enough room: the files take {:.1} GB, and the disk with Alcova’s previews has {:.1} GB left", (of + more) as f64 / 1e9, room as f64 / 1e9);
     let (mut done, mut copied, mut skipped, mut told) = (0u64, 0, 0, Instant::now() - Duration::from_secs(1));
     let mut on = |n: u64| -> Result<()> {
         ensure!(!crate::plugins::stopped(a, job), "stopped");
@@ -150,7 +165,7 @@ fn copy(a: &App, job: i64) -> Result<(usize, usize)> {
         let _ = a.work.events.send(work::Event::Work);
         Ok(())
     };
-    for (from, _, to) in &all { if one(g, from, to, &mut on)? { copied += 1; } else { skipped += 1; } }
+    for x in all { if one(g, &x.from, &x.to, &mut on)? { copied += 1; } else { skipped += 1; } }
     work::step(a, job, "files from Stash", Some(started.elapsed().as_secs_f64()), Some(&format!("{copied} copied, {skipped} couldn’t be read")));
     Ok((copied, skipped))
 }
