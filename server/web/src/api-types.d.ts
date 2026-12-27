@@ -2246,6 +2246,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What moving for good would do: how much Alcova still shows from Stash's folder of previews. What differs from Stash
+         *     is in `GET /stash`, under `sync`
+         */
+        get: operations["before_leaving"];
+        put?: never;
+        /**
+         * Move for good, in the background: copy what is asked for, then stop syncing and sending, and forget the key. Nothing
+         *     that came from Stash changes, and Stash itself doesn't either
+         */
+        post: operations["leave"];
+        /** Stop moving for good before the connection ends. Files copied so far stay */
+        delete: operations["stay"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/preview": {
         parameters: {
             query?: never;
@@ -2741,7 +2766,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The setup script for a worker machine. Run with `curl -fsSL <url> | sh` */
+        /** The setup script for a worker machine. Run with `curl -fsSL <url> | sh`, or on Windows `irm '<url>?on=windows' | iex` */
         get: operations["script"];
         put?: never;
         post?: never;
@@ -2792,7 +2817,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** This server's own program, for a worker machine of the same system. With a worker's key, or a setup code */
+        /**
+         * Alcova's program of this server's version, for a worker machine's system. With a worker's key, or a setup code. One for another
+         *     system than this server's is fetched from Alcova's releases first
+         */
         get: operations["program"];
         put?: never;
         post?: never;
@@ -3088,6 +3116,21 @@ export interface components {
         };
         BTreeMap: {
             [key: string]: string;
+        };
+        /** @description What moving for good would do. */
+        BeforeLeaving: {
+            /**
+             * Format: int64
+             * @description How large they are together
+             */
+            bytes: number;
+            /** @description Previews, timelines and pictures of moments Alcova shows from Stash's folder */
+            files: number;
+            /**
+             * Format: int64
+             * @description Bytes the disk with Alcova's previews has left
+             */
+            room: number;
         };
         /** @description From and to, both included. Either can be left out. */
         Between: {
@@ -3631,6 +3674,8 @@ export interface components {
             /** @description The file it was about, if any */
             name?: string | null;
             ok: boolean;
+            /** @description A part of the kind's work only, as for what runs */
+            only?: string | null;
             /** @description Steps and how long each took, in seconds, or what was there already */
             parts: components["schemas"]["Part"][];
             /**
@@ -4501,11 +4546,38 @@ export interface components {
             seconds: number;
             synced?: components["schemas"]["Synced"] | null;
         };
+        /**
+         * @example {
+         *       "files": true
+         *     }
+         */
         Leave: {
-            /** @description Two to a hundred files, each pair of which is meant. Without it all that were left alone, to bring them back */
-            files?: number[] | null;
-            /** @description False brings them back */
-            leave: boolean;
+            /** @description First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */
+            files: boolean;
+        };
+        /** @description How moving for good goes, or why it stopped. */
+        Leaving: {
+            /** Format: int64 */
+            at: number;
+            /**
+             * Format: int64
+             * @description Bytes copied, of all
+             */
+            done: number;
+            error?: string | null;
+            /** Format: int64 */
+            of: number;
+            /** @description `waiting`, `running` or `failed` */
+            state: string;
+        };
+        /** @description When Alcova became the only home of the library. */
+        Left: {
+            /** Format: int64 */
+            at: number;
+            /** @description Files copied from Stash's folder */
+            files: number;
+            /** @description Files that were gone, or that Alcova may not read */
+            skipped: number;
         };
         Library: {
             /** Format: int64 */
@@ -6502,6 +6574,12 @@ export interface components {
              */
             link_icons: boolean;
             /**
+             * Format: int32
+             * @description Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. For clips made from now on
+             * @default 10
+             */
+            moment_seconds: number;
+            /**
              * @description What the name of a file may lead to, when the file itself isn't known
              * @default add
              */
@@ -6547,6 +6625,11 @@ export interface components {
              * @default false
              */
             trash: boolean;
+            /**
+             * @description The clip of a moment with an end lasts until that end, however long it is
+             * @default false
+             */
+            whole_moments: boolean;
         };
         Shared: {
             /** @description Whether the machine finds it. Null: it hasn't said yet */
@@ -6688,12 +6771,16 @@ export interface components {
             has_key: boolean;
             /** @description Text in tags' descriptions that leaves them behind */
             leave: string[];
+            leaving?: components["schemas"]["Leaving"] | null;
+            left?: components["schemas"]["Left"] | null;
             library: string;
             /** @description Stash's `blobs` folder */
             pictures?: string | null;
             /** @description `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */
             route?: string | null;
             sync?: components["schemas"]["SyncState"] | null;
+            /** @description Alcova may show previews and pictures from Stash's `generated` folder, also without a copy: a library moved from Stash's database file does */
+            uses_folder: boolean;
         };
         StashCount: {
             /** Format: int64 */
@@ -7445,7 +7532,10 @@ export interface components {
             installed?: string[] | null;
             /** @description The plugins that picked it and are on */
             plugins: components["schemas"]["Wanted"][];
-            /** @description The hash of this server's program. A machine with another one fetches it and starts again */
+            /**
+             * @description The hash of the program of this server's version for the machine's system. A machine with another one fetches it and
+             *     starts again. Empty while that isn't known, such as while this server fetches it
+             */
             program: string;
         };
         /**
@@ -12844,6 +12934,93 @@ export interface operations {
             };
         };
     };
+    before_leaving: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BeforeLeaving"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Leave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashConnection"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped, or it wasn't going on */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     preview: {
         parameters: {
             query?: never;
@@ -13937,7 +14114,10 @@ export interface operations {
     };
     script: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `windows` for a script for its PowerShell */
+                on?: string | null;
+            };
             header?: never;
             path: {
                 code: string;
@@ -14045,7 +14225,7 @@ export interface operations {
             query?: {
                 /** @description A setup code that still works, for a machine that has no key yet */
                 code?: string | null;
-                /** @description The machine's system and processor, such as linux and x86_64. Another than this server's can't have its program */
+                /** @description The machine's system and processor, such as linux and x86_64. What the machine said when it joined, or this server's, if left out */
                 os?: string | null;
                 arch?: string | null;
             };
@@ -14070,8 +14250,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description A machine of another system */
+            /** @description There is no Alcova for this system */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It couldn't be fetched */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
