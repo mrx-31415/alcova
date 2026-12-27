@@ -12,10 +12,10 @@ export function pictures(s: Span, n: number): { from: number; at: number }[] {
   const step = (s.to - s.from) / n
   return Array.from({ length: n }, (_, i) => ({ from: tenth(s.from + i * step), at: tenth(s.from + (i + 0.5) * step) }))
 }
-/** What plays round and round: a little before a line, so one sees whether it changes there, and a little after. */
-export function round(t: number, length: number | null): Span {
-  return { from: Math.max(0, tenth(t - 2)), to: Math.min(length || Infinity, tenth(t + 5)) }
-}
+/** What plays round and round: all of the moment, or the first seconds of one without an end. */
+export const whole = (m: Times, length: number | null): Span => ({ from: m.seconds, to: m.end ?? Math.min(length || Infinity, tenth(m.seconds + 10)) })
+/** Where to begin to see how a moment ends. */
+export const ending = (m: Times) => Math.max(m.seconds, tenth((m.end ?? m.seconds) - 3))
 /** The moment with one of its lines somewhere else. They never cross, and stay in the video. */
 export function moved(m: Times, which: 'start' | 'end', t: number, length: number | null): { seconds: number; end: number | null } {
   const end = m.end ?? null, last = length || Infinity, least = 0.5

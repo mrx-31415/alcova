@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { around, moved, pictures, round, score, tight } from './review'
+import { around, ending, moved, pictures, score, tight, whole } from './review'
 test('the pictures begin before a moment and end after it, inside the video', () => {
   expect(around({ seconds: 100, end: 140 }, 600)).toEqual({ from: 88, to: 152 })
   expect(around({ seconds: 100, end: 102 }, 600)).toEqual({ from: 96, to: 106 })
@@ -7,8 +7,9 @@ test('the pictures begin before a moment and end after it, inside the video', ()
   expect(around({ seconds: 1 }, null)).toEqual({ from: 0, to: 15 })
   expect(pictures({ from: 10, to: 20 }, 4)).toEqual([{ from: 10, at: 11.3 }, { from: 12.5, at: 13.8 }, { from: 15, at: 16.3 }, { from: 17.5, at: 18.8 }])
 })
-test('what plays starts a little before a line', () => {
-  expect(round(30, 600)).toEqual({ from: 28, to: 35 }); expect(round(1, 4)).toEqual({ from: 0, to: 4 }); expect(round(9, null).to).toBe(14)
+test('all of a moment plays, and its last seconds show how it ends', () => {
+  expect(whole({ seconds: 30, end: 95 }, 600)).toEqual({ from: 30, to: 95 }); expect(whole({ seconds: 30 }, 600)).toEqual({ from: 30, to: 40 }); expect(whole({ seconds: 30 }, 34)).toEqual({ from: 30, to: 34 })
+  expect(ending({ seconds: 30, end: 95 })).toBe(92); expect(ending({ seconds: 30, end: 31 })).toBe(30); expect(ending({ seconds: 30 })).toBe(30)
 })
 test('the lines never cross, and stay in the video', () => {
   const m = { seconds: 20, end: 30 }

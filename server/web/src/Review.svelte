@@ -4,7 +4,7 @@
   import { api, type Schemas } from './lib/api'
   import { television } from './lib/arrows'
   import { clock, num } from './lib/format'
-  import { around, moved, pictures, round, score, tight, type Span } from './lib/review'
+  import { around, ending, moved, pictures, score, tight, whole, type Span } from './lib/review'
   import Icon from './Icon.svelte'
   import MomentEditor from './MomentEditor.svelte'
   import ReviewClip from './ReviewClip.svelte'
@@ -38,12 +38,14 @@
   let drag = $state<{ which: 'start' | 'end'; t: number } | null>(null)
   const saved = $derived(cur ? { seconds: edits[cur.moment.id]?.seconds ?? cur.moment.seconds, end: cur.moment.id in edits ? (edits[cur.moment.id].end ?? null) : (cur.moment.end ?? null) } : { seconds: 0, end: null })
   const now = $derived(drag ? moved(saved, drag.which, drag.t, length) : saved)
-  let span = $state<Span>({ from: 0, to: 1 }), loop = $state<Span>({ from: 0, to: 5 }), at = $state(0), still = $state(false), part = $state<'start' | 'end' | null>('start')
+  let span = $state<Span>({ from: 0, to: 1 }), go = $state.raw<Span>({ from: 0, to: 5 }), at = $state(0), still = $state(false)
   // Before the next one is drawn, so nothing of the one before is seen with it.
   const id = $derived(cur?.moment.id)
   $effect.pre(() => { if (id == null) return; untrack(() => { drag = null; still = false; span = around(saved, length); watch('start') }) })
-  function watch(which: 'start' | 'end') { part = which; still = false; loop = round(which === 'end' ? saved.end ?? saved.seconds : saved.seconds, length); at = loop.from }
-  function from(t: number) { part = null; still = false; loop = { from: t, to: Math.min(length || Infinity, t + 7) }; at = t }
+  /** All of it plays round and round. To see how it ends it begins shortly before that, once. */
+  function watch(which: 'start' | 'end') { still = false; go = { ...whole(saved, length), ...(which === 'end' ? { from: ending(saved) } : {}) }; at = go.from }
+  /** From a place on, also before or after the moment, and then all of it again. */
+  function from(t: number) { const all = whole(saved, length); still = false; go = { from: t, to: t < all.to ? all.to : span.to }; at = t }
   const draft = (o: One): Edit => edits[o.moment.id] ?? { seconds: o.moment.seconds, end: o.moment.end ?? null, title: null, tags: [o.moment.tag, ...o.moment.more.map(x => x.tag)].flatMap(x => (x ? [x.id] : [])) }
   function put(which: 'start' | 'end', t: number) {
     const m = moved(saved, which, t, length); edits[cur!.moment.id] = { ...draft(cur!), ...m }
@@ -57,7 +59,7 @@
   const cells = $derived(pictures(span, count))
   const frame = (s: number, t: number) => `/api/v1/scenes/${s}/frame?at=${t}&exact=true`
   const got = new SvelteSet<string>()
-  const start = (o: One) => frame(o.scene.id, round(o.moment.seconds, o.scene.duration ?? null).from)
+  const start = (o: One) => frame(o.scene.id, o.moment.seconds)
   $effect(() => {
     if (!cur || !wide || drag) return
     const urls = [start(cur), ...cells.map(c => frame(cur.scene.id, c.at)), ...items.slice(i + 1, i + 3).flatMap(o => [start(o), ...pictures(around(o.moment, o.scene.duration ?? null), count).map(c => frame(o.scene.id, c.at))])]
@@ -105,8 +107,8 @@
       {#if got.has(start(cur))}<img src={start(cur)} alt="" />{/if}
       <!-- One video for each scene: the next moment is often in the same one. -->
       {#each after && after.scene.id !== cur.scene.id && !television() ? [cur, after] : [cur] as o (o.scene.id)}
-        {#if o === cur}<ReviewClip scene={o.scene.id} live from={loop.from} to={loop.to} look={drag ? (drag.which === 'end' ? now.end : now.seconds) : null} bind:still bind:at />
-        {:else}<ReviewClip scene={o.scene.id} live={false} from={round(o.moment.seconds, o.scene.duration ?? null).from} to={0} />{/if}
+        {#if o === cur}<ReviewClip scene={o.scene.id} live {go} look={drag ? (drag.which === 'end' ? now.end : now.seconds) : null} {still} bind:at done={() => watch('start')} />
+        {:else}<ReviewClip scene={o.scene.id} live={false} go={whole(o.moment, o.scene.duration ?? null)} />{/if}
       {/each}
       <button class="rvplay" class:still aria-label={still ? 'Play' : 'Pause'} onclick={e => { e.stopPropagation(); still = !still }}><Icon name={still ? 'play' : 'pause'} /></button>
     </div>
@@ -118,7 +120,7 @@
         <span class="rvline at-{w}" role="slider" tabindex="0" aria-label={w === 'end' ? 'End' : 'Start'} aria-valuemin={0} aria-valuemax={length ?? undefined} aria-valuenow={t} aria-valuetext={clock(t)} style:left="{pct(t)}%"
           onpointerdown={e => down(e, w)} onpointermove={e => { if (drag) drag.t = spot(e) }} onpointerup={() => up(true, w)} onpointercancel={() => up(false, w)} onkeydown={e => nudge(e, w)}>{#if drag?.which === w}<em>{clock(t)}</em>{/if}</span>{/if}{/each}
     </div>
-    <div class="rvtimes"><div class="seg" role="group" aria-label="What plays"><button aria-pressed={part === 'start'} class:on={part === 'start'} onclick={() => watch('start')}>Start {clock(now.seconds)}</button>{#if now.end != null}<button aria-pressed={part === 'end'} class:on={part === 'end'} onclick={() => watch('end')}>End {clock(now.end)}</button>{/if}</div>
+    <div class="rvtimes"><button class="do" title="Play from the start" onclick={() => watch('start')}>Start {clock(now.seconds)}</button>{#if now.end != null}<button class="do" title="Play the last seconds" onclick={() => watch('end')}>End {clock(now.end)}</button>{/if}<span></span>
       <button class="lnk" onclick={() => (fixing = true)}>Correct it</button></div>
     <div class="rvact">
       {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
@@ -149,7 +151,7 @@
   .rvline { position: absolute; top: -10px; bottom: -10px; width: 36px; margin-left: -18px; cursor: ew-resize; touch-action: none; } .rvline::before { content: ''; position: absolute; top: 7px; bottom: 7px; left: 15px; width: 6px; border-radius: 3px; background: var(--accent); } .rvline::after { content: ''; position: absolute; top: 50%; left: 9px; width: 18px; height: 26px; margin-top: -13px; border-radius: 9px; background: var(--accent); box-shadow: 0 1px 6px #0008; }
   .rvline.at-start { translate: -3px; } .rvline.at-end { translate: 3px; } .rvline:focus-visible { outline: 0; } .rvline:focus-visible::after { box-shadow: 0 0 0 3px var(--ink); }
   .rvline em { position: absolute; bottom: calc(100% + 1px); left: 50%; translate: -50%; padding: 2px 8px; border-radius: 8px; background: #000c; color: #fff; font-size: 13px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
-  .rvtimes { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0; } .rvtimes .seg button { padding: 0 14px; font-variant-numeric: tabular-nums; } .rvtimes .lnk { min-height: 44px; }
+  .rvtimes { display: flex; align-items: center; gap: 8px; margin: 16px 0; } .rvtimes > span { flex: 1; } .rvtimes .do { padding: 0 14px; font-variant-numeric: tabular-nums; } .rvtimes .lnk { min-height: 44px; }
   .rvact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .rvact > span { flex: 1; } .rvact .wrong { flex: 1 0 100%; margin: 0; } .rvact .do { min-height: 48px; min-width: 92px; }
   .rvend { display: grid; gap: 12px; justify-items: start; margin-top: 24px; } .rvend p { color: var(--dim); } .rvend h2 { margin-top: 8px; font-size: 17px; } .rvend ul { display: grid; gap: 1px; width: min(420px, 100%); margin: 0; padding: 0; list-style: none; } .rvend li { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .rvend li b { white-space: nowrap; font-variant-numeric: tabular-nums; }
   @media (max-width: 760px) { .rv { padding-bottom: 90px; } .rvtop { margin: 8px 0 4px; gap: 10px; } .rvsay h1 { font-size: 25px; } .rvsay p { flex-basis: 100%; } .rvstage { height: clamp(170px, 100dvh - 450px, min(42dvh, (100vw - 24px) * .75)); } .rvcells button { aspect-ratio: 4 / 5; } .rvtop select { height: 44px; }

@@ -2667,24 +2667,24 @@ test('what a plugin is unsure of is gone through one at a time, with its times s
   await page.goto('/#/results/unsure')
   const word = page.getByRole('heading', { level: 1 }), where = page.locator('.rvtop [role=status]'), video = page.locator('.rvstage video.on'), start = page.getByRole('slider', { name: 'Start' }), end = page.getByRole('slider', { name: 'End' }), plays = async (from: number, to: number) => { if (browserName !== 'webkit') await expect.poll(() => video.evaluate((v: HTMLVideoElement, [from, to]) => v.muted && !v.paused && v.currentTime >= from && v.currentTime < to, [from, to])).toBe(true) }, b = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(word).toHaveText('Leaping?'); await expect(where).toHaveText('1 of 3'); await expect(page.locator('.rvsay')).toContainText('42% sure')
-  // It plays by itself, silent, from a little before the start, and the pictures are there without a tap.
-  await plays(5.9, 13.5)
+  // All of it plays by itself, silent, from its start, and the pictures are there without a tap.
+  await plays(7.9, 14.2)
   const cells = page.locator('.rvcells button'), n = await cells.count(); expect(n).toBeGreaterThan(3); await expect(page.locator('.rvcells img')).toHaveCount(n); await noSideScroll(page)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/unsure-${test.info().project.name}.png` })
   for (const name of ['No', 'Later', 'Yes']) await expect(b(name)).toBeInViewport({ ratio: 1 })
   const row = (await page.locator('.rvtimes').boundingBox())!, act = (await page.locator('.rvact').boundingBox())!; expect(row.y + row.height, 'the buttons cover nothing').toBeLessThanOrEqual(act.y)
-  // The end is a press away, and a picture plays from there.
-  await page.getByRole('button', { name: 'End 0:14' }).click(); await plays(11.8, 20)
+  // The end is a press away, and then it begins again. A picture plays from there, and a pause stays where it is.
+  await page.getByRole('button', { name: 'End 0:14' }).click(); await plays(10.9, 14.2); await plays(7.9, 10.5)
   await cells.first().click(); await plays(3, 11)
-  await page.getByRole('button', { name: 'Pause' }).click(); if (browserName !== 'webkit') await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true)
+  await page.getByRole('button', { name: 'Pause' }).click(); if (browserName !== 'webkit') await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused && !v.seeking && v.currentTime > 4.05)).toBe(true)
   // A line is moved with the keys, or dragged. Where it is shows above it only meanwhile.
   await start.focus(); await page.keyboard.press('ArrowRight'); await expect(start).toHaveAttribute('aria-valuenow', '8.5'); await expect(page.getByRole('button', { name: /^Start 0:08/ })).toBeVisible()
   const e = (await end.boundingBox())!, strip = (await page.locator('.rvstrip').boundingBox())!
   await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2); await page.mouse.down(); await page.mouse.move(strip.x + strip.width * 0.6, e.y + e.height / 2, { steps: 4 }); await expect(end.locator('em')).toBeVisible(); await page.mouse.up(); await expect(end.locator('em')).toHaveCount(0)
   const to = +(await end.getAttribute('aria-valuenow'))!; expect(to).toBeGreaterThan(10); expect(to).toBeLessThan(13); await expect(page.locator('.rvsay')).toContainText('Corrected')
-  await b('Yes').click(); await expect(where).toHaveText('2 of 3'); await plays(15.9, 24)
+  await b('Yes').click(); await expect(where).toHaveText('2 of 3'); await plays(17.9, 21.2)
   // The next is in another scene; without an end there is one line.
-  await b('No').click(); await expect(word).toHaveText('Run?'); await expect(end).toHaveCount(0); await plays(0.9, 8); await expect(page.locator('.rvsay')).toContainText('Fast'); await noSideScroll(page)
+  await b('No').click(); await expect(word).toHaveText('Run?'); await expect(end).toHaveCount(0); await plays(2.9, 13.2); await expect(page.locator('.rvsay')).toContainText('Fast'); await noSideScroll(page)
   // Undo takes back one answer, not everything in the scene.
   await b('Undo').click(); await expect(where).toHaveText('2 of 3'); await expect(word).toHaveText('Leaping?'); await b('Undo').click(); await expect(where).toHaveText('1 of 3'); await expect(start).toHaveAttribute('aria-valuenow', '8.5')
   await page.keyboard.press('y'); await expect(where).toHaveText('2 of 3'); await page.keyboard.press('n'); await expect(where).toHaveText('3 of 3'); await page.keyboard.press('l')
