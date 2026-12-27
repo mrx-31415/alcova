@@ -510,14 +510,24 @@ async fn before_leaving(State(a): S, who: Who) -> R<Json<crate::stash_leave::Bef
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(example = json!({"files": true}))]
-struct Leave { /** First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */ files: bool }
+#[schema(example = json!({"files": true, "clips": "make"}))]
+struct Leave {
+    /** First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */ files: bool,
+    /** For clips of moments. `make` if left out, or `copy` while Alcova makes no previews. They are only copied together with the files */ #[serde(default)] clips: Option<crate::stash_leave::Clips>,
+}
 /// Move for good, in the background: copy what is asked for, then stop syncing and sending, and forget the key. Nothing
 /// that came from Stash changes, and Stash itself doesn't either
 #[utoipa::path(post, path = "/stash/leave", tag = "Server", request_body = Leave, responses((status = 200, body = StashConnection)))]
 async fn leave(State(a): S, who: Who, Json(b): Json<Leave>) -> R<Json<StashConnection>> {
     who.must_administer()?;
-    blocking(move || { can_leave(&a)?; crate::stash_leave::start(&a, b.files)?; Ok(Json(current(&a)?)) }).await
+    use crate::stash_leave::Clips;
+    blocking(move || {
+        can_leave(&a)?;
+        let makes = a.work.settings().previews;
+        if b.clips == Some(Clips::Make) && !makes { return Err(Problem::field("clips", "Alcova makes no clips while previews are off").into()); }
+        crate::stash_leave::start(&a, b.files, b.clips.unwrap_or(if makes { Clips::Make } else { Clips::Copy }))?;
+        Ok(Json(current(&a)?))
+    }).await
 }
 /// Stop moving for good before the connection ends. Files copied so far stay
 #[utoipa::path(delete, path = "/stash/leave", tag = "Server", responses((status = 204, description = "Stopped, or it wasn't going on")))]
