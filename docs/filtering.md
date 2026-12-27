@@ -5,7 +5,7 @@ conditions, isolate the condition that changed the result and save the investiga
 stay one click away. Advanced filtering makes the rest searchable by field name, related object and operator.
 Users should not need SQL, JSON or a new screen for each question.
 
-This is a proposal. See the [roadmap](roadmap.md#filtering-for-investigation) for owners' starting points,
+This is a proposal. See the [roadmap](roadmap.md#open-issues) for owners' starting points,
 prerequisites and model choices. The examples below are acceptance scenarios for future work.
 
 ## What success looks like
