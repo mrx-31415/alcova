@@ -233,6 +233,47 @@ async fn a_review_asks_its_plugin_and_shows_nothing_hidden() {
     assert_eq!((ask(&two, "save", save).await.status, two.ask("POST", "/screens/picture-review/sort/query", Some(json!({}))).await.status), (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND));
 }
 
+/// A page to look through a list, change what is in it, and go over what was answered.
+#[cfg(unix)]
+#[tokio::test]
+async fn what_was_answered_is_shown_and_can_be_changed() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 20);
+    put(&a, "picture-review");
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "picture-review", true).await;
+    sql(&a, "UPDATE people SET can_edit=1 WHERE name='Two'");
+    let p = page(&two, "picture-review/things", json!({})).await;
+    assert_eq!((&p["main"][0]["block"], &p["main"][0]["now"], &p["main"][0]["from"]["edit"], &p["main"][1]["waits"]), (&json!("list"), &Value::Null, &json!("save-thing"), &json!(true)));
+    let p = page(&two, "picture-review/things", json!({"values": {"thing": "kite", "order": "First first"}})).await;
+    assert_eq!((&p["main"][0]["now"], &p["main"][1]["waits"], &p["main"][1]["with"], &p["main"][1]["order"]), (&json!("kite"), &json!(false), &json!({"choice": "kite"}), &json!({"value": "order", "of": ["Last first", "First first"], "now": "First first", "order": "first"})));
+    // An app that knows neither says so, and one that can choose from a list isn't given a page to change it.
+    assert_eq!(page(&two, "picture-review/things", json!({"draws": ["text", "pick"]})).await["main"].as_array().unwrap().iter().map(|b| b["block"].clone()).collect::<Vec<_>>(), ["text", "text"]);
+    let ask = async |c: &Client<'_>, name: &str, input: Value| { let r = c.ask("POST", &format!("/plugins/picture-review/api/{name}"), Some(input)).await; assert_eq!(r.status, StatusCode::OK, "{name}"); r.json() };
+    for (c, scenes) in [(&one, 1..=6), (&two, 1..=3)] { for n in scenes { ask(c, "save", json!({"request": format!("s{n}"), "kind": "toys", "scene": n, "at": 10.5, "says": {"kite": "yes", "red-ball": "no"}})).await; } }
+    let given = async |c: &Client<'_>, more: Value| { let mut q = json!({"choice": "kite", "says": "yes"}); q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); let r = ask(c, "given", q).await; (r["given"].as_array().unwrap().iter().map(|g| g["scene"].as_i64().unwrap()).collect::<Vec<_>>(), r["more"].clone()) };
+    // Only their own, some at a time.
+    assert_eq!(given(&two, json!({})).await, (vec![3, 2, 1], Value::Null));
+    let (first, more) = given(&one, json!({"count": 4})).await;
+    assert_eq!((first, given(&one, json!({"count": 4, "after": more})).await), (vec![6, 5, 4, 3], (vec![2, 1], Value::Null)));
+    let r = ask(&two, "change", json!({"request": "c1", "choice": "kite", "scene": 2, "at": 10.5, "says": {"kite": "no"}, "revision": 1})).await;
+    assert_eq!((&r["receipt"], &r["rating"]), (&json!("c1"), &json!({"says": {"kite": "no", "red-ball": "no"}, "revision": 2})));
+    let r = ask(&two, "change", json!({"request": "c2", "choice": "kite", "scene": 3, "at": 10.5, "says": {}, "clear": ["kite"], "revision": 1})).await;
+    assert_eq!(r["rating"]["says"], json!({"red-ball": "no"}));
+    let counts = async || ask(&two, "things", json!({})).await["things"][0]["counts"].clone();
+    assert_eq!((given(&two, json!({})).await.0, counts().await), (vec![1], json!({"yes": 1, "no": 1, "unsure": 0})));
+    for r in ["c2", "c1"] { ask(&two, "undo", json!({"request": format!("u{r}"), "receipt": r})).await; }
+    assert_eq!((given(&two, json!({"order": "first"})).await.0, counts().await), (vec![1, 2, 3], json!({"yes": 3, "no": 0, "unsure": 0})));
+    // Its name and description, and away and back.
+    ask(&two, "save-thing", json!({"request": "e", "choice": "kite", "name": "Kites", "about": "On a string", "revision": 0})).await;
+    ask(&two, "retire-thing", json!({"request": "f", "choice": "red-ball", "away": true, "revision": 0})).await;
+    let names = async |away: bool| ask(&two, "things", json!({"away": away})).await["things"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert_eq!((names(false).await, names(true).await.len()), (vec!["Kites".into(), "Red kite".into(), "Blue kite".into(), "Blue ball".into()], 5));
+    // Two become one, and two again.
+    let pair = json!({"from": "red-ball", "into": "kite", "fromRevision": 1, "intoRevision": 1});
+    assert_eq!(ask(&two, "preview-join", pair).await, json!({"moved": 0, "disagree": 3}));
+}
+
 /// What a page asks its plugin is checked when the plugin is found.
 #[test]
 fn a_review_that_its_plugin_cannot_answer_is_refused() {
@@ -241,11 +282,22 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
     let m = plugins::parse_manifest(&std::fs::read_to_string(t.path().join("plugin.toml")).unwrap()).unwrap();
     let (page, api) = (std::fs::read_to_string(t.path().join("sort.json")).unwrap(), std::fs::read_to_string(t.path().join("api.json")).unwrap());
     let read = |p: &str, a: &str| { std::fs::write(t.path().join("sort.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
-    assert_eq!(read(&page, &api), Ok(2));
+    assert_eq!(read(&page, &api), Ok(3));
     let without = |r: &str, part: &str, f: &str| { let mut v: Value = serde_json::from_str(&api).unwrap(); v[r][part]["properties"].as_object_mut().unwrap().remove(f); if let Some(l) = v[r][part]["required"].as_array_mut() { l.retain(|x| x != f); } v.to_string() };
     for (p, a, why) in [(page.replace("\"save\": \"save\"", "\"save\": \"store\""), api.clone(), "no request store"), (page.clone(), without("save", "in", "says"), "save doesn't take says"), (page.clone(), without("next", "out", "items"), "next doesn't always give"), (page.clone(), without("link-kind", "in", "alone"), "link-kind doesn't take alone"), (page.clone(), without("mark-kind", "in", "part"), "mark-kind doesn't take part"), (page.replace("\"mark\": \"mark-kind\", ", ""), api.clone(), "needs mark"), (page.clone(), without("undo", "out", "tally"), "undo doesn't give tally"), (page.replace("\"note\": \"note\"", "\"note\": \"words\""), api.clone(), "doesn't give kinds[].words"), (page.replace("Only a part of something else", " "), api.clone(), "at most 4 marks"), (page.clone(), without("next", "in", "tags"), "next doesn't take tags"), (page.clone(), without("next", "out", "mode"), "mode"), (page.replace("\"any\": \"All scenes\", ", ""), api.clone(), "no name for any"),
         (page.clone(), without("skip", "out", "receipt"), "skip doesn't always give receipt"), (page.replace("\"with\": {\"kind\": \"$kind\"},", ""), api.clone(), "needs kind, which the page doesn't send"), (page.replace("{\"last\": \"$order\"}", "{\"most\": \"$order\"}"), api.clone(), "doesn't take most"), (page.replace("{\"last\": \"$order\"}", "{\"last\": \"$kind\"}"), api.clone(), "$kind isn't a choice"), (page.replace("add-kind", "skip"), api.clone(), "The request skip"), (page.replace("\"tag\": \"tag\"", "\"tag\": \"mark\""), api.clone(), "doesn't take mark"), (page.replace("\"tag\": \"tag\", ", ""), api.clone(), "says where its tag is"), (page.replace("\"parents\": \"parents\"", "\"parents\": \"above\""), api.clone(), "doesn't give kinds[].above"), (page.replace("\"list\": \"kinds\"", "\"list\": \"all\""), api.clone(), "kinds doesn't always give all[].id"),
         (page.replace("\"with\"", "\"key\": \"class\", \"with\""), api.clone(), "groups[].choices[].class"), (page.replace("\"review\",\n", "\"explore\",\n"), api.clone(), "of the shape review"), (page.replace("{\"kind\": \"$kind\"}", "{\"kind\": \"$other\"}"), api.clone(), "There is no value $other")] {
+        let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
+    }
+    // The same for a page with a list and answers.
+    let things = std::fs::read_to_string(t.path().join("things.json")).unwrap();
+    std::fs::write(t.path().join("sort.json"), &page).unwrap();
+    let read = |p: &str, a: &str| { std::fs::write(t.path().join("things.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
+    let opens = |screen: &str, value: &str| things.replace("\"title\": \"Things\", ", &format!("\"title\": \"Things\", \"opens\": {{\"name\": \"Sort by it\", \"screen\": \"{screen}\", \"value\": \"{value}\"}}, "));
+    assert_eq!((read(&things, &api), read(&opens("sort", "kind"), &api)), (Ok(3), Ok(3)));
+    for (p, a, why) in [(things.clone(), without("change", "in", "clear"), "change doesn't take clear"), (things.clone(), without("given", "in", "order"), "given doesn't take order"), (things.clone(), without("given", "out", "given"), "given doesn't always give given[].scene"), (things.clone(), without("save-thing", "in", "about"), "save-thing doesn't take about"),
+        (things.clone(), without("things", "in", "away"), "things doesn't take away"), (things.clone(), without("join-things", "in", "intoRevision"), "join-things doesn't take intoRevision"), (things.clone(), without("preview-join", "out", "moved"), "preview-join doesn't always give moved"), (things.replace("\"key\": \"choice\", ", "\"key\": \"thing\", "), api.clone(), "which with has as thing"),
+        (things.replace("\"unsure\"]", "\"no\"]"), api.clone(), "different words"), (things.replace("\"order\": \"$order\"", "\"order\": \"$thing\""), api.clone(), "$thing isn't a choice"), (opens("elsewhere", "kind"), api.clone(), "no page elsewhere"), (opens("sort", "order"), api.clone(), "no page sort where order")] {
         let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }
 }

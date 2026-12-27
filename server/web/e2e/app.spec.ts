@@ -3420,6 +3420,94 @@ test('a plugin’s review page: what is probably in a picture comes first, one t
   await press(page.getByRole('button', { name: 'Sort by: Toys' })); await expect(page.getByRole('dialog').getByRole('treeitem')).toContainText('12 yes')
 })
 
+/** A plugin with a list and what was answered about each of it, played here. The pictures are drawn boxes. */
+async function listed(page: Page, project: string, tag: number | null = null) {
+  await open(page); const tv = project === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  type Says = Record<string, string>
+  const things = [['kite', 'Kites', []], ['red', 'Red kites', ['kite']], ['ball', 'Balls', []]].map(([thing, name, parents]) => ({ thing: thing as string, name: name as string, parents: parents as string[], about: '', rev: 1, away: false, tag: thing === 'kite' ? tag : null })), sent: { name: string; body: Record<string, unknown> }[] = []
+  let answers = Array.from({ length: 30 }, (_, n) => ({ scene: 901 + n, at: 10, says: { [n % 3 ? 'kite' : 'red']: 'yes', ...(n === 1 ? { ball: 'no' } : {}) } as Says, revision: 1 })), fail = false
+  const receipts = new Map<string, typeof answers>(), is = (a: Says, t: string) => a[t] ?? (t === 'kite' && a.red === 'yes' ? 'yes' : undefined), counts = (t: string) => Object.fromEntries(['yes', 'no'].map(w => [w, answers.filter(a => is(a.says, t) === w).length]))
+  const from = { ask: 'things', list: 'things', id: 'thing', name: 'name', ...(tag == null ? {} : { tag: 'tag', link: 'link-thing' }), parents: 'parents', revision: 'rev', counts: 'counts', about: 'about', edit: 'save-thing', away: { ask: 'retire', field: 'away' }, join: { preview: 'preview', ask: 'join', undo: 'undo' } }
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }, { plugin: 'sorter', id: 'things', name: 'Things', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/*/query', route => {
+    const { thing, order = 'Last first' } = route.request().postDataJSON().values, sorting = route.request().url().includes('/sort/')
+    return route.fulfill({ json: { id: sorting ? 'sort' : 'things', name: sorting ? 'Sort pictures' : 'Things', about: '', by: 'Sorter', shape: 'read', values: { ...(thing ? { thing } : {}), order }, controls: [], main: sorting ? [{ block: 'text', id: 'main.0', text: `Sorting ${thing}` }] : [
+      { block: 'list', id: 'main.0', title: 'Things', value: 'thing', from, now: thing ?? null, opens: { name: 'Sort by it', screen: 'sort', value: 'thing' } },
+      { block: 'answers', id: 'main.1', ask: { list: 'given', choices: 'names', save: 'change', undo: 'undo' }, key: 'thing', with: thing ? { thing } : {}, at: 'given', says: ['yes', 'no'], waits: !thing, order: { value: 'order', of: ['Last first', 'Odd first'], now: order, order: order === 'Odd first' ? 'odd' : 'last' } }] } })
+  })
+  await page.route('**/api/v1/scenes/*/frame?**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#668"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON(), one = things.find(t => t.thing === b.thing)
+    if (name === 'things') return route.fulfill({ json: { things: things.filter(t => b.away || !t.away).map(t => ({ ...t, counts: counts(t.thing) })) } })
+    if (name === 'names') return route.fulfill({ json: { groups: [{ name: '', choices: things }] } })
+    if (name === 'given') { const all = answers.filter(a => is(a.says, b.thing) === b.says), l = b.order === 'odd' ? [...all].reverse() : all, n = Number(b.after ?? 0); return route.fulfill({ json: { given: l.slice(n, n + b.count), more: n + b.count < l.length ? String(n + b.count) : null } }) }
+    if (name === 'preview') return route.fulfill({ json: { moved: 10, disagree: 1 } })
+    if (fail) { fail = false; return route.fulfill({ status: 502, json: { error: { code: 'plugin_failed', message: 'The plugin didn’t answer' } } }) }
+    sent.push({ name, body: b })
+    if (name === 'undo') { answers = receipts.get(b.receipt)!; return route.fulfill({ json: {} }) }
+    receipts.set(b.request, answers)
+    if (name === 'change') { answers = answers.map(a => (a.scene === b.scene ? { ...a, revision: a.revision + 1, says: Object.fromEntries(Object.entries({ ...a.says, ...b.says }).filter(([k]) => !b.clear?.includes(k))) as Says } : a)); const { says, revision } = answers.find(a => a.scene === b.scene)!; return route.fulfill({ json: { receipt: b.request, rating: { says, revision } } }) }
+    if (name === 'save-thing') Object.assign(one!, { name: b.name, about: b.about, rev: one!.rev + 1 }); else if (name === 'retire') Object.assign(one!, { away: b.away, rev: one!.rev + 1 })
+    return route.fulfill({ json: { receipt: b.request } })
+  })
+  const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${project}.png` }) }
+  const given = page.getByRole('region', { name: 'What was answered' }), shots = given.locator('.shot2'), undo = given.getByRole('button', { name: /^Undo/ }), one = page.getByRole('region', { name: 'Kites', exact: true }), about = one.getByLabel('What counts, and what doesn’t'), list = page.getByRole('region', { name: 'Things' }), rows = list.getByRole('link')
+  return { press, sent, shot, given, shots, undo, one, about, list, rows, failing: () => (fail = true) }
+}
+test('a plugin’s list: look through it, and change one', async ({ page }, info) => {
+  const { press, sent, shot, given, shots, one, about, list, rows, failing } = await listed(page, info.project.name)
+  await page.goto('/#/screen/sorter/things'); await page.reload()
+  // One line in the menu leads to all pages of a plugin, so they are beside each other here.
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Sort pictures', 'Things'])
+    await expect(rows).toHaveCount(2); await expect(list.getByRole('link', { name: 'Kites, 30 yes, 0 no' })).toBeVisible(); await press(list.getByRole('button', { name: 'Open Kites' })); await expect(rows).toHaveCount(3); await shot('things')
+  await page.getByRole('combobox', { name: 'Order' }).selectOption('Fewest yes'); await expect(rows).toHaveText([/^Balls/, /^Red kites/, /^Kites/])
+  await page.getByLabel('Find in Things').fill('red'); await expect(rows).toHaveCount(1); await page.getByLabel('Find in Things').fill(''); await press(list.getByRole('link', { name: /^Kites/ }))
+  // One of them: its numbers, what it means, and every picture that was said yes to.
+  await expect(shots.first()).toBeVisible(); await expect(given.getByRole('group', { name: 'Answers' }).getByRole('button')).toHaveText(['Yes 30', 'No 0'])
+  await about.fill('On a string'); failing(); await press(one.getByRole('button', { name: 'Save' })); await expect(page.getByRole('alert')).toContainText('didn’t answer'); await expect(about).toHaveValue('On a string')
+  await press(one.getByRole('button', { name: 'Save' })); await expect(one.getByRole('button', { name: 'Save' })).toHaveCount(0); expect(sent.at(-1)).toMatchObject({ name: 'save-thing', body: { thing: 'kite', name: 'Kites', about: 'On a string', rev: 1 } }); await shot('thing')
+  await expect(async () => { await shots.last().scrollIntoViewIfNeeded(); expect(await shots.count()).toBe(30) }).toPass()
+})
+
+test('one of a plugin’s list is put away and taken back, or joined with another and parted again', async ({ page }, info) => {
+  const { press, sent, shot, one, about, rows } = await listed(page, info.project.name)
+  await page.goto('/#/screen/sorter/things/' + encodeURIComponent('{"thing":"kite"}')); await page.reload()
+  await press(one.getByRole('button', { name: 'Put away' })); await press(one.getByRole('button', { name: 'Take it back' })); await expect(about).toBeVisible()
+  await press(one.getByRole('button', { name: 'Join with another…' })); await one.getByLabel('Kites becomes part of').selectOption('Balls'); await expect(one).toContainText('10 answers move to Balls. The two disagree on 1 picture'); await press(one.getByRole('button', { name: 'Join them' }))
+  await expect(page.getByRole('region', { name: 'Balls', exact: true })).toBeVisible(); expect(sent.at(-1)).toMatchObject({ name: 'join', body: { from: 'kite', into: 'ball', fromRevision: 3, intoRevision: 1 } }); await press(page.getByRole('status').getByRole('button', { name: 'Undo' })); await expect(one).toBeVisible(); expect(sent.at(-1)!.name).toBe('undo'); await shot('joined')
+  // Back leads through what was looked at, and the plugin's other page opens with this one chosen.
+  await press(one.getByRole('link', { name: 'Sort by it' })); await expect(page.getByText('Sorting kite')).toBeVisible(); await page.goBack(); await press(page.getByRole('link', { name: 'All of them' })); await expect(rows.first()).toBeVisible()
+})
+test('one of a plugin’s list that stands for a tag goes by its name, and gives it examples', async ({ page }, info) => {
+  await open(page); const tag = (await (await page.request.get('/api/v1/tags')).json()).tags[0] as { id: number; name: string }, kept: unknown[] = []
+  const { press, sent, shot, shots } = await listed(page, info.project.name, tag.id)
+  await page.route(`**/api/v1/tags/${tag.id}/examples`, route => { kept.push(route.request().postDataJSON()); return route.fulfill({ json: { examples: [], most: 12 } }) })
+  await page.goto('/#/screen/sorter/things/' + encodeURIComponent('{"thing":"kite"}')); await page.reload()
+  // The name is the tag's to change. The description is the plugin's.
+  const one = page.getByRole('region', { name: tag.name, exact: true }); await expect(one.getByRole('link', { name: tag.name })).toHaveAttribute('href', `#/tag/${tag.id}`); await expect(one.getByLabel('Name', { exact: true })).toHaveCount(0)
+  await one.getByLabel('What counts, and what doesn’t').fill('On a string'); await press(one.getByRole('button', { name: 'Save' })); await expect.poll(() => sent.at(-1)?.body).toMatchObject({ name: 'Kites', about: 'On a string' }); await shot('linked')
+  await press(shots.first()); const dialog = page.getByRole('dialog'); await press(dialog.getByRole('button', { name: `Keep as an example of ${tag.name}` })); await expect(dialog.getByRole('status')).toContainText('Kept as an example'); expect(kept).toEqual([{ scene: 901, seconds: 10, shows: true, note: null }])
+})
+
+test('what was answered on a plugin’s page is looked at and changed, one or many at once', async ({ page }, info) => {
+  const { press, sent, shot, given, shots, undo } = await listed(page, info.project.name)
+  await page.goto('/#/screen/sorter/things/' + encodeURIComponent('{"thing":"kite"}')); await page.reload()
+  await expect(shots.first()).toBeVisible()
+  // A wrong one is changed where it is looked at, and stays in sight with what it is now.
+  await press(shots.nth(1)); const dialog = page.getByRole('dialog', { name: 'Answer 2' }), mine = dialog.getByRole('listitem'); await expect(mine).toHaveText([/^Kites yes/, /^Balls no/]); await shot('answer')
+  await press(dialog.getByRole('group', { name: 'Is it Kites?' }).getByRole('button', { name: 'No' })); await expect(mine.first()).toContainText('no'); expect(sent.at(-1)).toMatchObject({ name: 'change', body: { thing: 'kite', scene: 902, revision: 1, says: { kite: 'no' } } })
+  await press(dialog.getByRole('button', { name: 'Take away Balls' })); await expect(mine).toHaveCount(1); expect(sent.at(-1)!.body).toMatchObject({ says: {}, clear: ['ball'], revision: 2 })
+  // Said of what is under it, so there is nothing of its own to take away.
+  await press(dialog.getByRole('button', { name: 'Previous' })); await expect(page.getByRole('dialog', { name: 'Answer 1', exact: true })).toContainText('comes from what else you said'); await press(page.getByRole('dialog').getByRole('button', { name: 'Close' }))
+  await expect(shots.nth(1)).toContainText('Now no'); await expect(given.getByRole('button', { name: 'No 1' })).toBeVisible()
+  // Many at once, which are taken back at once.
+  await press(given.getByRole('button', { name: 'Choose several' })); await press(shots.nth(2)); await press(shots.nth(4)); const many = page.getByRole('group', { name: 'What was chosen' }); await expect(many).toContainText('2'); await shot('many')
+  // In sight over the pictures, and not behind the bar of a phone.
+  const over = await many.evaluate(e => { const r = e.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.bottom - 12); return r.bottom <= innerHeight && e.contains(t) }); expect(over).toBe(true)
+  await press(many.getByRole('button', { name: 'Take away' })); await expect(shots.filter({ hasText: 'Taken away' })).toHaveCount(2); await expect(given.getByRole('button', { name: 'Yes 27' })).toBeVisible(); await press(undo); await expect(shots.filter({ hasText: 'Taken away' })).toHaveCount(0); await expect(given.getByRole('button', { name: 'Yes 29' })).toBeVisible(); await expect(undo).toHaveCount(0)
+  await given.getByRole('combobox', { name: 'Order' }).selectOption('Odd first'); await expect(shots.first().locator('img')).toHaveAttribute('src', /scenes\/930\//); await press(given.getByRole('button', { name: 'No 1' })); await expect(shots).toHaveCount(1)
+})
+
 test('a plugin’s review page: answer with one tap or a few choices, undo, and nothing is lost when saving fails', async ({ page }, info) => {
   // Played here, like the page above. The pictures are drawn boxes.
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }

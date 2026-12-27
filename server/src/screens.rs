@@ -73,7 +73,32 @@ pub struct Listed { /** The plugin's request, asked with `{}` */ #[schema(exampl
     /** Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "alone")] alone: Option<String>,
     /** Where each has a few words about it, to show beside its name */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "note")] note: Option<String>,
     /** The request that says whether one of `marks` is so, with `request`, the id and the field of the mark */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "mark-class")] mark: Option<String>,
-    /** What can be said of each with a yes or a no, at most 4 */ #[serde(default, skip_serializing_if = "Vec::is_empty")] marks: Vec<Mark> }
+    /** What can be said of each with a yes or a no, at most 4 */ #[serde(default, skip_serializing_if = "Vec::is_empty")] marks: Vec<Mark>,
+    /** Where each has its version, which goes with every change to it */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "revision")] revision: Option<String>,
+    /** Where each has how much was said of it, as numbers by word */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "counts")] counts: Option<String>,
+    /** Where each has its description */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "about")] about: Option<String>,
+    /** The request that changes the name and the description, with `request`, the id, both of them and the version */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "save-class")] edit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] away: Option<Away>, #[serde(default, skip_serializing_if = "Option::is_none")] join: Option<Join> }
+/// How one is put away without losing what was said of it.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = PluginAway)]
+struct Away { /** The request, with `request`, the id, the version and `field` as yes or no */ #[schema(example = "retire-class")] ask: String, /** Where each says that it is away. The list also gives those when it gets this as yes */ #[schema(example = "retired")] field: String }
+/// How two become one. Each request gets the ids as `from` and `into`, and with a version `fromRevision` and `intoRevision`.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = PluginJoin)]
+struct Join { /** Says what would happen: how many answers are `moved`, and on how many pictures the two `disagree` */ #[schema(example = "preview-join")] preview: String, /** Does it, also with `request`, and gives a `receipt` */ #[schema(example = "join-classes")] ask: String, /** Takes it back, with `request` and `receipt` */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "undo")] undo: Option<String> }
+/// The requests of a plugin for what someone answered before.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = AnswerRequests)]
+struct Given { /** What was answered, some at a time */ list: String, /** What can be said, for the names */ choices: String, save: String, /** Takes a change back */ #[serde(default, skip_serializing_if = "Option::is_none")] undo: Option<String> }
+/// Another page of the same plugin, opened with one thing of a list chosen.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+#[schema(as = ScreenOpens)]
+struct Opens { #[schema(example = "Train it")] name: String, /** The page's id */ #[schema(example = "train")] screen: String, /** Its value to set */ #[schema(example = "class")] value: String }
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PluginMark)]
@@ -116,6 +141,8 @@ enum Block {
     Scenes { of: String },
     Pick { title: String, of: String },
     Review { ask: Asks, /** How a choice's id is called in `choices` */ #[serde(default = "choice")] key: String, /** What goes with every request, from the page's values */ #[serde(default)] with: BTreeMap<String, String>, /** Choices that only go with `next`, such as an order */ #[serde(default)] next_with: BTreeMap<String, String>, #[serde(default)] start: Option<Start>, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(default)] tally: Option<String> },
+    List { title: String, of: String, #[serde(default)] opens: Option<Opens> },
+    Answers { ask: Given, #[serde(default = "choice")] key: String, with: BTreeMap<String, String>, /** Where the answer to `list` has them */ at: String, /** The words to look at, one at a time */ says: Vec<String>, /** Goes with `list` as `order` */ #[serde(default)] order: Option<String> },
 }
 fn choice() -> String { "choice".into() }
 #[derive(Deserialize, Clone, Debug)]
@@ -192,6 +219,17 @@ impl Screen {
                 }
                 Block::Scenes { of } => { self.source(of)?; }
                 Block::Pick { title, of } => { line("A title", title, 1, 40)?; ensure!(matches!(self.kind(of)?, Kind::Listed(_)), "{of} isn't chosen from a list"); }
+                Block::List { title, of, opens } => {
+                    line("A title", title, 1, 40)?; ensure!(matches!(self.kind(of)?, Kind::Listed(_)), "{of} isn't chosen from a list");
+                    if let Some(o) = opens { line("An action", &o.name, 1, 30)?; }
+                }
+                Block::Answers { with, says, order, key, .. } => {
+                    ensure!(with.contains_key(key), "Answers are about one thing, which with has as {key}");
+                    for v in with.values() { ensure!(matches!(self.kind(v)?, Kind::Listed(_)), "{v} isn't chosen from a list"); }
+                    ensure!((1..=5).contains(&says.len()) && says.iter().collect::<HashSet<_>>().len() == says.len(), "Answers are looked at by 1 to 5 different words");
+                    for w in says { line("A word", w, 1, 20)?; }
+                    if let Some(o) = order { ensure!(matches!(self.kind(o)?, Kind::Choice { .. }), "{o} isn't a choice"); }
+                }
                 Block::Review { with, next_with, start, .. } => {
                     if let Some(s) = start {
                         let short = |t: &String| !t.trim().is_empty() && t.chars().count() <= 90 && !t.chars().any(char::is_control);
@@ -230,10 +268,29 @@ impl Screen {
             ensure!(l.marks.is_empty() == l.mark.is_none(), "A list with marks needs mark, which is what says them");
             ensure!(l.marks.len() <= 4 && l.marks.iter().all(|m| !m.name.trim().is_empty() && m.name.chars().count() <= 80), "A list has at most 4 marks, each with a name of up to 80 letters");
             if let Some(n) = &l.mark { for m in &l.marks { has(n, get(n)?.takes(&["request", &l.id, &m.field]))?; } }
+            let version: Vec<&str> = l.revision.as_deref().into_iter().collect();
+            if let Some(n) = &l.edit { let about = l.about.as_deref().context("A list with edit says where the description is")?; has(n, get(n)?.takes(&[&["request", &l.id, &l.name, about], &version[..]].concat()))?; }
+            if let Some(w) = &l.away { has(&w.ask, get(&w.ask)?.takes(&[&["request", &l.id, &w.field], &version[..]].concat()))?; has(&l.ask, r.takes(&[&w.field]))?; }
+            if let Some(j) = &l.join {
+                let two: &[&str] = if version.is_empty() { &["from", "into"] } else { &["from", "into", "fromRevision", "intoRevision"] };
+                has(&j.preview, get(&j.preview)?.takes(two))?; has(&j.preview, get(&j.preview)?.gives(&["moved", "disagree"]))?;
+                has(&j.ask, get(&j.ask)?.takes(&[&["request"], two].concat()))?;
+                if let Some(u) = &j.undo { has(&j.ask, get(&j.ask)?.gives(&["receipt"]))?; has(u, get(u)?.takes(&["request", "receipt"]))?; }
+            }
             has(&l.ask, r.takes(&[]))?; has(&l.ask, r.gives(&[&format!("{}[].{}", l.list, l.id), &format!("{}[].{}", l.list, l.name)]))?;
-            for f in l.tag.iter().chain(&l.parents).chain(&l.alone).chain(&l.note).chain(l.marks.iter().map(|m| &m.field)) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
+            for f in l.tag.iter().chain(&l.parents).chain(&l.alone).chain(&l.note).chain(&l.revision).chain(&l.counts).chain(&l.about).chain(l.away.iter().map(|w| &w.field)).chain(l.marks.iter().map(|m| &m.field)) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
         }
         for b in &self.main {
+            if let Block::Answers { ask, key, with, at, order, .. } = b {
+                let also: Vec<&str> = with.keys().map(String::as_str).collect();
+                let takes = |n: &str, own: &[&str]| has(n, get(n)?.takes(&[own, &also[..]].concat()));
+                takes(&ask.list, &[&["says", "count", "after"][..], if order.is_some() { &["order"] } else { &[] }].concat())?;
+                has(&ask.list, get(&ask.list)?.gives(&["scene", "at", "says", "revision"].map(|f| format!("{at}[].{f}")).each_ref().map(String::as_str)))?; has(&ask.list, get(&ask.list)?.may_give(&["more"]))?;
+                takes(&ask.choices, &[])?; has(&ask.choices, get(&ask.choices)?.gives(&[&format!("groups[].choices[].{key}"), "groups[].choices[].name"]))?;
+                takes(&ask.save, &["request", "scene", "at", "says", "clear", "revision"])?; has(&ask.save, get(&ask.save)?.may_give(&["rating.says", "rating.revision"]))?;
+                if let Some(u) = &ask.undo { has(u, get(u)?.takes(&["request", "receipt"]))?; has(&ask.save, get(&ask.save)?.gives(&["receipt"]))?; }
+                continue
+            }
             let Block::Review { ask, key, with, next_with, start, tally } = b else { continue };
             let also: Vec<&str> = with.keys().map(String::as_str).collect();
             let takes = |n: &str, own: &[&str]| has(n, get(n)?.takes(&[own, &also[..]].concat()));
@@ -269,6 +326,13 @@ pub fn read(folder: &std::path::Path, m: &Manifest) -> Result<Vec<Screen>, Strin
             Ok(s)
         }().map_err(|e| format!("The page {f}: {e}"))?;
         all.push(one);
+    }
+    // One page can open another, whichever comes first.
+    for s in &all {
+        for b in s.main.iter().chain(&s.controls) {
+            let Block::List { opens: Some(o), .. } = b else { continue };
+            if !all.iter().any(|t| t.id == o.screen && matches!(t.values.get(&o.value), Some(Kind::Listed(_)))) { return Err(format!("The page {}: there is no page {} where {} is chosen from a list", s.id, o.screen, o.value)) }
+        }
     }
     Ok(all)
 }
@@ -324,7 +388,7 @@ struct AskScreen {
     /** What was chosen so far, as the last answer gave it, with what changed. The server keeps none of it */ #[schema(value_type = Object)] values: Map<String, Value>,
     /** What was pressed, if anything */ press: Option<Press>,
     /** Only this block, from here on */ more: Option<GoOn>,
-    /** The blocks this client can draw. What it doesn't know becomes something simpler, or is left out. All of them if left out */ #[schema(example = json!(["text", "moments", "scenes", "chosen", "filter", "choice", "pick", "review"]))] draws: Option<Vec<String>>,
+    /** The blocks this client can draw. What it doesn't know becomes something simpler, or is left out. All of them if left out */ #[schema(example = json!(["text", "moments", "scenes", "chosen", "filter", "choice", "pick", "review", "list", "answers"]))] draws: Option<Vec<String>>,
 }
 
 // What it gets ------------------------------------------------------------------------------------
@@ -353,9 +417,17 @@ enum ShownBlock {
     Scenes(Things),
     /// One of what the plugin lists, asked at `/plugins/{plugin}/api/{ask}`. Its id goes in `values` under `value`
     Pick { id: String, title: String, value: String, from: Listed, now: Option<String> },
+    /// All that the plugin lists, to look through, and one of them to change once its id is in `values` under `value`
+    List { id: String, title: String, value: String, from: Listed, now: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] opens: Option<Opens> },
+    /// What someone answered before about one thing, as pictures. The client asks the plugin itself
+    Answers { id: String, ask: Given, /** How a choice's id is called */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Where the answer to `list` has them */ #[schema(example = "ratings")] at: String, /** The words to look at, one at a time */ #[schema(example = json!(["yes", "no"]))] says: Vec<String>, #[serde(skip_serializing_if = "Option::is_none")] order: Option<Ordered>, /** Nothing was chosen yet, so there is nothing to show */ waits: bool },
     /// Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`
     Review { id: String, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(skip_serializing_if = "Option::is_none")] #[schema(example = "tally")] tally: Option<String>, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Goes with `next` only. Another value means other pictures */ #[schema(value_type = Object)] next_with: BTreeMap<String, Value>, /** Something has to be chosen above first */ waits: bool, #[serde(skip_serializing_if = "Option::is_none")] start: Option<Start> },
 }
+/// The order of a list: a choice, of which `value` in `values` is the name, and what goes with the question as `order`
+#[derive(Serialize, ToSchema)]
+#[schema(as = ScreenOrder)]
+struct Ordered { value: String, of: Vec<String>, now: String, #[schema(value_type = Object)] order: Value }
 #[derive(Serialize, ToSchema)]
 #[schema(as = ScreenTime)]
 struct ChosenTime { #[serde(flatten)] time: Time, title: String, #[schema(example = "/api/v1/scenes/812/frame?at=453.5")] picture: String, /** Why it doesn't count yet, if it doesn't */ problem: Option<String> }
@@ -519,6 +591,13 @@ async fn show(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>,
                         let next_with = next_with.iter().map(|(k, v)| Ok((k.clone(), match s.kind(v)? { Kind::Choice { of, .. } => of[c.picks[&v[1..]]].value.clone(), _ => bail!("{v} isn't a choice") }))).collect::<Result<_>>()?;
                         ShownBlock::Review { id, next_with, tally: tally.clone(), start: start.clone(), ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
                     }
+                    Block::List { title, of, opens } if draws("list") => { let Kind::Listed(l) = s.kind(of)? else { bail!("{of} isn't chosen from a list") }; ShownBlock::List { id, title: title.clone(), value: of[1..].into(), from: l.clone(), now: c.listed.get(&of[1..]).cloned(), opens: opens.clone() } }
+                    Block::Answers { ask, key, with, at, says, order } if draws("answers") => {
+                        let with: BTreeMap<String, Option<String>> = with.iter().map(|(k, v)| (k.clone(), c.listed.get(&v[1..]).cloned())).collect();
+                        let order = order.as_ref().map(|o| { let Kind::Choice { of, .. } = s.kind(o)? else { bail!("{o} isn't a choice") }; let i = c.picks[&o[1..]]; Ok(Ordered { value: o[1..].into(), of: of.iter().map(|x| x.name.clone()).collect(), now: of[i].name.clone(), order: of[i].value.clone() }) }).transpose()?;
+                        ShownBlock::Answers { id, ask: ask.clone(), key: key.clone(), at: at.clone(), says: says.clone(), order, waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
+                    }
+                    Block::List { .. } | Block::Answers { .. } => ShownBlock::Text { id, text: "This app can't show this part yet. Open it in a browser.".into() },
                     // Half an answer would be a wrong one, so it isn't made simpler.
                     Block::Review { .. } => ShownBlock::Text { id, text: "This app can't show this page yet. Open it in a browser.".into() },
                     _ => continue,

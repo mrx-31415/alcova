@@ -3114,6 +3114,16 @@ export interface components {
             /** @description Take back a yes from `run`: these moments go away and are proposed again, also if they were changed since */
             take_back?: number[];
         };
+        /** @description The requests of a plugin for what someone answered before. */
+        AnswerRequests: {
+            /** @description What can be said, for the names */
+            choices: string;
+            /** @description What was answered, some at a time */
+            list: string;
+            save: string;
+            /** @description Takes a change back */
+            undo?: string | null;
+        };
         Answered: {
             /** @description Moments */
             added: number;
@@ -3151,7 +3161,9 @@ export interface components {
              *       "filter",
              *       "choice",
              *       "pick",
-             *       "review"
+             *       "review",
+             *       "list",
+             *       "answers"
              *     ]
              */
             draws?: string[] | null;
@@ -5911,8 +5923,44 @@ export interface components {
             /** @description The worker machines its jobs may go to, by id: see `/workers` */
             workers: number[];
         };
+        /** @description How one is put away without losing what was said of it. */
+        PluginAway: {
+            /**
+             * @description The request, with `request`, the id, the version and `field` as yes or no
+             * @example retire-class
+             */
+            ask: string;
+            /**
+             * @description Where each says that it is away. The list also gives those when it gets this as yes
+             * @example retired
+             */
+            field: string;
+        };
+        /** @description How two become one. Each request gets the ids as `from` and `into`, and with a version `fromRevision` and `intoRevision`. */
+        PluginJoin: {
+            /**
+             * @description Does it, also with `request`, and gives a `receipt`
+             * @example join-classes
+             */
+            ask: string;
+            /**
+             * @description Says what would happen: how many answers are `moved`, and on how many pictures the two `disagree`
+             * @example preview-join
+             */
+            preview: string;
+            /**
+             * @description Takes it back, with `request` and `receipt`
+             * @example undo
+             */
+            undo?: string | null;
+        };
         /** @description Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name. */
         PluginList: {
+            /**
+             * @description Where each has its description
+             * @example about
+             */
+            about?: string | null;
             /**
              * @description Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag
              * @example alone
@@ -5923,11 +5971,23 @@ export interface components {
              * @example classes
              */
             ask: string;
+            away?: components["schemas"]["PluginAway"] | null;
+            /**
+             * @description Where each has how much was said of it, as numbers by word
+             * @example counts
+             */
+            counts?: string | null;
+            /**
+             * @description The request that changes the name and the description, with `request`, the id, both of them and the version
+             * @example save-class
+             */
+            edit?: string | null;
             /**
              * @description What to keep of each
              * @example class
              */
             id: string;
+            join?: components["schemas"]["PluginJoin"] | null;
             /**
              * @description The request that says which tag one stands for, with `request`, the id and the tag, or null for none
              * @example link-class
@@ -5965,6 +6025,11 @@ export interface components {
              * @example parents
              */
             parents?: string | null;
+            /**
+             * @description Where each has its version, which goes with every change to it
+             * @example revision
+             */
+            revision?: string | null;
             /**
              * @description Where each says which of Alcova's tags it stands for, if any. People then choose from the tags too, and `new` also gets this
              * @example tag
@@ -6637,6 +6702,45 @@ export interface components {
             title: string;
             value: string;
         } | {
+            /** @enum {string} */
+            block: "list";
+            from: components["schemas"]["PluginList"];
+            id: string;
+            now?: string | null;
+            opens?: components["schemas"]["ScreenOpens"] | null;
+            title: string;
+            value: string;
+        } | {
+            ask: components["schemas"]["AnswerRequests"];
+            /**
+             * @description Where the answer to `list` has them
+             * @example ratings
+             */
+            at: string;
+            /** @enum {string} */
+            block: "answers";
+            id: string;
+            /**
+             * @description How a choice's id is called
+             * @example class
+             */
+            key: string;
+            order?: components["schemas"]["ScreenOrder"] | null;
+            /**
+             * @description The words to look at, one at a time
+             * @example [
+             *       "yes",
+             *       "no"
+             *     ]
+             */
+            says: string[];
+            /** @description Nothing was chosen yet, so there is nothing to show */
+            waits: boolean;
+            /** @description Goes with every request but `undo` */
+            with: {
+                [key: string]: string;
+            };
+        } | {
             ask: components["schemas"]["ReviewRequests"];
             /** @enum {string} */
             block: "review";
@@ -6682,6 +6786,28 @@ export interface components {
              * @example like
              */
             set: string;
+        };
+        /** @description Another page of the same plugin, opened with one thing of a list chosen. */
+        ScreenOpens: {
+            /** @example Train it */
+            name: string;
+            /**
+             * @description The page's id
+             * @example train
+             */
+            screen: string;
+            /**
+             * @description Its value to set
+             * @example class
+             */
+            value: string;
+        };
+        /** @description The order of a list: a choice, of which `value` in `values` is the name, and what goes with the question as `order` */
+        ScreenOrder: {
+            now: string;
+            of: string[];
+            order: Record<string, never>;
+            value: string;
         };
         ScreenPress: {
             /** @description Which of the block's actions. Leave it out to take something out of a `chosen` block */

@@ -1,14 +1,15 @@
 import type { Leaf } from './tag-tree'
 /** What a plugin lists to choose from, when its items can stand for tags. docs/v1/plugin-screens.md describes it. */
-export type Item = { id: string; name: string; tag: number | null; parents: string[]; /** Someone wants it without a tag */ alone?: boolean; /** A few words about it */ note?: string; /** What is so of it, by the fields of the list's marks */ marks?: string[] }
+export type Item = { id: string; name: string; tag: number | null; parents: string[]; /** Someone wants it without a tag */ alone?: boolean; /** A few words about it */ note?: string; /** What is so of it, by the fields of the list's marks */ marks?: string[]; about?: string; /** Its version */ revision?: number; /** How often each word was said */ counts?: Record<string, number>; /** It was put away */ away?: boolean }
 /** What is said about one: the tag it stands for, or none, and that that is how it is meant */
 export type Link = { request: string; item: string; tag: number | null; alone?: boolean }
 type Tag = { id: number; name: string; aliases: string[]; parents: number[] }
 const low = (s: string) => s.trim().toLowerCase()
-export const itemOf = (x: Record<string, unknown>, from: { id: string; name: string; tag?: string | null; parents?: string | null; alone?: string | null; note?: string | null; marks?: { field: string }[] }): Item => {
+export const itemOf = (x: Record<string, unknown>, from: { id: string; name: string; tag?: string | null; parents?: string | null; alone?: string | null; note?: string | null; marks?: { field: string }[]; about?: string | null; revision?: string | null; counts?: string | null; away?: { field: string } | null }): Item => {
   const tag = from.tag ? x[from.tag] : null, parents = from.parents ? x[from.parents] : null
   const marks = from.marks?.flatMap(m => (x[m.field] === true ? [m.field] : [])) ?? []
-  return { id: String(x[from.id]), name: String(x[from.name]), tag: typeof tag === 'number' ? tag : null, parents: Array.isArray(parents) ? parents.map(String) : [], ...(from.alone && x[from.alone] === true ? { alone: true } : {}), ...(from.note && x[from.note] ? { note: String(x[from.note]) } : {}), ...(marks.length ? { marks } : {}) }
+  return { id: String(x[from.id]), name: String(x[from.name]), tag: typeof tag === 'number' ? tag : null, parents: Array.isArray(parents) ? parents.map(String) : [], ...(from.alone && x[from.alone] === true ? { alone: true } : {}), ...(from.note && x[from.note] ? { note: String(x[from.note]) } : {}), ...(marks.length ? { marks } : {}),
+    ...(from.about ? { about: String(x[from.about] ?? '') } : {}), ...(from.revision ? { revision: Number(x[from.revision] ?? 0) } : {}), ...(from.counts && x[from.counts] ? { counts: x[from.counts] as Record<string, number> } : {}), ...(from.away && x[from.away.field] === true ? { away: true } : {}) }
 }
 /** The items of the nearest tags above a tag: tags without an item are passed through. */
 export function nearest(tag: number, tags: Map<number, Tag>, items: Map<number, Item>): string[] {

@@ -32,9 +32,49 @@ def following(db, person, kind, count=6, waiting=(), last=False):
     return {"items": [{"views": [{"scene": s, "at": at, "likely": known[s % 4 :] + known[: s % 4]} for at in (10.5, 20.5)]} for s in left]}
 
 
+def latest(db, person):
+    """The answers as they are now. A change is a new row, so taking it back is deleting it."""
+    now = {}
+    for row, request, kind, scene, at, says in db.execute("SELECT rowid, request, kind, scene, at, says FROM answers WHERE person=? ORDER BY rowid", (person,)):
+        before = now.pop((kind, scene, at), None)
+        now[kind, scene, at] = {"row": row, "scene": scene, "at": at, "says": json.loads(says) or {}, "revision": (before["revision"] if before else 0) + 1}
+    return now
+
+
+def things(db, person, away=False):
+    said = [a["says"] for a in latest(db, person).values()]
+    return [{"choice": c, "name": n, "about": about, "revision": rev, "away": bool(gone), "counts": {w: sum(s.get(c) == w for s in said) for w in ("yes", "no", "unsure")}}
+            for c, n, about, rev, gone in db.execute("SELECT choice, name, about, revision, away FROM things ORDER BY rowid") if away or not gone]
+
+
+def given(db, person, choice, says, count=24, after="", order="last"):
+    rows = [a for a in latest(db, person).values() if a["says"].get(choice) == says]
+    rows.sort(key=lambda a: a["row"], reverse=order == "last")
+    begin = next((i + 1 for i, a in enumerate(rows) if str(a["row"]) == after), 0)
+    part = rows[begin : begin + count]
+    return {"given": [{k: a[k] for k in ("scene", "at", "says", "revision")} for a in part], "more": str(part[-1]["row"]) if begin + count < len(rows) else None}
+
+
+def change(db, person, choice, request, scene, at, says, clear=(), revision=None):
+    kind, before = next(((k, a) for (k, s, t), a in latest(db, person).items() if (s, t) == (scene, at)), ("toys", {"says": {}, "revision": 0}))
+    after = {**{k: v for k, v in before["says"].items() if k not in clear}, **says}
+    db.execute("INSERT OR IGNORE INTO answers VALUES(?, ?, ?, ?, ?, ?)", (request, person, kind, scene, at, json.dumps(after)))
+    return {"receipt": request, "rating": {"says": after, "revision": before["revision"] + 1}}
+
+
+def join(db, person, request=None, **q):
+    one, other = q["from"], q["into"]
+    both = [a for a in latest(db, person).values() if one in a["says"]]
+    if request is None:
+        return {"moved": sum(other not in a["says"] for a in both), "disagree": sum(a["says"].get(other, a["says"][one]) != a["says"][one] for a in both)}
+    # Enough for an example: it is put away, and taking it back is having it again.
+    db.execute("UPDATE things SET away=1, revision=revision+1 WHERE choice=?", (one,))
+    return {"receipt": f"join {one}"}
+
+
 def tally(db, person, kind):
     """How far it is. The goal is only there to have one."""
-    said = [set((json.loads(s) or {}).values()) for (s,) in db.execute("SELECT says FROM answers WHERE person=? AND kind=?", (person, kind))]
+    said = [set(a["says"].values()) for (k, _, _), a in latest(db, person).items() if k == kind]
     yes, no = sum("yes" in s for s in said), sum(s == {"no"} for s in said)
     return {"counts": [{"name": "Yes", "n": yes, "of": 10}, {"name": "No", "n": no, "of": 10}, {"name": "Seen", "n": len(said)}], "say": f"Find {10 - yes} more yes" if yes < 10 else "Enough to try"}
 
@@ -46,6 +86,9 @@ def keep(db, person, kind, request, scene, at, says=None, revision=None):
 
 
 def undo(db, person, request, receipt):
+    if receipt.startswith("join "):
+        db.execute("UPDATE things SET away=0, revision=revision+1 WHERE choice=?", (receipt[5:],))
+        return {}
     kind = next((k for (k,) in db.execute("SELECT kind FROM answers WHERE person=? AND request=?", (person, receipt))), "")
     db.execute("DELETE FROM answers WHERE person=? AND request=?", (person, receipt))
     return {"tally": tally(db, person, kind)}
@@ -71,6 +114,16 @@ def answer(db, name, person, q):
         if q["picture"]:
             db.execute("INSERT INTO faces VALUES(?, ?, ?)", (person, json.dumps(sorted(q["button"])), json.dumps(q["picture"])))
         return {}
+    if name == "things":
+        return {"things": things(db, person, **q)}
+    if name in ("save-thing", "retire-thing"):
+        q = {"name": None, "about": None, "away": None, **q}
+        db.execute("UPDATE things SET name=coalesce(:name, name), about=coalesce(:about, about), away=coalesce(:away, away), revision=revision+1 WHERE choice=:choice", q)
+        return {}
+    if name == "names":
+        return {"groups": [{"name": "Things", "choices": [{"choice": t["choice"], "name": t["name"]} for t in things(db, person, True)]}]}
+    if name in ("given", "change", "preview-join", "join-things"):
+        return {"given": given, "change": change}.get(name, join)(db, person, **q)
     if name == "undo":
         return undo(db, person, **q)
     kind = "cuts" if name.endswith("-cut") else q.pop("kind")
@@ -93,6 +146,8 @@ db = sqlite3.connect(start["store"] + "/answers.sqlite")
 db.execute("CREATE TABLE IF NOT EXISTS answers(request TEXT, person TEXT, kind TEXT, scene INTEGER, at REAL, says TEXT, PRIMARY KEY(person, request))")
 db.execute("CREATE TABLE IF NOT EXISTS faces(person TEXT, button TEXT, picture TEXT, PRIMARY KEY(person, button))")
 db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER, alone INTEGER, part INTEGER)")
+db.execute("CREATE TABLE IF NOT EXISTS things(choice TEXT PRIMARY KEY, name TEXT, about TEXT, revision INTEGER, away INTEGER)")
+db.executemany("INSERT OR IGNORE INTO things VALUES(?, ?, '', 0, 0)", [("kite", "Kite")] + [(c["choice"], c["name"]) for g in GROUPS for c in g["choices"]])
 db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL, 0, 0)", [("toys", "Toys"), ("colours", "Colours")])
 db.commit()
 for line in sys.stdin:

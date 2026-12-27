@@ -11,9 +11,12 @@
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
   import Answering from './Answering.svelte'
+  import Given from './Given.svelte'
+  import Listing from './Listing.svelte'
   import NewListed from './NewListed.svelte'
   import PickListed from './PickListed.svelte'
   import { itemOf, type Item, type Link } from './lib/listed'
+  import { byId } from './lib/tags.svelte'
   import SceneCard from './SceneCard.svelte'
   import ThingCard from './ThingCard.svelte'
   /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
@@ -67,7 +70,7 @@
   type From = Extract<Block, { block: 'pick' }>['from']
   let lists = $state.raw<Record<string, Item[]>>({})
   $effect(() => {
-    const p = plugin, all = shown?.controls.flatMap(b => (b.block === 'pick' ? [b.from] : [])) ?? []
+    const p = plugin, all = [...(shown?.controls ?? []), ...(shown?.main ?? [])].flatMap(b => (b.block === 'pick' || b.block === 'list' ? [b.from] : []))
     untrack(() => { for (const f of all) if (!lists[`${p} ${f.ask}`]) list(p, f).catch(e => (wrong = (e as Error).message)) })
   })
   async function list(p: string, f: From) {
@@ -76,7 +79,7 @@
     return all
   }
   /** Adds one under this name, for this tag if one is given, and chooses it. */
-  async function add(b: Extract<Block, { block: 'pick' }>, request: string, name: string, tag?: number) {
+  async function add(b: Extract<Block, { block: 'pick' | 'list' }>, request: string, name: string, tag?: number) {
     const p = plugin, had = new Set(lists[`${p} ${b.from.ask}`]?.map(o => o.id))
     await api.post(`/plugins/${p}/api/${b.from.new}`, { request, [b.from.name]: name, ...(tag != null && b.from.tag ? { [b.from.tag]: tag } : {}) })
     const all = await list(p, b.from), one = all.find(o => !had.has(o.id) && o.name === name) ?? all.find(o => o.name === name)
@@ -92,11 +95,17 @@
     const p = plugin
     try { await api.post(`/plugins/${p}/api/${from.mark}`, { request, [from.id]: item, [field]: on }) } finally { await list(p, from) }
   }
+  // What answers are about is one of the list on the same page.
+  const subject = (id: string | undefined) => { const l = shown?.main.find(b => b.block === 'list'); return l?.block === 'list' && l.now === id ? lists[`${plugin} ${l.from.ask}`]?.find(i => i.id === id) : undefined }
+  const refresh = () => { for (const b of shown?.main ?? []) if (b.block === 'list') list(plugin, b.from).catch(() => { /* The numbers stay as they were. */ }) }
+  /** The plugin's other pages. The menu has one line for all of them. */
+  const pages = $derived((app.me?.screens ?? []).filter(s => s.plugin === plugin))
   /** What results are compared with. Where the choices are in a sheet, it shows above them. */
   const compared = $derived(shown?.controls.flatMap(b => (b.block === 'chosen' && b.times.length ? [b] : [])) ?? [])
   const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
 </script>
 
+{#snippet picker(b: Extract<Block, { block: 'pick' | 'list' }>)}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} alone={!!b.from.alone} marks={b.from.marks ?? []} mark={b.from.mark ? (...m) => mark(b.from, ...m) : undefined} />{/snippet}
 {#snippet draw(b: Block)}
   {#if b.block === 'text'}<p class="said">{b.text}</p>
   {:else if b.block === 'chosen'}
@@ -111,11 +120,16 @@
   {:else if b.block === 'choice'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
   {:else if b.block === 'pick' && b.from.tag}
-    {#key `${plugin} ${b.id}`}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} alone={!!b.from.alone} marks={b.from.marks ?? []} mark={b.from.mark ? (...m) => mark(b.from, ...m) : undefined} />{/key}
+    {#key `${plugin} ${b.id}`}{@render picker(b)}{/key}
   {:else if b.block === 'pick'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
   {:else if b.block === 'review'}<Answering {plugin} block={b} />
+  {:else if b.block === 'list'}
+    {#snippet its()}{#if b.from.tag}{@render picker(b)}{/if}{/snippet}
+    {#key `${plugin} ${b.id}`}<Listing {plugin} block={b} items={lists[`${plugin} ${b.from.ask}`]} to={id => address(plugin, shown!.id, { ...shown!.values, [b.value]: id ?? undefined })} reload={() => list(plugin, b.from)} pick={its} />{/key}
+  {:else if b.block === 'answers'}
+    {#if !b.waits}{@const about = subject(b.with[b.key])}{@const tag = about?.tag == null ? undefined : byId().get(about.tag)}{#key `${plugin} ${b.id} ${JSON.stringify(b.with)}`}<Given {plugin} block={b} item={about && tag ? { ...about, name: tag.name } : about} {tag} sort={n => set(b.order!.value, n)} changed={refresh} />{/key}{/if}
   {:else}
     {#if b.problem}<p class="wrong" role="alert">{b.problem}</p>{:else if !b.things.length && !b.id.startsWith('start')}<Empty text="Nothing fits. Choose something else, or fewer conditions." />{/if}
     <div class="grid" class:mgrid={b.block === 'moments'} class:things={b.block === 'moments'} {@attach steady}>{#each b.things as t (t.scene.id)}{#if b.block === 'scenes' && t.at == null}<SceneCard scene={t.scene} />{:else}<ThingCard {t} actions={b.actions} {busy} press={i => press(b.id, { scene: t.scene.id, at: t.at ?? 0 }, i)} />{/if}{/each}</div>
@@ -125,6 +139,7 @@
 
 <div class="head"><h1>{shown?.name ?? app.me?.screens.find(s => s.plugin === plugin && s.id === id)?.name ?? ''}</h1>
   {#if shown?.controls.length && shown.shape !== 'review'}<button class="headb opens" aria-expanded={sheet} aria-controls="picks" onclick={() => (sheet = !sheet)}><Icon name="filter" />Choices{#if picks}<b>{picks}</b>{/if}</button>{/if}</div>
+{#if pages.length > 1}<nav class="tabs3" aria-label="Pages">{#each pages as p (p.id)}<a href={address(plugin, p.id)} aria-current={p.id === id ? 'page' : undefined}>{p.name}</a>{/each}</nav>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if gone}<Empty text="This page isn’t there. Its plugin may be off." />{/if}
 {#if shown}
@@ -143,6 +158,7 @@
 <svelte:window onkeydown={e => { if (e.key === 'Escape' && sheet) sheet = false }} />
 
 <style>
+  .tabs3 { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .tabs3 a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--bg2); } .tabs3 a[aria-current] { color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
   .hint2 { margin-bottom: 14px; } .said { max-width: 62ch; margin-bottom: 18px; white-space: pre-line; }
   .compared { display: flex; gap: 18px; width: 100%; margin-bottom: 14px; padding: 0; border: 0; background: none; color: inherit; overflow: hidden; text-align: left; }
   .compared span { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; overflow: hidden; } .compared small { flex: none; margin-right: 2px; color: var(--dim); font-size: 14px; } .compared img { flex: none; width: 64px; height: 36px; object-fit: cover; border-radius: calc(7px * var(--rs)); background: var(--up); }
