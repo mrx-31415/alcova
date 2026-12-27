@@ -70,6 +70,7 @@ mod visual;
 mod visual_api;
 mod screens;
 mod visual_many;
+mod visual_points;
 mod visual_fast;
 mod vision;
 mod disk;

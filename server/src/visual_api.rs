@@ -308,13 +308,18 @@ pub async fn asked(a: &Arc<App>, who: Who, of: &str, input: Value) -> R<Value> {
     fn read<T: serde::de::DeserializeOwned>(v: Value) -> R<T> { serde_json::from_value(v).map_err(|e| Problem::field("input", e.to_string())) }
     let b = a.clone();
     match of {
-        "visual.now" => { let Nothing {} = read(input)?; blocking(move || Ok(json!({"profile": usual(&b, &who)?.map(|p| p.0), "scope": scope(&who)}))).await }
+        "visual.now" => { let Nothing {} = read(input)?; blocking(move || { let p = usual(&b, &who)?.map(|p| p.0); Ok(json!({"profile": p, "scope": scope(&who), "exact": match p { Some(p) => crate::visual_points::made(&b, p)?, None => None }})) }).await }
         // By way of text, which writes a score as short as it is. As a value it gets twice the digits.
         "visual.search" => { let r = searched(a, who, read(input)?).await?; Ok(serde_json::to_string(&r).and_then(|t| serde_json::from_str(&t)).map_err(anyhow::Error::from)?) }
         "visual.sample" => {
             let q: Sample = read(input)?;
             if !(1..=SCENES).contains(&q.limit) || !(1..=VIEWS).contains(&q.views) || q.exclude.len() > LISTED { return Err(Problem::field("input", format!("1 to {SCENES} scenes with 1 to {VIEWS} views"))) }
             blocking(move || sample(&b, &who, &q)).await
+        }
+        "visual.exact" => {
+            let q: At = read(input)?;
+            if q.times.len() > VECTORS || q.times.iter().any(|t| !t.fits() || t.to.is_some()) { return Err(Problem::field("times", format!("At most {VECTORS} times, each from 0 on"))) }
+            blocking(move || crate::visual_points::asked(&b, &who, q.profile, &q.times.iter().map(|t| (t.scene, t.at)).collect::<Vec<_>>())).await
         }
         "visual.at" => {
             let q: At = read(input)?;

@@ -50,6 +50,26 @@ second. Never work out a time from the window: say what the decoder said.
 
 One mistake fails the whole result, and what was kept before stays.
 
+## Exact moments
+
+The index has a picture for every ten seconds or so. A plugin that knows the second something is at asks
+[`visual.exact`](plugin-api.md) for the vector of exactly that picture. A plugin that makes vectors offers this with
+`points = true` in its manifest, and then also gets jobs with another `kind`:
+
+```json
+{"kind": "points", "video": "/library/one.mp4", "length": 1831.4, "profile": {"model": "…"}, "store": "…", "out": "…",
+ "times": [{"id": "7", "us": 453500000}]}
+```
+
+- `times` has up to 256 moments, in millionths of a second from the start of the video. The picture is the one Alcova shows there with
+  `exact=true`: the first that begins at that time or after it. The one nearest in the index doesn't count.
+- The result is `{"points": {"file": "points.bin", "sha256": "…", "profile": {…}, "count": 1, "items": […]}}`. `items` has one for each of `times`, in that
+  order, with the same `id` and `us`. It has a `row` in the file, and `time_base`, `start_us` and `pts` as frames have, or an `error`.
+- The file has only the vectors, one after another.
+
+They are made with the same model, so they can be compared with the index. They go before the videos of a long run, count only
+while the file is the same, and aren't found by a search.
+
 ## Making them for many scenes
 
 Whoever can edit may start it, with a key that edits:

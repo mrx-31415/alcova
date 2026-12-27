@@ -260,6 +260,30 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     let near = asks(&two, "visual.at", json!({"profile": p, "times": [{"scene": scene, "at": at}, {"scene": scene, "at": at + 0.2}, {"scene": 5, "at": at}, {"scene": 999, "at": 1}]})).await["frames"].clone();
     assert!(near[0]["id"] == frames[0]["id"] && near[0]["seconds"] == at && near[1]["seconds"] == at && near[0]["vector"].as_str().unwrap().len() > 8, "{near}");
     assert_eq!((&near[2], &near[3]), (&Value::Null, &Value::Null));
+    // An exact second is made when it is first asked for, and is there from then on. A hidden scene has none.
+    use base64::Engine;
+    let name = |s: i64| -> String { a.db.read(|c| Ok(c.query_row("SELECT f.name FROM scenes s JOIN files f ON f.id=s.file_id WHERE s.id=?1", [s], |r| r.get(0))?)).unwrap() };
+    let want = json!({"profile": p, "times": [{"scene": scene, "at": 3.25}, {"scene": 5, "at": 3.25}, {"scene": scene, "at": 91}, {"scene": 999, "at": 1}]});
+    assert_eq!(asks(&two, "visual.now", json!({})).await["exact"], 0);
+    for _ in 0..2 { assert_eq!(asks(&two, "visual.exact", want.clone()).await, json!({"offered": true, "pending": 2, "frames": [{"pending": true}, null, {"pending": true}, null]})); }
+    // Its job may go while it waits, as when a run is stopped, and asking again brings it back.
+    a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap(); asks(&two, "visual.exact", want.clone()).await;
+    crate::plugin_tests::run(&a);
+    let made = asks(&two, "visual.exact", want.clone()).await;
+    let made_as = |s: i64, us: u32| base64::engine::general_purpose::STANDARD.encode(crate::visual_tests::vector(&name(s), us));
+    assert_eq!(made, json!({"offered": true, "pending": 0, "frames": [{"seconds": 3.0, "vector": made_as(scene, 3_250_000)}, null, {"problem": "no_frame"}, null]}));
+    assert_eq!((asks(&two, "visual.now", json!({})).await["exact"].clone(), asks(&one, "visual.exact", want).await["frames"][1].clone()), (json!(1), json!({"pending": true})));
+    // More than one job takes. Then another file is there, so they are made again.
+    let many = json!({"profile": p, "times": (0..280).map(|i| json!({"scene": scene, "at": i as f64 / 4.0 + 0.1})).collect::<Vec<_>>()});
+    assert_eq!(asks(&two, "visual.exact", many.clone()).await["pending"], 280); crate::plugin_tests::run(&a);
+    assert_eq!(asks(&two, "visual.exact", many).await["pending"], 0);
+    let few = json!({"profile": p, "times": [{"scene": scene, "at": 3.25}]});
+    a.db.write(|c| Ok(c.execute("UPDATE files SET mtime_ns=mtime_ns+1 WHERE id=(SELECT file_id FROM scenes WHERE id=?1)", [scene])?)).unwrap();
+    assert_eq!(asks(&two, "visual.exact", few.clone()).await["pending"], 1); crate::plugin_tests::run(&a);
+    assert_eq!(asks(&two, "visual.exact", few).await["frames"][0]["seconds"], 3.0);
+    assert!(asks(&two, "visual.exact", json!({"profile": p, "times": (0..100).map(|i| json!({"scene": 3, "at": i})).collect::<Vec<_>>()})).await["message"].is_string());
+    assert_eq!(asks(&two, "visual.exact", json!({"profile": 999, "times": [{"scene": scene, "at": 1}]})).await, json!({"offered": false, "pending": 0, "frames": [null]}));
+    a.db.write(|c| Ok(c.execute("UPDATE files SET mtime_ns=mtime_ns-1 WHERE id=(SELECT file_id FROM scenes WHERE id=?1)", [scene])?)).unwrap();
     // A search is the same as by the person themselves.
     let q = json!({"profile": p, "queries": [{"name": "a", "frame": frames[0]["id"]}], "limit": 50});
     assert_eq!(asks(&two, "visual.search", q.clone()).await, two.ask("POST", "/visual/search", Some(q)).await.json());
@@ -269,7 +293,7 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     assert_eq!(said(&two, json!({"do": "learn"})).await.1, "yes");
     let mut late = Value::Null;
     for _ in 0..50 { late = serde_json::from_str(said(&two, json!({"do": "told"})).await.1.as_str().unwrap()).unwrap(); if !late.is_null() { break } tokio::time::sleep(Duration::from_millis(20)).await; }
-    assert_eq!(late["output"], theirs);
+    assert_eq!(late["output"], { let mut t = theirs.clone(); t["exact"] = late["output"]["exact"].clone(); t });
     let r = said(&one, json!({"do": "other"})).await.1; assert!(r.as_str().unwrap().contains("too_late"), "{r}");
     // The tags as this person sees them: no more than on their own page, and with a mark that follows changes.
     let (tags, theirs) = (asks(&one, "tags.tree", json!({})).await, asks(&two, "tags.tree", json!({})).await);

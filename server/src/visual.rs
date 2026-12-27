@@ -73,6 +73,7 @@ pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
     let spacing = options["spacing"].as_i64().unwrap_or(SPACING);
     ensure!((1..=600).contains(&spacing), "A frame every {spacing} seconds isn't 1 to 600");
     let Some(v) = a.db.read(|c| found::video(c, scene))? else { bail!("The scene has no video to look at") };
+    if crate::visual_points::wanted(options) { return crate::visual_points::job(a, id, m, settings, options, profile, v) }
     if a.db.read(|c| has(c, &id, &profile, &v, spacing))? { return Ok(None) }
     ensure!(crate::disk::free(&a.data)? >= a.visual.reserve() + room(&v, &profile, spacing), "There isn't enough room left where Alcova keeps its data");
     let fields = json!({"kind": KIND, "length": v.length, "spacing": spacing, "profile": profile}).as_object().cloned().unwrap_or_default();
@@ -171,10 +172,13 @@ fn segments(dir: &Path) -> Vec<i64> {
     all.sort_unstable();
     all
 }
-fn still(c: &Connection, scene: i64, file: &str) -> Result<found::Video> {
+pub fn still(c: &Connection, scene: i64, file: &str) -> Result<found::Video> {
     found::video(c, scene)?.filter(|v| v.id == file).ok_or_else(|| anyhow!("The file changed while the plugin looked at it"))
 }
 
+pub fn profile_id(c: &Connection, plugin: &str, p: &Profile) -> Result<Option<i64>> {
+    Ok(c.prepare_cached("SELECT id FROM visual_profiles WHERE plugin=?1 AND model=?2 AND weights=?3 AND preparation=?4 AND dims=?5")?.query_row(params![plugin, p.model, p.weights, p.preparation, p.dims as i64], |r| r.get(0)).optional()?)
+}
 /// The file vectors are added to now. Its number, whether it is new, and where they go.
 fn append(a: &App, profile: i64, data: &[u8]) -> Result<Added> {
     a.folders.usable(crate::folders::Kind::Vectors)?;
@@ -199,9 +203,7 @@ fn keep(a: &App, plugin: &str, scene: i64, file: &str, p: &Profile, spacing: i64
     let _one = a.visual.writing.lock().unwrap_or_else(|e| e.into_inner());
     let profile: i64 = a.db.write(|c| {
         still(c, scene, file)?;
-        let is = params![plugin, p.model, p.weights, p.preparation, p.dims as i64];
-        let known = c.prepare_cached("SELECT id FROM visual_profiles WHERE plugin=?1 AND model=?2 AND weights=?3 AND preparation=?4 AND dims=?5")?.query_row(is, |r| r.get(0)).optional()?;
-        if let Some(id) = known { return Ok(id) }
+        if let Some(id) = profile_id(c, plugin, p)? { return Ok(id) }
         c.execute("INSERT INTO visual_profiles(plugin,model,weights,preparation,dims,made_at) VALUES(?1,?2,?3,?4,?5,?6)", params![plugin, p.model, p.weights, p.preparation, p.dims as i64, now()])?;
         Ok(c.last_insert_rowid())
     })?;

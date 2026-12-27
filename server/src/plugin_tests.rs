@@ -63,7 +63,7 @@ fn fake_portrait_plugin() {
             continue
         }
         // Asked for the frames of a video as vectors: makes them up from the video's name, one for each window.
-        if input["kind"] == "frame-embeddings" { say(&crate::visual_tests::plays(input, settings, &out).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
+        if input["kind"] == "frame-embeddings" || input["kind"] == "points" { say(&crate::visual_tests::plays(input, settings, &out).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
         // Asked about pictures: looks at their colour.
         if input["kind"] == "picture-answers" { say(&crate::vision_tests::plays(input, settings).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
         // Asked how fast it is: says what the setting tells it to, with a video and nothing else about it.
