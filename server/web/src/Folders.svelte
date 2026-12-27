@@ -3,7 +3,7 @@
   import { num } from './lib/format'
   import Icon from './Icon.svelte'
   /** Looking around in the folders of the server's computer, as a phone can't. */
-  let { choose, cancel }: { choose: (path: string) => Promise<void>; cancel: () => void } = $props()
+  let { choose, cancel, say }: { choose: (path: string) => Promise<void>; cancel: () => void; /** Instead of what it says about a folder with videos */ say?: string } = $props()
   let here = $state<Schemas['Inside'] | null>(null), path = $state(''), wrong = $state(''), busy = $state(false)
   let opening = $state<string | null>(null)
   const current = $derived(here?.path === path && opening === null)
@@ -42,6 +42,6 @@
       {#if here.up}<li><button onclick={() => go(here!.up!)}><Icon name="back" />Back to {here.up}</button></li>{/if}
       {#each here.folders as f (f)}<li><button onclick={() => go(f)}>{last(f)}</button></li>{:else}<li class="none">No folders in here</li>{/each}
     </ul>
-    <p class="say">{here.videos ? `${num(here.videos)} ${here.videos === 1 ? 'video' : 'videos'} directly in here. ` : ''}Folders inside it are included. Files are only read, never changed.</p>
+    <p class="say">{#if say}{say}{:else}{here.videos ? `${num(here.videos)} ${here.videos === 1 ? 'video' : 'videos'} directly in here. ` : ''}Folders inside it are included. Files are only read, never changed.{/if}</p>
   {/if}
 </div>
