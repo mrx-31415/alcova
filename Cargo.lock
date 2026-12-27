@@ -21,6 +21,7 @@ dependencies = [
 name = "alcova"
 version = "0.3.0"
 dependencies = [
+ "alcova-compare",
  "anyhow",
  "argon2",
  "axum",
@@ -57,6 +58,10 @@ dependencies = [
  "webp",
  "zip",
 ]
+
+[[package]]
+name = "alcova-compare"
+version = "0.0.0"
 
 [[package]]
 name = "alcova-prototype"

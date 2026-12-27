@@ -128,7 +128,7 @@ Save this as `compose.yaml`, or [download it](compose.yaml), and change the vide
 ```yaml
 services:
   alcova:
-    image: ghcr.io/mrx-31415/alcova:latest
+    image: mrx31415/alcova:latest
     restart: unless-stopped
     init: true
     user: "1000:1000"                # has to be able to read your videos
