@@ -12,6 +12,8 @@
   const TASKS: Record<string, { doing: string; did: string; failed: string; unit: [string, string]; waits: string }> = {
     moments: { doing: 'is going through videos', did: 'went through a video', failed: "couldn't go through a video", unit: ['scene', 'scenes'], waits: 'to go through' },
     'frame-embeddings': { doing: 'is indexing what videos look like', did: 'indexed a video', failed: "couldn't index a video", unit: ['scene', 'scenes'], waits: 'to index' },
+    'exact-moments': { doing: 'is indexing exact moments', did: 'indexed exact moments', failed: "couldn't index exact moments", unit: ['scene', 'scenes'], waits: 'with moments to index' },
+    'picture-answers': { doing: 'is looking at pictures', did: 'looked at a picture', failed: "couldn't look at a picture", unit: ['picture', 'pictures'], waits: 'to look at' },
     'portrait-clip': { doing: 'is making moving portraits', did: 'made a moving portrait', failed: "couldn't make a moving portrait", unit: ['performer', 'performers'], waits: 'to make a moving portrait for' },
     trial: { doing: 'is trying how fast it is', did: 'tried how fast it is', failed: "couldn't try how fast it is", unit: ['try', 'tries'], waits: 'to do' },
     recommendations: { doing: 'is finding recommendations', did: 'found recommendations', failed: "couldn't find recommendations", unit: ['person', 'people'], waits: 'to find recommendations for' },

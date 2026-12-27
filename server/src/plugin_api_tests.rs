@@ -275,7 +275,10 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     assert_eq!((asks(&two, "visual.now", json!({})).await["exact"].clone(), asks(&one, "visual.exact", want).await["frames"][1].clone()), (json!(1), json!({"pending": true})));
     // More than one job takes. Then another file is there, so they are made again.
     let many = json!({"profile": p, "times": (0..280).map(|i| json!({"scene": scene, "at": i as f64 / 4.0 + 0.1})).collect::<Vec<_>>()});
-    assert_eq!(asks(&two, "visual.exact", many.clone()).await["pending"], 280); crate::plugin_tests::run(&a);
+    assert_eq!(asks(&two, "visual.exact", many.clone()).await["pending"], 280);
+    // The Work page counts them apart from going through videos.
+    assert_eq!(one.ask("GET", "/jobs", None).await.json()["waiting"][0]["by"]["task"], "exact-moments");
+    crate::plugin_tests::run(&a);
     assert_eq!(asks(&two, "visual.exact", many).await["pending"], 0);
     let few = json!({"profile": p, "times": [{"scene": scene, "at": 3.25}]});
     a.db.write(|c| Ok(c.execute("UPDATE files SET mtime_ns=mtime_ns+1 WHERE id=(SELECT file_id FROM scenes WHERE id=?1)", [scene])?)).unwrap();

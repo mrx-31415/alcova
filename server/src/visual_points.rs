@@ -24,6 +24,8 @@ const MOST: i64 = 300;
 const PRIORITY: i64 = 4;
 
 fn micros(at: f64) -> i64 { (at * 1e6).round() as i64 }
+/// What the Work page calls it: it is counted apart from going through videos.
+pub const TASK: &str = "exact-moments";
 pub fn wanted(options: &Value) -> bool { options["points"] == true }
 
 /// What a plugin that makes vectors is asked for one video: `times`, each with an `id` and `us`.
