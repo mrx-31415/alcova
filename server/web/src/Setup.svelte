@@ -9,6 +9,8 @@
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
   import SetupArch from './SetupArch.svelte'
+  import StashPictures from './StashPictures.svelte'
+  import { PHASES, WAYS, far, reach, type Then } from './lib/stash'
   /** The first minutes on a new server, a step at a time. The server keeps how far it is, so this can be left and opened again. */
   type Step = Schemas['SetupStep']
   const STEPS: [Step | 'account', string][] = [['account', 'Account'], ['library', 'Library'], ['arrivals', 'New videos'], ['files', 'Files'], ['look', 'Look'], ['ready', 'Ready']]
@@ -30,17 +32,26 @@
     })
   }
 
+  // Stash: connect, see what was found, and choose what happens afterwards. Then it is copied while the setup goes on.
+  let stash = $state.raw<Schemas['StashConnection'] | null>(null), found = $state.raw<Schemas['StashPreview'] | null>(null), mine = $state<Schemas['FolderCheck'][]>([])
+  let address = $state(''), key = $state(''), database = $state(''), files = $state(false), blobs = $state<string | null>(null), own = $state(false), seeking = $state(false), pointing = $state(-1), way = $state<Then>('follow'), now = $state(Date.now())
+  const copy = $derived(stash?.copy), copying = $derived(copy?.state === 'running' || copy?.state === 'waiting'), copied = $derived(!!stash?.copied), coming = $derived(copying || copied || copy?.state === 'failed')
+  const inStash = $derived(found?.counts.find(c => c.what === 'Scenes')?.count ?? 0), wrongs = $derived(mine.filter(f => f.copy && f.tried && f.found * 10 < f.tried * 9))
+  const chosen = $derived(WAYS.find(w => w.id === (stash?.then ?? way))!)
+  /** What each page of the Stash steps goes back to. */
+  const BEFORE: Record<string, string> = { connect: '', found: 'connect', after: 'found', coming: '' }
+
   // What the server has now
   let set = $state<Schemas['Settings'] | null>(null), libraries = $state<Schemas['Library'][]>([]), storage = $state<Schemas['Storage'] | null>(null), moments = $state(0)
   const folders = $derived(libraries.flatMap(l => l.folders)), there = $derived(libraries.reduce((n, l) => n + l.scenes, 0))
   const scan = $derived(app.jobs?.running.find(r => r.kind === 'scan')), scans = $derived(!!scan || !!app.jobs?.waiting.some(w => w.kind === 'scan' && w.count))
   const reads = $derived(app.jobs?.waiting.find(w => w.kind === 'read')), left = $derived((reads?.count ?? 0) + (app.jobs?.running.filter(r => r.kind === 'read').length ?? 0))
-  const videos = $derived(there + left)
+  const videos = $derived(there + left || (copying ? inStash : 0))
   async function read() {
-    try { [set, libraries, storage] = await Promise.all([api.get<Schemas['Settings']>('/settings'), api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Storage']>('/folders')]) } catch (e) { wrong = (e as Error).message }
+    try { [set, stash, libraries, storage] = await Promise.all([api.get<Schemas['Settings']>('/settings'), api.get<Schemas['StashConnection']>('/stash'), api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Storage']>('/folders')]) } catch (e) { wrong = (e as Error).message }
     if (there) moments = (await api.post<Schemas['MomentPage']>('/moments/query', { limit: 1 }).catch(() => null))?.total ?? 0
   }
-  const again = async () => { try { [libraries, storage] = await Promise.all([api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Storage']>('/folders')]) } catch { /* the next change asks again */ } }
+  const again = async () => { if (stash) await readStash(); try { [libraries, storage] = await Promise.all([api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Storage']>('/folders')]) } catch { /* the next change asks again */ } }
   $effect(() => { if (app.me) untrack(read) })
   // Work reports many times a second, and what is shown of it needs no more than one look a second.
   let soon = 0
@@ -77,12 +88,32 @@
 
   // Folders
   let adding = $state(false), removing = $state(0)
-  const picks = $derived(step === 'library' && (page === 'folders' || !!folders.length))
+  const picks = $derived(step === 'library' && !(page in BEFORE && page) && (page === 'folders' || !!folders.length && !coming))
   async function add(path: string) {
     const id = libraries[0]?.id ?? (await api.post<Schemas['MadeId']>('/libraries', { name: 'Videos' })).id
     await api.post(`/libraries/${id}/folders`, { path }); adding = false; timed = null; await again(); app.refreshJobs()
   }
   const remove = (f: Schemas['Folder']) => { if (f.scenes && removing !== f.id) { removing = f.id; return } removing = 0; doing(async () => { await api.delete('/folders/' + f.id); timed = null; await again() }) }
+
+  async function readStash() { try { stash = await api.get<Schemas['StashConnection']>('/stash') } catch { /* the next change asks again */ } }
+  $effect(() => { if (!copying) return; const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t) })
+  const known = async () => { await readStash(); address = stash?.address ?? ''; database = stash?.database ?? ''; files = !!database; way = stash?.then ?? way }
+  async function toStash() { await known(); go(at, coming ? 'coming' : 'connect') }
+  const check = async () => { found = await api.post<Schemas['StashPreview']>('/stash/preview', { folders: mine.map(({ stash, here, copy }) => ({ stash, here, copy })) }); mine = found.folders.map(f => ({ ...f })) }
+  const connect = (e: Event) => { e.preventDefault(); doing(async () => {
+    stash = await api.put<Schemas['StashConnection']>('/stash', { address: address.trim() || null, key: key || undefined, database: files ? database.trim() || null : null })
+    key = ''; found = await api.post<Schemas['StashPreview']>('/stash/preview', {}); mine = found.folders.map(f => ({ ...f }))
+    if (!stash.address && way === 'both') way = 'follow'
+    await go(at, 'found')
+  }) }
+  const bring = () => doing(async () => {
+    const leave = found!.plugin_tags.map(p => `managed by: ${p.plugin}`.toLowerCase())
+    stash = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: mine.map(({ stash, here, copy }) => ({ stash, here, copy })), library: 'Videos', leave, pictures: blobs, own_pictures: own, then: way, every_minutes: 60 })
+    const to = STEPS[at + 1][0] as Step
+    if (at + 1 > place(app.me?.setup)) { await api.put('/server/setup', { step: to }); if (app.me) app.me.setup = to }
+    await go(at + 1)
+  })
+  const drop = () => doing(async () => { await api.delete('/stash/copy'); await known(); await go(at, 'connect') })
 
   // How long looking for new files takes here: tried once the first look is over, so it finds nothing new.
   let timed = $state<number | null>(null), trying = false
@@ -112,18 +143,19 @@
 
   const SHOWN = ['alcova', 'midnight', 'nightfall', 'lapis', 'sprout', 'ember', 'blossom', 'outrun'], themes = THEMES.filter(t => SHOWN.includes(t.id))
   const list = $derived<[string, number][]>([
-    [videos ? `${num(videos)} ${videos === 1 ? 'video' : 'videos'} in ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : folders.length ? 'No videos found yet' : 'No videos yet. Add a folder whenever you like', 1],
+    [coming ? copy?.state === 'failed' ? 'The copy from Stash didn’t finish' : `${videos ? num(videos) : 'Your'} videos from Stash. ${chosen.short}` : videos ? `${num(videos)} ${videos === 1 ? 'video' : 'videos'} in ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : folders.length ? 'No videos found yet' : 'No videos yet. Add a folder whenever you like', 1],
     [set ? { often: 'New videos are looked for every 5 minutes', hourly: 'New videos are looked for every hour', nightly: 'New videos are looked for every night', never: 'New videos are only looked for when you ask' }[set.check] : '', 2],
     [(set?.previews && set.sprites ? 'Previews and timeline pictures' : set?.previews ? 'Previews' : set?.sprites ? 'Timeline pictures' : 'No previews') + (home?.chosen || storage?.set.all ? `, kept in ${storage?.set.all ?? home?.path}` : ''), 3],
   ])
-  const back = () => { if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : '') }
+  const back = () => { if (step === 'library' && page in BEFORE) go(at, BEFORE[page]); else if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : '') }
   // The account is made once, and a library's folders are where it began.
-  const first = $derived(at === 1 && !(page && !folders.length))
+  const first = $derived(at === 1 && !(page && (!folders.length || page in BEFORE)))
 </script>
 {#snippet nav(next: string, press: () => unknown, skip?: [string, () => unknown])}
   <div class="nav"><button class="go" disabled={busy} onclick={press}>{next}</button>{#if skip}<button class="quiet" disabled={busy} onclick={skip[1]}>{skip[0]}</button>{/if}{#if at && !first}<button class="quiet" disabled={busy} onclick={back}>Back</button>{/if}</div>
 {/snippet}
 {#snippet choice(icon: string, title: string, says: string, press: () => unknown)}<button class="opt" onclick={press}><Icon name={icon} /><span><b>{title}</b><span>{says}</span></span></button>{/snippet}
+{#snippet meter(c: Schemas['Copying'])}{@const s = far(c)}<progress max={1} value={s ?? undefined} aria-label="Copying from Stash"></progress>{/snippet}
 {#snippet flip(label: string, help: string, now: boolean, press: () => unknown)}<div class="set1"><div><h3>{label}</h3><p>{help}</p></div><button class="flip" type="button" role="switch" aria-checked={now} aria-label={label} onclick={press}><i></i></button></div>{/snippet}
 <div class="setup" class:choosing={adding || choosing}>
   <div class="left">
@@ -138,11 +170,53 @@
           {@render problem()}
           <div class="nav"><button class="go" disabled={busy}>Get started</button></div>
         </form>
+      {:else if step === 'library' && (page === 'coming' || coming && !(page in BEFORE && page))}
+        <h1 tabindex="-1">{copied ? 'Your library is here' : copying ? 'Copying your library' : 'The copy didn’t finish'}</h1><p class="lead">{copied ? 'All of it was compared with Stash, value by value.' : copying ? 'It goes on while you set up the rest, also when you close this page. Nothing in Stash changes.' : 'Nothing of it was kept, and nothing changed in Stash.'}</p>
+        <div class="body">
+          {#if copying && copy}<div class="sets"><div class="set1 tall"><div role="status"><h3>{PHASES[copy.phase ?? ''] ?? 'Waiting to start'}</h3><p>{reach(copy, now) || 'Just started'}</p></div>{@render meter(copy)}</div></div>
+            {#if copy.phase !== 'saving' && copy.phase !== 'finishing'}<div><button class="do" disabled={busy} onclick={drop}>Cancel the copy</button></div>{/if}
+          {:else if !copied && copy?.error}<p class="wrong" role="alert">{copy.error}</p>{/if}
+          {@render problem()}
+        </div>
+        {#if copying || copied}{@render nav('Continue', on)}{:else}{@render nav('Try again', async () => { await known(); go(at, 'connect') }, ['Add videos later', on])}{/if}
+      {:else if step === 'library' && page === 'connect'}
+        <h1 tabindex="-1">Connect to Stash</h1><p class="lead">Alcova reads your library from Stash. Nothing in Stash changes, and you see what was found before anything is copied.</p>
+        <form onsubmit={connect} autocomplete="off">
+          <label>Address of Stash<input type="text" inputmode="url" bind:value={address} placeholder="stash:9999" autocapitalize="off" spellcheck="false" required={!files} /></label>
+          <label><span>API key <small>{stash?.has_key ? 'kept. Type a new one to replace it' : 'if your Stash asks for a password'}</small></span><input type="password" bind:value={key} autocomplete="off" maxlength="3999" placeholder="In Stash: Settings, Security" /></label>
+          <p class="note">The key stays on this server and is never shown again.</p>
+          {#if files}<label>Stash's database file<input type="text" bind:value={database} placeholder="/root/.stash/stash-go.sqlite" autocapitalize="off" spellcheck="false" required={!address.trim()} /></label>
+            <p class="note">For when Stash is on this computer, or no longer runs. Without an address, only what is in its files comes over.</p>
+          {:else}<div><button class="link" type="button" onclick={() => (files = true)}>Read Stash's files instead</button></div>{/if}
+          {@render problem()}
+          <div class="nav"><button class="go" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button><button class="quiet" type="button" disabled={busy} onclick={back}>Back</button></div>
+        </form>
+      {:else if step === 'library' && page === 'found' && found}
+        <h1 tabindex="-1">Found your library</h1><p class="lead">{wrongs.length ? 'Alcova needs to know where these folders are on this computer.' : 'Alcova tried a few files in every folder, to be sure they are the same ones.'}</p>
+        <div class="body">
+          <ul class="sets list">{#each mine as f, i (f.stash)}<li class:off={!f.copy}>{#if wrongs.includes(f)}<Icon name="library" />{:else}<span class="ok"><Icon name="check" /></span>{/if}<div><b class="path">{f.stash}</b>
+              <small>{!f.copy ? 'Stays in Stash' : `${f.here === f.stash ? '' : `Here it is ${f.here}. `}${f.tried ? `${num(f.found)} of ${num(f.tried)} files tried are there` : 'Nothing to try in it'}`}</small>
+              {#if pointing === i}<Folders choose={async at => { f.here = at; f.copy = true; await check(); pointing = -1 }} cancel={() => (pointing = -1)} />
+              {:else}<span class="under"><button class="link" onclick={() => (pointing = i)}>{wrongs.includes(f) ? 'Show where it is' : 'Another folder'}</button>{#if mine.length > 1}<button class="link" onclick={() => (f.copy = !f.copy)}>{f.copy ? 'Leave it out' : 'Bring it along'}</button>{/if}</span>{/if}</div></li>{/each}</ul>
+          <StashPictures bind:folder={blobs} bind:own bind:busy={seeking} known={stash?.pictures} web={!!stash?.address} />
+          <p class="note">Ratings, plays, performers, tags, moments and saved filters come along, and every value is compared afterwards.{found.plugin_tags.length ? ` Tags that ${found.plugin_tags.map(p => p.plugin).join(' and ')} made for itself stay in Stash.` : ''}</p>
+          {#if found.left_out.length}<details class="note"><summary>What stays in Stash ({found.left_out.length})</summary><ul>{#each found.left_out as l (l)}<li>{l}</li>{/each}</ul></details>{/if}
+          {@render problem()}
+        </div>
+        {#if pointing < 0 && !seeking}{@render nav('Continue', () => (wrongs.length ? (wrong = `Show where ${wrongs[0].stash} is first, or leave it out.`) : mine.some(f => f.copy) ? go(at, 'after') : (wrong = 'Bring at least one folder along.')))}{/if}
+      {:else if step === 'library' && page === 'after'}
+        <h1 tabindex="-1">And after that?</h1><p class="lead">Alcova starts with a full copy of your library. You decide what happens with Stash from then on, and can change it later.</p>
+        <div class="body" role="radiogroup" aria-label="After the copy">
+          {#each WAYS as w (w.id)}{@const no = w.id === 'both' && !stash?.address}<div class="sort1" class:on={way === w.id}><button class="opt" role="radio" aria-checked={way === w.id} disabled={no} onclick={() => (way = w.id)}><Icon name={w.icon} /><span><b>{w.name}</b><span>{no ? 'Needs the address of Stash.' : w.says}</span></span></button>
+            {#if way === w.id}<dl>{#each w.when as [a, b] (a)}<div><dt>{a}</dt><dd>{b}</dd></div>{/each}</dl>{/if}</div>{/each}
+          {@render problem()}
+        </div>
+        {@render nav('Copy my library', bring)}
       {:else if step === 'library' && !picks}
         <h1 tabindex="-1">Where are your videos?</h1><p class="lead">Alcova can start from your folders, or bring over everything you built up in Stash.</p>
         <div class="body">
           {@render choice('library', 'In folders', 'Pick them, and Alcova finds the videos in them.', () => { adding = true; go(at, 'folders') })}
-          {@render choice('new', 'In Stash', 'Bring your library along, with performers, tags, ratings and history. You can keep using Stash.', () => done('#/settings/stash'))}
+          {@render choice('new', 'In Stash', 'Bring your library along, with performers, tags, ratings and history. You can keep using Stash.', toStash)}
           {@render problem()}
         </div>
         <div class="nav"><button class="quiet" disabled={busy} onclick={on}>Add videos later</button></div>
@@ -207,9 +281,10 @@
     </div>{/key}</main>
   </div>
   <div class="right">
-    <div bind:this={arch}><SetupArch shows={step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : at > 3 ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
-      big={step === 'arrivals' && timed != null ? took(timed) : at > 0 && at < 3 && videos ? num(videos) : ''} small={step === 'arrivals' && timed != null ? `to look for new files among ${num(videos)}` : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
-    {#if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}
+    <div bind:this={arch}><SetupArch shows={step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : at > 3 ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
+      big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && timed != null ? took(timed) : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && timed != null ? `to look for new files among ${num(videos)}` : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
+    {#if at > 1 && copy && (copying || copy.state === 'failed' && !copied)}<div class="doing">{#if copying}<b>Copying from Stash</b><small>{far(copy) == null ? '' : `${Math.round(far(copy)! * 100)}%`}</small><span class="phase">{[PHASES[copy.phase ?? ''] ?? 'Waiting to start', reach(copy, now)].filter(Boolean).join(', ')}</span>{@render meter(copy)}{:else}<b role="alert">The copy didn't finish</b><button class="link" onclick={() => go(1, 'coming')}>See why</button>{/if}</div>
+    {:else if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}
   </div>
 </div>
 {#snippet problem()}{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{/snippet}
@@ -237,6 +312,11 @@
   .opt :global(svg) { flex: none; margin-top: 1px; color: var(--accent); } .opt b { display: block; font-weight: 680; font-size: 17px; line-height: 1.3; } .opt span span { display: block; margin-top: 2px; color: var(--dim); font-size: 15px; }
   .list { margin: 0; list-style: none; } .list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; } .list li + li { border-top: 1px solid var(--line); } .list li > div { flex: 1; min-width: 0; } .list li > :global(svg) { flex: none; color: var(--accent); } .list small { display: block; color: var(--dim); }
   .ok { display: flex; color: var(--good); } .link { flex: none; min-height: 44px; padding: 0 4px; color: var(--accent); font-weight: 600; } .link:hover { text-decoration: underline; } .path { font-weight: 600; overflow-wrap: anywhere; }
+  progress { grid-column: 1/-1; width: 100%; height: 6px; accent-color: var(--accent); } .set1 progress { margin-top: 4px; } .list .link { margin-left: -4px; }
+  .under { display: flex; flex-wrap: wrap; gap: 0 18px; } .off b { color: var(--dim); font-weight: 500; } .list li:has(.under) { align-items: flex-start; } .phase { grid-column: 1/-1; color: var(--dim); }
+  .sort1 { border-radius: calc(16px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); } .sort1 .opt { background: none; box-shadow: none; } .sort1.on { box-shadow: inset 0 0 0 2px var(--accent); } .opt:disabled { opacity: .5; }
+  dl { margin: 0; padding: 0 18px 8px 57px; animation: in .35s both; } dl > div { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.4; } dt { color: var(--dim); } dd { margin: 0; font-weight: 600; }
+  details summary { cursor: pointer; min-height: 32px; } details ul { margin: 4px 0; padding-left: 20px; } label small { color: var(--dim); font-weight: 400; }
   .more { display: inline-flex; align-items: center; gap: 8px; }
   .note { color: var(--dim); font-size: 14.5px; } .warn { color: var(--warn); }
   .trying { display: flex; align-items: center; gap: 10px; min-height: 84px; color: var(--dim); } .trying i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s infinite alternate; } @keyframes pulse { to { opacity: .2; } }
@@ -258,6 +338,6 @@
     .nav { position: fixed; z-index: 5; inset: auto 0 0; margin: 0 !important; padding: 12px 24px calc(12px + env(safe-area-inset-bottom)); background: var(--glass); backdrop-filter: blur(20px); } .go { flex: 1; } .nav .quiet:first-child { margin: 0; flex: 1; text-align: center; }
     .choosing .right { display: none; }
   }
-  @media (max-width: 520px) { .wraps { display: grid; justify-content: stretch; } .way li { width: 10px; height: 14px; } .setup .seg button { padding: 0 8px; } }
+  @media (max-width: 520px) { dl { padding-left: 18px; } dl > div { grid-template-columns: 1fr; gap: 2px; } .wraps { display: grid; justify-content: stretch; } .way li { width: 10px; height: 14px; } .setup .seg button { padding: 0 8px; } }
   @media (prefers-reduced-motion: reduce) { .in > :global(*), .trying i, .cores .on::after { animation: none; } }
 </style>

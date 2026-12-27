@@ -1,0 +1,168 @@
+//! Covers and photos of a connected Stash, `fixtures/stash_fake.py`: shown from its folder without a copy, fetched when
+//! that can't be read, and kept when Alcova moves for good. Also stopping a copy, and what happens after one.
+use crate::stash_copy_tests::{fake, fake_backing_up, fresh, stash_with_everything};
+use crate::tests::Client;
+use crate::{App, stash, work};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// A Stash with one picture in its folder, for a scene and a performer: a real one, so it can be made small.
+struct Made { _t: tempfile::TempDir, dir: PathBuf, database: PathBuf, blobs: PathBuf, hash: String }
+fn made() -> Made {
+    use md5::Digest;
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().to_path_buf();
+    let o = stash_with_everything(&dir);
+    let mut b = std::io::Cursor::new(vec![]);
+    image::DynamicImage::new_rgb8(64, 48).write_to(&mut b, image::ImageFormat::Png).unwrap();
+    let b = b.into_inner();
+    let hash: String = md5::Md5::digest(&b).iter().map(|x| format!("{x:02x}")).collect();
+    let blobs = o.pictures.unwrap();
+    let file = crate::stash_pictures::in_blobs(&blobs, &hash);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, b).unwrap();
+    let c = rusqlite::Connection::open(&o.database).unwrap();
+    c.execute("INSERT INTO blobs VALUES(?1,NULL)", [&hash]).unwrap();
+    c.execute("UPDATE performers SET image_blob=?1", [&hash]).unwrap();
+    c.execute("UPDATE scenes SET cover_blob=?1", [&hash]).unwrap();
+    c.execute("DELETE FROM blobs WHERE blob IS NULL AND checksum<>?1", [&hash]).unwrap();
+    Made { _t: t, dir, database: o.database, blobs, hash }
+}
+async fn start(one: &Client<'_>, m: &Made, at: &str, more: Value) -> Value {
+    assert_eq!(one.ask("PUT", "/stash", Some(json!({"address": at, "key": "made-up-key"}))).await.status, 200);
+    let mut b = json!({"folders": [{"stash": "/data", "here": m.dir.join("videos").display().to_string()}], "library": "Stash"});
+    b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let r = one.ask("POST", "/stash/copy", Some(b)).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()
+}
+fn own(a: &App, m: &Made) -> bool { stash::picture(&a.folders.path("pictures"), &m.hash).is_file() }
+fn count(a: &App, sql: &str) -> i64 { a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap() }
+fn files(d: &Path) -> usize { std::fs::read_dir(d).map_or(0, |l| l.flatten().map(|e| if e.path().is_dir() { files(&e.path()) } else { 1 }).sum()) }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_are_shown_from_stashs_folder_and_kept_when_moving_for_good() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    assert_eq!(one.ask("PUT", "/stash", Some(json!({"address": f.at, "key": "made-up-key"}))).await.status, 200);
+    // The right folder is told from another by pictures Stash has now; the folder it is in will do too.
+    let look = async |folder: &Path| one.ask("POST", "/stash/pictures", Some(json!({"folder": folder.display().to_string()}))).await.json();
+    std::fs::create_dir_all(m.dir.join("other/ab/cd")).unwrap();
+    let (right, inside, wrong) = (look(&m.blobs).await, look(&m.dir).await, look(&m.dir.join("other")).await);
+    assert_eq!((&right["apart"], &right["folder"], &right["in_stash"]), (&json!(true), &json!(m.blobs.display().to_string()), &json!("/blobs")), "{right}");
+    assert_eq!(inside["folder"], right["folder"]);
+    assert_eq!((&wrong["folder"], &wrong["found"]), (&Value::Null, &json!(0)), "{wrong}");
+
+    let before = files(&m.blobs);
+    start(&one, &m, &f.at, json!({"pictures": m.blobs.display().to_string(), "then": "follow", "every_minutes": 30})).await;
+    work::finish_kind(&a, "stash");
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert_eq!((&s["copy"]["state"], &s["sync"]["every_minutes"], &s["sync"]["on"], &s["sync"]["send"]["on"]), (&json!("done"), &json!(30), &json!(true), &json!(false)), "{s}");
+    assert_eq!((&s["own"]["there"], &s["own"]["own"], &s["own"]["waiting"]), (&json!(true), &json!(false), &json!(0)), "{s}");
+    assert!(!own(&a, &m), "nothing is copied");
+    let picture = format!("/pictures/{}?w=480", m.hash);
+    let r = one.ask("GET", &picture, None).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(&r.body[8..12], b"WEBP");
+    // A sync doesn't ask for them either.
+    assert_eq!(one.ask("POST", "/stash/sync", None).await.status, 200);
+    work::finish_kind(&a, "stash");
+    assert!(!own(&a, &m));
+
+    // While that folder can't be read, moving for good stops, and nothing ends.
+    let look = one.ask("GET", "/stash/leave", None).await.json();
+    assert_eq!((&look["pictures"], look["picture_bytes"].as_u64().unwrap() > 0), (&json!(1), true), "{look}");
+    std::fs::rename(&m.blobs, m.dir.join("away")).unwrap();
+    one.ask("POST", "/stash/leave", Some(json!({"files": true}))).await;
+    work::finish_kind(&a, "stash");
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert!(s["leaving"]["error"].as_str().unwrap().contains("Is its disk on?") && s["left"].is_null(), "{s}");
+    std::fs::rename(m.dir.join("away"), &m.blobs).unwrap();
+    one.ask("POST", "/stash/leave", Some(json!({"files": false}))).await;
+    work::finish_kind(&a, "stash");
+    assert!(one.ask("GET", "/stash", None).await.json()["left"].is_object());
+    assert!(own(&a, &m), "covers and photos always come along");
+    assert_eq!(files(&m.blobs), before, "Stash's folder is only read");
+    std::fs::remove_dir_all(&m.blobs).unwrap();
+    std::fs::remove_dir_all(a.folders.path("cache/pictures")).unwrap();
+    assert_eq!(one.ask("GET", &picture, None).await.status, 200, "Alcova doesn't need Stash's folder any more");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_are_fetched_after_the_copy_when_there_is_no_folder_and_copied_when_asked() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    start(&one, &m, &f.at, json!({"then": "both"})).await;
+    // The library is there before its pictures are.
+    assert!(work::once(&a, "stash").unwrap());
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert_eq!((&s["copy"]["state"], &s["own"]["waiting"], &s["own"]["folder"], &s["sync"]["send"]["on"]), (&json!("done"), &json!(1), &Value::Null, &json!(true)), "{s}");
+    assert!(!own(&a, &m));
+    work::finish_kind(&a, "stash");
+    assert!(own(&a, &m));
+    assert_eq!(count(&a, "SELECT count(*) FROM pictures WHERE bytes IS NULL"), 0);
+
+    // With the folder, but someone wants copies.
+    let b = fresh(&m.dir.join("second"));
+    let one = Client::signed_in(&b, "One").await;
+    start(&one, &m, &f.at, json!({"pictures": m.blobs.display().to_string(), "own_pictures": true})).await;
+    assert!(work::once(&b, "stash").unwrap());
+    assert!(!own(&b, &m), "the library comes first");
+    work::finish_kind(&b, "stash");
+    assert!(own(&b, &m));
+
+    // On its own from the start: the connection ends by itself, with everything here.
+    let c = fresh(&m.dir.join("third"));
+    let one = Client::signed_in(&c, "One").await;
+    start(&one, &m, &f.at, json!({"then": "move"})).await;
+    work::finish_kind(&c, "stash");
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert!(s["left"].is_object() && s["has_key"] == json!(false), "{s}");
+    assert!(own(&c, &m));
+
+    // Into a library that has scenes, sending is only turned on after its dry run.
+    std::fs::create_dir_all(m.dir.join("fourth")).unwrap();
+    let two = crate::tests::library(&m.dir.join("fourth"), 20);
+    let one = Client::signed_in(&two, "One").await;
+    assert_eq!(one.ask("PUT", "/stash", Some(json!({"address": f.at, "key": "made-up-key"}))).await.status, 200);
+    let r = one.ask("POST", "/stash/copy", Some(json!({"folders": [], "library": "Stash", "then": "both"}))).await;
+    assert_eq!(r.json()["error"]["field"], "then");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_can_be_stopped_while_stash_makes_its_backup() {
+    let m = made();
+    let f = fake_backing_up(&m.database, Some(&m.blobs), "made-up-key", "slow");
+    let a: Arc<App> = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    // One that waits just goes.
+    start(&one, &m, &f.at, json!({})).await;
+    assert_eq!(one.ask("DELETE", "/stash/copy", None).await.status, 204);
+    assert_eq!((one.ask("GET", "/stash", None).await.json()["copy"].clone(), count(&a, "SELECT count(*) FROM jobs")), (Value::Null, 0));
+    // One that runs stops long before Stash answers.
+    start(&one, &m, &f.at, json!({})).await;
+    let b = a.clone();
+    let run = std::thread::spawn(move || work::once(&b, "stash").unwrap());
+    let began = Instant::now();
+    let phase = loop {
+        let s = one.ask("GET", "/stash", None).await.json();
+        if s["copy"]["phase"] == "backing up" { break s; }
+        assert!(began.elapsed() < Duration::from_secs(20), "{s}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(phase["copy"]["since"].as_i64().unwrap() > 0, "since when it waits is told");
+    let asked = Instant::now();
+    assert_eq!(one.ask("DELETE", "/stash/copy", None).await.status, 204);
+    tokio::task::spawn_blocking(move || run.join().unwrap()).await.unwrap();
+    assert!(asked.elapsed() < Duration::from_secs(10), "it doesn't wait for Stash");
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert_eq!((&s["copy"], &s["copied"], &s["address"]), (&Value::Null, &Value::Null, &json!(f.at)), "{s}");
+    assert_eq!(count(&a, "SELECT (SELECT count(*) FROM scenes)+(SELECT count(*) FROM jobs)"), 0);
+    assert_eq!(files(&a.data.join("archive")), 0, "nothing of it is left");
+}

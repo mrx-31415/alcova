@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 pub(crate) struct Fake { child: std::process::Child, pub(crate) at: String }
 impl Drop for Fake { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
-pub(crate) fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake { fake_backing_up(database, blobs, key, "zip") }
-/// `backup` is how it makes a backup: `zip` as Stash since 0.31, `sqlite` as an older one, or `none`.
+pub(crate) fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake { fake_backing_up(database, blobs, key, "sqlite") }
+/// `backup` is how it makes a backup: `sqlite`, `slow` or `none`.
 pub(crate) fn fake_backing_up(database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake { fake_on(0, database, blobs, key, backup) }
 /// On a given port, to start it again where it was.
 pub(crate) fn fake_on(port: u16, database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake {
@@ -89,12 +89,12 @@ async fn a_copy_by_backup_through_the_api_or_from_the_file_is_the_same_as_the_mo
     stash::run(&o, &t.path().join("moved"), &|_| ()).unwrap();
     let videos = t.path().join("videos");
 
-    // Stash's own backup, with its pictures in it or read one by one; or, from a Stash that makes none, everything through the web API.
-    for (backup, route) in [("zip", "download"), ("sqlite", "download")] {
+    // Stash's own backup, with its pictures shown from their folder; or, from a Stash that makes none, everything through the web API.
+    for (backup, route) in [("sqlite", "download")] {
         let f = fake_backing_up(&o.database, o.pictures.as_deref(), "made-up-key", backup);
         let dir = t.path().join(backup);
         let a = fresh(&dir);
-        let v = copy(&a, json!({"address": f.at, "key": "made-up-key"}), &videos).await;
+        let v = copy(&a, json!({"address": f.at, "key": "made-up-key", "pictures": o.pictures}), &videos).await;
         assert_eq!((&v["preview"]["route"], &v["state"]["copy"]["route"]), (&json!("download"), &json!(route)), "{backup}: {v}");
         assert_eq!(v["state"]["copy"]["counts"]["scenes"], json!({"new": 3, "existing": 0, "skipped": 0}));
         same(&t.path().join("moved/alcova.db"), &dir.join("alcova.db"));

@@ -11,10 +11,9 @@ pub struct Picture { pub path: PathBuf, pub kind: &'static str }
 
 /// The picture at most this wide, as WebP. One that can't be read as a picture, such as a drawing, is sent as it is.
 pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
-    let original = crate::stash::picture(&app.folders.path("pictures"), hash);
     let small = app.folders.path("cache/pictures").join(&hash[..2]).join(format!("{hash}-{width}.webp"));
     if small.exists() { return Ok(Some(Picture { path: small, kind: "image/webp" })); }
-    if !original.exists() { return Ok(None); }
+    let Some(original) = crate::stash_pictures::original(app, hash) else { return Ok(None) };
     // Its disk is off, or it is being moved: a picture too large is better than none.
     let Some(_writing) = app.folders.try_hold(Kind::Small) else { return Ok(Some(as_it_is(original)?)) };
     match make(&original, &small, width) {

@@ -534,7 +534,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
-    ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"),
+    ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"), ("post", "/stash/pictures", "", "{}"), ("delete", "/stash/copy", "", ""),
     ("post", "/stash/copy", "", r#"{"folders":[{"stash":"/hidden","here":"/hidden"}],"library":"hidden"}"#),
     ("put", "/stash/sync", "", r#"{"on":true,"every_minutes":60}"#), ("post", "/stash/sync", "", ""), ("get", "/stash/choices", "", ""),
     ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/leave", "", ""), ("post", "/stash/leave", "", r#"{"files":false}"#), ("delete", "/stash/leave", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),

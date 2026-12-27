@@ -13,12 +13,12 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(start))
+    OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(find_pictures)).routes(routes!(start, cancel))
         .routes(routes!(sync_settings, sync_now)).routes(routes!(choices, choose)).routes(routes!(gone))
         .routes(routes!(send_preview)).routes(routes!(send_settings)).routes(routes!(before_leaving, leave, stay))
 }
@@ -61,7 +61,10 @@ fn stash_addresses_keep_explicit_ports_and_proxy_paths() {
 }
 
 /// Asks one Stash, with its key if it has one. Pictures are only read from the same address.
-pub struct Stash { endpoint: url::Url, key: String, http: ureq::Agent, slow: ureq::Agent, quick: ureq::Agent }
+/// Whether the job that asks was stopped.
+pub type Stop = Arc<dyn Fn() -> bool + Send + Sync>;
+#[derive(Clone)]
+pub struct Stash { endpoint: url::Url, key: String, http: ureq::Agent, slow: ureq::Agent, quick: ureq::Agent, pub stop: Option<Stop> }
 impl Stash {
     pub fn new(address: &str, key: &str) -> Result<Self> {
         let endpoint = url::Url::parse(&stash_endpoint(address)?)?;
@@ -72,12 +75,27 @@ impl Stash {
         let slow = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(if cfg!(test) { 30 } else { 3 * 3600 }))).max_redirects(0).build().new_agent();
         // One item read or written: an answer that takes longer counts as lost, and is checked again next time.
         let quick = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(if cfg!(test) { 2 } else { 60 }))).max_redirects(0).build().new_agent();
-        Ok(Stash { endpoint, key: key.into(), http, slow, quick })
+        Ok(Stash { endpoint, key: key.into(), http, slow, quick, stop: None })
     }
     pub fn ask(&self, query: &str, variables: Value) -> Result<Value> { self.ask_on(&self.http, query, variables) }
     /// For what Stash takes long to answer, such as making a backup.
-    pub fn ask_slowly(&self, query: &str, variables: Value) -> Result<Value> { self.ask_on(&self.slow, query, variables) }
+    pub fn ask_slowly(&self, query: &str, variables: Value) -> Result<Value> {
+        let Some(stop) = &self.stop else { return self.ask_on(&self.slow, query, variables) };
+        // Stash says nothing until it is done, so the question waits apart and can be left behind.
+        let (tell, hear) = std::sync::mpsc::channel();
+        let (s, q) = (Stash { stop: None, ..self.clone() }, query.to_string());
+        std::thread::spawn(move || { let _ = tell.send(s.ask_on(&s.slow, &q, variables)); });
+        loop {
+            match hear.recv_timeout(Duration::from_millis(250)) {
+                Ok(r) => return r,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => ensure!(!stop(), "stopped"),
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    fn go_on(&self) -> Result<()> { ensure!(!self.stop.as_ref().is_some_and(|s| s()), "stopped"); Ok(()) }
     fn ask_on(&self, http: &ureq::Agent, query: &str, variables: Value) -> Result<Value> {
+        self.go_on()?;
         let mut req = http.post(self.endpoint.as_str()).config().http_status_as_error(false).build();
         if !self.key.is_empty() { req = req.header("ApiKey", &self.key); }
         let mut response = req.send_json(json!({"query": query, "variables": variables}))
@@ -133,7 +151,7 @@ impl Stash {
             if n == 0 { break; }
             std::io::Write::write_all(&mut out, &buf[..n])?;
             done += n as u64;
-            if done - said >= 4 << 20 { said = done; progress(done, of); }
+            if done - said >= 4 << 20 { self.go_on()?; said = done; progress(done, of); }
         }
         std::io::Write::flush(&mut out)?;
         ensure!(of == 0 || done == of, "the download from Stash stopped early");
@@ -142,12 +160,15 @@ impl Stash {
     }
     /// A picture at an address Stash gave, only ever from Stash itself. None for one Stash doesn't have.
     pub fn picture(&self, at: &str) -> Result<Option<Vec<u8>>> {
+        self.go_on()?;
         let u = self.here(at)?;
         let mut req = self.http.get(u.as_str()).config().http_status_as_error(false).build();
         if !self.key.is_empty() { req = req.header("ApiKey", &self.key); }
         let mut r = req.call().with_context(|| format!("reading a picture from Stash at {}", u.path()))?;
         let kind = r.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
-        if !r.status().is_success() || !kind.starts_with("image/") || kind.contains("svg") { return Ok(None); }
+        // What Stash made up for something without a picture is a drawing. A refusal isn't the same as having none.
+        if r.status() == 404 || r.status().is_success() && kind.contains("svg") { return Ok(None); }
+        ensure!(r.status().is_success() && kind.starts_with("image/"), "Stash answered {} instead of a picture", r.status());
         Ok(Some(r.body_mut().with_config().limit(64 << 20).read_to_vec()?))
     }
 }
@@ -166,7 +187,11 @@ pub struct Saved {
     #[serde(default)] pub folders: Vec<Mapping>, #[serde(default)] pub library: String, #[serde(default)] pub leave: Vec<String>,
     /// Who copied, and the libraries they could see then: a sync brings what it brings for them.
     #[serde(default)] pub owner: Option<i64>, #[serde(default)] pub libraries: Option<Vec<i64>>,
+    /// Keep copies of its pictures from the start. A connection from before this could be chosen does.
+    #[serde(default = "yes")] pub own_pictures: bool,
     #[serde(default)] pub sync: crate::stash_sync::Every,
+    /// What happens once the copy is done.
+    #[serde(default)] pub then: Option<Then>,
     /// Sending what changes here back to Stash: off until someone turns it on, after a dry run.
     #[serde(default)] pub send: crate::stash_send::Sending,
     /// Alcova is the only home now: nothing is read from or sent to this Stash until it is connected again.
@@ -175,12 +200,18 @@ pub struct Saved {
 impl Saved {
     /// Stash's database, if this program may read it.
     pub fn readable_database(&self) -> Option<PathBuf> { self.database.as_ref().map(PathBuf::from).filter(|p| std::fs::File::open(p).is_ok()) }
+    /// Where Stash's `blobs` folder is, whether it can be read now or not.
+    pub fn pictures_place(&self) -> Option<PathBuf> { self.pictures.as_ref().map(PathBuf::from).or_else(|| self.pictures_folder()) }
     /// Stash's `blobs` folder: the one given, or the one beside its database.
     pub fn pictures_folder(&self) -> Option<PathBuf> {
         self.pictures.as_ref().map(PathBuf::from).or_else(|| Some(PathBuf::from(self.database.as_ref()?).parent()?.join("blobs"))).filter(|p| p.is_dir())
     }
     pub fn map(&self) -> Vec<(String, String)> { self.folders.iter().filter(|f| f.stash != f.here && !f.here.trim().is_empty()).map(|f| (f.stash.clone(), f.here.clone())).collect() }
 }
+/// How the two live on once Stash is copied.
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Then { /** Changes in Stash come here */ Follow, /** Changes go both ways */ Both, /** Alcova stands on its own */ Move }
 /// Why a question for sending wasn't answered.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Failure { /** Stash refused the key */ Key, /** Stash said no, in these words */ Refused(String), /** No answer, or not one that can be read: it may or may not have happened */ Lost(String) }
@@ -201,7 +232,9 @@ struct StashConnection {
     /** `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */ route: Option<String>,
     folders: Vec<Mapping>, library: String, /** Text in tags' descriptions that leaves them behind */ leave: Vec<String>,
     /** The copy that runs, or the last one */ copy: Option<Copying>,
+    /** What happens once the copy is done, as chosen when it started */ then: Option<Then>,
     /** The copy in place, for `/runs/{id}/undo` */ copied: Option<i64>,
+    /** Covers and photos that came from Stash, once it is copied */ own: Option<crate::stash_pictures::StashPictures>,
     /** Keeping in step, once Stash is copied */ sync: Option<crate::stash_sync::SyncState>,
     /** Alcova may show previews and pictures from Stash's `generated` folder, also without a copy: a library moved from Stash's database file does */ uses_folder: bool,
     /** Moving for good, while it runs or if it stopped */ leaving: Option<crate::stash_leave::Leaving>,
@@ -212,7 +245,8 @@ fn current(a: &App) -> Result<StashConnection> {
     let copied = if s.id.is_empty() { None } else { a.db.read(|c| stash_copy::copied(c, &s.id))? };
     let route = if s.readable_database().is_some() { Some("file") } else if s.address.is_some() { Some("download") } else { None };
     let sync = if copied.is_some() && s.left.is_none() { Some(crate::stash_sync::state(a, &s)?) } else { None };
-    Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync, uses_folder: a.config.stash_generated.is_some(), leaving: crate::stash_leave::state(a)?, left: s.left,
+    let own = if copied.is_some() && s.left.is_none() { Some(crate::stash_pictures::state(a, &s)?) } else { None };
+    Ok(StashConnection { own, then: s.then, has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync, uses_folder: a.config.stash_generated.is_some(), leaving: crate::stash_leave::state(a)?, left: s.left,
         library: if s.library.is_empty() { "Stash".into() } else { s.library }, address: s.address, database: s.database, pictures: s.pictures, folders: s.folders, leave: s.leave })
 }
 
@@ -245,7 +279,7 @@ async fn connect_stash(State(a): S, who: Who, Json(b): Json<ConnectStash>) -> R<
         let (address, database, pictures) = (clean(b.address), clean(b.database), clean(b.pictures));
         if address.is_none() && database.is_none() { return Err(Problem::field("address", "Give Stash's address or its database file").into()); }
         if let Some(d) = &database {
-            let o = stash::Options { database: d.into(), pictures: None, map: vec![], leave: vec![], owner: String::new() };
+            let o = stash::Options { database: d.into(), pictures: None, keep: Default::default(), known: Default::default(), map: vec![], leave: vec![], owner: String::new() };
             stash::look(&o).map_err(|e| Problem::field("database", format!("{e:#}")))?;
         }
         if let Some(p) = &pictures && !std::path::Path::new(p).is_dir() { return Err(Problem::field("pictures", "There is no such folder").into()); }
@@ -262,6 +296,8 @@ async fn connect_stash(State(a): S, who: Who, Json(b): Json<ConnectStash>) -> R<
         if s.left.take().is_some() && a.db.read(|c| stash_copy::copied(c, &s.id))?.is_none() { s.sync = Default::default(); }
         a.db.write(|c| db::set_setting(c, "stash", &s))?;
         services::set_stash_key(&a, key.as_deref())?;
+        crate::stash_pictures::changed(&a)?;
+        if a.db.read(|c| stash_copy::copied(c, &s.id))?.is_some() { crate::stash_pictures::schedule(&a)?; }
         Ok(Json(current(&a)?))
     }).await
 }
@@ -314,6 +350,18 @@ async fn preview(State(a): S, who: Who, Json(b): Json<PreviewStash>) -> R<Json<S
     }).await
 }
 
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"folder": "/srv/stash/blobs"}))]
+struct FindPictures { /** A folder to try. Left out, Alcova looks in the likely places */ #[serde(default)] folder: Option<String> }
+/// Look for the folder with Stash's covers and photos, so they can be shown from there instead of copied. A few of
+/// Stash's newest pictures tell whether it is the right one. Nothing is kept: give the folder to `POST /stash/copy`
+#[utoipa::path(post, path = "/stash/pictures", tag = "Server", request_body = FindPictures, responses((status = 200, body = crate::stash_pictures::FoundPictures)))]
+async fn find_pictures(State(a): S, who: Who, Json(b): Json<FindPictures>) -> R<Json<crate::stash_pictures::FoundPictures>> {
+    who.must_administer()?;
+    blocking(move || { let s = connected(&a)?; Ok(Json(crate::stash_pictures::find(&a, &s, b.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()))?)) }).await
+}
+
 const WORDS: &[(&str, &str)] = &[("scenes", "Scenes"), ("performers", "Performers"), ("studios", "Studios"), ("tags", "Tags"), ("markers", "Moments"), ("files", "Files"), ("pictures", "Pictures"), ("saved filters", "Saved filters"), ("plays", "Plays")];
 fn folders_with(s: &Saved, found: Vec<(String, usize, usize)>) -> Vec<FolderCheck> {
     found.into_iter().map(|(root, tried, found)| {
@@ -324,7 +372,7 @@ fn folders_with(s: &Saved, found: Vec<(String, usize, usize)>) -> Vec<FolderChec
 fn plugin_tags(all: BTreeMap<String, i64>) -> Vec<PluginTags> { all.into_iter().map(|(plugin, tags)| PluginTags { plugin, tags }).collect() }
 
 fn from_file(s: &Saved, d: &std::path::Path) -> Result<StashPreview> {
-    let o = stash::Options { database: d.into(), pictures: s.pictures_folder(), map: s.map(), leave: s.leave.clone(), owner: String::new() };
+    let o = stash::Options { database: d.into(), pictures: s.pictures_folder(), keep: Default::default(), known: Default::default(), map: s.map(), leave: s.leave.clone(), owner: String::new() };
     let l = stash::look(&o)?;
     let c = db::read_only(d)?;
     let counts = WORDS.iter().filter_map(|(k, w)| Some(StashCount { what: (*w).into(), count: *l.counts.get(k)? })).collect();
@@ -349,13 +397,23 @@ fn from_api(a: &App, s: &Saved) -> Result<StashPreview> {
     ensure!(!roots.is_empty(), Problem::field("address", "Stash didn't say which folders it has"));
     // A few files from all over tell whether each folder is the right one.
     let some = st.ask("query AlcovaSome{findScenes(filter:{per_page:200,sort:\"random\"}){scenes{files{path size}}}}", json!({}))?;
+    let files: Vec<(&str, u64)> = some["data"]["findScenes"]["scenes"].as_array().into_iter().flatten().flat_map(|x| x["files"].as_array().into_iter().flatten())
+        .filter_map(|f| Some((f["path"].as_str()?, f["size"].as_u64().or_else(|| f["size"].as_str()?.parse().ok())?))).collect();
+    let root_of = |p: &str| roots.iter().enumerate().filter(|(_, r)| p.starts_with(r.as_str()) && p[r.len()..].starts_with(['/', '\\'])).max_by_key(|(_, r)| r.len()).map(|(i, _)| i);
+    // A folder nobody said anything about yet may be called something else here, as when Stash runs in a container.
+    let mut s = s.clone();
+    let until = Instant::now() + Duration::from_secs(4);
+    for (i, r) in roots.iter().enumerate().filter(|(_, r)| s.folders.iter().all(|f| f.stash != **r)).collect::<Vec<_>>() {
+        let mine: Vec<(String, u64)> = files.iter().filter(|(p, _)| root_of(p) == Some(i)).map(|(p, n)| (p[r.len() + 1..].replace('\\', "/"), *n)).collect();
+        if mine.is_empty() || crate::stash_pictures::holds(std::path::Path::new(r), &mine) { continue; }
+        if let Some(d) = crate::stash_pictures::folder_with(&crate::stash_pictures::PLACES.map(PathBuf::from), &mine, until) { s.folders.push(Mapping { stash: r.clone(), here: d.display().to_string(), copy: true }); }
+    }
     let map = s.map();
     let mut found: Vec<(String, usize, usize)> = roots.iter().map(|r| (r.clone(), 0, 0)).collect();
-    for f in some["data"]["findScenes"]["scenes"].as_array().into_iter().flatten().flat_map(|x| x["files"].as_array().into_iter().flatten()) {
-        let (Some(p), Some(size)) = (f["path"].as_str(), f["size"].as_u64().or_else(|| f["size"].as_str()?.parse().ok())) else { continue };
-        let Some(i) = found.iter().enumerate().filter(|(_, (r, ..))| p.starts_with(r.as_str()) && p[r.len()..].starts_with(['/', '\\'])).max_by_key(|(_, (r, ..))| r.len()).map(|(i, _)| i) else { continue };
+    for (p, size) in &files {
+        let Some(i) = root_of(p) else { continue };
         found[i].1 += 1;
-        if std::fs::metadata(stash::here(&map, p)).is_ok_and(|m| m.len() == size) { found[i].2 += 1; }
+        if std::fs::metadata(stash::here(&map, p)).is_ok_and(|m| m.len() == *size) { found[i].2 += 1; }
     }
     let mut left_out = vec![];
     for (k, w) in [("group_count", "groups"), ("gallery_count", "galleries"), ("image_count", "images")] { if n(k) > 0 { left_out.push(format!("{} {w}", n(k))); } }
@@ -368,7 +426,7 @@ fn from_api(a: &App, s: &Saved) -> Result<StashPreview> {
         if let Some(g) = made.captures(d) { *plugins.entry(g[1].trim().to_string()).or_default() += 1; }
     }
     let warnings = found.iter().filter(|(_, tried, f)| f * 10 < tried * 9).map(|(r, tried, f)| format!("Only {f} of {tried} files tried are in the folder chosen for {r}")).collect();
-    Ok(StashPreview { route: "download".into(), counts, folders: folders_with(s, found), plugin_tags: plugin_tags(plugins), left_out, warnings, copied: None })
+    Ok(StashPreview { route: "download".into(), counts, folders: folders_with(&s, found), plugin_tags: plugin_tags(plugins), left_out, warnings, copied: None })
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -378,6 +436,10 @@ struct StartCopy {
     /** How Stash's folders are called here, and which come along */ folders: Vec<Mapping>,
     /** The name of the library for folders that aren't in one here yet */ library: String,
     /** Tags whose description has one of these are left behind */ #[serde(default)] leave: Vec<String>,
+    /** Stash's `blobs` folder here, from `POST /stash/pictures`. Covers and photos are shown from there. Left out, the one of the connection; without any they are fetched from Stash's web address */ #[serde(default)] pictures: Option<String>,
+    /** Keep copies of covers and photos from the start. Moving for good always makes them */ #[serde(default)] own_pictures: bool,
+    /** What happens once the copy is done. Left out, it is kept in step until that is turned off */ #[serde(default)] then: Option<Then>,
+    /** How often Alcova keeps in step, in minutes */ #[serde(default)] every_minutes: Option<i64>,
 }
 /// Copy all of Stash, in the background. A copy that runs already is not started again
 #[utoipa::path(post, path = "/stash/copy", tag = "Server", request_body = StartCopy, responses((status = 200, body = StashConnection)))]
@@ -393,14 +455,34 @@ async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashC
             if f.copy && f.here.trim().is_empty() { return Err(Problem::field("folders", format!("Say where {} is here", f.stash)).into()); }
         }
         if !b.folders.is_empty() && b.folders.iter().all(|f| !f.copy) { return Err(Problem::field("folders", "Choose at least one folder").into()); }
+        if b.every_minutes.is_some_and(|m| !(5..=7 * 24 * 60).contains(&m)) { return Err(Problem::field("every_minutes", "Every 5 minutes to once a week").into()); }
+        let pictures = b.pictures.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+        if pictures.as_ref().is_some_and(|p| !std::path::Path::new(p).is_dir()) { return Err(Problem::field("pictures", "There is no such folder").into()); }
+        if b.then == Some(Then::Both) {
+            if s.address.is_none() { return Err(Problem::field("then", "Sending needs Stash's address and API key").into()); }
+            // What is here already may differ from Stash, so sending it is only turned on after its dry run.
+            if a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM scenes LIMIT 1")?.exists([])?))? { return Err(Problem::field("then", "There are scenes here already. Turn on sending after the copy, when you can see what would change").into()); }
+        }
         let running = stash_copy::state(&a)?.is_some_and(|c| c.state == "running" || c.state == "waiting");
         if !running {
+            if pictures.is_some() { s.pictures = pictures; }
+            (s.own_pictures, s.then) = (b.own_pictures, b.then);
+            if b.then.is_some() { s.sync.on = b.then != Some(Then::Move); }
+            if let Some(m) = b.every_minutes { s.sync.every_minutes = m; }
             (s.folders, s.library, s.leave, s.owner, s.libraries) = (b.folders, library, b.leave, Some(who.id), who.viewer.libraries.clone());
             a.db.write(|c| db::set_setting(c, "stash", &s))?;
+            crate::stash_pictures::changed(&a)?;
             stash_copy::start(&a, &stash_copy::Job { who: who.id, libraries: who.viewer.libraries.clone() })?;
         }
         Ok(Json(current(&a)?))
     }).await
+}
+
+/// Stop the copy. Nothing of it stays, and nothing in Stash changes
+#[utoipa::path(delete, path = "/stash/copy", tag = "Server", responses((status = 204, description = "Stopped, or it wasn't going on")))]
+async fn cancel(State(a): S, who: Who) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || { stash_copy::cancel(&a)?; Ok(StatusCode::NO_CONTENT) }).await
 }
 
 // Keeping in step ------------------------------------------------------------------------------

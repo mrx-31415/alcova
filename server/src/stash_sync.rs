@@ -48,7 +48,7 @@ pub struct SyncState {
 /// The sync that runs now, by data folder: tests run several servers in one program.
 static NOW: Mutex<BTreeMap<PathBuf, Copying>> = Mutex::new(BTreeMap::new());
 fn show(a: &App, f: impl FnOnce(&mut Copying)) {
-    let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { f(n); (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
+    let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { let was = n.phase.clone(); f(n); if n.phase != was { n.since = db::now(); } (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
     for x in a.work.now.lock().unwrap().values_mut().filter(|x| x.kind == "stash") { x.done = share; }
     let _ = a.work.events.send(work::Event::Work);
 }
@@ -165,6 +165,7 @@ fn sync(a: &Arc<App>, job: i64, saved: &Saved) -> Result<Option<(i64, Brought, S
         Ok(())
     })?;
     a.work.changed();
+    if !saved.own_pictures { crate::stash_pictures::schedule(a)?; }
     Ok(Some((run, brought, synced)))
 }
 

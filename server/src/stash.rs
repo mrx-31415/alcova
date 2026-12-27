@@ -17,6 +17,10 @@ pub struct Options {
     pub database: PathBuf,
     /// Stash's `blobs` folder, unless it keeps pictures in its database.
     pub pictures: Option<PathBuf>,
+    /// Whether they are copied.
+    pub keep: Keep,
+    /// Pictures that are known to be there, with their size. 0 for one Stash turned out not to have.
+    pub known: std::collections::HashMap<String, i64>,
     /// Where folders are called something else here than in Stash, as when one of them runs in a container.
     pub map: Vec<(String, String)>,
     /// Tags whose description contains one of these are left behind.
@@ -24,6 +28,10 @@ pub struct Options {
     /// Who gets the ratings, favourites, history and filters.
     pub owner: String,
 }
+
+/// What happens to pictures that Stash keeps in a folder. Those in its database are always copied.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Keep { #[default] Copy, /** They stay in Stash's folder and are shown from there */ There, /** They come later, from Stash's web address */ Later }
 
 #[derive(Serialize, Debug, Default)]
 pub struct Look {
@@ -357,20 +365,26 @@ fn pictures(o: &Options, c: &Connection, to: &Path, say: &(dyn Fn(String) + Sync
     for h in &inside {
         put(h, &c.query_row("SELECT blob FROM s.blobs WHERE checksum=?1", [h], |r| r.get::<_, Vec<u8>>(0))?)?;
     }
-    type Found = (Vec<(String, i64)>, Vec<String>);
+    type Found = (Vec<(String, Option<i64>)>, Vec<String>);
     let work = || -> Result<Found> {
         let (mut have, mut lost) = (vec![], vec![]);
         while let Some(h) = hashes.get(next.fetch_add(1, Relaxed)) {
+            match o.known.get(h) {
+                Some(0) if o.keep == Keep::Later => { lost.push(h.clone()); continue; }
+                Some(n) if *n > 0 => { have.push((h.clone(), Some(*n))); continue; }
+                _ => {}
+            }
             let file = picture(to, h);
             let size = match std::fs::metadata(&file) {
                 Ok(m) => Some(m.len()),
+                Err(_) if o.keep == Keep::There => o.pictures.as_ref().and_then(|p| std::fs::metadata(crate::stash_pictures::in_blobs(p, h)).ok()).map(|m| m.len()),
                 Err(_) => match o.pictures.as_ref().map(|p| std::fs::read(p.join(&h[..2]).join(&h[2..4]).join(h))) {
                     Some(Ok(b)) => { put(h, &b)?; Some(b.len() as u64) }
                     Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("reading the picture {h}")),
                     _ => None,
                 },
             };
-            match size { Some(n) => { bytes.fetch_add(n, Relaxed); have.push((h.clone(), n as i64)); } None => lost.push(h.clone()) }
+            match size { Some(n) => { bytes.fetch_add(n, Relaxed); have.push((h.clone(), Some(n as i64))); } None if o.keep == Keep::Later => have.push((h.clone(), None)), None => lost.push(h.clone()) }
             let n = done.fetch_add(1, Relaxed) + 1;
             if n % 5000 == 0 { say(format!("Copying pictures: {n} of {}, {} MB", hashes.len(), bytes.load(Relaxed) >> 20)); }
         }
@@ -429,7 +443,7 @@ pub(crate) mod tests {
         }
         std::fs::create_dir_all(dir.join("videos/a")).unwrap();
         std::fs::write(dir.join("videos/a/one.mp4"), "123").unwrap();
-        Options { database: dir.join("stash.sqlite"), pictures: None, map: vec![("/data".into(), format!("{}/videos", dir.display()))], leave: vec!["managed by: some".into()], owner: "Me".into() }
+        Options { database: dir.join("stash.sqlite"), pictures: None, map: vec![("/data".into(), format!("{}/videos", dir.display()))], keep: Keep::Copy, known: Default::default(), leave: vec!["managed by: some".into()], owner: "Me".into() }
     }
     /// Three pictures: in the folder, in the database, and lost.
     pub(crate) fn with_pictures(dir: &Path, o: &mut Options) {

@@ -155,7 +155,7 @@ An undo can't be undone itself.
 *For whoever opens the link the server printed when it started.*
 
 1. Type a name and password, and press **Get started**.
-2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to go to connecting it. **Add videos later** skips this.
+2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to [bring your library along](#start-with-your-stash-library). **Add videos later** skips this.
 3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos.
 4. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
 5. Pick a look for this device, and press **Open my library**.
@@ -165,6 +165,18 @@ You should see your videos under **Scenes**. Alcova looks for them from the mome
 You can close the page in between: the same address goes on where you were.
 
 **Undo:** press **Back**, or change it later in Settings. A folder you take out leaves the files where they are.
+
+### Start with your Stash library
+
+1. Choose **In Stash**, type its address and, if it has one, its API key, and press **Connect**.
+2. Check **Found your library**. Press **Show where it is** at a folder Alcova couldn't find on this computer.
+3. Under **Covers and photos**, see whether Alcova found Stash's folder with pictures, which Stash calls `blobs`. If not, press **Choose the folder**, or let Alcova get the pictures from Stash after the copy. In a container, share that folder with Alcova, read-only.
+4. Choose what happens afterwards: **Keep Alcova up to date**, **Sync both ways** or **Move over for good**. Then press **Copy my library**.
+
+You should see **Copying from Stash** while you go on with the setup. The library comes first. Covers and photos are shown straight from Stash's folder, or come in the background.
+Turn on **Keep copies in Alcova** if Stash or its disk is often off.
+
+**Undo:** press **Back** to that step and **Cancel the copy**. Once it is done, undo it under **Changes**. Copying changes nothing in Stash.
 
 ## Add videos and look for new ones
 
@@ -211,11 +223,11 @@ If you moved from Stash's database file instead, only steps 3 to 5 are for you.
 
 1. Go to Settings → **Connect to Stash**, and press **Sync now** if you used Stash since the last sync.
 2. Under **Needs your choice**, choose for each. What you leave there stays as Alcova has it.
-3. Under **Move for good**, press **See what it does**. It lists what isn't in Stash, and how much Alcova shows from Stash's own folder of previews.
-4. Keep the box to copy the files with previews and pictures ticked if you are going to delete that folder. For clips of moments, choose
+3. Under **Move for good**, press **See what it does**. It lists what isn't in Stash, and how much Alcova shows from Stash's own folders. Covers and photos are always copied.
+4. Keep the box to copy the files with previews and pictures ticked, so Alcova doesn't need that folder any more. For clips of moments, choose
    **Make new ones**, as if Stash was never there, or **Copy Stash’s**. New ones are made in the background after the move, which can take days for a large library.
 5. Press **Move for good**. You can leave the page while the files are copied, and **Stop** keeps you connected.
 
-You should see **Alcova is the only home now**. Your videos stay where they are, so don't delete those with Stash.
+You should see **Alcova is the only home now**. Your videos stay where they are, and Stash keeps working beside it.
 
 **Undo:** press **Connect again** and give the same address and key. Then turn on **Keep in sync**.

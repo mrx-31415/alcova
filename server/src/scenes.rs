@@ -277,7 +277,7 @@ pub fn sprite_file(a: &App, hash: &str) -> Option<PathBuf> { our_own(a, "sprites
 
 /// Pictures have no owner of their own: someone sees one if they see something that uses it.
 pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {
-    if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.folders.path("pictures"), hash).exists()); }
+    if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.folders.path("pictures"), hash).exists() || a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM pictures WHERE hash=?1")?.exists([hash])?))?); }
     a.db.read(|c| {
         let mut q = c.prepare_cached("SELECT 'scene',id FROM scenes WHERE cover=?1 UNION ALL SELECT 'performers',id FROM performers WHERE picture=?1 UNION ALL SELECT 'studio',id FROM studios WHERE picture=?1 UNION ALL SELECT 'tags',id FROM tags WHERE picture=?1")?;
         let used: Vec<(String, i64)> = q.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;

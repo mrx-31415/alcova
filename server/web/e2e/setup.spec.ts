@@ -72,6 +72,49 @@ test('an empty server is set up with a folder, goes on where it was after a relo
   } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
 })
 
+test('a new server brings a Stash library along: found, copied while the setup goes on, with its covers from Stash\'s folder', async ({ browser }) => {
+  test.slow()
+  const at = mkdtempSync(join(tmpdir(), 'alcova-new-')), base = 'http://127.0.0.1:8653'
+  mkdirSync(join(at, 'data'))
+  let said = ''
+  const server = spawn(process.env.ALCOVA!, ['--data', join(at, 'data'), 'serve', '--listen', '127.0.0.1:8653']); server.stdout.on('data', d => { said += d })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  try {
+    await expect.poll(() => said).toMatch(/#\/setup\/\S+/)
+    const wrong: string[] = []; page.on('pageerror', e => wrong.push(e.message))
+    const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible(), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+    const fits = async () => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page) } await page.setViewportSize({ width: 390, height: 844 }) }
+    const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
+    const pick = async (folder: string) => { await page.getByLabel('Folder on the server').fill(resolve(folder)); await press('Open'); await press('Use this folder') }
+    await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
+    await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await press('Get started')
+    await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); await fits()
+    await page.getByLabel('Address of Stash').fill('127.0.0.1:8652'); await page.getByLabel('API key').fill('wrong'); await press('Connect'); await expect(page.getByRole('alert')).toContainText('API key')
+    await page.getByLabel('API key').fill('made-up-key'); await press('Connect'); await title('Found your library')
+    // Its folder is called something else here, so it isn't copied before that is known.
+    const pictures = page.getByRole('group', { name: 'Covers and photos' }); await expect(pictures).toContainText('it calls /blobs', { timeout: 20_000 }); await fits()
+    await press('Continue'); await expect(page.getByRole('alert')).toContainText('Show where /stash is first')
+    await press('Show where it is'); await pick('test-library/videos'); await expect(page.getByText('149 of 150 files tried are there')).toBeVisible()
+    await pictures.getByRole('button', { name: 'Choose the folder' }).click(); await pick('test-library/videos'); await expect(pictures.getByRole('alert')).toContainText('aren’t in this folder')
+    // The folder it is in will do too.
+    await pick('test-library'); await expect(pictures).toContainText(`Shown straight from Stash's folder, so nothing has to be copied: ${resolve('test-library/blobs')}`); await fits()
+    await press('Continue'); await title('And after that?')
+    for (const [way, says] of [['Move over for good', 'Keeps working as before'], ['Sync both ways', 'It goes to Stash too'], ['Keep Alcova up to date', 'Stash isn’t touched']]) { await page.getByRole('radio', { name: way }).click(); await expect(page.getByRole('radiogroup')).toContainText(says) }
+    await fits(); await press('Copy my library'); await title('When new videos arrive'); await page.reload(); await title('When new videos arrive')
+    await expect.poll(async () => (await ask('/stash')).copy?.state, { timeout: 60_000 }).toBe('done')
+    await press('Back'); await title('Your library is here'); await fits()
+    for (const next of ['Continue', 'Continue', 'Continue', 'Start making my library', 'Continue']) await press(next)
+    await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('150 videos from Stash. Kept up to date from Stash, every hour'); await press('Open my library')
+    // The covers are there, and none was copied.
+    await expect.poll(() => page.locator('#main .card img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+    expect(await ask('/stash')).toMatchObject({ own: { own: false, there: true, waiting: 0 }, sync: { on: true, every_minutes: 60, send: { on: false } } })
+    const own = join(at, 'data/pictures'); expect(existsSync(own) ? readdirSync(own, { recursive: true }).filter(f => String(f).length > 30) : []).toEqual([])
+    await page.goto(base + '/#/settings/stash'); await expect(page.getByText(/^Covers and photos: shown from /)).toBeVisible(); await noSideScroll(page)
+    await press('See what it does'); await expect(page.getByRole('group', { name: 'Before you move' })).toContainText(/covers and photos .*are copied to Alcova first/)
+    expect(wrong).toEqual([])
+  } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
+})
+
 // What the others count on from the next test, without trying it all: a key for the made-up database, and one look at the files.
 if (process.env.SHORT_START) test('the library is made ready for the others', async ({ playwright, baseURL }) => {
   const api = await playwright.request.newContext({ baseURL, storageState: 'test-results/signed-in.json', extraHTTPHeaders: { origin: baseURL! } })

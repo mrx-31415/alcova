@@ -190,7 +190,7 @@ fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
         .query_row(params![kind, now(), busy], |r| Ok(Job { id: r.get(0)?, kind, item: r.get(1)?, options: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), attempts: r.get(3)? })).optional()?))
 }
 /// Does one piece of work of this kind, if there is one.
-fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
+pub(crate) fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let Some(j) = claim(a, kind)? else { return Ok(false) };
     let only = part_of(kind, &j.options);
     a.work.now.lock().unwrap().insert(j.id, Now::new(kind, only.clone(), j.item));

@@ -312,3 +312,14 @@ copying everything twice. Syncing is off then, because Stash may have changed a 
 someone who is done with Stash may not care. Clips of moments are the exception to copying: Alcova makes its own unless told to copy, so
 the library ends up as if it had been set up without Stash, with one length for all. Stash's play until each new one is ready. Moving in one step during setup, from Stash's database file, is still done from the
 command line.
+
+## Stash's covers and photos stay where they are until Alcova moves for good (2026-12-27)
+The copy used to ask Stash for a backup with every picture in it. Stash says nothing until such a file is ready, which takes a large
+library very long, and nothing could be used before. Now the copy asks for the database alone, and is done in the time that takes.
+Stash names a picture after what is in it, as Alcova does, so while the two are connected Alcova shows it from Stash's `blobs` folder.
+Only small versions are kept. The folder is looked for in likely places and told from an old copy by Stash's newest pictures. Where
+it can't be read, pictures are fetched one by one after the copy. The price is that a picture is gone here when Stash deletes it, or
+its disk is off, so copies can be chosen from the start, and moving for good always makes them before the connection ends. A picture
+Stash answers it doesn't have is cleared on both sides of the comparison, so it is never sent back as a change; a refusal or a lost
+answer clears nothing. A connection from before this keeps its copies. Sending both ways can be chosen before the copy only for an
+empty library: everything in it then came from Stash, so there is nothing for a dry run to show.
