@@ -91,11 +91,19 @@ struct Where {
     #[serde(default)] near: bool,
     /// Wide enough to look at closely. It takes longer
     #[serde(default)] large: bool,
+    /// Only this part of the exact frame, cut before it is made smaller: left, top, right and bottom from 0 to 1, with commas between
+    #[param(example = "0.25,0.1,0.75,0.6")] part: Option<String>,
+}
+/// A part has some width and height, and lies in the picture.
+fn part(s: &str) -> Option<[f64; 4]> {
+    let l: [f64; 4] = s.split(',').map(|n| n.trim().parse().ok()).collect::<Option<Vec<f64>>>()?.try_into().ok()?;
+    (l.iter().all(|n| (0.0..=1.0).contains(n)) && l[2] - l[0] >= 0.01 && l[3] - l[1] >= 0.01).then_some(l)
 }
 /// A small picture of the video at some time, for looking ahead. Made when asked for, so ask for one at a time
 #[utoipa::path(get, path = "/scenes/{id}/frame", tag = "Playing", params(("id" = i64, Path), Where), responses((status = 200, description = "The frame", content_type = "image/jpeg")))]
 async fn frame(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Where>) -> R<impl IntoResponse> {
     if !q.at.is_finite() || q.at < 0.0 { return Err(Problem::field("at", "A time in seconds")); }
+    let part = match &q.part { Some(p) => Some(part(p).filter(|_| q.exact).ok_or_else(|| Problem::field("part", "Left, top, right and bottom of an exact frame, from 0 to 1"))?), None => None };
     let b = a.clone();
     let path: String = blocking(move || {
         found(b.index.can_see(&who.viewer, id).then_some(()))?;
@@ -103,8 +111,15 @@ async fn frame(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Where
     }).await?;
     // Finished also when nobody waits for it any more, so that the file stays open for the next one.
     let b = a.clone();
-    let jpeg = tokio::spawn(async move { b.frames.get(&path, &Frame { at: q.at, exact: q.exact, near: q.near, width: if q.large { 1280 } else { 480 }, pts: None }).await }).await.ok().and_then(Result::ok).flatten().ok_or_else(Problem::not_found)?;
+    let jpeg = tokio::spawn(async move { b.frames.get(&path, &Frame { at: q.at, exact: q.exact, near: q.near, width: if q.large { 1280 } else { 480 }, pts: None, part }).await }).await.ok().and_then(Result::ok).flatten().ok_or_else(Problem::not_found)?;
     let b = a.clone();
     tokio::spawn(async move { tokio::time::sleep(IDLE + Duration::from_secs(1)).await; b.frames.close_idle(); });
     Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=600")], jpeg))
+}
+
+#[cfg(test)]
+#[test]
+fn a_part_lies_in_the_picture() {
+    assert_eq!(part("0.25, 0,1,0.5"), Some([0.25, 0.0, 1.0, 0.5]));
+    for s in ["", "0,0,1", "0,0,1,1,1", "0,0,1.1,1", "0.5,0,0.5,1", "0.6,0,0.5,1", "0,NaN,1,1", "a,b,c,d"] { assert_eq!(part(s), None, "{s}"); }
 }

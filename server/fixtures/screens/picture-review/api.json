@@ -307,6 +307,16 @@
                 "at": {
                  "type": "number",
                  "minimum": 0
+                },
+                "part": {
+                 "type": "array",
+                 "minItems": 4,
+                 "maxItems": 4,
+                 "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                 }
                 }
                }
               }
