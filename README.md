@@ -41,7 +41,7 @@ Alcova is a separate project with its own code and its own taste.
 
 One app that adapts to what you hold. On a phone the menu sits by your thumb, and holding a cover plays its preview. On a TV, open Alcova in
 the browser: text gets larger, and the arrow keys on the remote are enough to browse, play and go back. Apps for Android and Android TV are on the
-[roadmap](docs/roadmap.md#plugins-and-clients).
+[roadmap](docs/roadmap.md#open-issues).
 
 Several people can use it, each with their own ratings, favourites and history, and one switch makes the screen safe for work.
 
