@@ -134,6 +134,8 @@ fn copy(a: &App, job: i64) -> Result<(usize, usize)> {
     let started = Instant::now();
     let all = shown_from_stash(a)?;
     let Some(g) = a.config.stash_generated.as_ref().filter(|_| !all.is_empty()) else { return Ok((0, 0)) };
+    // Not where a disk that is off would be.
+    let _writing = a.folders.hold(crate::folders::Kind::Previews)?;
     let of: u64 = all.iter().map(|x| x.1).sum();
     let room = room(a)?;
     ensure!(room >= of + SPARE, "There isn’t enough room: the files take {:.1} GB, and the disk with Alcova’s previews has {:.1} GB left", of as f64 / 1e9, room as f64 / 1e9);
