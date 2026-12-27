@@ -1,8 +1,9 @@
 /** What the review page of a plugin works with. The requests are described in docs/v1/plugin-screens.md. */
 export type Says = Record<string, string>
 export type View = { scene: number; at: number; rating?: { says: Says; revision: number }; /** What is probably in it, the likeliest first */ likely?: Pack[] }
+export type Tally = { counts: { name: string; n: number; /** A goal */ of?: number }[]; say?: string }
 export type Item = { views: View[]; /** How the plugin found it, in its own word */ how?: string }
-export type Pack = { name: string; says: Says }
+export type Pack = { name: string; says: Says; /** What it looks like, the same each time. The first is shown */ pictures?: { scene: number; at: number }[] }
 export type Group = { name: string; choices: { id: string; name: string }[] }
 /** Something said that isn't saved for certain yet. It is sent again with the same `request`, so it can't count twice. */
 export type Job = { ask: string; input: Record<string, unknown> & { request: string; scene: number; at: number }; item: Item; view: number; says: Says; /** What was looked at. Its picture only comes back there */ about?: string }
@@ -45,4 +46,11 @@ export function pressed(all: Pack[], says: Says, i: number): Says {
   const on = lit(all, says), out = { ...says }, gone = all.filter((q, j) => on[j] && (j === i || within(all[i], q)))
   for (const q of gone) for (const k of Object.keys(q.says)) if (!all.some((o, j) => on[j] && !gone.includes(o) && k in o.says)) delete out[k]
   return on[i] ? out : { ...out, ...all[i].says }
+}
+export const keyOf = (p: Pack) => JSON.stringify(Object.entries(p.says).sort(([a], [b]) => (a < b ? -1 : 1)))
+/** What is likely in the next picture, where one that was there already keeps its place. The others fill the gaps, the likeliest first. */
+export function placed(before: string[], next: Pack[]): Pack[] {
+  const out: (Pack | undefined)[] = next.map(() => undefined), rest: Pack[] = []
+  for (const p of next) { const i = before.indexOf(keyOf(p)); if (i >= 0 && i < out.length) out[i] = p; else rest.push(p) }
+  return out.map(p => p ?? rest.shift()!)
 }

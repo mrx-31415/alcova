@@ -49,6 +49,10 @@
        },
        "part": {
         "type": "boolean"
+       },
+       "note": {
+        "type": "string",
+        "maxLength": 40
        }
       }
      }
@@ -285,6 +289,27 @@
                 "unsure"
                ]
               }
+             },
+             "pictures": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+               "type": "object",
+               "required": [
+                "scene",
+                "at"
+               ],
+               "properties": {
+                "scene": {
+                 "type": "integer",
+                 "format": "scene"
+                },
+                "at": {
+                 "type": "number",
+                 "minimum": 0
+                }
+               }
+              }
              }
             }
            }
@@ -398,6 +423,43 @@
        }
       }
      }
+    },
+    "tally": {
+     "type": "object",
+     "required": [
+      "counts"
+     ],
+     "properties": {
+      "counts": {
+       "type": "array",
+       "maxItems": 4,
+       "items": {
+        "type": "object",
+        "required": [
+         "name",
+         "n"
+        ],
+        "properties": {
+         "name": {
+          "type": "string",
+          "maxLength": 20
+         },
+         "n": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "of": {
+          "type": "integer",
+          "minimum": 1
+         }
+        }
+       }
+      },
+      "say": {
+       "type": "string",
+       "maxLength": 60
+      }
+     }
     }
    }
   }
@@ -457,6 +519,43 @@
     "receipt": {
      "type": "string",
      "maxLength": 64
+    },
+    "tally": {
+     "type": "object",
+     "required": [
+      "counts"
+     ],
+     "properties": {
+      "counts": {
+       "type": "array",
+       "maxItems": 4,
+       "items": {
+        "type": "object",
+        "required": [
+         "name",
+         "n"
+        ],
+        "properties": {
+         "name": {
+          "type": "string",
+          "maxLength": 20
+         },
+         "n": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "of": {
+          "type": "integer",
+          "minimum": 1
+         }
+        }
+       }
+      },
+      "say": {
+       "type": "string",
+       "maxLength": 60
+      }
+     }
     }
    }
   }
@@ -500,6 +599,43 @@
     "receipt": {
      "type": "string",
      "maxLength": 64
+    },
+    "tally": {
+     "type": "object",
+     "required": [
+      "counts"
+     ],
+     "properties": {
+      "counts": {
+       "type": "array",
+       "maxItems": 4,
+       "items": {
+        "type": "object",
+        "required": [
+         "name",
+         "n"
+        ],
+        "properties": {
+         "name": {
+          "type": "string",
+          "maxLength": 20
+         },
+         "n": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "of": {
+          "type": "integer",
+          "minimum": 1
+         }
+        }
+       }
+      },
+      "say": {
+       "type": "string",
+       "maxLength": 60
+      }
+     }
     }
    }
   }
@@ -527,7 +663,45 @@
   "out": {
    "type": "object",
    "required": [],
-   "properties": {}
+   "properties": {
+    "tally": {
+     "type": "object",
+     "required": [
+      "counts"
+     ],
+     "properties": {
+      "counts": {
+       "type": "array",
+       "maxItems": 4,
+       "items": {
+        "type": "object",
+        "required": [
+         "name",
+         "n"
+        ],
+        "properties": {
+         "name": {
+          "type": "string",
+          "maxLength": 20
+         },
+         "n": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "of": {
+          "type": "integer",
+          "minimum": 1
+         }
+        }
+       }
+      },
+      "say": {
+       "type": "string",
+       "maxLength": 60
+      }
+     }
+    }
+   }
   }
  },
  "next-cut": {

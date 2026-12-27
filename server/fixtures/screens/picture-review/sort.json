@@ -1,11 +1,11 @@
 {
   "id": "sort", "name": "Sort pictures", "shape": "review",
   "about": "Say what is in one picture after another",
-  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind", "tag": "tag", "parents": "parents", "link": "link-kind", "alone": "alone",
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind", "tag": "tag", "parents": "parents", "link": "link-kind", "alone": "alone", "note": "note",
     "mark": "mark-kind", "marks": [{"field": "part", "name": "Only a part of something else"}]},
     "order": {"kind": "choice", "of": [{"name": "First to last", "value": false}, {"name": "Last to first", "value": true}]}},
   "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}, {"block": "choice", "title": "Order", "of": "$order"}],
-  "main": [{"block": "review", "with": {"kind": "$kind"}, "next_with": {"last": "$order"},
+  "main": [{"block": "review", "with": {"kind": "$kind"}, "next_with": {"last": "$order"}, "tally": "tally",
     "start": {"mode": "mode", "names": {"tags": "Tagged scenes", "any": "All scenes", "alike": "After your answers"}, "first": ["tags", "any"], "tags": "tags", "say": "Find one clear example"},
     "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]
 }

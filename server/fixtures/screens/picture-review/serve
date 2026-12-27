@@ -15,7 +15,7 @@ GROUPS = [{"name": c, "choices": [{"choice": f"{c}-{t}".lower(), "name": f"{c} {
 
 
 # What is probably in a picture, the likeliest first. A real plugin compares it with pictures that were answered.
-LIKELY = [{"name": c["name"], "says": {c["choice"]: "yes"}} for g in GROUPS for c in g["choices"]]
+LIKELY = [{"name": c["name"], "says": {c["choice"]: "yes"}, "pictures": [{"scene": n, "at": 5}]} for n, c in enumerate((c for g in GROUPS for c in g["choices"]), 1)]
 
 
 def following(db, person, kind, count=6, waiting=(), last=False):
@@ -26,20 +26,28 @@ def following(db, person, kind, count=6, waiting=(), last=False):
     return {"items": [{"views": [{"scene": s, "at": at, "likely": LIKELY[s % 4 :] + LIKELY[: s % 4]} for at in (10.5, 20.5)]} for s in left]}
 
 
+def tally(db, person, kind):
+    """How far it is. The goal is only there to have one."""
+    said = [set((json.loads(s) or {}).values()) for (s,) in db.execute("SELECT says FROM answers WHERE person=? AND kind=?", (person, kind))]
+    yes, no = sum("yes" in s for s in said), sum(s == {"no"} for s in said)
+    return {"counts": [{"name": "Yes", "n": yes, "of": 10}, {"name": "No", "n": no, "of": 10}, {"name": "Seen", "n": len(said)}], "say": f"Find {10 - yes} more yes" if yes < 10 else "Enough to try"}
+
+
 def keep(db, person, kind, request, scene, at, says=None, revision=None):
     # The same request again has the same receipt, and changes nothing.
     db.execute("INSERT OR IGNORE INTO answers VALUES(?, ?, ?, ?, ?, ?)", (request, person, kind, scene, at, json.dumps(says)))
-    return {"receipt": request}
+    return {"receipt": request, "tally": tally(db, person, kind)}
 
 
 def undo(db, person, request, receipt):
+    kind = next((k for (k,) in db.execute("SELECT kind FROM answers WHERE person=? AND request=?", (person, receipt))), "")
     db.execute("DELETE FROM answers WHERE person=? AND request=?", (person, receipt))
-    return {}
+    return {"tally": tally(db, person, kind)}
 
 
 def answer(db, name, person, q):
     if name == "kinds":
-        return {"kinds": [{"id": i, "name": n, "tag": t, "alone": bool(a), "part": bool(p)} for i, n, t, a, p in db.execute("SELECT request, name, tag, alone, part FROM kinds ORDER BY rowid")]}
+        return {"kinds": [{"id": i, "name": n, "tag": t, "alone": bool(a), "part": bool(p), "note": f"{tally(db, person, i)['counts'][0]['n']} yes"} for i, n, t, a, p in db.execute("SELECT request, name, tag, alone, part FROM kinds ORDER BY rowid")]}
     if name == "add-kind":
         db.execute("INSERT OR IGNORE INTO kinds VALUES(?, ?, ?, 0, 0)", (q["request"], q["name"], q.get("tag")))
         return {}
@@ -51,7 +59,7 @@ def answer(db, name, person, q):
         return {}
     if name in ("choices", "cut-choices"):
         kind = "sort" if name == "choices" else "cuts"
-        return {"groups": GROUPS if kind == "sort" else [], "sets": [{"name": n, "says": s} for n, s in SETS[kind]]}
+        return {"groups": GROUPS if kind == "sort" else [], "sets": [{"name": n, "says": s} for n, s in SETS[kind]], **({"tally": tally(db, person, q["kind"])} if kind == "sort" else {})}
     if name == "undo":
         return undo(db, person, **q)
     kind = "cuts" if name.endswith("-cut") else q.pop("kind")

@@ -158,7 +158,10 @@ The answer has the values as they are then and the blocks to draw. `more` with a
   wasn't judged.
 - `likely` is what is probably in that picture, up to 8 with a `name` and `says` like `sets`, the likeliest first. People choose as many as fit
   and then save. One can say several things, such as a thing with its trim. They come with the picture and stay where they are while it is
-  looked at, so give what is known at once and leave the rest out.
+  looked at, so give what is known at once and leave the rest out. `pictures`, up to 3 with `scene` and `at`, say what it looks like: the first
+  is shown on the button. Give the same ones each time, so that people come to know it. One that is likely in the next picture too keeps its place.
+- `"tally": "tally"` names where `choices`, `save`, `skip` and `undo` say how far it is: up to 4 `counts` with a `name`, `n` and perhaps `of` for a goal,
+  and `say` for one line such as what is missing. The page shows the last one it got.
 - The id of a choice is called `choice`. With `"key": "class"` it is called `class`.
 - When the plugin is found, Alcova checks that its requests take and give these fields.
 - The next picture is there at once: an answer is sent behind it. If that fails it is sent again with the same `request`, also after
@@ -194,6 +197,7 @@ becomes a tag in Alcova first, and then an item that stands for it. It can also 
   for an item with the name of a tag it asks first. One item for each tag is for the plugin to watch over.
 - `alone`, optional, is where an item says that someone wants it without a tag, so the page doesn't ask again. `link` gets it as `true` with `null`
   for the tag, and a tag clears it.
+- `note`, optional, is where an item has a few words about it, such as how much there is of it. They are beside its name.
 - `marks`, optional, are up to four things to say of each item with a switch: `"mark": "mark-class", "marks": [{"field": "detail", "name": "A detail of something else"}]`.
   Each item says under `field` whether it is so, and `mark` gets `request`, the id and that field as `true` or `false`.
 

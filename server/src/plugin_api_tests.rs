@@ -177,7 +177,7 @@ fn requests_that_make_no_sense_are_refused_with_a_reason() {
         (with(json!({"type": "array"})), "doesn't say of what"), (with(json!({"type": "integer", "format": "performer"})), "format doesn't make sense"), (with(json!({"type": "object", "required": ["a"]})), "required doesn't make sense"), (with(json!(5)), "must be an object")] {
         let e = read(v.clone()).unwrap_err(); assert!(e.contains(why), "{v}: {e}");
     }
-    let mut deep = json!({"type": "string"}); for _ in 0..9 { deep = json!({"type": "array", "items": deep}); }
+    let mut deep = json!({"type": "string"}); for _ in 0..13 { deep = json!({"type": "array", "items": deep}); }
     assert!(read(with(deep)).unwrap_err().contains("too deep"));
     assert!(read(with(json!({"type": ["string", "null"], "maxLength": 5, "enum": ["a", null], "description": "V", "example": "a"}))).is_ok());
 }
