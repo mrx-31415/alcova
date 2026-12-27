@@ -309,5 +309,6 @@ go when Stash does, so moving for good offers to copy them first. The key is for
 a full disk, or a Stash folder that can't be read, leaves the connection as it was. A single file that is gone is only counted, as
 Alcova can make its own. Stash's ids and the values both last agreed on stay, so connecting the same Stash again carries on instead of
 copying everything twice. Syncing is off then, because Stash may have changed a lot. What still differs is shown before, not refused:
-someone who is done with Stash may not care. Moving in one step during setup, from Stash's database file, is still done from the
+someone who is done with Stash may not care. Clips of moments are the exception to copying: Alcova makes its own unless told to copy, so
+the library ends up as if it had been set up without Stash, with one length for all. Stash's play until each new one is ready. Moving in one step during setup, from Stash's database file, is still done from the
 command line.
