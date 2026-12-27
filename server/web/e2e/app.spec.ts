@@ -2675,7 +2675,7 @@ test('what a plugin is unsure of is gone through one at a time, with its times s
   const row = (await page.locator('.rvtimes').boundingBox())!, act = (await page.locator('.rvact').boundingBox())!; expect(row.y + row.height, 'the buttons cover nothing').toBeLessThanOrEqual(act.y)
   // The end is a press away, and then it begins again. A picture plays from there, and a pause stays where it is.
   await page.getByRole('button', { name: 'End 0:14' }).click(); await plays(10.9, 14.2); await plays(7.9, 10.5)
-  await cells.first().click(); await plays(3, 11)
+  await cells.first().click(); await plays(4.1, 7.8)
   await page.getByRole('button', { name: 'Pause' }).click(); if (browserName !== 'webkit') await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused && !v.seeking && v.currentTime > 4.05)).toBe(true)
   // A line is moved with the keys, or dragged. Where it is shows above it only meanwhile.
   await start.focus(); await page.keyboard.press('ArrowRight'); await expect(start).toHaveAttribute('aria-valuenow', '8.5'); await expect(page.getByRole('button', { name: /^Start 0:08/ })).toBeVisible()
