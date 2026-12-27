@@ -812,6 +812,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/clips/remake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See which clips would be made again
+         * @description Those Alcova made with another length than the settings and the moment's end ask for now. Clips in Stash's folder aren't
+         *     among them. For administrators.
+         */
+        get: operations["look_at_clips"];
+        put?: never;
+        /**
+         * Make clips of another length again
+         * @description In the background, after what scenes lack. The old clip plays until the new one is ready. A clip that has the right
+         *     length by then is left alone. For administrators.
+         */
+        post: operations["remake_clips"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/facets": {
         parameters: {
             query?: never;
@@ -3124,8 +3150,20 @@ export interface components {
              * @description How large they are together
              */
             bytes: number;
+            /**
+             * Format: int64
+             * @description How large those are
+             */
+            clip_bytes: number;
+            /** @description How many of them are clips of moments */
+            clips: number;
             /** @description Previews, timelines and pictures of moments Alcova shows from Stash's folder */
             files: number;
+            /**
+             * Format: int64
+             * @description About how large they are if Alcova makes its own. None while it makes no previews
+             */
+            new_clip_bytes?: number | null;
             /**
              * Format: int64
              * @description Bytes the disk with Alcova's previews has left
@@ -3410,6 +3448,57 @@ export interface components {
              * @example video/mp4; codecs="avc1.64001e"
              */
             type: string;
+        };
+        ClipChange: {
+            /**
+             * Format: double
+             * @description Where the moment starts, in seconds
+             */
+            at: number;
+            /**
+             * Format: double
+             * @description How long the clip is now, in seconds
+             */
+            from: number;
+            /** @description Its title, or else its tag's name */
+            title: string;
+            /**
+             * Format: double
+             * @description How long it will be
+             */
+            to: number;
+        };
+        ClipScene: {
+            clips: components["schemas"]["ClipChange"][];
+            scene: components["schemas"]["Card"];
+        };
+        /**
+         * @description What happens to the clips of moments that Alcova shows from Stash's folder.
+         * @enum {string}
+         */
+        Clips: "make" | "copy";
+        /** @description What making clips again would do. */
+        ClipsToRemake: {
+            /**
+             * Format: int64
+             * @description Bytes they take now
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description About how many they take after
+             */
+            bytes_after: number;
+            /** @description How many go from which length to which, the most first */
+            changes: components["schemas"]["LengthChange"][];
+            clips: number;
+            /** @description Scenes among the ones asked for that you don't see */
+            hidden: number;
+            /** @description Some of the scenes, the newest first */
+            items: components["schemas"]["ClipScene"][];
+            /** @description Clips are made at all. If not, nothing is made again */
+            previews: boolean;
+            scenes: number;
         };
         Collection: {
             details?: string | null;
@@ -4548,10 +4637,12 @@ export interface components {
         };
         /**
          * @example {
+         *       "clips": "make",
          *       "files": true
          *     }
          */
         Leave: {
+            clips?: components["schemas"]["Clips"] | null;
             /** @description First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */
             files: boolean;
         };
@@ -4574,10 +4665,22 @@ export interface components {
         Left: {
             /** Format: int64 */
             at: number;
+            /** @description Clips of moments that Alcova makes itself instead */
+            clips?: number;
             /** @description Files copied from Stash's folder */
             files: number;
             /** @description Files that were gone, or that Alcova may not read */
             skipped: number;
+        };
+        LengthChange: {
+            clips: number;
+            /**
+             * Format: int64
+             * @description Whole seconds
+             */
+            from: number;
+            /** Format: int64 */
+            to: number;
         };
         Library: {
             /** Format: int64 */
@@ -5890,6 +5993,10 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+        };
+        Remaking: {
+            clips: number;
+            scenes: number;
         };
         Report: {
             /** @description Collections it made, changed or deleted */
@@ -9581,6 +9688,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MomentSaved"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    look_at_clips: {
+        parameters: {
+            query?: {
+                offset?: number;
+                /** @description 20 if left out, at most 100 */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipsToRemake"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    remake_clips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Remaking"];
                 };
             };
             /** @description It didn't work. `code` says why */

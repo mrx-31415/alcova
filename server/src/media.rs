@@ -287,21 +287,49 @@ fn pictures(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()>
     if w.moments.is_empty() { Ok(()) } else { moments(w, say) }
 }
 const MOMENT_WIDTH: u32 = 640;
+/// How long an MP4 file is by its own header, which takes a few small reads. None if it can't be told.
+pub fn clip_seconds(path: &Path) -> Option<f64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut at = 0u64;
+    loop {
+        f.seek(SeekFrom::Start(at)).ok()?;
+        let mut b = vec![];
+        (&mut f).take(48).read_to_end(&mut b).ok()?;
+        let four = |i: usize| b.get(i..i + 4).map(|x| u32::from_be_bytes(x.try_into().unwrap()));
+        let eight = |i: usize| Some(u64::from(four(i)?) << 32 | u64::from(four(i + 4)?));
+        let size = match four(0)? { 1 => eight(8)?, n => u64::from(n) };
+        match b.get(4..8)? {
+            // What is inside comes right after its name.
+            b"moov" => at += 8,
+            b"mvhd" => {
+                let (scale, long) = if *b.get(8)? == 0 { (four(20)?, u64::from(four(24)?)) } else { (four(28)?, eight(32)?) };
+                return (scale > 0).then(|| long as f64 / f64::from(scale));
+            }
+            _ if size < 8 => return None,
+            _ => at = at.checked_add(size)?,
+        }
+    }
+}
 /// How long a moment's clip is, unless it is set.
 pub const MOMENT_SECONDS: f64 = 10.0;
 fn moment_seconds() -> f64 { MOMENT_SECONDS }
+/// One past the end is taken from the end.
+fn clip_start(at: f64, duration: f64) -> f64 { at.clamp(0.0, (duration - 0.5).max(0.0)) }
+/// How long a clip comes out, as it can't last longer than the video.
+pub fn clip_length(at: f64, seconds: f64, duration: f64) -> f64 { seconds.min(duration - clip_start(at, duration)).max(0.5) }
 /// A picture and a few seconds from each moment. One that can't be made doesn't stop the others.
 fn moments(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
     let mut v = Video::open(&w.path, true)?;
     let mut first = None;
     for (i, m) in w.moments.iter().enumerate() {
-        let t = m.at.clamp(0.0, (w.duration - 0.5).max(0.0));
+        let t = clip_start(m.at, w.duration);
         let one = |v: &mut Video| -> Result<()> {
             v.at(t, false)?;
             if let Some(dest) = &m.picture { let width = v.width.min(MOMENT_WIDTH).max(2) & !1; save_jpeg(&v.rgb(width, Video::other(width, v.width, v.height))?, dest, 85)?; }
             if let Some(dest) = &m.clip {
                 let mut c = Cut::new(v);
-                let (all, piece) = (c.frames(m.seconds.min(w.duration - t).max(0.5)), c.frames(1.0));
+                let (all, piece) = (c.frames(clip_length(m.at, m.seconds, w.duration)), c.frames(1.0));
                 // Written while the next second is read, so that no more than a few seconds are in memory.
                 let (tx, rx) = mpsc::sync_channel(1);
                 std::thread::scope(|s| -> Result<()> {
@@ -601,6 +629,9 @@ mod tests {
         let end = about(&t.path().join("end.mp4")).unwrap().duration.unwrap();
         assert!((end - 2.5).abs() < 0.3, "it stops where the video does, not after {end} s");
         assert!(t.path().join("b.jpg").exists());
+        // Told from the header alone, also when that comes last, as in the video itself.
+        for (n, long) in [("a.mp4", clip.duration.unwrap()), ("end.mp4", end), ("v.mp4", 12.0)] { let s = clip_seconds(&t.path().join(n)).unwrap(); assert!((s - long).abs() < 0.05, "{n} {s}"); }
+        for b in [&b""[..], b"text", &[0; 100], &[255; 100]] { std::fs::write(t.path().join("x.mp4"), b).unwrap(); assert_eq!(clip_seconds(&t.path().join("x.mp4")), None); }
     }
 
     #[test]

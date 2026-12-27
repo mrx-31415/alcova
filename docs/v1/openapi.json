@@ -2569,6 +2569,90 @@
         }
       }
     },
+    "/api/v1/moments/clips/remake": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "See which clips would be made again",
+        "description": "Those Alcova made with another length than the settings and the moment's end ask for now. Clips in Stash's folder aren't\namong them. For administrators.",
+        "operationId": "look_at_clips",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "20 if left out, at most 100",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipsToRemake"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Make clips of another length again",
+        "description": "In the background, after what scenes lack. The old clip plays until the new one is ready. A clip that has the right\nlength by then is left alone. For administrators.",
+        "operationId": "remake_clips",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Remaking"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/facets": {
       "post": {
         "tags": [
@@ -9508,6 +9592,8 @@
         "required": [
           "files",
           "bytes",
+          "clips",
+          "clip_bytes",
           "room"
         ],
         "properties": {
@@ -9517,9 +9603,29 @@
             "description": "How large they are together",
             "minimum": 0
           },
+          "clip_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How large those are",
+            "minimum": 0
+          },
+          "clips": {
+            "type": "integer",
+            "description": "How many of them are clips of moments",
+            "minimum": 0
+          },
           "files": {
             "type": "integer",
             "description": "Previews, timelines and pictures of moments Alcova shows from Stash's folder",
+            "minimum": 0
+          },
+          "new_clip_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "About how large they are if Alcova makes its own. None while it makes no previews",
             "minimum": 0
           },
           "room": {
@@ -10244,6 +10350,121 @@
             "type": "string",
             "description": "Its type with the codec, for `canPlayType`",
             "example": "video/mp4; codecs=\"avc1.64001e\""
+          }
+        }
+      },
+      "ClipChange": {
+        "type": "object",
+        "required": [
+          "at",
+          "title",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "at": {
+            "type": "number",
+            "format": "double",
+            "description": "Where the moment starts, in seconds"
+          },
+          "from": {
+            "type": "number",
+            "format": "double",
+            "description": "How long the clip is now, in seconds"
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, or else its tag's name"
+          },
+          "to": {
+            "type": "number",
+            "format": "double",
+            "description": "How long it will be"
+          }
+        }
+      },
+      "ClipScene": {
+        "type": "object",
+        "required": [
+          "scene",
+          "clips"
+        ],
+        "properties": {
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClipChange"
+            }
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "Clips": {
+        "type": "string",
+        "description": "What happens to the clips of moments that Alcova shows from Stash's folder.",
+        "enum": [
+          "make",
+          "copy"
+        ]
+      },
+      "ClipsToRemake": {
+        "type": "object",
+        "description": "What making clips again would do.",
+        "required": [
+          "previews",
+          "scenes",
+          "clips",
+          "bytes",
+          "bytes_after",
+          "changes",
+          "items",
+          "hidden"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes they take now",
+            "minimum": 0
+          },
+          "bytes_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "About how many they take after",
+            "minimum": 0
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LengthChange"
+            },
+            "description": "How many go from which length to which, the most first"
+          },
+          "clips": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hidden": {
+            "type": "integer",
+            "description": "Scenes among the ones asked for that you don't see",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClipScene"
+            },
+            "description": "Some of the scenes, the newest first"
+          },
+          "previews": {
+            "type": "boolean",
+            "description": "Clips are made at all. If not, nothing is made again"
+          },
+          "scenes": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -13259,6 +13480,17 @@
           "files"
         ],
         "properties": {
+          "clips": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Clips",
+                "description": "For clips of moments. `make` if left out, or `copy` while Alcova makes no previews. They are only copied together with the files"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "files": {
             "type": "boolean",
             "description": "First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder"
@@ -13266,6 +13498,7 @@
         },
         "additionalProperties": false,
         "example": {
+          "clips": "make",
           "files": true
         }
       },
@@ -13319,6 +13552,11 @@
             "type": "integer",
             "format": "int64"
           },
+          "clips": {
+            "type": "integer",
+            "description": "Clips of moments that Alcova makes itself instead",
+            "minimum": 0
+          },
           "files": {
             "type": "integer",
             "description": "Files copied from Stash's folder",
@@ -13328,6 +13566,29 @@
             "type": "integer",
             "description": "Files that were gone, or that Alcova may not read",
             "minimum": 0
+          }
+        }
+      },
+      "LengthChange": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "clips"
+        ],
+        "properties": {
+          "clips": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "from": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole seconds"
+          },
+          "to": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -17216,6 +17477,23 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "Remaking": {
+        "type": "object",
+        "required": [
+          "scenes",
+          "clips"
+        ],
+        "properties": {
+          "clips": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scenes": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },

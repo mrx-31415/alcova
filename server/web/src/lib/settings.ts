@@ -75,6 +75,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'previews', name: 'Previews of scenes', words: 'make generate video clips under the mouse' },
       { id: 'moment-length', name: 'Length of moment clips', words: 'seconds duration longer shorter preview markers video custom' },
       { id: 'whole-moments', name: 'Moments that last longer', words: 'end time whole entire duration cap clips markers' },
+      { id: 'remake-clips', name: 'Clips made before', words: 'remake regenerate again redo length moments markers', sometimes: true },
       { id: 'sprites', name: 'Pictures for the timeline', words: 'sprites thumbnails scrubber generate' },
       { id: 'make', name: 'Make what is missing', words: 'generate pictures previews' },
       { id: 'power', name: 'Use the computer', words: 'cpu power speed gently normally fully performance load threads' },
