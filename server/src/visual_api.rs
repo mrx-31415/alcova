@@ -23,7 +23,7 @@ use tokio::sync::{OnceCell, Semaphore};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(profiles)).routes(routes!(frames_of)).routes(routes!(vectors)).routes(routes!(search)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(profiles)).routes(routes!(forget)).routes(routes!(frames_of)).routes(routes!(vectors)).routes(routes!(search)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(picture)) }
 
 /// The most frames whose vectors one request gives.
@@ -77,6 +77,13 @@ async fn profiles(State(a): S, who: Who) -> R<Json<Vec<VisualProfile>>> {
         }
         Ok(Json(l))
     }).await
+}
+
+/// Delete the vectors of one model, such as of the version before the one there is now
+#[utoipa::path(delete, path = "/visual/profiles/{id}", tag = "Frames", params(("id" = i64, Path)), responses((status = 204, description = "Deleted")))]
+async fn forget(State(a): S, who: Who, Path(id): Path<i64>) -> R<axum::http::StatusCode> {
+    who.must_administer()?;
+    blocking(move || if visual::forget_one(&a, id)? { Ok(axum::http::StatusCode::NO_CONTENT) } else { Err(Problem::not_found().into()) }).await
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -292,7 +299,7 @@ fn within(a: &App, c: &Connection, who: &Who, b: &VisualSearch) -> Result<(bool,
     if let Some(l) = &b.scenes { keep(l.clone(), true); }
     keep(b.exclude.clone(), false);
     // As they are in the files, which is how disks like to be read.
-    sets.sort_unstable_by_key(|s| s.id);
+    sets.sort_unstable_by_key(|s| s.place());
     Ok((none, sets))
 }
 fn direction(a: &App, who: &Who, b: &VisualSearch, q: &Alike, dims: usize) -> Result<Direction> {

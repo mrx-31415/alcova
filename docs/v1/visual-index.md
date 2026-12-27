@@ -4,8 +4,7 @@ A plugin can turn frames of a video into vectors: lists of numbers that are alik
 them, so that search and other programs can use them while the computer that made them sleeps. It is one shared base for
 whatever needs it, and knows nothing about what the vectors are used for.
 
-**So far:** plugins can hand over vectors, and programs can ask for frames, pictures and vectors, and search. Making them
-for many scenes at once comes next.
+**So far** this is for programs: there are requests for all of it, and nothing in the app to start it or to search with.
 
 ## The manifest and the job
 
@@ -51,6 +50,27 @@ second. Never work out a time from the window: say what the decoder said.
 
 One mistake fails the whole result, and what was kept before stays.
 
+## Making them for many scenes
+
+Whoever can edit may start it, with a key that edits:
+
+```json
+{"plugin": "example-embeddings", "query": {"filter": {"field": "tags", "op": "any", "value": [12]}}, "limit": 500, "count": true}
+```
+
+`POST /visual/indexing` takes scenes, a question as for `/scenes/query`, or a collection. With `count` it only says how
+many scenes it would be and about how much room their vectors take. `GET /visual/indexing` says how far it is, and
+`DELETE /visual/indexing?plugin=…` takes back what still waits. Asking again passes over what is there, so that is also
+how to go on.
+
+- **It gives way.** Everything else goes first, and no new video is begun while someone plays one.
+- **It tries again.** A video that didn't work is tried three times. After five failures in a row all of it waits for
+  15 minutes, as a disk or a machine may be away. Asking for more goes on at once.
+- **It leaves room.** It stops before less than 5 GB is free where Alcova keeps its data.
+- **Videos aren't copied** to worker machines, unless the request says `copy`. A machine takes only videos it reads from
+  [a folder of its own](workers.md). Those that no machine reads are made on the server if the plugin may run there, and
+  are left out otherwise (`far`).
+
 ## Asking for them
 
 Any program can, with a key that only reads (`Authorization: Bearer`, made under Me). It sees what its owner sees. For a
@@ -87,7 +107,8 @@ In Python, bytes become vectors with `np.frombuffer(base64.b64decode(v), np.int8
 
 Vectors of two models can't be compared, not even of two versions of one. So a profile is exactly one model: its name, the
 hash of its weights, how pictures are prepared, and the length of a vector. If any of them changes, it is a new profile
-beside the old one, and the old one stays whole and usable until its plugin's vectors are deleted.
+beside the old one, and the old one stays whole and usable until it is deleted (`DELETE /visual/profiles/{id}`) or all its
+plugin made is.
 
 - **What can change a vector belongs in the profile, never in a setting.** Alcova doesn't make vectors again when a setting changes.
 - A program that learned from vectors, such as a classifier, has to learn again for a new profile. What people said about
@@ -102,6 +123,7 @@ after a crash there may be unused bytes, and never half a video.
 
 - Vectors count only while the file has the size and time it had. One that was replaced has none, at once.
 - A set of frames has a number that is never used again, so an old reference never means another frame.
+- When a file is full, older ones that are less than three quarters used are emptied into the new one and deleted.
 - At start-up, rows whose bytes aren't there are removed, and files nothing uses are deleted.
 - Turning a plugin off keeps its vectors. Deleting what it made, or removing the plugin, deletes them.
 

@@ -46,6 +46,8 @@ pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
         c.execute("INSERT INTO studios(id,name,parent_id,created_at,updated_at) VALUES(?1,?2,?3,0,0)", params![i, name("studio"), (i > 6 && i < 11).then(|| i - 5)]).unwrap();
     }
     c.execute_batch("INSERT INTO tag_parents VALUES(1,2),(2,3),(3,1),(4,5),(4,6)").unwrap(); // with a loop
+    // All at once: on a real disk each commit waits for it, and thousands of scenes would take minutes.
+    c.execute_batch("BEGIN").unwrap();
     for i in 1..=scenes {
         let own = i % 5 == 0; // in the hidden library
         let maybe = |r: &mut StdRng, n: i64| r.random_bool(0.7).then(|| r.random_range(0..n));
@@ -72,6 +74,7 @@ pub(crate) fn library(dir: &std::path::Path, scenes: i64) -> Arc<App> {
         c.execute("INSERT INTO new_scenes(scene_id,state,at) VALUES(?1,'looked',0)", [i]).unwrap();
         c.execute("INSERT INTO matches(id,kind,item,service,external_id,score,data,at) VALUES(?1,'scene',?1,'https://example.com/graphql','x',1,?2,0)", params![i, json!({"id": "x", "title": name, "performers": [{"id": "p", "name": name}]}).to_string()]).unwrap();
     }
+    c.execute_batch("COMMIT").unwrap();
     drop(c);
     App::open(dir, serve::Config::default(), false).unwrap()
 }
@@ -546,6 +549,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("post", "/scenes/merge", "", r#"{"into":S,"scenes":[2],"play":0}"#),
     ("get", "/services", "", ""), ("put", "/services", "", r#"{"endpoint":"http://127.0.0.1:1/graphql","key":"k"}"#), ("delete", "/services", "/services?endpoint=x", ""), ("put", "/services/order", "", r#"{"endpoints":[]}"#), ("post", "/services/link", "", r#"{"endpoint":"x"}"#),
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
+    ("get", "/visual/indexing", "", ""), ("post", "/visual/indexing", "", r#"{"plugin":"none","scenes":[1],"count":true}"#), ("delete", "/visual/indexing", "/visual/indexing?plugin=none", ""), ("delete", "/visual/profiles/{id}", "/visual/profiles/99", ""),
     ("get", "/visual/profiles", "", ""), ("get", "/visual/scenes/{id}/frames", "/visual/scenes/S/frames?profile=1", ""), ("get", "/visual/frames/{id}/picture", "/visual/frames/S-0/picture", ""), ("post", "/visual/vectors", "", r#"{"frames":["1-0"]}"#), ("post", "/visual/search", "", r#"{"profile":1,"queries":[{"name":"a","frame":"1-0"}]}"#),
     ("get", "/moments/found", "", ""), ("get", "/moments/words", "", ""), ("get", "/moments/results", "", ""), ("delete", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("put", "/scenes/{id}/intro", "/scenes/S/intro", r#"{"seconds":null}"#), ("post", "/moments/found/tags", "", r#"{"words":{},"count":true}"#), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
     ("get", "/plugins", "", ""), ("get", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("post", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("delete", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
