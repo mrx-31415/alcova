@@ -111,8 +111,6 @@
     document.addEventListener('visibilitychange', leaving)
     p.onmoment(i => (now = i))
     if (app.me?.can_edit) p.also('Add a moment', 'a', 'marker', quickly)
-    const can = app.offers('player')
-    if (can.length && !x.missing) p.also(can.length > 1 ? 'More to do' : can[0].name, '', 'plug', () => { v.pause(); app.offer('player', at1(x.id, v.currentTime)) })
     if (x.missing) p.fail('The file is missing from disk.')
     else {
       if (device.sfw) hush(v)
@@ -125,6 +123,8 @@
   }
   function hush(v: HTMLVideoElement) { if (!v.muted) { v.muted = true; v.dataset.hushed = '1' } }
   $effect(() => { const v = view?.video, on = device.sfw; if (!v) return; if (on) hush(v); else if (v.dataset.hushed) { v.muted = false; delete v.dataset.hushed } })
+  /** What plugins offer to do with what the video shows. It is near the title, as the player's bar has no room to spare. */
+  const can = $derived(app.offers('player')), alike = $derived(can.length > 1 ? 'More to do' : can[0]?.name)
   const frame = (t: number) => { const i = Math.min(80, Math.floor((81 * t) / (s?.duration || 1))); return `background:url(${s?.sprites}) ${12.5 * (i % 9)}% ${12.5 * Math.floor(i / 9)}%/900% 900%` }
 
   async function rate(r: number | null) { if (!s) return; const old = s.my.rating; s.my.rating = r; try { await (r ? api.put(`/me/ratings/scene/${s.id}`, { rating: r }) : api.delete(`/me/ratings/scene/${s.id}`)) } catch { s.my.rating = old } }
@@ -165,7 +165,7 @@
         {#if k.previous}<a class="step" href="#/scene/{k.previous}" aria-label="Previous in {k.name}" title="Previous"><Icon name="back" /></a>{:else}<span class="step" aria-hidden="true"><Icon name="back" /></span>{/if}
         <a class="place" href="#/collection/{k.id}" aria-label="{k.name}, {num(k.part)} of {num(k.of)}"><b>{k.name}</b><small>{num(k.part)} of {num(k.of)}</small></a>
         {#if k.next}<a class="step on1" href="#/scene/{k.next}" aria-label="Next in {k.name}" title="Next"><Icon name="back" /></a>{:else}<span class="step on1" aria-hidden="true"><Icon name="back" /></span>{/if}</nav>{/each}
-      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={s.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={s.my.favorite} onclick={like}>{s.my.favorite ? '♥' : '♡'}</button></div>{#if can.length && !s.missing}<button class="do edit1" title="{alike}, from what the video shows now" onclick={() => { const v = view?.video; v?.pause(); app.offer('player', at1(s!.id, v?.currentTime ?? 0)) }}><Icon name={can.length > 1 ? 'plug' : can[0].icon} /><span class="say">{alike}</span></button>{/if}{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={() => unsave(saved!)}>Undo</button></span>{/if}{/if}</div>
       {#if s.cast.length}<div class="cast">{#each s.cast as p (p.id)}<a class="fp" href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} sizes="90px" /><span>{p.name}{#if p.age != null}<small>{p.age} at the time</small>{/if}</span></a>{/each}</div>{/if}
     </div>
     <div class="under">
