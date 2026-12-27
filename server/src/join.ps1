@@ -25,14 +25,26 @@
   Get-ChildItem $dir -Filter 'alcova.old-*' | Remove-Item -Force -ErrorAction SilentlyContinue
   if (Test-Path $program) { Move-Item $program (Join-Path $dir "alcova.old-$([guid]::NewGuid()).exe") }
   Move-Item "$program.part" $program
+  $uv = Join-Path $dir 'uv'
   # Plugins in Python are set up with uv, which brings the Python each asks for without touching the system's.
-  if (-not (Test-Path "$dir\uv\uv.exe")) {
+  if (-not (Test-Path (Join-Path $uv 'uv.exe'))) {
     Write-Host 'Fetching uv, for plugins in Python'
-    $before = $env:UV_UNMANAGED_INSTALL
-    $env:UV_UNMANAGED_INSTALL = "$dir\uv"
-    try { powershell -NoProfile -ExecutionPolicy Bypass -Command "`$ProgressPreference = 'SilentlyContinue'; irm https://astral.sh/uv/install.ps1 | iex" | Out-Null }
-    finally { $env:UV_UNMANAGED_INSTALL = $before }
-    if (-not (Test-Path "$dir\uv\uv.exe")) { Write-Host "uv couldn't be fetched, so plugins in Python won't work. Run a new setup line to try again." -ForegroundColor Yellow }
+    # Its own installer would need a second PowerShell that may run scripts, which many computers don't allow.
+    $zip = Join-Path $dir 'uv.zip'
+    try {
+      $from = 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
+      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+      Invoke-WebRequest -UseBasicParsing -OutFile "$zip.sha256" "$from.sha256"
+      Invoke-WebRequest -UseBasicParsing -OutFile $zip $from
+      $stream = [IO.File]::OpenRead($zip)
+      try { $is = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
+      if ($is -ne ([IO.File]::ReadAllText("$zip.sha256").Trim() -split '\s+')[0]) { throw "its checksum differs" }
+      if (Test-Path $uv) { Remove-Item -Recurse -Force $uv }
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      [IO.Compression.ZipFile]::ExtractToDirectory($zip, $uv)
+    }
+    catch { Write-Host "uv couldn't be fetched ($_), so plugins in Python won't work. Run a new setup line to try again." -ForegroundColor Yellow }
+    finally { Remove-Item -Force -ErrorAction SilentlyContinue $zip, "$zip.sha256" }
   }
   & $program worker join $server $code
 }

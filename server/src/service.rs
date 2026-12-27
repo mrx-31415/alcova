@@ -163,7 +163,7 @@ pub fn keep(home: &Path) -> Result<()> {
         match child.wait()?.code() {
             Some(0) => return Ok(()),
             Some(AGAIN) => {}
-            c => { eprintln!("It stopped ({}). Starting it again", c.map_or("killed".into(), |c| c.to_string())); std::thread::sleep(std::time::Duration::from_secs(10)); }
+            c => { eprintln!("It stopped ({}). Starting it again", c.map_or("killed".into(), |c| c.to_string())); std::thread::sleep(std::time::Duration::from_secs(if cfg!(test) { 0 } else { 10 })); }
         }
     }
 }

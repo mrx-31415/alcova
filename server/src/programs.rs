@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Where the releases are. Tests ask nobody but themselves.
-const FROM: &str = if cfg!(test) { "" } else { "https://github.com/mrx-31415/alcova/releases/download" };
+fn releases(a: &App) -> String { if cfg!(test) { a.data.join("releases").to_string_lossy().into_owned() } else { "https://github.com/mrx-31415/alcova/releases/download".into() } }
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The largest a program is unpacked to.
 const MOST: u64 = 1 << 30;
@@ -58,7 +58,7 @@ pub fn get(a: &App, os: &str, arch: &str) -> Result<PathBuf> {
     if let Some(p) = here(a, os, arch)? { return Ok(p) }
     let key = format!("{os}-{arch}");
     let all = a.data.join("cache/programs");
-    let got = fetch(FROM, end, name(os), &all.join(VERSION).join(&key));
+    let got = fetch(&releases(a), end, name(os), &all.join(VERSION).join(&key));
     match &got {
         Ok(_) => {
             a.programs.failed.lock().unwrap().remove(&key);
@@ -108,7 +108,6 @@ pub fn hash_of(p: &Path) -> Result<String> {
 
 /// Fetches a release's file, checks it against the hash released beside it, and leaves the program in `to`.
 fn fetch(from: &str, end: &str, name: &str, to: &Path) -> Result<PathBuf> {
-    ensure!(!from.is_empty(), "nothing is fetched here");
     let address = format!("{from}/v{VERSION}/alcova-{VERSION}-{end}");
     let mut sum = String::new();
     crate::sources::open(&format!("{address}.sha256"), Duration::from_secs(30))?.take(1000).read_to_string(&mut sum)?;
@@ -151,11 +150,11 @@ fn unpack(package: &Path, zip: bool, name: &str, to: &Path) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write;
 
-    fn tarred(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn tarred(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut t = tar::Builder::new(flate2::write::GzEncoder::new(vec![], flate2::Compression::fast()));
         for (n, b) in files { let mut h = tar::Header::new_gnu(); h.set_size(b.len() as u64); h.set_mode(0o755); t.append_data(&mut h, n, *b).unwrap(); }
         t.into_inner().unwrap().finish().unwrap()
@@ -166,17 +165,19 @@ mod tests {
         z.finish().unwrap().into_inner()
     }
 
+    pub(crate) fn released_in(from: &Path, end: &str, body: &[u8], sum: Option<&str>) {
+        let d = from.join(format!("v{VERSION}")); std::fs::create_dir_all(&d).unwrap();
+        let f = d.join(format!("alcova-{VERSION}-{end}"));
+        std::fs::write(&f, body).unwrap();
+        let right: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::write(format!("{}.sha256", f.display()), format!("{}  the file\n", sum.unwrap_or(&right))).unwrap();
+    }
+
     #[test]
     fn a_released_program_is_taken_only_whole_and_with_the_right_checksum() {
         let t = tempfile::tempdir().unwrap();
         let from = t.path().join("releases");
-        let release = |end: &str, body: &[u8], sum: Option<&str>| {
-            let d = from.join(format!("v{VERSION}")); std::fs::create_dir_all(&d).unwrap();
-            let f = d.join(format!("alcova-{VERSION}-{end}"));
-            std::fs::write(&f, body).unwrap();
-            let right: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
-            std::fs::write(format!("{}.sha256", f.display()), format!("{}  the file\n", sum.unwrap_or(&right))).unwrap();
-        };
+        let release = |end: &str, body: &[u8], sum: Option<&str>| released_in(&from, end, body, sum);
         let get = |end: &str, name: &str| fetch(from.to_str().unwrap(), end, name, &t.path().join("out")).map(|p| std::fs::read(p).unwrap()).map_err(|e| format!("{e:#}"));
         release("mac-arm64.tar.gz", &tarred(&[("a/LICENSE", b"words"), ("a/alcova", b"for a mac")]), None);
         assert_eq!(get("mac-arm64.tar.gz", "alcova").unwrap(), b"for a mac");

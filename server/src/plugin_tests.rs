@@ -1366,6 +1366,54 @@ fn a_worker_machine_isnt_taken_over_by_another_server() {
     assert!(m.joined_again());
 }
 
+#[tokio::test]
+async fn a_machine_of_another_system_gets_the_program_released_for_it() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let key = new_worker(&Client::signed_in(&a, "One").await, "fake", "A Mac").await;
+    let w = Client::new(&a);
+    let (os, arch) = if cfg!(target_os = "macos") { ("linux", "aarch64") } else { ("macos", "aarch64") };
+    let hello = || async { w.as_worker(&key, "POST", "/work/hello", Some(json!({"system": {"os": os, "arch": arch, "cpus": 4}, "state": "Ready"}).to_string().into_bytes())).await.json()["program"].as_str().unwrap().to_string() };
+    let state = || worker_list(&a)[0].2.clone().unwrap();
+    // It is fetched while the machine goes on. Not to be had: the list says so, and it isn't asked for at every word.
+    assert_eq!((hello().await, state()), (String::new(), "Ready".into()));
+    for _ in 0..200 { hello().await; if state() != "Ready" { break } tokio::time::sleep(std::time::Duration::from_millis(25)).await; }
+    assert!(state().starts_with("Needs attention: this version of Alcova couldn't be fetched"), "{}", state());
+    // There by now: whoever asks for the program itself gets it, and hears of it from then on.
+    let end = if os == "macos" { "mac-arm64.tar.gz" } else { "linux-arm64.tar.gz" };
+    crate::programs::tests::released_in(&a.data.join("releases"), end, &crate::programs::tests::tarred(&[("a/alcova", b"the released one")]), None);
+    let old = a.data.join("cache/programs/0.0.1");
+    std::fs::create_dir_all(&old).unwrap();
+    assert_eq!(w.as_worker(&key, "GET", "/work/program", None).await.body, b"the released one");
+    assert_eq!((hello().await.len(), state(), old.exists()), (32, "Ready".into(), false));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worker_that_stops_is_started_again_until_it_is_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    // Stops by mistake, then has a new program, then was removed.
+    std::fs::write(home.join("alcova"), "#!/bin/sh\ncd \"$ALCOVA_WORKER_HOME\"\necho \"$*\" >> ran\ncase $(wc -l < ran) in *1) exit 3 ;; *2) exit 75 ;; esac\n").unwrap();
+    std::fs::set_permissions(home.join("alcova"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(home.join("alcova.old-1.exe"), "").unwrap();
+    crate::service::keep(home).unwrap();
+    let ran = || std::fs::read_to_string(home.join("ran")).unwrap_or_default();
+    assert_eq!((ran().as_str(), home.join("alcova.old-1.exe").exists()), ("worker work\nworker work\nworker work\n", false));
+    // While one is at it, another leaves it alone.
+    let held = std::fs::File::create(home.join("keeper.lock")).unwrap();
+    held.lock().unwrap();
+    crate::service::keep(home).unwrap();
+    assert_eq!(ran().lines().count(), 3);
+    // By itself, what it says goes to a file that doesn't grow for ever.
+    let log = std::fs::File::create(home.join("worker.log")).unwrap();
+    log.set_len(6 << 20).unwrap();
+    crate::service::start(home).unwrap();
+    for _ in 0..200 { if ran().lines().count() == 4 { break } std::thread::sleep(std::time::Duration::from_millis(25)); }
+    assert!(ran().ends_with("worker run\n") && std::fs::metadata(home.join("worker.log")).unwrap().len() < 1000);
+}
+
 #[test]
 fn a_new_program_takes_the_place_of_the_one_before() {
     let t = tempfile::tempdir().unwrap();
