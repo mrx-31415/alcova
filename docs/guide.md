@@ -187,7 +187,7 @@ If you moved from Stash's database file instead, only steps 3 to 5 are for you.
 1. Go to Settings → **Connect to Stash**, and press **Sync now** if you used Stash since the last sync.
 2. Under **Needs your choice**, choose for each. What you leave there stays as Alcova has it.
 3. Under **Move for good**, press **See what it does**. It lists what isn't in Stash, and how much Alcova shows from Stash's own folder of previews.
-4. Keep **Copy … files with previews and pictures** ticked if you are going to delete that folder.
+4. Keep the box to copy the files with previews and pictures ticked if you are going to delete that folder.
 5. Press **Move for good**. You can leave the page while the files are copied, and **Stop** keeps you connected.
 
 You should see **Alcova is the only home now**. Your videos stay where they are, so don't delete those with Stash.
