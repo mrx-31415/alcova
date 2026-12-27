@@ -15,6 +15,8 @@
   let queue = $state.raw<Item[]>([]), view = $state(0), says = $state.raw<Says>({}), keep = $state(false), group = $state(0)
   let groups = $state.raw<Group[]>([]), packs = $state.raw<Pack[]>([]), wrong = $state(''), stuck = $state(''), seen = $state(''), broken = $state('')
   let jobs = $state.raw<Job[]>([]), done = $state.raw<{ receipt?: string; job: Job }[]>([]), sending = $state(false), loading = $state(false), ended = $state(false), unavailable = $state(false), undoing = $state(false), run = 0
+  // The plugin looks at pictures itself first, and gives those that pass while it goes on.
+  let checking = $state.raw<{ done: number; left: number; note?: string } | undefined>()
   const item = $derived(queue[0]), now = $derived(item?.views[view]), src = $derived(now ? picture(now) : ''), ready = $derived(!!now && seen === src)
   const names = $derived(new Map(groups.flatMap(g => g.choices.map(c => [c.id, c.name] as const)))), said = $derived(Object.entries(says)), had = $derived(Object.entries(now?.rating?.says ?? {}))
   const nameOf = (id: string) => names.get(id) ?? packs.find(p => Object.keys(p.says).length === 1 && p.says[id] === 'yes')?.name ?? id
@@ -27,7 +29,7 @@
   $effect(() => { void about; untrack(begin) })
   async function begin() {
     const mine = ++run
-    queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; done = []; wrong = ''; ended = loading = unavailable = false
+    queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; done = []; wrong = ''; ended = loading = unavailable = false; checking = undefined
     if (block.waits) return
     fill()
     try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (mine === run) { groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (mine === run) wrong = (e as Error).message }
@@ -37,14 +39,17 @@
     const mine = run, waiting = [...queue.map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
     loading = true
     try {
-      const r = await ask<{ items: Item[]; unavailable?: boolean }>(block.ask.next, { ...block.with, ...block.next_with, count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
+      const r = await ask<{ items: Item[]; unavailable?: boolean; checking?: typeof checking }>(block.ask.next, { ...block.with, ...block.next_with, count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
       if (mine !== run) return
       const got = fresh(r.items, waiting.map(v => v.scene))
-      queue = [...queue, ...got]; ended = !got.length; unavailable = !!r.unavailable
+      if (got.length) queue = [...queue, ...got]
+      checking = r.checking; ended = !got.length && !checking?.left; unavailable = !!r.unavailable
     } catch (e) { if (mine === run) { wrong = (e as Error).message; ended = true } }
     finally { if (mine === run) loading = false }
   }
   $effect(() => { if (queue.length < 4 && !ended) untrack(fill) })
+  // With enough to look at it isn't asked on, and the checking stops by itself.
+  $effect(() => { if (!checking?.left || ended || queue.length >= 4) return; const t = setInterval(fill, 2000); return () => clearInterval(t) })
   // The next pictures, once the one to look at is there: it goes first.
   const ahead = new Map<string, HTMLImageElement>()
   $effect(() => {
@@ -120,7 +125,8 @@
     </section>
   </div>
 {:else if loading || !ended}<div class="rv"><section class="look"><div class="pic"></div></section></div>
-{:else}<Empty text={unavailable ? 'There is nothing to look at yet: the plugin can’t get pictures.' : 'Nothing more to look at for now.'} /><button class="do" onclick={() => { ended = false; wrong = '' }}>Look again</button>{/if}
+{:else}<Empty text={checking?.note ? checking.note : unavailable ? 'There is nothing to look at yet: the plugin can’t get pictures.' : 'Nothing more to look at for now.'} /><button class="do" onclick={() => { ended = false; wrong = '' }}>Look again</button>{/if}
+{#if checking?.left && !block.waits}<p class="had so" role="status">Checked {checking.done}, {checking.left} to go{#if !item}. What fits shows up here{/if}</p>{/if}
 {#if !block.waits}<div class="act" role="group" aria-label="Answer">
   {#if block.ask.undo}<button class="do" disabled={!done.at(-1)?.receipt || !!jobs.length || undoing} onclick={undo}>Undo</button>{/if}
   <button class="do" disabled={!item} onclick={skip}>Skip</button>
@@ -132,7 +138,7 @@
   .look > .pic { position: relative; display: grid; place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
   .look > .pic img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .look > .pic.ready img { opacity: 1; } .look > .pic p { grid-area: 1/1; z-index: 1; padding: 16px; text-align: center; }
   .views { display: flex; gap: 8px; } .views .pic { flex: 0 1 112px; min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; padding: 0; border-radius: calc(8px * var(--rs)); background: var(--up); } .views img { width: 100%; height: 100%; object-fit: cover; } .views [aria-pressed=true] { box-shadow: 0 0 0 3px var(--accent); }
-  .had { color: var(--dim); font-size: 14px; }
+  .had { color: var(--dim); font-size: 14px; } .so { margin-top: 14px; }
   .packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; } .packs .do { min-height: 48px; white-space: normal; } kbd { display: none; margin-left: 8px; color: var(--dim); font: inherit; font-size: 13px; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--dim); font-weight: 600; } .tabs [aria-pressed=true] { background: var(--up); color: var(--ink); } .tabs b { margin-left: 6px; color: var(--accent); }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; } .choices button, .pin { min-height: 44px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--up); } .choices [aria-pressed=true], .pin[aria-pressed=true] { background: var(--accent); color: var(--on); font-weight: 600; }

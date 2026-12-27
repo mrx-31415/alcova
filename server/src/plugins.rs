@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, plugin_api, recommend, screens, sources, trial, visual, work};
+use crate::{App, found, pages, plugin_api, recommend, screens, sources, trial, vision, visual, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -25,9 +25,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 5] = ["performer.photo", found::VIDEO, recommend::LIBRARY, crate::visual_api::READ, crate::tags::READ];
+const READS: [&str; 7] = [vision::PICTURES, vision::READ, "performer.photo", found::VIDEO, recommend::LIBRARY, crate::visual_api::READ, crate::tags::READ];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 7] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
+const ADDS: [&str; 8] = [PORTRAIT, vision::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
 /// What needs no jobs, and so no command.
 const WITHOUT_JOBS: [&str; 2] = [screens::KIND, plugin_api::KIND];
 
@@ -76,7 +76,7 @@ impl RawPermissions {
         if self.adds.is_empty() { return Err("It adds nothing".into()) }
         let adds = |k: &str| self.adds.iter().any(|a| a == k);
         if adds(pages::KIND) && !adds(recommend::KIND) { return Err("To add pages it has to add recommendations too: they are made together".into()) }
-        for (k, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (visual::KIND, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
+        for (k, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (visual::KIND, found::VIDEO), (vision::KIND, vision::PICTURES), (recommend::KIND, recommend::LIBRARY)] {
             if adds(k) && !self.reads.iter().any(|r| r == reads) { return Err(format!("To add {k} it has to ask to read {reads}")) }
         }
         let store = self.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
@@ -436,6 +436,7 @@ async fn free(State(a): S, who: Who, Path(id): Path<String>) -> R<Json<Plugin>> 
         a.db.write(|c| Ok(c.execute("DELETE FROM plugin_media WHERE plugin=?1", [&id])?))?;
         let _ = std::fs::remove_dir_all(folder(&a, &id).join("media"));
         visual::forget(&a, &id)?;
+        vision::forget(&a, &id)?;
         let p = describe(&a, &id, m)?;
         pass(&a, &id)?;
         Ok(Json(p))
@@ -461,6 +462,7 @@ async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::
         })?;
         sources::forget(&a, &id);
         visual::forget(&a, &id)?;
+        vision::forget(&a, &id)?;
         sync(&a)?;
         Ok(axum::http::StatusCode::NO_CONTENT)
     }).await
@@ -507,7 +509,7 @@ impl Running {
 /// Looking through a whole video takes longer than drawing a portrait, and says more.
 pub(crate) fn limits_of(m: &Manifest) -> worker::Limits {
     let l = limits();
-    if m.permissions.adds.iter().any(|k| [found::MOMENTS, recommend::KIND, visual::KIND].contains(&k.as_str())) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
+    if m.permissions.adds.iter().any(|k| [found::MOMENTS, recommend::KIND, visual::KIND, vision::KIND].contains(&k.as_str())) { worker::Limits { deadline: l.deadline * 12, max_line: 1 << 20, max_messages: l.max_messages * 4, ..l } } else { l }
 }
 #[cfg(not(test))]
 pub(crate) fn limits() -> worker::Limits { worker::Limits::default() }
@@ -618,11 +620,11 @@ pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwra
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), vision::KIND => vision::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), vision::KIND => vision::result(a, plugin, ctx, result), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.

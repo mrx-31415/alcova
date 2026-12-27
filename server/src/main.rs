@@ -67,6 +67,7 @@ mod visual_api;
 mod screens;
 mod visual_many;
 mod visual_fast;
+mod vision;
 mod disk;
 #[cfg(test)]
 mod visual_tests;
@@ -89,6 +90,8 @@ mod recommend_tests;
 mod source_tests;
 #[cfg(test)]
 mod track_tests;
+#[cfg(test)]
+mod vision_tests;
 #[cfg(test)]
 mod stash_copy_tests;
 #[cfg(test)]

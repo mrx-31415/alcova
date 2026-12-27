@@ -278,13 +278,14 @@ impl Host {
             let one = async {
                 let Some(person) = person else { return Err(Problem::new(StatusCode::CONFLICT, "too_late", "That request is over")) };
                 let _turn = turn.try_acquire().map_err(|_| Problem::new(StatusCode::SERVICE_UNAVAILABLE, "busy", format!("At most {ASKS} questions at once")))?;
-                let tags = of == crate::tags::TREE;
-                let (b, p, what) = (app.clone(), plugin.clone(), if tags { crate::tags::READ } else { crate::visual_api::READ });
+                let (tags, vision) = (of == crate::tags::TREE, of == crate::vision::ASK);
+                let (b, p, what) = (app.clone(), plugin.clone(), if tags { crate::tags::READ } else if vision { crate::vision::READ } else { crate::visual_api::READ });
                 let who = blocking(move || {
                     if !plugins::may_read(&b, &p, what)? { return Err(Problem::forbidden("The plugin may not ask that").into()) }
                     b.db.read(|c| crate::auth::person(c, person, Scope::Read, None))?.ok_or_else(|| Problem::not_found().into())
                 }).await?;
                 if tags { let b = app.clone(); return blocking(move || crate::tags::tree(&b, &who)).await }
+                if vision { let b = app.clone(); return blocking(move || crate::vision::asked(&b, &who, &plugin, input)).await }
                 crate::visual_api::asked(&app, who, &of, input).await
             }.await;
             tell(&to, match one { Ok(v) => json!({"type": "told", "id": id, "output": v}), Err(e) => json!({"type": "told", "id": id, "error": {"code": e.code, "message": e.message}}) });

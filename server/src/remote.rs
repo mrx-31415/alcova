@@ -450,7 +450,7 @@ async fn claim(State(a): S, h: HeaderMap, body: Bytes) -> R<Response> {
         let (kept, given_up): (Vec<String>, Vec<String>) = held.into_iter().partition(|t| ask.holding.contains(t));
         if kept.len() >= AHEAD { return Ok(StatusCode::NO_CONTENT.into_response()) }
         for t in given_up { let l = lease(&a, wid, &t)?; finish(&a, l, Err(anyhow!("Its worker gave it up")))?; }
-        let (busy, reach) = (work::playing(&a), crate::visual_many::reach(&a, wid, &name));
+        let (busy, reach) = (work::playing(&a) || a.vision.busy(), crate::visual_many::reach(&a, wid, &name));
         for _ in 0..50 {
             if a.work.settings().paused { break }
             let token = crate::auth::secret();

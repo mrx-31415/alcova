@@ -63,6 +63,8 @@ pub struct App {
     pub work: work::Work,
     /// The files with the vectors of videos.
     pub visual: crate::visual::Store,
+    /// What people wait for a vision model to say.
+    pub vision: crate::vision::Asking,
     /// The worker plugins that are running.
     pub plugins: crate::plugins::Running,
     pub serving: crate::plugin_api::Serving,
@@ -93,7 +95,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         Ok(Arc::new(Self { data: data.into(), config, config_file, db, folders, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() }))
+            passwords: Semaphore::new(2), vision: Default::default(), tickets: Default::default(), machines: Default::default(), load: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() }))
     }
     /// Call it after a change to these scenes was saved.
     pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
