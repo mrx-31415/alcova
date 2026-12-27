@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, noSideScroll, test, total } from './base'
@@ -76,6 +76,8 @@ test('a new server brings a Stash library along: found, copied while the setup g
   test.slow()
   const at = mkdtempSync(join(tmpdir(), 'alcova-new-')), base = 'http://127.0.0.1:8653'
   mkdirSync(join(at, 'data'))
+  // A long name without a place to break it.
+  const lib = join(at, 'averylongfoldernamewithoutanyspacesorhyphensinit'); for (const d of ['videos', 'blobs']) cpSync(`test-library/${d}`, join(lib, d), { recursive: true, preserveTimestamps: true })
   let said = ''
   const server = spawn(process.env.ALCOVA!, ['--data', join(at, 'data'), 'serve', '--listen', '127.0.0.1:8653']); server.stdout.on('data', d => { said += d })
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
@@ -85,7 +87,7 @@ test('a new server brings a Stash library along: found, copied while the setup g
     const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible(), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
     const fits = async () => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page) } await page.setViewportSize({ width: 390, height: 844 }) }
     const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
-    const pick = async (folder: string) => { await page.getByLabel('Folder on the server').fill(resolve(folder)); await press('Open'); await press('Use this folder') }
+    const pick = async (folder: string) => { await page.getByLabel('Folder on the server').fill(folder); await press('Open'); await press('Use this folder') }
     await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
     await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await press('Get started')
     await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); await fits()
@@ -94,10 +96,10 @@ test('a new server brings a Stash library along: found, copied while the setup g
     // Its folder is called something else here, so it isn't copied before that is known.
     const pictures = page.getByRole('group', { name: 'Covers and photos' }); await expect(pictures).toContainText('it calls /blobs', { timeout: 20_000 }); await fits()
     await press('Continue'); await expect(page.getByRole('alert')).toContainText('Show where /stash is first')
-    await press('Show where it is'); await pick('test-library/videos'); await expect(page.getByText('149 of 150 files tried are there')).toBeVisible()
-    await pictures.getByRole('button', { name: 'Choose the folder' }).click(); await pick('test-library/videos'); await expect(pictures.getByRole('alert')).toContainText('aren’t in this folder')
+    await press('Show where it is'); await pick(join(lib, 'videos')); await expect(page.getByText('149 of 150 files tried are there')).toBeVisible()
+    await pictures.getByRole('button', { name: 'Choose the folder' }).click(); await pick(join(lib, 'videos')); await expect(pictures.getByRole('alert')).toContainText('aren’t in this folder')
     // The folder it is in will do too.
-    await pick('test-library'); await expect(pictures).toContainText(`Shown straight from Stash's folder, so nothing has to be copied: ${resolve('test-library/blobs')}`); await fits()
+    await pick(lib); await expect(pictures).toContainText(`Shown straight from Stash's folder, so nothing has to be copied: ${join(lib, 'blobs')}`); await fits()
     await press('Continue'); await title('And after that?')
     for (const [way, says] of [['Move over for good', 'Keeps working as before'], ['Sync both ways', 'It goes to Stash too'], ['Keep Alcova up to date', 'Stash isn’t touched']]) { await page.getByRole('radio', { name: way }).click(); await expect(page.getByRole('radiogroup')).toContainText(says) }
     await fits(); await press('Copy my library'); await title('When new videos arrive'); await page.reload(); await title('When new videos arrive')
