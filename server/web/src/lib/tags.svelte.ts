@@ -10,8 +10,6 @@ export const keep = () => { sessionStorage[KEPT] = JSON.stringify({ ...look, q: 
 export const SORTS: [string, string][] = [['scenes', 'Most scenes'], ['total', 'Most with those below'], ['moments', 'Most moments'], ['name', 'Name']]
 export const store = $state<{ all: Schemas['Tags'] | null; /** The last thing done, to undo */ done: { run: number | null; said: string } | null }>({ all: null, done: null })
 export async function load(fresh = false) { if (!store.all || fresh) store.all = await api.get<Schemas['Tags']>('/tags'); return store.all }
-/** StashDB's groups of categories, in its order; your own categories after them. */
-export const GROUPS: Record<string, string> = { PEOPLE: 'People', SCENE: 'Scene', ACTION: 'Action' }
 export const byId = () => new Map((store.all?.tags ?? []).map(t => [t.id, t]))
 type Tag = Schemas['TagCard']
 export const said = (t: Tag, q: string) => !q || t.name.toLowerCase().includes(q) || t.aliases.some(a => a.toLowerCase().includes(q))

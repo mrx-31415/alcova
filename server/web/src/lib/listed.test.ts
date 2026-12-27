@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { byTag, itemOf, leaves, maybe, nearest, pairs, pathOf } from './listed'
+import { treeOf } from './tag-tree'
+const tag = (id: number, name: string, parents: number[] = [], aliases: string[] = []) => ({ id, name, parents, aliases })
+const item = (id: string, name: string, tag: number | null = null, parents: string[] = []) => ({ id, name, tag, parents })
+const tags = [tag(1, 'Clothes'), tag(2, 'Hats', [1]), tag(3, 'Red hat', [2, 9], ['Crimson cap']), tag(9, 'Red'), tag(7, 'Round', [8]), tag(8, 'Loop', [7])]
+const m = new Map(tags.map(t => [t.id, t]))
+describe('a list whose items can stand for tags', () => {
+  it('reads what the plugin names, and nothing else', () => {
+    expect(itemOf({ c: 5, n: 'A', t: 3, up: ['x'] }, { id: 'c', name: 'n', tag: 't', parents: 'up' })).toEqual(item('5', 'A', 3, ['x']))
+    expect(itemOf({ c: 'a', n: 'A', t: null }, { id: 'c', name: 'n', tag: 't', parents: 'up' })).toEqual(item('a', 'A')); expect(itemOf({ c: 'a', n: 'A', t: 3 }, { id: 'c', name: 'n' })).toEqual(item('a', 'A'))
+  })
+  it('passes over tags that are gone', () => { const odd = new Map([[1, tag(1, 'A', [404])]]); expect(nearest(1, odd, new Map())).toEqual([]); expect(pathOf(1, odd)).toBe(''); expect(pathOf(404, odd)).toBe('') })
+  it('is under the nearest tags above that have an item, also through ones without', () => {
+    const l = [item('a', 'Clothes', 1), item('b', 'Red hat', 3), item('c', 'Red', 9), item('d', 'Mine', null, ['a', 'gone'])]
+    expect(nearest(3, m, byTag(l)).sort()).toEqual(['a', 'c'])
+    const t = leaves(l, m); expect(t.get('b')!.parents.sort()).toEqual(['a', 'c']); expect(t.get('a')!.children.sort()).toEqual(['b', 'd']); expect(t.get('d')!.parents).toEqual(['a'])
+    // With an item for the tag between, it is under that one.
+    expect(leaves([...l, item('e', 'Hats', 2)], m).get('b')!.parents.sort()).toEqual(['c', 'e'])
+    expect(nearest(7, m, byTag([item('r', 'Round', 7)]))).toEqual([]); expect(nearest(404, m, new Map())).toEqual([])
+  })
+  it('finds what may be the same, and never takes it for granted', () => {
+    expect(maybe(tags[2], [item('x', 'crimson cap'), item('y', ' RED HAT ')])).toEqual({ item: item('y', ' RED HAT '), exact: true })
+    expect(maybe(tags[2], [item('x', 'crimson cap')])?.exact).toBe(false); expect(maybe(tags[2], [item('y', 'Red hat', 4)])).toBeUndefined()
+    expect(pairs([item('a', 'hats'), item('b', 'Red', 9), item('c', 'red'), item('d', 'New')], tags).map(p => [p.item.id, p.tag.id])).toEqual([['a', 2]])
+    expect(pairs([item('a', 'hats')], [...tags, tag(20, 'HATS')])).toEqual([])
+  })
+  it('says where a tag is', () => { expect(pathOf(3, m)).toBe('Clothes › Hats'); expect(pathOf(1, m)).toBe(''); expect(pathOf(7, m)).toBe('Loop') })
+  it('makes rows: closed at first, all open when narrowed, with what is above', () => {
+    const t = leaves([item('a', 'Clothes', 1), item('b', 'Red hat', 3), item('c', 'Red', 9)], m), order = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name), how = { narrowed: false, open: [] as string[], bycat: false, order }
+    expect(treeOf(t, new Set(t.keys()), how).map(r => [r.t!.id, r.depth, r.kids])).toEqual([['a', 0, 1], ['c', 0, 1]])
+    expect(treeOf(t, new Set(t.keys()), { ...how, open: ['a'] }).map(r => r.key)).toEqual(['/a', '/a/b', '/c'])
+    expect(treeOf(t, new Set(['b']), { ...how, narrowed: true }).map(r => [r.key, r.dim])).toEqual([['/a', true], ['/a/b', false], ['/c', true], ['/c/b', false]])
+  })
+})

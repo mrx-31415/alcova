@@ -72,12 +72,16 @@ impl Request {
         match self.r#in["required"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|n| !all.contains(n)) { Some(n) => Err(format!("needs {n}, which the page doesn't send")), None => Ok(()) }
     }
     /// The same for what comes out, as `items[].scene`. It has to be there always.
-    pub fn gives(&self, all: &[&str]) -> Result<(), String> {
+    pub fn gives(&self, all: &[&str]) -> Result<(), String> { self.out_has(all, true) }
+    /// Those that may be left out, or be nothing.
+    pub fn may_give(&self, all: &[&str]) -> Result<(), String> { self.out_has(all, false) }
+    fn out_has(&self, all: &[&str], always: bool) -> Result<(), String> {
         for path in all {
             let mut s = &self.out;
             for part in path.split('.') {
                 let n = part.trim_end_matches("[]");
-                if !s["required"].as_array().is_some_and(|l| l.iter().any(|x| x == n)) { return Err(format!("doesn't always give {path}")) }
+                if always && !s["required"].as_array().is_some_and(|l| l.iter().any(|x| x == n)) { return Err(format!("doesn't always give {path}")) }
+                if s["properties"].get(n).is_none() { return Err(format!("doesn't give {path}")) }
                 s = &s["properties"][n];
                 if part.ends_with("[]") { s = &s["items"]; }
             }
@@ -274,11 +278,13 @@ impl Host {
             let one = async {
                 let Some(person) = person else { return Err(Problem::new(StatusCode::CONFLICT, "too_late", "That request is over")) };
                 let _turn = turn.try_acquire().map_err(|_| Problem::new(StatusCode::SERVICE_UNAVAILABLE, "busy", format!("At most {ASKS} questions at once")))?;
-                let (b, p) = (app.clone(), plugin.clone());
+                let tags = of == crate::tags::TREE;
+                let (b, p, what) = (app.clone(), plugin.clone(), if tags { crate::tags::READ } else { crate::visual_api::READ });
                 let who = blocking(move || {
-                    if !plugins::may_read(&b, &p, crate::visual_api::READ)? { return Err(Problem::forbidden("The plugin may not ask that").into()) }
+                    if !plugins::may_read(&b, &p, what)? { return Err(Problem::forbidden("The plugin may not ask that").into()) }
                     b.db.read(|c| crate::auth::person(c, person, Scope::Read, None))?.ok_or_else(|| Problem::not_found().into())
                 }).await?;
+                if tags { let b = app.clone(); return blocking(move || crate::tags::tree(&b, &who)).await }
                 crate::visual_api::asked(&app, who, &of, input).await
             }.await;
             tell(&to, match one { Ok(v) => json!({"type": "told", "id": id, "output": v}), Err(e) => json!({"type": "told", "id": id, "error": {"code": e.code, "message": e.message}}) });

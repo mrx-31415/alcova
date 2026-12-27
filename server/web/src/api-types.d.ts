@@ -5615,6 +5615,11 @@ export interface components {
              */
             id: string;
             /**
+             * @description The request that says which tag one stands for, with `request`, the id and the tag, or null for none
+             * @example link-class
+             */
+            link?: string | null;
+            /**
              * @description The list in the answer
              * @example classes
              */
@@ -5629,6 +5634,16 @@ export interface components {
              * @example save-class
              */
             new?: string | null;
+            /**
+             * @description Where each says what it is under, by id
+             * @example parents
+             */
+            parents?: string | null;
+            /**
+             * @description Where each says which of Alcova's tags it stands for, if any. People then choose from the tags too, and `new` also gets this
+             * @example tag
+             */
+            tag?: string | null;
         };
         /** @description A page of a plugin's */
         PluginPage: {

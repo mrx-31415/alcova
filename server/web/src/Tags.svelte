@@ -6,7 +6,8 @@
   import { num } from './lib/format'
   import { app } from './lib/state.svelte'
   import { inside } from './lib/inside.svelte'
-  import { byId, chosen, descending, GROUPS, keep, load, look, order, reverse, said, SORTS, store } from './lib/tags.svelte'
+  import { treeOf } from './lib/tag-tree'
+  import { byId, chosen, descending, keep, load, look, order, reverse, said, SORTS, store } from './lib/tags.svelte'
   import type { Schemas } from './lib/api'
   type Tag = Schemas['TagCard']
   import Chips from './Chips.svelte'
@@ -30,48 +31,7 @@
   const groups = $derived.by(() => { const g = new Map<string, typeof list>(); for (const t of list) { const k = t.category ?? 'Other'; g.set(k, [...(g.get(k) ?? []), t]) } return [...g].sort((a, b) => Number(a[0] === 'Other') - Number(b[0] === 'Other') || b[1].length - a[1].length) })
   // The tree: from the top down, under StashDB's groups and categories when there are any. With words or choices, those
   // that fit and what is above them, all open. A tag with two parents is in both places: rows are keyed by their path.
-  type Row = { key: string; depth: number; open: boolean; kids: number; dim: boolean; t?: Tag; head?: { id: string; name: string; n: number } }
-  const tree = $derived.by(() => {
-    const m = byId(), fit = new Set(list.map(t => t.id)), keepIds = new Set(fit)
-    const narrowed = !!look.q.trim() || tagParts().length > 0
-    if (narrowed) for (const t of list) { const todo = [...t.parents]; while (todo.length) { const p = todo.pop()!; if (!keepIds.has(p)) { keepIds.add(p); todo.push(...(m.get(p)?.parents ?? [])) } } }
-    const shown = [...keepIds].map(i => m.get(i)!).filter(Boolean)
-    const rows: Row[] = []
-    const isOpen = (k: number | string, kids: number) => kids > 0 && (narrowed || look.open.includes(k))
-    const add = (t: Tag, depth: number, path: string, been: Set<number>) => {
-      const kids = t.children.filter(c => keepIds.has(c) && !been.has(c)).map(c => m.get(c)!).filter(Boolean).sort(order)
-      const key = path + '/' + t.id, open = isOpen(t.id, kids.length)
-      rows.push({ key, t, depth, open, kids: kids.length, dim: !fit.has(t.id) })
-      if (open) for (const k of kids) add(k, depth + 1, key, new Set([...been, k.id]))
-    }
-    // Tops of a set: those with nothing above them in it; tags only in a loop count as tops themselves.
-    const topsOf = (set: Tag[]) => {
-      const ids = new Set(set.map(t => t.id)), tops = set.filter(t => !t.parents.some(p => ids.has(p)))
-      const reach = new Set<number>(), walk = (i: number) => { if (reach.has(i)) return; reach.add(i); for (const c of m.get(i)?.children ?? []) if (ids.has(c)) walk(c) }
-      tops.forEach(t => walk(t.id))
-      for (const t of set) if (!reach.has(t.id)) { tops.push(t); walk(t.id) }
-      // Branches first, then the tags on their own.
-      return tops.sort((a, b) => Number(!a.children.length) - Number(!b.children.length) || order(a, b))
-    }
-    const head = (id: string, name: string, items: Tag[], depth: number, path: string, inside: () => void) => {
-      const key = path + '/' + id, open = isOpen(id, items.length)
-      rows.push({ key, depth, open, kids: items.length, dim: false, head: { id, name, n: items.filter(t => fit.has(t.id)).length } })
-      if (open) inside()
-    }
-    if (!look.bycat || !shown.some(t => t.category)) { for (const t of topsOf(shown)) add(t, 0, '', new Set([t.id])); return rows }
-    const groups = new Map<string, Map<string, Tag[]>>()
-    for (const t of shown) { const g = t.category ? t.group ?? 'own' : 'none', c = t.category ?? ''; if (!groups.has(g)) groups.set(g, new Map()); const cs = groups.get(g)!; cs.set(c, [...(cs.get(c) ?? []), t]) }
-    const gorder = [...Object.keys(GROUPS), ...[...groups.keys()].filter(g => !(g in GROUPS) && g !== 'own' && g !== 'none').sort(), 'own', 'none']
-    for (const g of gorder.filter(g => groups.has(g))) {
-      const cs = groups.get(g)!
-      if (g === 'none') { head('g:none', 'No category', cs.get('')!, 0, '', () => { for (const t of topsOf(cs.get('')!)) add(t, 1, '/g:none', new Set([t.id])) }); continue }
-      const all = [...cs.values()].flat()
-      head('g:' + g, GROUPS[g] ?? (g === 'own' ? 'Your own categories' : g), all, 0, '', () => {
-        for (const [c, l] of [...cs].sort((a, b) => a[0].localeCompare(b[0]))) head('c:' + c, c, l, 1, '/g:' + g, () => { for (const t of topsOf(l)) add(t, 2, `/g:${g}/c:${c}`, new Set([t.id])) })
-      })
-    }
-    return rows
-  })
+  const tree = $derived(treeOf(byId(), new Set(list.map(t => t.id)), { narrowed: !!look.q.trim() || tagParts().length > 0, open: look.open, bycat: look.bycat, order }))
   const flip = (id: number | string) => { look.open = look.open.includes(id) ? look.open.filter(i => i !== id) : [...look.open, id]; keep() }
   function tap(e: MouseEvent, id: number) { if (!choosing) return; e.preventDefault(); sel = sel.includes(id) ? sel.filter(i => i !== id) : [...sel, id] }
   const stop = () => { choosing = false; sel = [] }

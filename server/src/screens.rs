@@ -59,7 +59,10 @@ enum Kind {
 #[serde(deny_unknown_fields)]
 #[schema(as = PluginList)]
 pub struct Listed { /** The plugin's request, asked with `{}` */ #[schema(example = "classes")] ask: String, /** The list in the answer */ #[schema(example = "classes")] list: String, /** What to keep of each */ #[schema(example = "class")] id: String, /** What to show of each */ #[schema(example = "name")] name: String,
-    /** The request that adds one, with `request` and what it is called under `name` */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "save-class")] new: Option<String> }
+    /** The request that adds one, with `request` and what it is called under `name` */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "save-class")] new: Option<String>,
+    /** Where each says which of Alcova's tags it stands for, if any. People then choose from the tags too, and `new` also gets this */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "tag")] tag: Option<String>,
+    /** Where each says what it is under, by id */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "parents")] parents: Option<String>,
+    /** The request that says which tag one stands for, with `request`, the id and the tag, or null for none */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "link-class")] link: Option<String> }
 /// The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -186,7 +189,10 @@ impl Screen {
         for v in self.values.values() {
             let Kind::Listed(l) = v else { continue };
             let r = get(&l.ask)?;
-            if let Some(n) = &l.new { has(n, get(n)?.takes(&["request", &l.name]))?; }
+            ensure!(l.link.is_none() || l.tag.is_some(), "A list with link says where its tag is");
+            if let Some(n) = &l.new { has(n, get(n)?.takes(&["request", &l.name].into_iter().chain(l.tag.as_deref()).collect::<Vec<_>>()))?; }
+            if let (Some(n), Some(t)) = (&l.link, &l.tag) { has(n, get(n)?.takes(&["request", &l.id, t]))?; }
+            for f in l.tag.iter().chain(&l.parents) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
             has(&l.ask, r.takes(&[]))?; has(&l.ask, r.gives(&[&format!("{}[].{}", l.list, l.id), &format!("{}[].{}", l.list, l.name)]))?;
         }
         for b in &self.main {

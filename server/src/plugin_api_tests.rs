@@ -52,7 +52,7 @@ fn plays_a_plugin() {
 
 fn put(a: &App, id: &str, name: &str, text: &str) { let d = a.data.join("plugins").join(id); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join(name), text).unwrap(); }
 fn played(a: &App) {
-    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
+    put(a, "played", "plugin.toml", "manifest = 1\nid = \"played\"\nname = \"Played\"\nversion = \"1.0.0\"\nprotocol = 1\nadds = [\"api\"]\nreads = [\"visual.frames\", \"tags\"]\napi = \"api.json\"\nserve = \"played\"\n[settings]\nstrength = 1\n");
     let out = json!({"type": "object", "properties": {"said": {"type": "string"}, "one": {"type": "integer", "format": "scene"}, "scenes": {"type": "array", "items": {"type": "integer", "format": "scene"}}}});
     let into = json!({"type": "object", "required": ["do"], "properties": {"do": {"type": "string"}, "list": {"type": "array", "items": {"type": "integer"}}, "of": {"type": "string"}, "with": {"type": "object", "additionalProperties": true}}});
     put(a, "played", "api.json", &json!({
@@ -266,6 +266,18 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     for _ in 0..50 { late = serde_json::from_str(said(&two, json!({"do": "told"})).await.1.as_str().unwrap()).unwrap(); if !late.is_null() { break } tokio::time::sleep(Duration::from_millis(20)).await; }
     assert_eq!(late["output"], theirs);
     let r = said(&one, json!({"do": "other"})).await.1; assert!(r.as_str().unwrap().contains("too_late"), "{r}");
+    // The tags as this person sees them: no more than on their own page, and with a mark that follows changes.
+    let (tags, theirs) = (asks(&one, "tags.tree", json!({})).await, asks(&two, "tags.tree", json!({})).await);
+    for (c, t) in [(&one, &tags), (&two, &theirs)] {
+        let page = c.ask("GET", "/tags", None).await.json();
+        let sorted = |l: &Value| { let mut l: Vec<(i64, String, Vec<i64>)> = l["tags"].as_array().unwrap().iter().map(|t| { let mut p: Vec<i64> = t["parents"].as_array().unwrap().iter().map(|p| p.as_i64().unwrap()).collect(); p.sort(); (t["id"].as_i64().unwrap(), t["name"].as_str().unwrap().into(), p) }).collect(); l.sort(); l };
+        assert!(sorted(t) == sorted(&page) && !sorted(t).is_empty(), "{t}");
+    }
+    assert_eq!(tags["mark"], asks(&one, "tags.tree", json!({})).await["mark"]);
+    let (x, y) = (tags["tags"][0]["id"].as_i64().unwrap(), tags["tags"][1]["id"].as_i64().unwrap());
+    a.db.write(|c| Ok(c.execute("DELETE FROM tag_parents", []).and_then(|_| c.execute("INSERT INTO tag_parents(parent_id,child_id) VALUES(?1,?2)", [x, y]))?)).unwrap();
+    let after = asks(&one, "tags.tree", json!({})).await;
+    assert!(after["tags"][1]["parents"] == json!([x]) && after["mark"] != tags["mark"], "{after}");
     // Without the permission it is off until someone allows it again.
     a.db.write(|c| Ok(c.execute("UPDATE plugins SET granted=json_set(granted,'$.reads',json('[]')) WHERE id='played'", [])?)).unwrap();
     assert_eq!(said(&one, json!({"do": "ask", "of": "visual.now", "with": {}})).await.0, 404);

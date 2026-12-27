@@ -70,6 +70,24 @@ fn cards(a: &App, c: &Connection, who: &Who) -> Result<Tags> {
     Ok(Tags { tags, categories })
 }
 
+/// The permission of a plugin to ask for the tags, as the person it answers, and the question itself.
+pub const READ: &str = "tags";
+pub const TREE: &str = "tags.tree";
+/// The tags this person can see and what each is right under. The mark changes when any of it does.
+pub fn tree(a: &App, who: &Who) -> Result<Value> {
+    use sha2::{Digest, Sha256};
+    let tags = a.db.read(|c| {
+        let r = rows(c)?;
+        let all = a.index.tags(c, &who.viewer);
+        let seen: HashSet<i64> = all.iter().map(|t| t.0).collect();
+        let mut l: Vec<(i64, String, Vec<i64>)> = all.into_iter().map(|t| { let mut p: Vec<i64> = r.parents.get(&t.0).into_iter().flatten().copied().filter(|p| seen.contains(p)).collect(); p.sort_unstable(); (t.0, t.1, p) }).collect();
+        l.sort_unstable_by_key(|t| t.0);
+        Ok(l)
+    })?;
+    let mark: String = Sha256::digest(serde_json::to_vec(&tags)?).iter().take(8).map(|b| format!("{b:02x}")).collect();
+    Ok(json!({"mark": mark, "tags": tags.into_iter().map(|(id, name, parents)| json!({"id": id, "name": name, "parents": parents})).collect::<Vec<_>>()}))
+}
+
 /// Every tag you can see, with how it is used and where it is in the tree. The list is sent whole: a library has a few thousand at most
 #[utoipa::path(get, path = "/tags", tag = "Tags", responses((status = 200, body = Tags)))]
 async fn list(State(a): S, who: Who) -> R<Json<Tags>> { blocking(move || Ok(Json(a.db.read(|c| cards(&a, c, &who))?))).await }

@@ -12,6 +12,8 @@
   import Icon from './Icon.svelte'
   import Answering from './Answering.svelte'
   import NewListed from './NewListed.svelte'
+  import PickListed from './PickListed.svelte'
+  import { itemOf, type Item } from './lib/listed'
   import SceneCard from './SceneCard.svelte'
   import ThingCard from './ThingCard.svelte'
   /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
@@ -62,23 +64,28 @@
     return b.now && !all.some(f => f.name === b.now!.name) ? [b.now, ...all] : all
   }
   // Lists of the plugin's own to choose from.
-  let lists = $state.raw<Record<string, { id: string; name: string }[]>>({})
+  type From = Extract<Block, { block: 'pick' }>['from']
+  let lists = $state.raw<Record<string, Item[]>>({})
   $effect(() => {
     const p = plugin, all = shown?.controls.flatMap(b => (b.block === 'pick' ? [b.from] : [])) ?? []
     untrack(() => { for (const f of all) if (!lists[`${p} ${f.ask}`]) list(p, f).catch(e => (wrong = (e as Error).message)) })
   })
-  type From = Extract<Block, { block: 'pick' }>['from']
   async function list(p: string, f: From) {
-    const r = await api.post<Record<string, Record<string, unknown>[]>>(`/plugins/${p}/api/${f.ask}`, {}), all = r[f.list].map(x => ({ id: String(x[f.id]), name: String(x[f.name]) }))
+    const r = await api.post<Record<string, Record<string, unknown>[]>>(`/plugins/${p}/api/${f.ask}`, {}), all = r[f.list].map(x => itemOf(x, f))
     lists = { ...lists, [`${p} ${f.ask}`]: all }
     return all
   }
-  /** Adds one under this name, and chooses it. */
-  async function add(b: Extract<Block, { block: 'pick' }>, request: string, name: string) {
+  /** Adds one under this name, for this tag if one is given, and chooses it. */
+  async function add(b: Extract<Block, { block: 'pick' }>, request: string, name: string, tag?: number) {
     const p = plugin, had = new Set(lists[`${p} ${b.from.ask}`]?.map(o => o.id))
-    await api.post(`/plugins/${p}/api/${b.from.new}`, { request, [b.from.name]: name })
+    await api.post(`/plugins/${p}/api/${b.from.new}`, { request, [b.from.name]: name, ...(tag != null && b.from.tag ? { [b.from.tag]: tag } : {}) })
     const all = await list(p, b.from), one = all.find(o => !had.has(o.id) && o.name === name) ?? all.find(o => o.name === name)
     if (one && p === plugin) await set(b.value, one.id)
+  }
+  /** Says which tag these stand for, one after another. What went well stays when a later one doesn't. */
+  async function link(from: From, all: { request: string; item: string; tag: number | null }[]) {
+    const p = plugin
+    try { for (const l of all) await api.post(`/plugins/${p}/api/${from.link}`, { request: l.request, [from.id]: l.item, [from.tag!]: l.tag }) } finally { await list(p, from) }
   }
   const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
 </script>
@@ -96,6 +103,8 @@
     <label class="ctl1"><span>{b.title}</span><select value={b.now?.name ?? ''} onchange={e => { const f = all.find(x => x.name === e.currentTarget.value); set(b.value, f ? { name: f.name, filter: f.filter } : null) }}><option value="">All scenes</option>{#each all as f (f.name)}<option value={f.name}>{f.name}</option>{/each}</select></label>
   {:else if b.block === 'choice'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
+  {:else if b.block === 'pick' && b.from.tag}
+    {#key `${plugin} ${b.id}`}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} />{/key}
   {:else if b.block === 'pick'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
