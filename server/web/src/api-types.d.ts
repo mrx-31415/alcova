@@ -6027,6 +6027,8 @@ export interface components {
         SearchAnswer: {
             /** @description Scenes that were compared, of those you can see */
             compared: number;
+            /** @description Whether every frame was. If not, a quicker look at all of them chose which to compare, and the lower places can lack a scene */
+            exact: boolean;
             /** @description In the order of the queries */
             results: components["schemas"]["AlikeScenes"][];
         };
@@ -6880,6 +6882,8 @@ export interface components {
              * @description Seconds between two frames of a scene, at least
              */
             apart?: number;
+            /** @description Compare every frame also where there are many. It takes longer, up to seconds, and can find a few more */
+            exact?: boolean;
             /** @description Not these scenes, such as the one the frame is from, or those seen before */
             exclude?: number[];
             /** @description Only scenes this finds, as in `/scenes/query` */

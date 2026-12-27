@@ -705,3 +705,57 @@ async fn holes_are_closed_and_one_model_can_be_deleted() {
     assert!(!a.data.join("visual/1").exists());
     fits(&a, 1, 'b', 10);
 }
+
+#[tokio::test]
+async fn the_quick_way_finds_the_same() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 40);
+    sql(&a, "UPDATE files SET duration=95; DELETE FROM jobs");
+    install(&a, "eyes", &manifest("eyes", 'a'));
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "eyes", "").await;
+    index(&one, json!({"scenes": (1..=30).collect::<Vec<_>>(), "spacing": 20})).await;
+    run(&a);
+    // The first file is full from here on, and the rest goes into the next. That one has no codes.
+    std::fs::write(a.data.join("visual/1/2.vec"), "").unwrap();
+    index(&one, json!({"scenes": (31..=40).collect::<Vec<_>>(), "spacing": 20})).await;
+    run(&a);
+    a.visual.few.store(1, std::sync::atomic::Ordering::Relaxed);
+    // One that both see.
+    let first = scenes(&find(&two, json!({"profile": 1, "queries": [{"name": "x", "vector": vec![1.0; DIMS]}], "limit": 1})).await, 0)[0];
+    let frame = json!(ids(&two, first).await[2]);
+    let same = async |c: &Client<'_>, more: Value| {
+        let mut b = json!({"profile": 1, "queries": [{"name": "a", "frame": frame}, {"name": "b", "vector": (0..DIMS).map(|i| (i as f32 - 6.0).sin()).collect::<Vec<_>>()}], "limit": 15, "views": 2, "apart": 20});
+        b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let quick = find(c, b.clone()).await;
+        b["exact"] = json!(true);
+        let all = find(c, b).await;
+        assert_eq!((&quick["exact"], &all["exact"]), (&json!(false), &json!(true)));
+        assert_eq!(quick["results"], all["results"], "{more}");
+        assert!(!scenes(&all, 0).is_empty());
+        all
+    };
+    let r = same(&one, json!({})).await;
+    assert_eq!(scenes(&r, 0)[0], first);
+    assert!(a.data.join("visual/1/1.codes").exists() && !a.data.join("visual/1/2.codes").exists());
+    let (mine, all) = (same(&two, json!({"limit": 100})).await, same(&one, json!({"limit": 100})).await);
+    assert!(mine["compared"].as_i64() < all["compared"].as_i64() && scenes(&mine, 0).len() < scenes(&all, 0).len(), "nor does it find what is hidden");
+    same(&one, json!({"from": 30, "to": 70})).await;
+    same(&one, json!({"offset": 20, "exclude": [first]})).await;
+    // Codes are only a help: cut short or deleted they are made again.
+    let codes = a.data.join("visual/1/1.codes");
+    let whole = std::fs::read(&codes).unwrap();
+    std::fs::write(&codes, &whole[..9]).unwrap();
+    same(&one, json!({})).await;
+    assert_eq!(std::fs::read(&codes).unwrap(), whole);
+    std::fs::remove_file(a.data.join("visual/1/average")).unwrap();
+    same(&one, json!({})).await;
+    // Vectors that move take theirs along.
+    index(&one, json!({"scenes": (1..=20).collect::<Vec<_>>(), "spacing": 30})).await;
+    run(&a);
+    same(&one, json!({})).await;
+    std::fs::write(a.data.join("visual/1/3.vec"), "").unwrap();
+    visual::compact(&a, 1, 3).unwrap();
+    assert!(!codes.exists() && !a.data.join("visual/1/1.vec").exists());
+    same(&one, json!({})).await;
+}

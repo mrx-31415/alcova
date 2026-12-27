@@ -17653,6 +17653,7 @@
         "type": "object",
         "required": [
           "compared",
+          "exact",
           "results"
         ],
         "properties": {
@@ -17660,6 +17661,10 @@
             "type": "integer",
             "description": "Scenes that were compared, of those you can see",
             "minimum": 0
+          },
+          "exact": {
+            "type": "boolean",
+            "description": "Whether every frame was. If not, a quicker look at all of them chose which to compare, and the lower places can lack a scene"
           },
           "results": {
             "type": "array",
@@ -19835,6 +19840,10 @@
             "type": "number",
             "format": "double",
             "description": "Seconds between two frames of a scene, at least"
+          },
+          "exact": {
+            "type": "boolean",
+            "description": "Compare every frame also where there are many. It takes longer, up to seconds, and can find a few more"
           },
           "exclude": {
             "type": "array",

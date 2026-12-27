@@ -92,8 +92,10 @@ program that other people run, make a member of its own, who sees only the libra
 {"compared": 340, "results": [{"name": "like this", "scenes": [{"scene": 77, "frames": [{"id": "1290-12", "seconds": 124.5, "score": 0.81}]}]}]}
 ```
 
-- **A search compares every frame** of the scenes you can see and that fit the conditions, so nothing is missed and hidden
-  scenes change nothing.
+- **Hidden scenes change nothing.** Only scenes you can see and that fit the conditions are compared.
+- **Below 400,000 frames a search compares every one.** With more, short codes of all frames pick the 2,000 most promising
+  scenes for each query (or 20 for each result, if that is more), and all frames of those are compared. The answer says
+  which way it was (`exact`), and a request can ask for every frame with `"exact": true`.
 - **A score** is how alike two pictures are to the model, from −1 to 1. It isn't how sure anything is.
 - **A direction of your own** (`vector`) can be what a classifier learned. A constant it adds changes no order, so leave it out.
 - **Keep the scene and the seconds** beside a frame's id if you want to remember it: an id ends when its video is
@@ -126,5 +128,13 @@ after a crash there may be unused bytes, and never half a video.
 - When a file is full, older ones that are less than three quarters used are emptied into the new one and deleted.
 - At start-up, rows whose bytes aren't there are removed, and files nothing uses are deleted.
 - Turning a plugin off keeps its vectors. Deleting what it made, or removing the plugin, deletes them.
+
+**Codes.** Beside each file that is full, `….codes` has one bit for each number of a vector, whether it is above the
+average, and one number for how far off that is. They take an eighth of the room. The first search that needs them makes
+them, which takes a few seconds for a large library. They can be deleted at any time.
+
+Measured with 4.5 million frames of 24,000 scenes, real vectors repeated with noise to get that many, on a laptop processor
+with 12 cores that did other work too: 0.16 s for a search, and 0.41 s when comparing every frame. With nothing in memory
+0.5 s and 1.6 s. In 20 searches the best 24 scenes were the same each time, and of the best 100 at least 99.
 
 Ten seconds and 1,024 numbers take about 0.4 MB for an hour of video.

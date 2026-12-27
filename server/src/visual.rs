@@ -28,8 +28,14 @@ const EDGE_US: i128 = 1000;
 
 /// Held while the files change.
 #[derive(Default)]
-pub struct Store { writing: Mutex<()>, pub asking: crate::visual_api::Asking, /** Failures in a row, by plugin */ pub failed: Mutex<HashMap<String, u32>>, /** Another reserve, for tests */ #[cfg(test)] pub spare: std::sync::atomic::AtomicU64 }
+pub struct Store { writing: Mutex<()>, pub asking: crate::visual_api::Asking, /** Failures in a row, by plugin */ pub failed: Mutex<HashMap<String, u32>>, /** Another reserve, for tests */ #[cfg(test)] pub spare: std::sync::atomic::AtomicU64, /** For tests: frames that are many, if not 0 */ #[cfg(test)] pub few: std::sync::atomic::AtomicU64 }
 impl Store {
+    /// From how many frames on a search takes the quicker way.
+    pub fn many(&self) -> i64 {
+        #[cfg(test)]
+        if let n @ 1.. = self.few.load(std::sync::atomic::Ordering::Relaxed) { return n as i64 }
+        crate::visual_fast::MANY
+    }
     /// What stays free on the disk with Alcova's data: the database and pictures need room too.
     #[cfg(not(test))]
     pub fn reserve(&self) -> u64 { 5_000_000_000 }
@@ -151,6 +157,13 @@ pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value, di
 // Keeping -----------------------------------------------------------------------------------------
 
 fn home(a: &App) -> PathBuf { a.data.join("visual") }
+pub fn folder(a: &App, profile: i64) -> PathBuf { home(a).join(profile.to_string()) }
+/// Beside it, what makes searching it quicker: see visual_fast.rs.
+pub fn codes(a: &App, profile: i64, n: i64) -> PathBuf { segment(a, profile, n).with_extension("codes") }
+/// The files that nothing is added to any more.
+pub fn full(a: &App, profile: i64) -> Vec<i64> { let mut l = segments(&folder(a, profile)); l.pop(); l }
+/// How many vectors fit in a file as large as this one.
+pub fn rows_in(a: &App, profile: i64, n: i64, dims: usize) -> Result<usize> { Ok(std::fs::metadata(segment(a, profile, n))?.len() as usize / (HEAD + dims)) }
 fn segment(a: &App, profile: i64, n: i64) -> PathBuf { home(a).join(profile.to_string()).join(format!("{n}.vec")) }
 /// The numbers of the files in a profile's folder.
 fn segments(dir: &Path) -> Vec<i64> {
@@ -244,7 +257,7 @@ fn settled(dir: &Path) -> Result<()> { if cfg!(unix) { std::fs::File::open(dir)?
 /// Deletes the files of a profile below `below` that nothing is in any more.
 fn unused(a: &App, profile: i64, below: i64) -> Result<()> {
     let used: HashSet<i64> = a.db.read(|c| Ok(c.prepare_cached("SELECT DISTINCT segment FROM visual_sets WHERE profile_id=?1")?.query_map([profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
-    for n in segments(&home(a).join(profile.to_string())) { if n < below && !used.contains(&n) { std::fs::remove_file(segment(a, profile, n))?; } }
+    for n in segments(&home(a).join(profile.to_string())) { if n < below && !used.contains(&n) { std::fs::remove_file(segment(a, profile, n))?; let _ = std::fs::remove_file(codes(a, profile, n)); } }
     Ok(())
 }
 
@@ -309,6 +322,7 @@ fn rows(c: &Connection, which: &str, values: impl rusqlite::Params) -> Result<Ve
 }
 pub fn set(c: &Connection, id: i64) -> Result<Option<SetRow>> { Ok(rows(c, "v.id=?1", [id])?.pop()) }
 pub fn set_of(c: &Connection, scene: i64, profile: i64) -> Result<Option<SetRow>> { Ok(rows(c, "s.id=?1 AND v.profile_id=?2", [scene, profile])?.pop()) }
+pub fn sets_in(c: &Connection, profile: i64, segment: i64) -> Result<Vec<SetRow>> { rows(c, "v.profile_id=?1 AND v.segment=?2", [profile, segment]) }
 pub fn sets(c: &Connection, profile: i64) -> Result<Vec<SetRow>> { rows(c, "v.profile_id=?1", [profile]) }
 /// Every profile, with the plugin that made it.
 pub fn profiles(c: &Connection) -> Result<Vec<(i64, String, Profile)>> {
@@ -316,7 +330,11 @@ pub fn profiles(c: &Connection) -> Result<Vec<(i64, String, Profile)>> {
 }
 
 /// Where they are, in the order disks like to be read.
-impl SetRow { pub fn place(&self) -> (i64, i64) { (self.segment, self.at) } }
+impl SetRow {
+    pub fn place(&self) -> (i64, i64) { (self.segment, self.at) }
+    /// The first of its file's rows that is its own. Two sets never share one, also with a few stray bytes between them.
+    pub fn first(&self, dims: usize) -> usize { self.at as usize / (HEAD + dims) }
+}
 impl Frames {
     pub fn dims(&self) -> usize { self.vectors.len() / self.times.len().max(1) }
     /// The vector of the frame in this window.
@@ -340,6 +358,8 @@ fn split(s: &SetRow, mut data: Vec<u8>) -> Frames { let vectors = data.split_off
 pub fn times(a: &App, s: &SetRow) -> Result<Vec<(u32, i64)>> { Ok(heads(&bytes(a, s, s.frames as usize * HEAD)?)) }
 /// As it is on the disk, for comparing many.
 pub fn load(a: &App, s: &SetRow) -> Result<Frames> { Ok(split(s, bytes(a, s, usize::MAX)?)) }
+/// The length of a vector.
+pub fn length(v: &[u8]) -> f32 { (v.iter().map(|x| (*x as i8 as i32).pow(2)).sum::<i32>() as f32).sqrt() }
 /// Checked against what was written.
 pub fn open(a: &App, s: &SetRow) -> Result<Frames> {
     let data = bytes(a, s, usize::MAX)?;

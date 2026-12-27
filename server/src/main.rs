@@ -60,6 +60,7 @@ mod wake;
 mod visual;
 mod visual_api;
 mod visual_many;
+mod visual_fast;
 mod disk;
 #[cfg(test)]
 mod visual_tests;
