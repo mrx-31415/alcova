@@ -42,6 +42,7 @@ mod load;
 mod machine;
 mod remote;
 mod problem;
+mod programs;
 mod scan;
 mod scenes;
 mod serve;
@@ -53,6 +54,7 @@ mod stash_api;
 mod stash_copy;
 mod stash_sync;
 mod stash_send;
+mod stash_leave;
 mod system;
 mod studios;
 mod tags;
@@ -61,6 +63,7 @@ mod trash;
 mod trial;
 mod work;
 mod worker;
+mod service;
 mod wake;
 mod visual;
 mod visual_api;
@@ -96,6 +99,8 @@ mod vision_tests;
 mod stash_copy_tests;
 #[cfg(test)]
 mod stash_sync_tests;
+#[cfg(test)]
+mod stash_leave_tests;
 #[cfg(test)]
 mod stash_send_tests;
 #[cfg(test)]
@@ -168,8 +173,14 @@ enum Command {
 enum WorkerCommand {
     /// Joins a server with the code of a setup line, then works. The setup line runs this itself
     Join { server: String, code: String },
-    /// Works: what the service runs
+    /// Works, until it is removed in Alcova: what the service runs
     Run,
+    /// Starts it by itself, without a window: what Windows runs when its user logs in
+    #[command(hide = true)]
+    Start,
+    /// The work itself, which `run` starts again on Windows when it stops or has a new program
+    #[command(hide = true)]
+    Work,
 }
 
 fn pair(s: &str) -> Result<(String, String), String> {
@@ -177,16 +188,21 @@ fn pair(s: &str) -> Result<(String, String), String> {
     Ok((a.trim_end_matches('/').into(), b.trim_end_matches(std::path::is_separator).into()))
 }
 
+/// Works here. Windows can't replace a running program, so there another one stays beside it.
+fn work_here(home: &std::path::Path) -> Result<()> { if cfg!(windows) { service::keep(home) } else { machine::run(home) } }
+
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
         Command::Serve { listen, set_up_again } => return serve::run(&args.data, listen, set_up_again),
         Command::Openapi => println!("{}", serve::description()),
         Command::Worker { what: WorkerCommand::Join { server, code } } => {
-            let home = machine::home()?;
-            if !machine::join(&home, &server, &code, true)? { return machine::run(&home) }
+            let home = service::home()?;
+            if !machine::join(&home, &server, &code, true)? { return work_here(&home) }
         }
-        Command::Worker { what: WorkerCommand::Run } => return machine::run(&machine::home()?),
+        Command::Worker { what: WorkerCommand::Run } => return work_here(&service::home()?),
+        Command::Worker { what: WorkerCommand::Start } => return service::start(&service::home()?),
+        Command::Worker { what: WorkerCommand::Work } => return machine::run(&service::home()?),
         Command::Play => return play::helper(),
         Command::Look => return media::helper(),
         Command::Frames => return media::frames(),

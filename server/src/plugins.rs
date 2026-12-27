@@ -520,10 +520,35 @@ pub(crate) fn limits() -> worker::Limits {
 
 #[cfg(not(test))]
 pub(crate) fn command(dir: &std::path::Path, name: &str) -> Result<(PathBuf, Vec<String>)> {
-    let p = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    if !p.exists() { bail!("its program {} isn't there", p.display()) }
-    Ok((std::fs::canonicalize(p)?, vec![]))
+    let Some(p) = program_in(dir, name, cfg!(windows)) else { bail!("its program {} isn't there", dir.join(name).display()) };
+    start_of(&p, dir)
 }
+/// A plugin's program or setup by the name in its manifest, as this system can start it. Windows knows no scripts without
+/// an ending, so there `run` is `run.exe`, `run.py` or `run.cmd`, and `setup.sh` the same way. A Python file may take the place of a
+/// script anywhere, so one package can hold what each system needs.
+pub(crate) fn program_in(dir: &std::path::Path, name: &str, windows: bool) -> Option<PathBuf> {
+    let stem = name.strip_suffix(".sh").unwrap_or(name);
+    let named = |end: &str| dir.join(format!("{stem}{end}"));
+    let starts = [".exe", ".py", ".cmd"].iter().any(|e| name.ends_with(e));
+    let tries = if windows { [starts.then(|| dir.join(name)), Some(named(".exe")), Some(named(".py")), Some(named(".cmd"))] } else { [Some(dir.join(name)), Some(named(".py")), None, None] };
+    tries.into_iter().flatten().find(|p| p.is_file())
+}
+/// How a program is started: Python files with the plugin's own Python, or this computer's where it has none.
+pub(crate) fn start_of(program: &std::path::Path, dir: &std::path::Path) -> Result<(PathBuf, Vec<String>)> {
+    // Not canonical: following the link of an environment's Python would lead out of the environment.
+    let program = std::path::absolute(program)?;
+    if program.extension().is_none_or(|e| e != "py") { return Ok((program, vec![])) }
+    let own = std::path::absolute(venv_programs(dir).join(format!("python{}", std::env::consts::EXE_SUFFIX)))?;
+    let python = if own.exists() { own } else {
+        let names = if cfg!(windows) { ["python.exe", "py.exe"] } else { ["python3", "python"] };
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&path).flat_map(|d| names.map(|n| d.join(n))).find(|p| p.is_file()).ok_or_else(|| anyhow::anyhow!("it needs Python, which isn't on this computer"))?
+    };
+    // Windows would read and write in its own old alphabet otherwise, and garble names.
+    Ok((python, ["-X", "utf8", "-u"].map(String::from).into_iter().chain([program.to_string_lossy().into_owned()]).collect()))
+}
+/// Where a Python environment keeps its programs.
+pub(crate) fn venv_programs(dir: &std::path::Path) -> PathBuf { dir.join("venv").join(if cfg!(windows) { "Scripts" } else { "bin" }) }
 /// Tests run inside a program of their own, where one of the tests plays the plugin.
 #[cfg(test)]
 pub(crate) fn command(_: &std::path::Path, _: &str) -> Result<(PathBuf, Vec<String>)> {

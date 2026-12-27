@@ -174,32 +174,46 @@ fn origin(h: &HeaderMap) -> String {
     let https = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
     format!("{}://{host}", if https { "https" } else { "http" })
 }
-/// The setup script for a worker machine. Run with `curl -fsSL <url> | sh`
-#[utoipa::path(get, path = "/work/join/{code}", tag = "Workers", params(("code" = String, Path)), responses((status = 200, content_type = "text/x-shellscript", body = String), (status = 410, description = "Used or too old")))]
-async fn script(State(a): S, h: HeaderMap, Path(code): Path<String>) -> R<Response> {
+/// The setup script for a worker machine. Run with `curl -fsSL <url> | sh`, or on Windows `irm '<url>?on=windows' | iex`
+#[utoipa::path(get, path = "/work/join/{code}", tag = "Workers", params(("code" = String, Path), On), responses((status = 200, content_type = "text/x-shellscript", body = String), (status = 410, description = "Used or too old")))]
+async fn script(State(a): S, h: HeaderMap, Path(code): Path<String>, axum::extract::Query(q): axum::extract::Query<On>) -> R<Response> {
+    let windows = q.on.as_deref() == Some("windows");
     let c = code.clone();
     blocking(move || joining(&a, &c)).await?;
     if !code.bytes().all(|b| b.is_ascii_alphanumeric()) { return Err(Problem::not_found()) }
-    let body = include_str!("join.sh").replace("@SERVER@", &origin(&h)).replace("@CODE@", &code);
-    Ok(([(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], body).into_response())
+    let body = if windows { include_str!("join.ps1") } else { include_str!("join.sh") }.replace("@SERVER@", &origin(&h)).replace("@CODE@", &code);
+    Ok(([(header::CONTENT_TYPE, if windows { "text/plain; charset=utf-8" } else { "text/x-shellscript; charset=utf-8" }), (header::CACHE_CONTROL, "no-store")], body).into_response())
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
+struct On { /** `windows` for a script for its PowerShell */ on: Option<String> }
+#[derive(Deserialize, utoipa::IntoParams)]
 struct Which {
     /** A setup code that still works, for a machine that has no key yet */ code: Option<String>,
-    /** The machine's system and processor, such as linux and x86_64. Another than this server's can't have its program */
+    /** The machine's system and processor, such as linux and x86_64. What the machine said when it joined, or this server's, if left out */
     os: Option<String>, arch: Option<String>,
 }
-/// This server's own program, for a worker machine of the same system. With a worker's key, or a setup code
-#[utoipa::path(get, path = "/work/program", tag = "Workers", params(Which), responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>), (status = 410, description = "The code was used or is too old"), (status = 422, description = "A machine of another system")))]
+/// Alcova's program of this server's version, for a worker machine's system. With a worker's key, or a setup code. One for another
+/// system than this server's is fetched from Alcova's releases first
+#[utoipa::path(get, path = "/work/program", tag = "Workers", params(Which), responses((status = 200, content_type = "application/octet-stream", body = Vec<u8>), (status = 410, description = "The code was used or is too old"), (status = 422, description = "There is no Alcova for this system"), (status = 502, description = "It couldn't be fetched")))]
 async fn program(State(a): S, h: HeaderMap, axum::extract::Query(q): axum::extract::Query<Which>, req: axum::extract::Request) -> R<Response> {
-    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
-    if q.os.as_deref().is_some_and(|o| o != os) || q.arch.as_deref().is_some_and(|r| r != arch) {
-        return Err(Problem::new(StatusCode::UNPROCESSABLE_ENTITY, "other_system", format!("This Alcova runs on {os} {arch}, so it can only hand out its program for that")))
-    }
-    blocking(move || match &q.code { Some(c) => joining(&a, c).map(|_| ()), None => worker(&a, &h).map(|_| ()) }).await?;
-    crate::api::send(std::env::current_exe().map_err(anyhow::Error::from)?, Some("application/octet-stream"), req, "private, no-store").await
+    let program = blocking(move || {
+        let said: System = match &q.code {
+            Some(c) => { joining(&a, c)?; System::default() }
+            None => {
+                let (wid, _) = worker(&a, &h)?;
+                serde_json::from_str(&a.db.read(|c| Ok(c.query_row("SELECT system FROM workers WHERE id=?1", [wid], |r| r.get::<_, String>(0))?))?).unwrap_or_default()
+            }
+        };
+        let of = |asked: Option<String>, said: String, own: &str| asked.unwrap_or(if said.is_empty() { own.into() } else { said });
+        let (os, arch) = (of(q.os, said.os, std::env::consts::OS), of(q.arch, said.arch, std::env::consts::ARCH));
+        if !crate::programs::exists(&os, &arch) { return Err(Problem::new(StatusCode::UNPROCESSABLE_ENTITY, "other_system", format!("There is no Alcova for {} {}", plain(&os), plain(&arch))).into()) }
+        crate::programs::get(&a, &os, &arch).map_err(|e| Problem::new(StatusCode::BAD_GATEWAY, "not_fetched", format!("Alcova for this system couldn't be fetched: {e:#}")).into())
+    }).await?;
+    crate::api::send(program, Some("application/octet-stream"), req, "private, no-store").await
 }
+
+fn plain(s: &str) -> String { s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(20).collect() }
 
 /// What a machine says about itself.
 #[derive(Deserialize, Serialize, ToSchema, Default, Clone, Debug, PartialEq)]
@@ -247,7 +261,8 @@ pub struct Wanted {
 pub struct Welcome {
     /// The plugins that picked it and are on
     pub plugins: Vec<Wanted>,
-    /// The hash of this server's program. A machine with another one fetches it and starts again
+    /// The hash of the program of this server's version for the machine's system. A machine with another one fetches it and
+    /// starts again. Empty while that isn't known, such as while this server fetches it
     pub program: String,
     /// Folders where it is to find files of the library itself, by their paths on the machine
     #[serde(default)] pub folders: Vec<String>,
@@ -260,7 +275,10 @@ async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcom
     blocking(move || {
         let (wid, name) = worker(&a, &h)?;
         a.machines.lock().unwrap().entry(wid).or_default().folders = b.folders;
-        let state: String = b.state.chars().filter(|c| !c.is_control()).take(120).collect();
+        let program = crate::programs::hash(&a, &b.system.os, &b.system.arch);
+        // The machine can't know it: it goes on with the version it has.
+        let said = match &program { Err(Some(why)) if !b.state.starts_with("Needs attention") => format!("Needs attention: this version of Alcova couldn't be fetched for it ({why})"), _ => b.state };
+        let state: String = said.chars().filter(|c| !c.is_control()).take(120).collect();
         a.db.write(|c| Ok(c.execute("UPDATE workers SET system=?2,state=?3,seen_at=?4 WHERE id=?1", params![wid, serde_json::to_string(&b.system)?, state, now()])?))?;
         let ids: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT p.id FROM plugin_workers pw JOIN plugins p ON p.id=pw.plugin WHERE pw.worker=?1 AND p.state='on' ORDER BY p.id")?.query_map([wid], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
         let mut plugins = vec![];
@@ -269,7 +287,7 @@ async fn hello(State(a): S, h: HeaderMap, Json(b): Json<Hello>) -> R<Json<Welcom
             plugins.push(Wanted { hash: package_hash(&plugins::folder(&a, &id))?, id, version: m.version, runtime: m.runtime, setup: m.setup });
         }
         let folders = crate::wake::folders(&a.data, &name).into_values().collect();
-        Ok(Json(Welcome { installed: plugins::installed(&a), plugins, folders, program: program_hash()?.to_string() }))
+        Ok(Json(Welcome { installed: plugins::installed(&a), plugins, folders, program: program.unwrap_or_default() }))
     }).await
 }
 
@@ -311,11 +329,11 @@ fn package_hash(dir: &std::path::Path) -> Result<String> {
     }
     Ok(h.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect())
 }
+/// The hash of the program that runs here, as it was when it started: an update may have put another one in its place.
 pub(crate) fn program_hash() -> Result<&'static str> {
     static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     if let Some(h) = HASH.get() { return Ok(h) }
-    use sha2::Digest;
-    let h: String = sha2::Sha256::digest(std::fs::read(std::env::current_exe()?)?).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let h = crate::programs::hash_of(&std::env::current_exe()?)?;
     Ok(HASH.get_or_init(|| h))
 }
 /// A plugin's package, as a zip, for a machine it picked
@@ -328,6 +346,8 @@ async fn package(State(a): S, h: HeaderMap, Path(id): Path<String>) -> R<Respons
         let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (r, p) in package_files(&plugins::folder(&a, &id))? {
             let mut o = zip::write::SimpleFileOptions::default();
+            // Windows doesn't know which files are programs. A machine with another system has to.
+            #[cfg(windows)] { use std::io::Read; let mut b = [0; 2]; if std::fs::File::open(&p)?.read_exact(&mut b).is_ok() && &b == b"#!" { o = o.unix_permissions(0o755); } }
             #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; o = o.unix_permissions(std::fs::metadata(&p)?.permissions().mode() & 0o755); }
             z.start_file(r, o)?;
             std::io::copy(&mut std::fs::File::open(&p)?, &mut z)?;

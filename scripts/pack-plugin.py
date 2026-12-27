@@ -20,7 +20,7 @@ def main():
     if len(sys.argv) != 3: sys.exit(__doc__)
     folder, out = map(pathlib.Path, sys.argv[1:])
     m = tomllib.loads((folder / "plugin.toml").read_text("utf-8"))
-    if not any((folder / (m["command"] + end)).is_file() for end in ("", ".exe")): sys.exit(f"Its program, {m['command']}, isn't in the folder")
+    if not any((folder / (m["command"] + end)).is_file() for end in ("", ".exe", ".py", ".cmd")): sys.exit(f"Its program, {m['command']}, isn't in the folder")
     name = f"{m['id']}-{m['version']}.zip"
     with zipfile.ZipFile(out / name, "w", zipfile.ZIP_DEFLATED) as z:
         for p in files(folder):
