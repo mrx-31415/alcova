@@ -3106,6 +3106,9 @@ test('quick settings in the menu change colours and SFW mode, and leave it open'
   // Everything in it fits, also on a narrow phone.
   if (phone(page)) await page.setViewportSize({ width: 360, height: 640 })
   expect(await menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0)
+  // Settings is a line like the others, right under Library.
+  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings'])
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/menu2-${test.info().project.name}.png` })
   await menu.getByRole('link', { name: 'Settings' }).click(); await expect(menu).toBeHidden()
 })
 
