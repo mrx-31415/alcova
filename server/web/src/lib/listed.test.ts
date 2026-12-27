@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byTag, itemOf, leaves, maybe, nearest, pairs, pathOf } from './listed'
+import { byTag, itemOf, leaves, maybe, named, nearest, pairs, pathOf } from './listed'
 import { treeOf } from './tag-tree'
 const tag = (id: number, name: string, parents: number[] = [], aliases: string[] = []) => ({ id, name, parents, aliases })
 const item = (id: string, name: string, tag: number | null = null, parents: string[] = []) => ({ id, name, tag, parents })
@@ -10,6 +10,7 @@ describe('a list whose items can stand for tags', () => {
     expect(itemOf({ c: 5, n: 'A', t: 3, up: ['x'] }, { id: 'c', name: 'n', tag: 't', parents: 'up' })).toEqual(item('5', 'A', 3, ['x']))
     expect(itemOf({ c: 'a', n: 'A', t: null }, { id: 'c', name: 'n', tag: 't', parents: 'up' })).toEqual(item('a', 'A')); expect(itemOf({ c: 'a', n: 'A', t: 3 }, { id: 'c', name: 'n' })).toEqual(item('a', 'A'))
   })
+  it('goes by the name of its tag, while that is there', () => expect(named([item('a', 'Old', 2), item('b', 'Gone', 404), item('c', 'Mine')], m).map(i => i.name)).toEqual(['Hats', 'Gone', 'Mine']))
   it('passes over tags that are gone', () => { const odd = new Map([[1, tag(1, 'A', [404])]]); expect(nearest(1, odd, new Map())).toEqual([]); expect(pathOf(1, odd)).toBe(''); expect(pathOf(404, odd)).toBe('') })
   it('is under the nearest tags above that have an item, also through ones without', () => {
     const l = [item('a', 'Clothes', 1), item('b', 'Red hat', 3), item('c', 'Red', 9), item('d', 'Mine', null, ['a', 'gone'])]

@@ -7595,6 +7595,44 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Makes a tag that nothing has yet. It can be undone while nothing uses it",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagMade"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tags/categories": {
@@ -15237,6 +15275,21 @@
           }
         }
       },
+      "NewTag": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "name": "Beach"
+        }
+      },
       "NewWorker": {
         "type": "object",
         "required": [
@@ -21496,6 +21549,25 @@
             "description": "How many a tag can have"
           }
         }
+      },
+      "TagMade": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TagsChanged"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
       },
       "Tags": {
         "type": "object",

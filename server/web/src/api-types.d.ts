@@ -2432,7 +2432,8 @@ export interface paths {
         /** Every tag you can see, with how it is used and where it is in the tree. The list is sent whole: a library has a few thousand at most */
         get: operations["list"];
         put?: never;
-        post?: never;
+        /** Makes a tag that nothing has yet. It can be undone while nothing uses it */
+        post: operations["add"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5267,6 +5268,14 @@ export interface components {
             /** @description Why looking up didn't work */
             trouble?: string | null;
         };
+        /**
+         * @example {
+         *       "name": "Beach"
+         *     }
+         */
+        NewTag: {
+            name: string;
+        };
         NewWorker: {
             /** @example Upstairs */
             name: string;
@@ -7379,6 +7388,10 @@ export interface components {
              * @description How many a tag can have
              */
             most: number;
+        };
+        TagMade: components["schemas"]["TagsChanged"] & {
+            /** Format: int64 */
+            id: number;
         };
         Tags: {
             categories: components["schemas"]["Category"][];
@@ -13645,6 +13658,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tags"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTag"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagMade"];
                 };
             };
             /** @description It didn't work. `code` says why */

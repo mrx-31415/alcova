@@ -16,7 +16,7 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(list)).routes(routes!(one, edit, remove)).routes(routes!(merge)).routes(routes!(merge_many)).routes(routes!(change_many)).routes(routes!(tidy)).routes(routes!(link))
+    OpenApiRouter::new().routes(routes!(list, add)).routes(routes!(one, edit, remove)).routes(routes!(merge)).routes(routes!(merge_many)).routes(routes!(change_many)).routes(routes!(tidy)).routes(routes!(link))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -208,6 +208,29 @@ fn edit_one(r: &Run, id: i64, b: TagEdit) -> Result<()> {
     }
     let _ = under;
     Ok(())
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"name": "Beach"}))]
+pub struct NewTag { pub name: String }
+#[derive(Serialize, ToSchema)]
+pub struct TagMade { pub id: i64, #[serde(flatten)] pub changed: TagsChanged }
+/// Makes a tag that nothing has yet. It can be undone while nothing uses it
+#[utoipa::path(post, path = "/tags", tag = "Tags", request_body = NewTag, responses((status = 200, body = TagMade)))]
+async fn add(State(a): S, who: Who, Json(b): Json<NewTag>) -> R<Json<TagMade>> {
+    who.must_edit()?;
+    // They only know of tags that scenes in their libraries have, so it would be gone for them at once.
+    if who.viewer.libraries.is_some() { return Err(Problem::forbidden("Someone who sees every library has to make a tag that no scene has yet")); }
+    blocking(move || {
+        let mut id = 0;
+        let run = run_of(&a, &who, "New tag", |r| {
+            if b.name.trim().is_empty() || b.name.trim().chars().count() > 200 { return Err(bad("name", "A name, of at most 200 characters").into()); }
+            if r.c.prepare_cached("SELECT 1 FROM tags WHERE name=?1 COLLATE NOCASE")?.exists([b.name.trim()])? { return Err(bad("name", "There is a tag of this name already").into()); }
+            id = crate::edit::by_name(r, "tags", &b.name)?;
+            Ok(())
+        })?;
+        Ok(Json(TagMade { id, changed: TagsChanged { run, tags: a.db.read(|c| cards(&a, c, &who))? } }))
+    }).await
 }
 /// Changes a tag: its name, other names, description, category and place in the tree. It can be undone
 #[utoipa::path(patch, path = "/tags/{id}", tag = "Tags", params(("id" = i64, Path)), request_body = TagEdit, responses((status = 200, body = TagsChanged)))]

@@ -19,6 +19,8 @@ export function nearest(tag: number, tags: Map<number, Tag>, items: Map<number, 
   }
   return [...out]
 }
+/** Those that stand for a tag go by the name the tag has now. */
+export const named = (items: Item[], tags: Map<number, Tag>): Item[] => items.map(i => { const t = i.tag == null ? undefined : tags.get(i.tag); return t ? { ...i, name: t.name } : i })
 export const byTag = (items: Item[]) => new Map(items.flatMap(i => (i.tag == null ? [] : [[i.tag, i] as const])))
 /** The items as a tree: under what the plugin says, and under the items of the tags above theirs. */
 export function leaves(items: Item[], tags: Map<number, Tag>): Map<string, Leaf & { id: string; item: Item }> {

@@ -182,9 +182,10 @@ A plugin that learns from the answers has nothing to go by at first. With `start
 ### Lists that go with tags
 
 A list whose items can stand for Alcova's tags names where: `"tag": "tag", "parents": "parents", "link": "link-class"`. People then choose in a window
-with a search and two trees: what is in the list, and all their tags. A tag nobody added yet is added with `new`, which gets its name and `tag`.
+with a search and two trees: what is in the list, and all their tags. A tag nobody added yet is added with `new`, which gets its name and `tag`. A new name
+becomes a tag in Alcova first, and then an item that stands for it. It can also be added only to the list, without a tag.
 
-- `tag` is where each item has the id of its tag, or `null`. `parents` is where it has the ids of the items it is under.
+- `tag` is where each item has the id of its tag, or `null`. An item with a tag is shown under the name the tag has now. `parents` is where it has the ids of the items it is under.
 - In the tree an item with a tag is also under the items of the nearest tags above it. The plugin asks `tags.tree` to know the same.
 - `link` says which tag an item stands for. It gets `request`, the id under its own name, and the tag, or `null` for none. Alcova never links by itself:
   for an item with the name of a tag it asks first. One item for each tag is for the plugin to watch over.

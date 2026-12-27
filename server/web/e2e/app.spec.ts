@@ -3234,8 +3234,16 @@ test('a list of a plugin goes with the tags: found in their tree, linked only wh
   await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   const tag = (id: number, name: string, parents: number[], children: number[], more = {}) => ({ id, name, parents, children, aliases: [], picture: null, category: 'Wear', group: 'SCENE', scenes: 3, total: 3, moments: 0, performers: 0, ...more })
   const tags = [tag(1, 'Clothes', [], [2]), tag(2, 'Hats', [1], [3, 4]), tag(3, 'Red hat', [2], [], { aliases: ['Crimson cap'] }), tag(4, 'Straw hat', [2], []), tag(5, 'Kites', [], [], { category: null, group: null })]
-  const kinds: { id: string; name: string; tag: number | null; parents: string[] }[] = [['a', 'Clothes'], ['b', 'Crimson cap'], ['c', 'Kites'], ['d', 'Mine']].map(([id, name]) => ({ id, name, tag: null, parents: id === 'd' ? ['a'] : [] })), links: unknown[] = []
-  await page.route('**/api/v1/tags', route => route.fulfill({ json: { tags, categories: [] } }))
+  const kinds: { id: string; name: string; tag: number | null; parents: string[] }[] = [['a', 'Clothes'], ['b', 'Crimson cap'], ['c', 'Kites'], ['d', 'Mine']].map(([id, name]) => ({ id, name, tag: null, parents: id === 'd' ? ['a'] : [] })), links: [string, number | null][] = []
+  let lost = true
+  await page.route('**/api/v1/tags', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { tags, categories: [] } })
+    const { name } = route.request().postDataJSON(), had = tags.find(t => t.name === name); if (had) return route.fulfill({ status: 400, json: { error: { code: 'invalid', field: 'name', message: 'There is a tag of this name already' } } })
+    const id = 100 + tags.length; tags.push(tag(id, name, [], [], { category: null, group: null, total: 0, scenes: 0 }))
+    // The first time it is made, but the answer is lost.
+    if (lost) { lost = false; return route.fulfill({ status: 502, json: { error: { code: 'down', message: 'No answer' } } }) }
+    return route.fulfill({ json: { id, run: 1, tags: { tags, categories: [] } } })
+  })
   await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
   await page.route('**/api/v1/screens/sorter/sort/query', route => { const kind = route.request().postDataJSON().values.kind; return route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: kind ? { kind } : {}, controls: [{ block: 'pick', id: 'controls.0', title: 'Kind', value: 'kind', from: { ask: 'kinds', list: 'kinds', id: 'id', name: 'name', new: 'add-kind', tag: 'tag', parents: 'parents', link: 'link-kind' }, now: kind ?? null }], main: [{ block: 'review', id: 'main.0', ask: { next: 'next', choices: 'choices', save: 'save' }, key: 'choice', with: kind ? { kind } : {}, waits: !kind }] } }) })
   await page.route('**/api/v1/plugins/sorter/api/*', route => {
@@ -3255,16 +3263,24 @@ test('a list of a plugin goes with the tags: found in their tree, linked only wh
   await press(box.getByRole('button', { name: 'All tags' })); for (const n of ['Scene', 'Wear', 'Clothes', 'Hats']) await press(theirs.getByRole('button', { name: `Open ${n}`, exact: true }))
   await expect(at(theirs, 'Clothes')).toContainText('In the list'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tree-${info.project.name}.png` })
   await noSideScroll(page); await press(theirs.getByRole('button', { name: 'Red hat' })); await expect(box.getByText('Is it the same as the tag', { exact: false })).toContainText('Clothes › Hats › Red hat'); await press(box.getByRole('button', { name: 'Yes, link them' }))
-  await expect(now).toContainText('Crimson cap'); await expect(page.getByText('Stands for the tag')).toContainText('Clothes › Hats › Red hat'); expect(links).toEqual([['a', 1], ['b', 3]])
+  await expect(now).toContainText('Red hat'); await expect(page.getByText('Stands for the tag')).toContainText('Clothes › Hats › Red hat'); expect(links).toEqual([['a', 1], ['b', 3]])
   // It is under the item of the nearest tag above it.
-  await press(now); await expect(at(mine, 'Crimson cap')).toHaveAttribute('style', /--d: ?1/)
+  await press(now); await expect(at(mine, 'Red hat')).toHaveAttribute('style', /--d: ?1/)
   // A tag nobody added: typed, seen where it is, and added with its tag.
   await find.fill('straw'); await expect(at(theirs, 'Hats')).toBeVisible(); await press(theirs.getByRole('button', { name: 'Straw hat' })); await expect(now).toContainText('Straw hat'); expect(kinds.at(-1)).toMatchObject({ name: 'Straw hat', tag: 4 })
   // One of their own without a tag gets one later, and gives it back.
   await press(now); await find.fill('Mine'); await press(mine.getByRole('button', { name: 'Mine' })); await expect(page.getByText('Not linked to a tag')).toBeVisible(); await press(page.getByRole('button', { name: 'Link…' }))
   const give = page.getByRole('dialog', { name: 'A tag for Mine' }); await give.getByRole('textbox').fill('hats'); await press(give.getByRole('button', { name: 'Hats', exact: true })); await expect(page.getByText('Stands for the tag')).toContainText('Clothes › Hats')
   await press(page.getByRole('button', { name: 'Unlink' })); await expect(page.getByText('Not linked to a tag')).toBeVisible(); expect(links.slice(-2)).toEqual([['d', 2], ['d', null]])
-  await press(now); await find.fill('Something else'); await press(box.getByRole('button', { name: 'Add “Something else” without a tag' })); await expect(now).toContainText('Something else'); expect(kinds.at(-1)!.tag).toBe(null); await noSideScroll(page)
+  await press(now); await find.fill('Something else'); await press(box.getByRole('button', { name: 'Add only here, without a tag' })); await expect(now).toContainText('Something else'); expect(kinds.at(-1)!.tag).toBe(null); await noSideScroll(page)
+  // Or a new name becomes a tag as well, once, also when the answer was lost.
+  await press(now); await find.fill('Paper kites'); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/newtag-${info.project.name}.png` }); await press(box.getByRole('button', { name: 'Add “Paper kites” as a new tag' })); await expect(now).toContainText('Paper kites'); await expect(page.getByText('Stands for the tag')).toContainText('Paper kites')
+  expect(tags.filter(t => t.name === 'Paper kites')).toHaveLength(1); expect(kinds.at(-1)).toMatchObject({ name: 'Paper kites', tag: tags.at(-1)!.id })
+  // Those without one are gone through: one gets a new tag, one is linked, and it stays on the list of the others.
+  await press(now); await press(box.getByRole('button', { name: 'Go through them' })); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/loose-${info.project.name}.png` })
+  await press(box.getByRole('button', { name: 'Make the tag Mine' })); await expect(box.getByRole('button', { name: 'Link Mine' })).toHaveCount(0); expect(kinds.find(k => k.id === 'd')!.tag).toBe(tags.find(t => t.name === 'Mine')!.id)
+  await press(box.getByRole('button', { name: 'Link Something else' })); const other = page.getByRole('dialog', { name: 'A tag for Something else' }); await other.getByRole('textbox').fill('hats'); await press(other.getByRole('button', { name: 'Hats', exact: true }))
+  await expect(box.getByText('All of them stand for a tag now.')).toBeVisible(); expect(links.at(-1)![1]).toBe(2); await expect(now).toContainText('Paper kites')
 })
 test('a plugin’s review page: pictures come as they pass a check, and it says how far that is', async ({ page }, info) => {
   await open(page); let left = 3, passed: number[] = [], note = '', refuse = false
