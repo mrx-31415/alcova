@@ -26,8 +26,9 @@ fn shown(a: &App) -> Vec<PathBuf> {
     let (picture, clip) = crate::moments::files(a, HASH, 3.0);
     [scenes::preview_file(a, HASH), scenes::sprite_file(a, HASH), picture, clip].into_iter().flatten().collect()
 }
-async fn leave(a: &Arc<App>, one: &Client<'_>, files: bool) -> Value {
-    let r = one.ask("POST", "/stash/leave", Some(json!({"files": files}))).await;
+async fn leave(a: &Arc<App>, one: &Client<'_>, files: bool) -> Value { leave_with(a, one, json!({"files": files, "clips": "copy"})).await }
+async fn leave_with(a: &Arc<App>, one: &Client<'_>, b: Value) -> Value {
+    let r = one.ask("POST", "/stash/leave", Some(b)).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     work::finish_kind(a, "stash");
     one.ask("GET", "/stash", None).await.json()
@@ -48,6 +49,7 @@ async fn moving_for_good_copies_what_stash_made_ends_the_connection_and_can_be_c
     let look = one.ask("GET", "/stash/leave", None).await.json();
     let bytes: u64 = before.iter().map(|p| p.metadata().unwrap().len()).sum();
     assert_eq!((&look["files"], &look["bytes"]), (&json!(4), &json!(bytes)), "{look}");
+    assert_eq!((&look["clips"], &look["clip_bytes"], look["new_clip_bytes"].as_u64().unwrap() > 0), (&json!(1), &json!(before[3].metadata().unwrap().len()), true), "{look}");
 
     let words: Vec<Vec<u8>> = before.iter().map(|p| std::fs::read(p).unwrap()).collect();
     let s = leave(&a, &one, true).await;
@@ -111,11 +113,11 @@ async fn moving_for_good_that_goes_wrong_or_is_stopped_leaves_the_connection() {
     assert!(s["leaving"].is_null(), "{s}");
 
     // Stopped while it runs: a running job is told to stop, and ends without a word.
-    crate::stash_leave::start(&a, true).unwrap();
+    crate::stash_leave::start(&a, true, crate::stash_leave::Clips::Copy).unwrap();
     let id = one_value(&a, "SELECT id FROM jobs WHERE json_extract(options,'$.leave')");
     a.db.write(|c| Ok(c.execute("UPDATE jobs SET state='running' WHERE id=?1", [id])?)).unwrap();
     assert_eq!(one.ask("DELETE", "/stash/leave", None).await.status, 204);
-    crate::stash_leave::work(&a, id, true).unwrap();
+    crate::stash_leave::work(&a, id, true, false).unwrap();
     a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE id=?1", [id])?)).unwrap();
     a.work.stops.lock().unwrap().clear();
     let s = one.ask("GET", "/stash", None).await.json();
@@ -128,6 +130,31 @@ async fn moving_for_good_that_goes_wrong_or_is_stopped_leaves_the_connection() {
     assert_eq!((&s["left"]["files"], &s["left"]["skipped"]), (&json!(3), &json!(1)), "{s}");
     assert!(!work::made_file(&a, "sprites", HASH, "part").exists());
     assert!(s["left"]["at"].as_i64().unwrap() <= db::now());
+}
+
+/// Unless they are to be copied, Alcova makes its own clips of moments, and shows Stash's until then.
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_for_good_makes_new_clips_of_moments() {
+    let t = tempfile::tempdir().unwrap();
+    let o = stash_with_everything(t.path());
+    let (a, g) = connected(t.path(), json!({"database": o.database, "pictures": o.pictures})).await;
+    let one = Client::signed_in(&a, "One").await;
+    // Without previews there is nothing to make them, so they are copied unless that is asked for.
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"previews": false}))).await.status, 200);
+    assert_eq!(one.ask("GET", "/stash/leave", None).await.json()["new_clip_bytes"], Value::Null);
+    assert_eq!(one.ask("POST", "/stash/leave", Some(json!({"files": true, "clips": "make"}))).await.json()["error"]["field"], "clips");
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"previews": true}))).await.status, 200);
+    a.db.write(|c| Ok(c.execute("DELETE FROM jobs", [])?)).unwrap();
+    let s = leave_with(&a, &one, json!({"files": true})).await;
+    assert_eq!((&s["left"]["files"], &s["left"]["clips"]), (&json!(3), &json!(1)), "{s}");
+    let now = shown(&a);
+    assert!(now[..3].iter().all(|p| p.starts_with(&a.data)) && now[3].starts_with(&g), "{now:?}");
+    let scene = one_value(&a, "SELECT item FROM jobs WHERE json_extract(options,'$.only')='clips'");
+    assert_eq!(one_value(&a, "SELECT count(*) FROM jobs WHERE json_extract(options,'$.only')='clips' AND json_extract(options,'$.stash')"), 1);
+    let todo = |stash| a.db.read(|c| crate::moments::to_remake(&a, c, scene, HASH, Some(60.0), stash)).unwrap();
+    assert_eq!((todo(true).len(), todo(true)[0].seconds, todo(false).len()), (1, 10.0, 0), "Stash's own are only replaced when leaving");
+    std::fs::write(crate::moments::own_file(&a, HASH, 3.0, "mp4"), "ours").unwrap();
+    assert!(todo(true).is_empty() && shown(&a).iter().all(|p| p.starts_with(&a.data)));
 }
 
 /// More than the disk has room for isn't begun.
