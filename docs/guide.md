@@ -9,7 +9,7 @@ You can also type what you're after in **Search everything**, also the name of a
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
 - For everyone: [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
 - For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [undo a change](#undo-a-change)
-- For the administrator: [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details)
+- For the administrator: [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
 ## Before you start
 
@@ -187,3 +187,18 @@ Small pictures are what lists show, so they are quickest on a disk in the comput
 You should see how far it is above the list, and then what was found.
 
 **Undo:** **Undo** in that line, or later under **Changes**. The key itself stays until you press **Remove** beside it.
+
+## Move for good from Stash
+
+*Needs an administrator, and a Stash that is copied under Settings → **Connect to Stash**.* Do this when you no longer use Stash.
+If you moved from Stash's database file instead, only steps 3 to 5 are for you.
+
+1. Go to Settings → **Connect to Stash**, and press **Sync now** if you used Stash since the last sync.
+2. Under **Needs your choice**, choose for each. What you leave there stays as Alcova has it.
+3. Under **Move for good**, press **See what it does**. It lists what isn't in Stash, and how much Alcova shows from Stash's own folder of previews.
+4. Keep the box to copy the files with previews and pictures ticked if you are going to delete that folder.
+5. Press **Move for good**. You can leave the page while the files are copied, and **Stop** keeps you connected.
+
+You should see **Alcova is the only home now**. Your videos stay where they are, so don't delete those with Stash.
+
+**Undo:** press **Connect again** and give the same address and key. Then turn on **Keep in sync**.

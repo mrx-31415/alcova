@@ -330,7 +330,11 @@ int clip_open(const char *path, int width, int height, double fps, int colorspac
     c->enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     if (colorspace == AVCOL_SPC_BT709) { c->enc->colorspace = AVCOL_SPC_BT709; c->enc->color_primaries = AVCOL_PRI_BT709; c->enc->color_trc = AVCOL_TRC_BT709; }
     av_dict_set(&o, "preset", "fast", 0);
-    av_dict_set(&o, "crf", "21", 0);
+    // Seen small and for a few seconds. At 21 a clip is half as large again, and measures almost the same (SSIM 0.955 and 0.951).
+    av_dict_set(&o, "crf", "24", 0);
+    // At the same SSIM, 8% smaller than without, for a fifth more time. Slower presets give no more than that.
+    c->enc->max_b_frames = 5; c->enc->refs = 5;
+    av_dict_set(&o, "b_strategy", "2", 0);
     r = avcodec_open2(c->enc, x264, &o);
     av_dict_free(&o);
     if (r < 0 || (r = avcodec_parameters_from_context(c->st->codecpar, c->enc)) < 0 || (r = av_frame_get_buffer(c->f, 0)) < 0) goto fail;

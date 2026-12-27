@@ -36,6 +36,10 @@ pub struct Settings {
     #[schema(example = "*.part, sample*")] pub skip: String,
     /// Make previews, which play under the mouse
     pub previews: bool,
+    /// Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. For clips made from now on
+    #[schema(minimum = 2, maximum = 300)] pub moment_seconds: u16,
+    /// The clip of a moment with an end lasts until that end, however long it is
+    pub whole_moments: bool,
     /// Make the pictures for the timeline
     pub sprites: bool,
     /// How much of the computer making pictures may use. Other programs go first either way
@@ -70,8 +74,14 @@ pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** L
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
 impl Settings {
+    /// What a type alone can't say, for the file and for Alcova's own pages.
+    pub fn check(&self) -> Result<()> {
+        ensure!(self.skip.len() < 2000, "that is too much to skip");
+        ensure!((2..=300).contains(&self.moment_seconds), "moment_seconds has to be from 2 to 300");
+        Ok(())
+    }
     pub fn load(c: &Connection) -> Result<Self> {
         let known = serde_json::to_value(Self::default())?;
         let mut all = serde_json::Map::new();
@@ -434,7 +444,9 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     // They are made together in one pass over the file, so each says when it was ready, not how long it alone took.
     let start = Instant::now();
     let took = || Some(start.elapsed().as_secs_f64());
-    let result = media::ask(&Question::Pictures(w), Duration::from_secs(600), |m| match m {
+    // Whole moments can be long, and there can be many.
+    let clips: f64 = w.moments.iter().filter(|m| m.clip.is_some()).map(|m| m.seconds).sum();
+    let result = media::ask(&Question::Pictures(w), Duration::from_secs(600) + Duration::from_secs_f64(clips), |m| match m {
         Made::Phash(v) => { a.db.write(|c| { c.execute("INSERT OR REPLACE INTO fingerprints SELECT ?1,'phash',?2 WHERE EXISTS(SELECT 1 FROM files WHERE id=?1)", params![file, v])?; Ok(()) })?; step(a, j.id, "fingerprint", took(), None); a.library_changed(&[]) }
         Made::Cover => { save_cover(a, j.item, &new_cover)?; step(a, j.id, "cover", took(), None); a.library_changed(&[j.item]) }
         Made::Sprites => { step(a, j.id, "timeline", took(), None); Ok(()) }
@@ -514,7 +526,7 @@ pub fn change_settings(a: &App, change: &serde_json::Map<String, Value>) -> Resu
     let mut all = serde_json::to_value(&*now)?;
     for (k, v) in change { all[k] = v.clone(); }
     let new: Settings = serde_json::from_value(all)?;
-    ensure!(new.skip.len() < 2000, "that is too much to skip");
+    new.check()?;
     crate::config::keep(a, &new)?;
     *now = new.clone();
     drop(now);
