@@ -5810,6 +5810,68 @@
         }
       }
     },
+    "/api/v1/screens/{plugin}/{screen}/query": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Show an interactive page of a plugin",
+        "description": "The client sends what was chosen so far and, if something was pressed, what. It gets the page as it is then. A client only\ndraws the blocks: what a press does and what someone may see is worked out here. `GET /me` lists the pages.",
+        "operationId": "show",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "screen",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskScreen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShownScreen"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such page, or its plugin is off"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/search": {
       "get": {
         "tags": [
@@ -8898,6 +8960,67 @@
           "numbers",
           "base64"
         ]
+      },
+      "AskScreen": {
+        "type": "object",
+        "description": "What to show",
+        "properties": {
+          "draws": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The blocks this client can draw. What it doesn't know becomes something simpler, or is left out. All of them if left out",
+            "example": [
+              "text",
+              "moments",
+              "scenes",
+              "chosen",
+              "filter",
+              "choice"
+            ]
+          },
+          "more": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenMore",
+                "description": "Only this block, from here on"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "press": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreenPress",
+                "description": "What was pressed, if anything"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "type": "object",
+            "description": "What was chosen so far, as the last answer gave it, with what changed. The server keeps none of it"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "values": {
+            "like": [
+              {
+                "at": 453.5,
+                "scene": 812
+              }
+            ]
+          }
+        }
       },
       "Asked": {
         "type": "object",
@@ -13207,7 +13330,8 @@
           "has_password",
           "settings",
           "made_by",
-          "pages"
+          "pages",
+          "screens"
         ],
         "properties": {
           "administrator": {
@@ -13242,6 +13366,13 @@
           },
           "scope": {
             "$ref": "#/components/schemas/Scope"
+          },
+          "screens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyScreen"
+            },
+            "description": "Interactive pages of plugins"
           },
           "settings": {
             "type": "object",
@@ -13731,6 +13862,37 @@
           }
         }
       },
+      "MyScreen": {
+        "type": "object",
+        "description": "An interactive page of a plugin that is on",
+        "required": [
+          "plugin",
+          "id",
+          "name",
+          "offers"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "alike"
+          },
+          "name": {
+            "type": "string",
+            "example": "More like this"
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreenOffer"
+            },
+            "description": "What the plugin offers elsewhere, that opens this page"
+          },
+          "plugin": {
+            "type": "string",
+            "example": "more-like-this"
+          }
+        }
+      },
       "Named": {
         "type": "object",
         "required": [
@@ -13746,6 +13908,24 @@
             "type": "string"
           }
         }
+      },
+      "NamedFilter": {
+        "type": "object",
+        "required": [
+          "name",
+          "filter"
+        ],
+        "properties": {
+          "filter": {
+            "type": "object",
+            "description": "As in `/scenes/query`"
+          },
+          "name": {
+            "type": "string",
+            "description": "How it is called here"
+          }
+        },
+        "additionalProperties": false
       },
       "Names": {
         "type": "object",
@@ -14068,6 +14248,14 @@
           "update",
           "same",
           "no"
+        ]
+      },
+      "OfferPlace": {
+        "type": "string",
+        "description": "Where a plugin's action is offered",
+        "enum": [
+          "player",
+          "moment"
         ]
       },
       "Offered": {
@@ -17574,6 +17762,33 @@
           }
         }
       },
+      "SceneTime": {
+        "type": "object",
+        "description": "A time in a scene, or a stretch of it",
+        "required": [
+          "scene",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "number",
+            "format": "double",
+            "example": 453.5
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
       "Scenes": {
         "type": "object",
         "required": [
@@ -17647,6 +17862,360 @@
           "read",
           "edit",
           "admin"
+        ]
+      },
+      "ScreenBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "text",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Times someone chose, each to take out again",
+            "required": [
+              "id",
+              "title",
+              "times",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "chosen"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "times": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScreenTime"
+                }
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A filter of scenes to choose. It goes in `values` under `value`",
+            "required": [
+              "id",
+              "title",
+              "value",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "filter"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "now": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NamedFilter"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "One of a few. Its name goes in `values` under `value`",
+            "required": [
+              "id",
+              "title",
+              "value",
+              "of",
+              "now",
+              "block"
+            ],
+            "properties": {
+              "block": {
+                "type": "string",
+                "enum": [
+                  "choice"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "now": {
+                "type": "string"
+              },
+              "of": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScreenThings",
+                "description": "Pictures of moments that play from there"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "block"
+                ],
+                "properties": {
+                  "block": {
+                    "type": "string",
+                    "enum": [
+                      "moments"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Pictures of moments that play from there"
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScreenThings",
+                "description": "Cards of scenes. With `at` they play from there"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "block"
+                ],
+                "properties": {
+                  "block": {
+                    "type": "string",
+                    "enum": [
+                      "scenes"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Cards of scenes. With `at` they play from there"
+          }
+        ],
+        "description": "One part of a page. `id` is for `press` and `more`"
+      },
+      "ScreenMore": {
+        "type": "object",
+        "required": [
+          "block",
+          "offset"
+        ],
+        "properties": {
+          "block": {
+            "type": "string",
+            "example": "main.0"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "What the block gave as `next`",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScreenOffer": {
+        "type": "object",
+        "description": "An action of a plugin in a place of Alcova's. It opens the page with one value set to what it was pressed on",
+        "required": [
+          "name",
+          "places",
+          "set"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "More like this"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferPlace"
+            }
+          },
+          "set": {
+            "type": "string",
+            "description": "The value to set, to a list with one time",
+            "example": "like"
+          }
+        }
+      },
+      "ScreenPress": {
+        "type": "object",
+        "required": [
+          "block",
+          "thing"
+        ],
+        "properties": {
+          "action": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Which of the block's actions. Leave it out to take something out of a `chosen` block",
+            "minimum": 0
+          },
+          "block": {
+            "type": "string",
+            "description": "The block it is in",
+            "example": "main.0"
+          },
+          "thing": {
+            "$ref": "#/components/schemas/SceneTime"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScreenShape": {
+        "type": "string",
+        "description": "What kind of page it is. A client decides how that looks on its screen",
+        "enum": [
+          "read",
+          "explore"
+        ]
+      },
+      "ScreenThing": {
+        "type": "object",
+        "required": [
+          "scene"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "example": 124.5
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "/api/v1/visual/frames/812-45/picture"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "ScreenThings": {
+        "type": "object",
+        "required": [
+          "id",
+          "things",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What else can be done with each, by name. Its place in this list is the `action` of a press"
+          },
+          "id": {
+            "type": "string"
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "For `more`, if there is more",
+            "minimum": 0
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why there is nothing, if something is wrong"
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreenThing"
+            }
+          }
+        }
+      },
+      "ScreenTime": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SceneTime"
+          },
+          {
+            "type": "object",
+            "required": [
+              "title",
+              "picture"
+            ],
+            "properties": {
+              "picture": {
+                "type": "string",
+                "example": "/api/v1/scenes/812/frame?at=453.5"
+              },
+              "problem": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why it doesn't count yet, if it doesn't"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
         ]
       },
       "SearchAnswer": {
@@ -18028,6 +18597,53 @@
               "$ref": "#/components/schemas/Card"
             },
             "description": "The cards its blocks name by ID"
+          }
+        }
+      },
+      "ShownScreen": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "about",
+          "by",
+          "shape",
+          "values",
+          "controls",
+          "main"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "description": "The plugin's name"
+          },
+          "controls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreenBlock"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "main": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreenBlock"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "shape": {
+            "$ref": "#/components/schemas/ScreenShape"
+          },
+          "values": {
+            "type": "object",
+            "description": "For the next request, and to keep in the page's address"
           }
         }
       },

@@ -146,7 +146,7 @@ button.twist.open::before{transform:rotate(45deg)}button.twist:hover{background:
 .mkedit,.mcedit{position:absolute;right:2px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:calc(8px * var(--rs));background:none;color:var(--dim);opacity:.7;cursor:pointer}
 .mkedit:hover,.mcedit:hover{opacity:1;color:var(--ink);background:var(--up)}
 .mkedit svg,.mcedit svg{width:15px;height:15px}
-.mkedit{bottom:-6px}.mk .what{padding-right:34px}
+.mkedit{bottom:-6px}.mkedit.beside{right:36px}.mk:has(.beside) .what{padding-right:70px!important}.mk .what{padding-right:34px}
 .mcedit{bottom:6px}.card.mark1 .text{padding-right:38px}
 @media(hover:hover){.mk:not(:hover,:focus-within) .mkedit,.mark1:not(:hover,:focus-within) .mcedit{opacity:0}}
 /* On the Moments page the filters say whose they are: the moment's, then its scene's */

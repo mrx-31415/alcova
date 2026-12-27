@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, recommend, sources, trial, visual, work};
+use crate::{App, found, pages, recommend, screens, sources, trial, visual, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -27,7 +27,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub const CONTRACT: u32 = 1;
 const READS: [&str; 3] = ["performer.photo", found::VIDEO, recommend::LIBRARY];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 5] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND];
+const ADDS: [&str; 6] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND];
 
 /// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
@@ -41,8 +41,8 @@ pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawManifest {
-    manifest: u32, id: String, name: String, version: String, protocol: u32, command: String,
-    adds: Vec<String>, reads: Vec<String>, #[serde(default)] store: Option<String>, #[serde(default)] sites: Vec<String>, #[serde(default)] gpu: bool,
+    manifest: u32, id: String, name: String, version: String, protocol: u32, /** Its program. One that only describes pages has none */ #[serde(default)] command: String,
+    adds: Vec<String>, #[serde(default)] reads: Vec<String>, #[serde(default)] store: Option<String>, #[serde(default)] sites: Vec<String>, #[serde(default)] gpu: bool,
     #[serde(default)] settings: toml::Table,
     /// What it runs on, which a worker machine sets up first: `python-3.12`, or none for a program of its own
     #[serde(default)] runtime: Option<String>,
@@ -57,6 +57,8 @@ struct RawManifest {
     #[serde(default)] trial: bool,
     /// Which vectors it makes, if it does: see docs/v1/visual-index.md
     #[serde(default)] profile: Option<visual::Profile>,
+    /// The files with its interactive pages: see docs/v1/plugin-screens.md
+    #[serde(default)] screens: Vec<String>,
 }
 
 /// What a plugin asks for, as it is written in a manifest and in a source's list.
@@ -106,7 +108,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
+pub struct Manifest { pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -128,7 +130,9 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if !id_fits(&m.id) { return Err("The id must be 1 to 40 lowercase letters, digits and dashes".into()) }
     if m.name.trim().is_empty() || m.name.chars().count() > 60 { return Err("The name must be 1 to 60 characters".into()) }
     if m.protocol != worker::PROTOCOL { return Err(format!("It speaks protocol {}, and Alcova speaks {}", m.protocol, worker::PROTOCOL)) }
-    if !plain_name(&m.command) { return Err("The command must be a file name in the plugin's folder".into()) }
+    let runs = m.adds.is_empty() || m.adds.iter().any(|a| a != screens::KIND);
+    if runs != !m.command.is_empty() { return Err("A plugin that only adds screens has no command, and any other needs one".into()) }
+    if runs && !plain_name(&m.command) { return Err("The command must be a file name in the plugin's folder".into()) }
     let permissions = RawPermissions { adds: m.adds, reads: m.reads, store: m.store, sites: m.sites, gpu: m.gpu }.read()?;
     let settings = serde_json::to_value(&m.settings).map_err(|e| e.to_string())?.as_object().cloned().unwrap_or_default();
     if let Some(k) = m.help.keys().find(|k| !settings.contains_key(*k)) { return Err(format!("There is help for {k}, which isn't a setting")) }
@@ -146,7 +150,8 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if m.trial && (m.choices.is_empty() || !permissions.reads.iter().any(|r| r == found::VIDEO)) { return Err(format!("To try its speed it needs choices, and has to ask to read {}", found::VIDEO)) }
     if m.profile.is_some() != permissions.adds.iter().any(|k| k == visual::KIND) { return Err(format!("A plugin that adds {} has to say with which profile, and no other has one", visual::KIND)) }
     if let Some(p) = &m.profile { p.check()?; }
-    Ok(Manifest { profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    screens::named(&m.screens, permissions.adds.iter().any(|k| k == screens::KIND))?;
+    Ok(Manifest { screens: m.screens, profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -186,7 +191,8 @@ pub fn sync(a: &App) -> Result<Vec<(String, Result<Manifest, String>)>> {
         for e in entries.flatten() {
             let Ok(id) = e.file_name().into_string() else { continue };
             let text = match std::fs::read_to_string(e.path().join("plugin.toml")) { Ok(t) => t, Err(_) => continue };
-            let m = parse_manifest(&text).and_then(|m| if m.id == id { Ok(m) } else { Err(format!("The folder is called {id}, and the manifest says {}", m.id)) });
+            let m = parse_manifest(&text).and_then(|m| if m.id == id { Ok(m) } else { Err(format!("The folder is called {id}, and the manifest says {}", m.id)) })
+                .and_then(|m| screens::read(&e.path(), &m).map(|_| m));
             found.push((id, m));
         }
     }
@@ -319,10 +325,10 @@ impl Place {
 }
 
 /// A plugin that is on and adds something of the same kind. One provider per slot: two plugins making portraits would
-/// fight over the same place. Vectors have no such place: each model has its own.
+/// fight over the same place. Vectors and pages have no such place: each has its own.
 fn rival(c: &Connection, found: &[(String, Result<Manifest, String>)], id: &str, asks: &Permissions) -> Result<Option<String>> {
     let on: Vec<String> = c.prepare("SELECT id FROM plugins WHERE state='on' AND id<>?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| k != visual::KIND && asks.adds.contains(k))))))
+    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| k != visual::KIND && k != screens::KIND && asks.adds.contains(k))))))
 }
 
 /// Refuses a version that asks for more than was allowed, for a plugin that is on: it would be off after the update.
@@ -712,16 +718,23 @@ pub struct Maker {
 pub fn called(a: &App, id: &str) -> String {
     std::fs::read_to_string(folder(a, id).join("plugin.toml")).ok().and_then(|t| parse_manifest(&t).ok()).map_or_else(|| id.into(), |m| m.name)
 }
-pub fn makers(a: &App) -> Result<Vec<Maker>> {
+/// Whether a plugin is on and was granted this.
+pub fn adds(a: &App, id: &str, kind: &str) -> Result<bool> {
+    a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugins WHERE id=?1 AND state='on' AND EXISTS(SELECT 1 FROM json_each(granted,'$.adds') WHERE value=?2)")?.exists([id, kind])?))
+}
+/// What plugins that are on make, and their interactive pages.
+pub fn makers(a: &App) -> Result<(Vec<Maker>, Vec<screens::MyScreen>)> {
     let on: Vec<String> = a.db.read(|c| Ok(c.prepare_cached("SELECT id FROM plugins WHERE state='on' ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
-    if on.is_empty() { return Ok(vec![]) }
+    if on.is_empty() { return Ok((vec![], vec![])) }
     let mut all = vec![];
-    for (id, m) in sync(a)? {
+    let found = sync(a)?;
+    let screens = screens::mine(a, &found, &on);
+    for (id, m) in found {
         let Ok(m) = m else { continue };
         if !on.contains(&id) { continue }
         all.extend(m.permissions.adds.iter().map(|k| Maker { kind: k.clone(), plugin: id.clone(), name: m.name.clone() }));
     }
-    Ok(all)
+    Ok((all, screens))
 }
 
 fn keep(a: &App, id: &str, performer: i64, photo: &str, size: (i64, i64), base: &str, out: &std::path::Path, result: &Value) -> Result<()> {

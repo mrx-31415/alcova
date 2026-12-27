@@ -1,6 +1,6 @@
 # Interactive pages made by plugins
 
-**Design, nothing is built.** How a plugin can add actions and whole interactive pages that work on a computer, a phone and
+**Design. The first step is built**, see [what works now](#what-works-now). How a plugin can add actions and whole interactive pages that work on a computer, a phone and
 a TV, also in apps that don't exist yet. It goes on from [pages](plugin-pages.md), which only show data, and from the
 places, blocks and actions proposed in [#181](https://github.com/mrx-31415/alcova/pull/181).
 
@@ -51,44 +51,79 @@ values filled in, answer, propose a change, or start the plugin's work.
 **Actions elsewhere.** A plugin can also offer an action in a place of Alcova's: the player, a moment, a scene, a performer,
 a studio or a tag. It gets the thing and, in the player, the time. Such actions are in one menu, after Alcova's own.
 
-## An example
+## What works now
 
-"More like this", complete:
+Two examples are in [server/fixtures/screens](../../server/fixtures/screens): *More like this*, which uses visual search, and *Not
+seen for long*, which has nothing to do with pictures. Neither has a program. Their manifest asks to add `screens` and names a file
+for each page:
+
+```toml
+manifest = 1
+id = "more-like-this"
+name = "More like this"
+version = "0.1.0"
+protocol = 1
+adds = ["screens"]
+screens = ["alike.json"]
+```
+
+A plugin that also does other work has its `command` and the rest as before. The page:
 
 ```json
 {
   "id": "alike", "name": "More like this", "shape": "explore",
   "values": {
-    "like": {"kind": "frames", "most": 16},
-    "unlike": {"kind": "frames", "most": 16},
+    "like": {"kind": "times", "most": 16},
+    "unlike": {"kind": "times", "most": 16},
     "filter": {"kind": "scene_filter"}
   },
   "sources": {
     "found": {"ask": "visual.search", "like": "$like", "unlike": "$unlike", "filter": "$filter"}
   },
-  "start": [{"block": "text", "text": "Choose More like this in the player or on a moment."}],
+  "start": [{"block": "text", "text": "Choose “More like this” in the player or on a moment to begin."}],
   "controls": [
     {"block": "chosen", "title": "More like", "of": "$like"},
     {"block": "chosen", "title": "Less like", "of": "$unlike"},
-    {"block": "filter", "of": "$filter"}
+    {"block": "filter", "title": "Only in", "of": "$filter"}
   ],
   "main": [
-    {"block": "moments", "of": "@found", "first": {"do": "play"}, "more": [
+    {"block": "moments", "of": "@found", "more": [
       {"name": "More like this", "do": "add", "to": "$like"},
       {"name": "Less like this", "do": "add", "to": "$unlike"}]}
   ],
-  "offers": [
-    {"in": ["player", "moment"], "name": "More like this", "do": "go", "set": {"like": "here"}}
-  ]
+  "offers": [{"in": ["player", "moment"], "name": "More like this", "set": {"like": "here"}}]
 }
 ```
 
 `$` is a value and `@` is a source. There are no conditions, sums or loops, and there won't be: that would be a programming
 language, and a poor one. What needs thinking goes into the plugin's program.
 
-## How it runs
+| | Now |
+|---|---|
+| Shapes | `read`, `explore` |
+| Values | `times`: moments or stretches of scenes, the oldest makes room when there are more than `most`. `scene_filter`. `choice`: one of 2 to 20, each with a `name` and a `value` |
+| Sources | `visual.search`: `like`, `unlike`, `filter`. `scenes`: `filter`, `sort`, `desc`, and `where`, a condition as in `/scenes/query` that always counts |
+| Blocks | `text`, `chosen`, `filter`, `choice`, `moments` with up to 4 actions in `more`, `scenes` |
+| Actions | `add` to a list of times. It leaves the other lists of the page. Opening it is always there and needs no words |
+| Offered in | `player`, `moment` |
 
-1. The page's description is a file beside the manifest. It is checked when the plugin is turned on.
+- In `where`, `"$age"` becomes the value of that choice, and `{"days_ago": 30}` the time that many days ago.
+- `start` shows in place of `main` while a visual search has nothing to look for.
+- A stretch counts as the middle of its frames, and what is unlike counts half as much as what is like. Scenes something was
+  chosen from aren't among the results. With several models the one with the most frames is used.
+- A mistake in a page shows under Settings, Plugins, and the plugin can't be turned on.
+
+`GET /me` lists the pages and what they offer. `POST /screens/{plugin}/{screen}/query` shows one:
+
+```json
+{"values": {"like": [{"scene": 812, "at": 453.5}]}, "press": {"block": "main.0", "action": 1, "thing": {"scene": 77, "at": 124.5}}, "draws": ["text", "moments", "scenes", "chosen", "filter", "choice"]}
+```
+
+The answer has the values as they are then and the blocks to draw. `more` with a block and its `next` gives only what follows.
+
+## How it works
+
+1. The page's description is a file beside the manifest. It is checked when the plugin is found.
 2. A client asks for the page with its values. Alcova answers the sources and returns finished blocks.
 3. On a press the client sends the action, the thing and the values, and gets new values and blocks back.
 
@@ -97,7 +132,7 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 - **The rules on what a person may see are Alcova's,** as for everything else. A source answers as that person.
 - **The plugin isn't told** what someone looks for. It learns only answers, and only with that permission.
 - **Each source fails alone.** Its block says so, and the rest stays. Old results stay until new ones are here.
-- Limits: 4 sources, 60 things at a time with more on asking, 10 values, 256 KB for an answer.
+- Limits: 8 pages, 4 sources, 10 values, 10 blocks in each part, 24 things at a time with more on asking.
 
 ### When a plugin has to answer itself
 
@@ -115,7 +150,8 @@ A TV app is updated less often than the server. So:
 - **A client says which blocks and shapes it can draw.** The server gives it only those.
 - **Every block has something simpler to become**, down to blocks that every client has: `moments` become `scenes`, a map
   becomes groups of names, rows along a video become a list with times. This is Alcova's work, not the plugin's.
-- **A shape a client doesn't know** becomes `read`, with its parts below each other. Actions still work.
+- **A shape a client doesn't know** becomes `read`, with its parts below each other. One that saves answers doesn't: half an
+  answer would be a wrong one, so the client says to open the page on another device.
 - **A plugin says which version it needs.** An older Alcova says so instead of showing half a page.
 
 ## Does it reach far enough?
@@ -157,15 +193,7 @@ A sealed-off frame with the plugin's own scripts would allow anything, and is qu
 
 | | Alcova gets | Tried with |
 |---|---|---|
-| 1 | Actions in the player and on moments, `explore`, values, and the blocks `moments`, `chosen` and `filter`; sources for scenes and visual search | "More like this", and "Not seen for long", which has no pictures to compare |
+| 1, built | Actions in the player and on moments, `explore`, values, and the blocks `moments`, `chosen` and `filter`; sources for scenes and visual search | "More like this", and "Not seen for long", which has no pictures to compare |
 | 2 | `review` and `compare`, answers, proposals | Missing moments of a tag, and matchups |
 | 3 | Sources a plugin's program answers | Searching with words, if a model can |
 | 4 | `watch` and `map` | What Auto Seek and Curator need |
-
-Visual search now takes one frame per question. Step 1 lets it take several to be like and unlike.
-
-## To decide
-
-1. Are these five shapes the right ones?
-2. Is it right that drawing on a picture and entirely free pages don't fit?
-3. Should people be able to put a plugin's block on the start page or a scene's page in step 1, or later?

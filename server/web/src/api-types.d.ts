@@ -1835,6 +1835,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screens/{plugin}/{screen}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show an interactive page of a plugin
+         * @description The client sends what was chosen so far and, if something was pressed, what. It gets the page as it is then. A client only
+         *     draws the blocks: what a press does and what someone may see is worked out here. `GET /me` lists the pages.
+         */
+        post: operations["show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -2916,6 +2937,37 @@ export interface components {
         };
         /** @enum {string} */
         As: "numbers" | "base64";
+        /**
+         * @description What to show
+         * @example {
+         *       "values": {
+         *         "like": [
+         *           {
+         *             "at": 453.5,
+         *             "scene": 812
+         *           }
+         *         ]
+         *       }
+         *     }
+         */
+        AskScreen: {
+            /**
+             * @description The blocks this client can draw. What it doesn't know becomes something simpler, or is left out. All of them if left out
+             * @example [
+             *       "text",
+             *       "moments",
+             *       "scenes",
+             *       "chosen",
+             *       "filter",
+             *       "choice"
+             *     ]
+             */
+            draws?: string[] | null;
+            more?: components["schemas"]["ScreenMore"] | null;
+            press?: components["schemas"]["ScreenPress"] | null;
+            /** @description What was chosen so far, as the last answer gave it, with what changed. The server keeps none of it */
+            values?: Record<string, never>;
+        };
         /** @description What one service did for a new scene. */
         Asked: {
             /** @example StashDB */
@@ -4582,6 +4634,8 @@ export interface components {
             /** @description Pages plugins made for you */
             pages: components["schemas"]["MyPage"][];
             scope: components["schemas"]["Scope"];
+            /** @description Interactive pages of plugins */
+            screens: components["schemas"]["MyScreen"][];
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
         };
@@ -4776,9 +4830,26 @@ export interface components {
              */
             rating?: number | null;
         };
+        /** @description An interactive page of a plugin that is on */
+        MyScreen: {
+            /** @example alike */
+            id: string;
+            /** @example More like this */
+            name: string;
+            /** @description What the plugin offers elsewhere, that opens this page */
+            offers: components["schemas"]["ScreenOffer"][];
+            /** @example more-like-this */
+            plugin: string;
+        };
         Named: {
             /** Format: int64 */
             id: number;
+            name: string;
+        };
+        NamedFilter: {
+            /** @description As in `/scenes/query` */
+            filter: Record<string, never>;
+            /** @description How it is called here */
             name: string;
         };
         Names: {
@@ -4891,6 +4962,11 @@ export interface components {
         };
         /** @enum {string} */
         Offer: "install" | "update" | "same" | "no";
+        /**
+         * @description Where a plugin's action is offered
+         * @enum {string}
+         */
+        OfferPlace: "player" | "moment";
         /** @description A plugin in a source's list */
         Offered: {
             /** @description What it does, in the words of the source */
@@ -5997,6 +6073,18 @@ export interface components {
             /** Format: int64 */
             scenes: number;
         };
+        /** @description A time in a scene, or a stretch of it */
+        SceneTime: {
+            /**
+             * Format: double
+             * @example 453.5
+             */
+            at: number;
+            /** Format: int64 */
+            scene: number;
+            /** Format: double */
+            to?: number | null;
+        };
         /**
          * @example {
          *       "scenes": [
@@ -6024,6 +6112,99 @@ export interface components {
         };
         /** @enum {string} */
         Scope: "read" | "edit" | "admin";
+        /** @description One part of a page. `id` is for `press` and `more` */
+        ScreenBlock: {
+            /** @enum {string} */
+            block: "text";
+            id: string;
+            text: string;
+        } | {
+            /** @enum {string} */
+            block: "chosen";
+            id: string;
+            times: components["schemas"]["ScreenTime"][];
+            title: string;
+        } | {
+            /** @enum {string} */
+            block: "filter";
+            id: string;
+            now?: components["schemas"]["NamedFilter"] | null;
+            title: string;
+            value: string;
+        } | {
+            /** @enum {string} */
+            block: "choice";
+            id: string;
+            now: string;
+            of: string[];
+            title: string;
+            value: string;
+        } | (components["schemas"]["ScreenThings"] & {
+            /** @enum {string} */
+            block: "moments";
+        }) | (components["schemas"]["ScreenThings"] & {
+            /** @enum {string} */
+            block: "scenes";
+        });
+        ScreenMore: {
+            /** @example main.0 */
+            block: string;
+            /** @description What the block gave as `next` */
+            offset: number;
+        };
+        /** @description An action of a plugin in a place of Alcova's. It opens the page with one value set to what it was pressed on */
+        ScreenOffer: {
+            /** @example More like this */
+            name: string;
+            places: components["schemas"]["OfferPlace"][];
+            /**
+             * @description The value to set, to a list with one time
+             * @example like
+             */
+            set: string;
+        };
+        ScreenPress: {
+            /** @description Which of the block's actions. Leave it out to take something out of a `chosen` block */
+            action?: number | null;
+            /**
+             * @description The block it is in
+             * @example main.0
+             */
+            block: string;
+            thing: components["schemas"]["SceneTime"];
+        };
+        /**
+         * @description What kind of page it is. A client decides how that looks on its screen
+         * @enum {string}
+         */
+        ScreenShape: "read" | "explore";
+        ScreenThing: {
+            /**
+             * Format: double
+             * @example 124.5
+             */
+            at?: number | null;
+            /** @example /api/v1/visual/frames/812-45/picture */
+            picture?: string | null;
+            scene: components["schemas"]["Card"];
+        };
+        ScreenThings: {
+            /** @description What else can be done with each, by name. Its place in this list is the `action` of a press */
+            actions: string[];
+            id: string;
+            /** @description For `more`, if there is more */
+            next?: number | null;
+            /** @description Why there is nothing, if something is wrong */
+            problem?: string | null;
+            things: components["schemas"]["ScreenThing"][];
+        };
+        ScreenTime: components["schemas"]["SceneTime"] & {
+            /** @example /api/v1/scenes/812/frame?at=453.5 */
+            picture: string;
+            /** @description Why it doesn't count yet, if it doesn't */
+            problem?: string | null;
+            title: string;
+        };
         SearchAnswer: {
             /** @description Scenes that were compared, of those you can see */
             compared: number;
@@ -6219,6 +6400,18 @@ export interface components {
             page: components["schemas"]["PluginPage"];
             /** @description The cards its blocks name by ID */
             scenes: components["schemas"]["Card"][];
+        };
+        ShownScreen: {
+            about: string;
+            /** @description The plugin's name */
+            by: string;
+            controls: components["schemas"]["ScreenBlock"][];
+            id: string;
+            main: components["schemas"]["ScreenBlock"][];
+            name: string;
+            shape: components["schemas"]["ScreenShape"];
+            /** @description For the next request, and to keep in the page's address */
+            values: Record<string, never>;
         };
         SignIn: {
             /** @example Alex */
@@ -11400,6 +11593,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Looked"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin: string;
+                screen: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskScreen"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShownScreen"];
+                };
+            };
+            /** @description There is no such page, or its plugin is off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

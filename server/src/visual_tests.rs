@@ -64,7 +64,7 @@ fn sees(video: &Path, input: &Value, ffmpeg: &str, out: &Path) -> Result<Value, 
     Ok(json!({"frames": {"file": "frames.bin", "count": bytes.len() / 60, "sha256": sha(&bytes), "profile": input["profile"], "stream": about["streams"][0]["index"], "time_base": [base.0, base.1], "start_us": start}}))
 }
 
-fn manifest(id: &str, weights: char) -> String {
+pub(crate) fn manifest(id: &str, weights: char) -> String {
     let p = profile(weights);
     format!("manifest = 1\nid = \"{id}\"\nname = \"Fake eyes\"\nversion = \"0.1.{}\"\nprotocol = 1\ncommand = \"fake\"\nadds = [\"frame-embeddings\"]\nreads = [\"scene.video\"]\n[settings]\nmode = \"\"\nffmpeg = \"\"\n[profile]\nmodel = \"{}\"\nweights = \"{}\"\npreparation = \"{}\"\ndims = {}\n", weights as u32, p.model, p.weights, p.preparation, p.dims)
 }

@@ -1,0 +1,24 @@
+{
+  "id": "alike", "name": "More like this", "shape": "explore",
+  "about": "Moments that look like the ones you choose",
+  "values": {
+    "like": {"kind": "times", "most": 16},
+    "unlike": {"kind": "times", "most": 16},
+    "filter": {"kind": "scene_filter"}
+  },
+  "sources": {
+    "found": {"ask": "visual.search", "like": "$like", "unlike": "$unlike", "filter": "$filter"}
+  },
+  "start": [{"block": "text", "text": "Choose “More like this” in the player or on a moment to begin."}],
+  "controls": [
+    {"block": "chosen", "title": "More like", "of": "$like"},
+    {"block": "chosen", "title": "Less like", "of": "$unlike"},
+    {"block": "filter", "title": "Only in", "of": "$filter"}
+  ],
+  "main": [
+    {"block": "moments", "of": "@found", "more": [
+      {"name": "More like this", "do": "add", "to": "$like"},
+      {"name": "Less like this", "do": "add", "to": "$unlike"}]}
+  ],
+  "offers": [{"in": ["player", "moment"], "name": "More like this", "set": {"like": "here"}}]
+}

@@ -1,0 +1,119 @@
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import { api, type Schemas } from './lib/api'
+  import { chosen, parts, question } from './lib/filter'
+  import { time } from './lib/format'
+  import { ask, known, since } from './lib/pages'
+  import { address, chosenIn, DRAWS, type Block, type Time, type Values } from './lib/screens'
+  import { app } from './lib/state.svelte'
+  import { steady } from './lib/steady'
+  import type { Saved } from './lib/saved'
+  import Empty from './Empty.svelte'
+  import Icon from './Icon.svelte'
+  import SceneCard from './SceneCard.svelte'
+  import ThingCard from './ThingCard.svelte'
+  /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
+  let { plugin, id }: { plugin: string; id: string } = $props()
+  type Shown = Schemas['ShownScreen']
+  type Things = Extract<Block, { things: unknown }>
+  type Filter = Extract<Block, { block: 'filter' }>
+  let shown = $state.raw<Shown | null>(null), wrong = $state(''), gone = $state(false), busy = $state(false), sheet = $state(false), turn = 0, here = ''
+  const path = $derived(`/screens/${plugin}/${id}/query`), kept = $derived(app.path[3] ?? '')
+  const body = (values: Values) => ({ values, draws: DRAWS })
+  /** What there was stays until the answer is here. */
+  async function get(p: Promise<Shown>, moves = false) {
+    const mine = ++turn
+    busy = true
+    try {
+      const s = await p
+      if (mine !== turn) return
+      shown = s; wrong = ''; gone = false
+      if (moves) { const to = address(plugin, id, s.values); here = to.split('/')[4] ?? ''; if (location.hash !== to) location.hash = to; if (scrollY > 300) scrollTo(0, 0) }
+    } catch (e) { if (mine !== turn) return; if ((e as { status?: number }).status === 404) { gone = true; shown = null } else wrong = (e as Error).message }
+    finally { if (mine === turn) busy = false }
+  }
+  const read = () => { here = kept; const b = body(chosenIn(kept)); shown = known<Shown>(path, b) ?? shown; get(ask<Shown>(path, b)) }
+  $effect(() => { void path; const k = kept; untrack(() => { if (!shown || k !== here) read() }) })
+  const changed = since(() => app.revision)
+  $effect(() => { void app.revision; untrack(() => { if (changed()) read() }) })
+  const set = (name: string, v: unknown) => get(api.post<Shown>(path, body({ ...shown!.values, [name]: v })), true)
+  const press = (block: string, thing: Time, action?: number) => get(api.post<Shown>(path, { ...body(shown!.values), press: { block, action, thing } }), true)
+  async function more(b: Things) {
+    const mine = turn
+    try {
+      const r = await api.post<Shown>(path, { ...body(shown!.values), more: { block: b.id, offset: b.next } })
+      const add = r.main.find((x): x is Things => x.id === b.id && 'things' in x)
+      if (mine !== turn || !shown || !add) return
+      const had = new Set(b.things.map(t => t.scene.id))
+      shown = { ...shown, main: shown.main.map(x => (x.id === b.id && 'things' in x ? { ...x, things: [...x.things, ...add.things.filter(t => !had.has(t.scene.id))], next: add.next, problem: add.problem } : x)) }
+    } catch (e) { if (mine === turn) wrong = (e as Error).message }
+  }
+  /** Asks for more when the end of a list comes near, and again while it is still there. */
+  const ending = (b: Things) => (at: HTMLElement) => { const w = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(b) }, { rootMargin: '900px' }); w.observe(at); return () => w.disconnect() }
+
+  // Which scenes: all, those of a filter that was saved, or as the Scenes page is filtered now.
+  let saved = $state.raw<Saved[]>([])
+  $effect(() => { api.get<Saved[]>('/me/filters').then(l => (saved = l.filter(f => f.page === 'scenes' && f.query && (f.query as { filter?: unknown }).filter)), () => {}) })
+  const NOW = $derived(chosen(app.scenes).map(s => parts(s).map(p => (p.not ? 'not ' : '') + p.text).join(', ')).join(' or ').slice(0, 120))
+  const filters = (b: Filter) => {
+    const all = [...(NOW ? [{ name: `As on Scenes: ${NOW}`, filter: question(app.scenes).filter as object }] : []), ...saved.map(f => ({ name: f.name, filter: (f.query as unknown as { filter: object }).filter }))]
+    return b.now && !all.some(f => f.name === b.now!.name) ? [b.now, ...all] : all
+  }
+  const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
+</script>
+
+{#snippet draw(b: Block)}
+  {#if b.block === 'text'}<p class="said">{b.text}</p>
+  {:else if b.block === 'chosen'}
+    <section aria-label={b.title}><h2>{b.title}</h2>
+      {#if b.times.length}<ul class="picks">{#each b.times as t (`${t.scene} ${t.at} ${t.to}`)}<li>
+        <a href="#/scene/{t.scene}/{Math.floor(t.at)}" aria-label="{t.title} at {time(t.at)}"><span class="pic"><img src={t.picture} alt="" loading="lazy" /><span class="len">{time(t.at)}{#if t.to}–{time(t.to)}{/if}</span></span></a>
+        <span class="ptext"><b>{t.title}</b>{#if t.problem}<small>{t.problem}</small>{/if}</span>
+        <button class="no" disabled={busy} aria-label="Take out {t.title} at {time(t.at)}" title="Take out" onclick={() => press(b.id, { scene: t.scene, at: t.at, ...(t.to == null ? {} : { to: t.to }) })}><Icon name="close" /></button>
+      </li>{/each}</ul>{:else}<p class="none">Nothing yet</p>{/if}</section>
+  {:else if b.block === 'filter'}{@const all = filters(b)}
+    <label class="ctl1"><span>{b.title}</span><select value={b.now?.name ?? ''} onchange={e => { const f = all.find(x => x.name === e.currentTarget.value); set(b.value, f ? { name: f.name, filter: f.filter } : null) }}><option value="">All scenes</option>{#each all as f (f.name)}<option value={f.name}>{f.name}</option>{/each}</select></label>
+  {:else if b.block === 'choice'}
+    <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
+  {:else}
+    {#if b.problem}<p class="wrong" role="alert">{b.problem}</p>{:else if !b.things.length}<Empty text="Nothing fits. Choose something else, or fewer conditions." />{/if}
+    <div class="grid" class:mgrid={b.block === 'moments'} class:things={b.block === 'moments'} {@attach steady}>{#each b.things as t (t.scene.id)}{#if b.block === 'scenes' && t.at == null}<SceneCard scene={t.scene} />{:else}<ThingCard {t} actions={b.actions} {busy} press={i => press(b.id, { scene: t.scene.id, at: t.at ?? 0 }, i)} />{/if}{/each}</div>
+    {#if b.next != null}{#key b.next}<div class="end" {@attach ending(b)}></div>{/key}{/if}
+  {/if}
+{/snippet}
+
+<div class="head"><h1>{shown?.name ?? app.me?.screens.find(s => s.plugin === plugin && s.id === id)?.name ?? ''}</h1>
+  {#if shown?.controls.length}<button class="headb opens" aria-expanded={sheet} aria-controls="picks" onclick={() => (sheet = !sheet)}><Icon name="filter" />Choices{#if picks}<b>{picks}</b>{/if}</button>{/if}</div>
+{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
+{#if gone}<Empty text="This page isn’t there. Its plugin may be off." />{/if}
+{#if shown}
+  {#if shown.about}<p class="hint2">{shown.about}</p>{/if}
+  <div class="screen1" class:beside={shown.controls.length > 0} aria-busy={busy}>
+    {#if shown.controls.length}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      {#if sheet}<div class="shade1" onclick={() => (sheet = false)}></div>{/if}
+      <aside id="picks" class:open={sheet} aria-label="Choices"><div class="stop"><b>Choices</b><button class="no" aria-label="Close" onclick={() => (sheet = false)}><Icon name="close" /></button></div>{#each shown.controls as b (b.id)}{@render draw(b)}{/each}</aside>
+    {/if}
+    <div class="results1">{#each shown.main as b (b.id)}{@render draw(b)}{/each}</div>
+  </div>
+{/if}
+<svelte:window onkeydown={e => { if (e.key === 'Escape' && sheet) sheet = false }} />
+
+<style>
+  .hint2 { margin-bottom: 14px; } .said { white-space: pre-line; } .none { color: var(--dim); font-size: 14px; }
+  aside { display: grid; gap: 18px; align-content: start; } aside h2 { margin: 0 0 8px; font-size: 15px; }
+  .picks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; } .picks li { display: grid; grid-template-columns: 104px 1fr auto; align-items: center; gap: 10px; }
+  .picks .pic { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: calc(8px * var(--rs)); background: var(--up); } .picks img { width: 100%; height: 100%; object-fit: cover; }
+  .ptext { min-width: 0; } .ptext b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 14px; font-weight: 550; } .ptext small { color: var(--accent); }
+  .ctl1 { display: grid; gap: 6px; font-weight: 600; font-size: 15px; } .ctl1 select { width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }
+  .head .opens { width: auto; padding: 0 14px; font-size: inherit; }
+  .opens b { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on); font-size: 13px; text-align: center; }
+  .things { grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); }
+  .stop { display: flex; align-items: center; justify-content: space-between; font-size: 18px; }
+  @media (min-width: 1080px) { .beside { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; align-items: start; } aside { position: sticky; top: 96px; max-height: calc(100vh - 110px); overflow-y: auto; padding: 4px; } .opens, .stop { display: none; } }
+  @media (max-width: 1079px) {
+    aside { position: fixed; z-index: 60; left: 0; right: 0; bottom: 0; max-height: 82dvh; overflow-y: auto; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); border-radius: calc(24px * var(--rs)) calc(24px * var(--rs)) 0 0; background: var(--bg2); visibility: hidden; transform: translateY(105%); transition: transform .22s, visibility .22s; } aside.open { visibility: visible; transform: none; }
+    .shade1 { position: fixed; z-index: 59; inset: 0; background: rgb(0 0 0 / .5); }
+  }
+  @media (prefers-reduced-motion: reduce) { aside { transition: none; } }
+</style>

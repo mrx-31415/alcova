@@ -1,0 +1,7 @@
+manifest = 1
+id = "not-seen-for-long"
+name = "Not seen for long"
+version = "0.1.0"
+protocol = 1
+adds = ["screens"]
+screens = ["old.json"]

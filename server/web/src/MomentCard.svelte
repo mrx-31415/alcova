@@ -2,6 +2,7 @@
   import type { Schemas } from './lib/api'
   import { start, stop } from './lib/clips'
   import { time } from './lib/format'
+  import { at } from './lib/screens'
   import { app, device } from './lib/state.svelte'
   import Icon from './Icon.svelte'
   import Picture from './Picture.svelte'
@@ -9,6 +10,7 @@
   let { m, edit }: { m: Schemas['MomentCard']; edit?: (id: number) => void } = $props()
   let pic = $state(true), box = $state<HTMLElement>()
   const hovers = matchMedia('(hover:hover)').matches
+  const offers = $derived(app.offers('moment')), named = $derived(offers.length > 1 ? 'More to do' : offers[0]?.name)
   const url = $derived(`/api/v1/moments/${m.id}/clip?at=${m.seconds}`)
   const self = $derived(device.clips && !device.sfw)
   $effect(() => {
@@ -42,6 +44,7 @@
       <span class="len">{time(m.seconds)}</span>
     </span>
   </a>
+  {#if offers.length}<button class="mcedit offer1" class:beside={edit} title={named} aria-label="{named}: {m.title || 'moment'} at {time(m.seconds)}" onclick={() => app.offer('moment', at(m.scene.id, m.seconds, m.end))}><Icon name="plug" /></button>{/if}
   {#if edit}<button class="mcedit" aria-label="Edit {m.title || 'moment'}" onclick={() => edit(m.id)}><Icon name="pen" /></button>{/if}
   <div class="text">
     <h3>{m.title || 'Moment'}</h3>
@@ -51,5 +54,6 @@
 </article>
 
 <style>
+  .beside { right: 36px; }
   .can-preview { -webkit-touch-callout: none; }
 </style>
