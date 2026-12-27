@@ -5,12 +5,13 @@ Use the directory passed to `--data` or `ALCOVA_DATA` (default `data/v1`, relati
 | Path | What to keep |
 | --- | --- |
 | `DATA/alcova.db` | Library and relative file records, accounts and access, sign-in state, password and token hashes, personal settings, moments, history and jobs. Keep any accompanying `alcova.db-wal` and `alcova.db-shm` together with the database in the stopped copy. |
-| `DATA/config.toml` | Server and work settings, listen address, other host names and the optional `stash_generated` path. |
+| `DATA/config.toml` | Server and work settings, listen address, other host names and the optional `stash_generated` path, and folders for files kept outside `DATA`. |
 | `DATA/secrets.toml` | Metadata-service keys, if configured. Preserve private permissions. Treat the whole backup as private, including the database and any `DATA/archive/` Stash imports or pre-migration database copies. Keep import archives for reference or recovery. |
 | `DATA/workers.toml` | Commands that wake worker machines, and the folders they share, if you made it. |
 | `DATA/pictures/` | Original saved artwork. Keep it with the database. A picture's hash in SQLite does not contain its bytes. |
 | `DATA/visual/` | Vectors plugins made of videos. They can be made again, which can take days for a large library. Keep them together with the database: at start-up Alcova forgets those that are missing from here. |
 | `DATA/cache/` | Include it in a full copy for a faster recovery. Resized art can be regenerated from `pictures/`. Previews, sprites and moment derivatives depend on available source video and generation settings. Lookup images can require the original service. |
+| Folders chosen under Settings, Storage | `pictures/`, `visual/`, `cache/` and `archive/` may be on another disk, as `[folders]` in `config.toml` says. Back them up like the rows above, with the hidden file `.alcova` in the chosen folder: without it Alcova takes the folder for a disk that is off. |
 | Paths outside `DATA` | Back up media and any Stash-generated files separately. The restored database still uses its recorded library roots, and `config.toml` still names the Stash-generated folder. Check paths, mounts and read permissions before starting. On a rehearsal, use synthetic paths only. |
 
 See the [SQLite open and snapshot code](../server/src/db.rs), [config loading](../server/src/config.rs), [service key storage](../server/src/services.rs), [picture storage](../server/src/pictures.rs) and [startup](../server/src/serve.rs).

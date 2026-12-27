@@ -28,7 +28,7 @@ const EDGE_US: i128 = 1000;
 
 /// Held while the files change.
 #[derive(Default)]
-pub struct Store { writing: Mutex<()>, pub asking: crate::visual_api::Asking, /** Failures in a row, by plugin */ pub failed: Mutex<HashMap<String, u32>>, /** Another reserve, for tests */ #[cfg(test)] pub spare: std::sync::atomic::AtomicU64, /** For tests: frames that are many, if not 0 */ #[cfg(test)] pub few: std::sync::atomic::AtomicU64 }
+pub struct Store { pub(crate) writing: Mutex<()>, pub asking: crate::visual_api::Asking, /** Failures in a row, by plugin */ pub failed: Mutex<HashMap<String, u32>>, /** Another reserve, for tests */ #[cfg(test)] pub spare: std::sync::atomic::AtomicU64, /** For tests: frames that are many, if not 0 */ #[cfg(test)] pub few: std::sync::atomic::AtomicU64 }
 impl Store {
     /// From how many frames on a search takes the quicker way.
     pub fn many(&self) -> i64 {
@@ -156,7 +156,7 @@ pub fn result(a: &App, plugin: &str, scene: i64, ctx: &Value, result: &Value, di
 
 // Keeping -----------------------------------------------------------------------------------------
 
-fn home(a: &App) -> PathBuf { a.data.join("visual") }
+fn home(a: &App) -> PathBuf { a.folders.path("visual") }
 pub fn folder(a: &App, profile: i64) -> PathBuf { home(a).join(profile.to_string()) }
 /// Beside it, what makes searching it quicker: see visual_fast.rs.
 pub fn codes(a: &App, profile: i64, n: i64) -> PathBuf { segment(a, profile, n).with_extension("codes") }
@@ -177,6 +177,7 @@ fn still(c: &Connection, scene: i64, file: &str) -> Result<found::Video> {
 
 /// The file vectors are added to now. Its number, whether it is new, and where they go.
 fn append(a: &App, profile: i64, data: &[u8]) -> Result<Added> {
+    a.folders.usable(crate::folders::Kind::Vectors)?;
     let dir = home(a).join(profile.to_string());
     std::fs::create_dir_all(&dir)?;
     let last = segments(&dir).last().copied();
@@ -184,7 +185,7 @@ fn append(a: &App, profile: i64, data: &[u8]) -> Result<Added> {
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(segment(a, profile, n)).context("opening the file for vectors")?;
     let at = file.seek(SeekFrom::End(0))?;
     let new = last != Some(n);
-    let done = file.write_all(data).and_then(|_| file.sync_all()).context("writing the vectors").and_then(|_| { if new { settled(&dir)?; settled(&home(a))?; settled(&a.data)?; } Ok(()) });
+    let done = file.write_all(data).and_then(|_| file.sync_all()).context("writing the vectors").and_then(|_| { if new { settled(&dir)?; settled(&home(a))?; if let Some(p) = home(a).parent() { settled(p)?; } } Ok(()) });
     let w = Added { file, n, at, new };
     if done.is_err() { w.back(); }
     done.map(|_| w)
@@ -268,6 +269,7 @@ pub fn tidy(a: &App) -> Result<()> {
         c.prepare("SELECT id FROM visual_profiles")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<i64>>>()?,
         c.prepare("SELECT id,profile_id,segment,at_byte+bytes FROM visual_sets")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<(i64, i64, i64, i64)>>>()?)))?;
     // A disk that is away or can't be read isn't one without vectors: nothing is forgotten because of it.
+    a.folders.usable(crate::folders::Kind::Vectors)?;
     if std::fs::symlink_metadata(home(a)).is_ok() { std::fs::read_dir(home(a)).context("the folder with the vectors can't be read")?; }
     let mut sizes: HashMap<(i64, i64), i64> = HashMap::new();
     for (_, p, n, _) in &ends {
