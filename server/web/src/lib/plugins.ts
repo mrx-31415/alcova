@@ -3,7 +3,7 @@ import { bytes } from './format'
 /** A plugin's own name for a setting, as people read it. */
 export const called = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', ' ')
 /** One that only describes pages has nothing that runs. */
-export const hasProgram = (p: Pick<Schemas['Plugin'], 'asks'>) => !!p.asks?.adds.some(a => a !== 'screens')
+export const hasProgram = (p: Pick<Schemas['Plugin'], 'asks'>) => !!p.asks?.adds.some(a => a !== 'screens' && a !== 'api')
 /** What can be set for a plugin besides its own settings, by what it does. `id` is its row on the page, and never that of a setting. */
 export function rows(p: Schemas['Plugin']): { id: string; name: string; words: string }[] {
   const adds = p.asks?.adds ?? [], on = p.state === 'on', row = (id: string, name: string, words: string) => ({ id: `${p.id}..${id}`, name, words })
@@ -17,7 +17,7 @@ export function rows(p: Schemas['Plugin']): { id: string; name: string; words: s
   ]
 }
 /** What plugins may do, in words. */
-export const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'A timeline of what is in a video, and moments from it', recommendations: 'Lists of scenes, for each person who asks for them', screens: 'Pages where you choose and see what fits', pages: 'Pages of its own, for each person who asks for its lists' }
+export const KINDS: Record<string, string> = { 'portrait-clip': 'Moving portraits of performers', moments: 'A timeline of what is in a video, and moments from it', recommendations: 'Lists of scenes, for each person who asks for them', api: 'Requests it answers itself, for its pages and other programs', screens: 'Pages where you choose and see what fits', pages: 'Pages of its own, for each person who asks for its lists' }
 const READS: Record<string, string> = { 'performer.photo': "Performers' photos", 'scene.video': 'The video of the scenes it goes through', 'person.library': 'What a person watched, rated and can see, once that person asks for lists' }
 export function may(p: Schemas['Permissions']) {
   return [...p.adds.map(a => `Adds ${(KINDS[a] ?? a).toLowerCase()}`), ...p.reads.map(r => `Reads ${(READS[r] ?? r).toLowerCase()}`), ...(p.store ? [`Keeps up to ${bytes(p.store)} of its own`] : []),

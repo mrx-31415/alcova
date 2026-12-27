@@ -4032,7 +4032,7 @@
         "tags": [
           "Plugins"
         ],
-        "summary": "Remove a plugin that is off: its folder, with its program, store and what it made",
+        "summary": "Remove a plugin that is off: its folder, with its program, store and what it made. Of one that answers requests, a copy of what it kept stays in `plugin-copies`",
         "operationId": "remove",
         "parameters": [
           {
@@ -4047,6 +4047,73 @@
         "responses": {
           "204": {
             "description": "Removed"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{id}/api/{request}": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Ask a plugin something it answers itself. Which requests there are, and what goes in and out, is in this description\nonce you are signed in, under the name of each plugin that is on",
+        "operationId": "ask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The plugin says no, and why"
+          },
+          "502": {
+            "description": "The plugin failed"
+          },
+          "504": {
+            "description": "It took too long"
           },
           "default": {
             "description": "It didn't work. `code` says why",

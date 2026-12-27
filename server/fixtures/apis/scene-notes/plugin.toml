@@ -1,0 +1,10 @@
+manifest = 1
+id = "scene-notes"
+name = "Scene notes"
+version = "0.1.0"
+protocol = 1
+adds = ["api"]
+reads = []
+api = "api.json"
+serve = "serve"
+store = "100 MB"

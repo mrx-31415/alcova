@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, recommend, screens, sources, trial, visual, work};
+use crate::{App, found, pages, plugin_api, recommend, screens, sources, trial, visual, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -27,7 +27,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub const CONTRACT: u32 = 1;
 const READS: [&str; 3] = ["performer.photo", found::VIDEO, recommend::LIBRARY];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 6] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND];
+const ADDS: [&str; 7] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
+/// What needs no jobs, and so no command.
+const WITHOUT_JOBS: [&str; 2] = [screens::KIND, plugin_api::KIND];
 
 /// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
@@ -59,6 +61,8 @@ struct RawManifest {
     #[serde(default)] profile: Option<visual::Profile>,
     /// The files with its interactive pages: see docs/v1/plugin-screens.md
     #[serde(default)] screens: Vec<String>,
+    /// The file with the requests it answers, and the program that does: see docs/v1/plugin-api.md
+    #[serde(default)] api: Option<String>, #[serde(default)] serve: Option<String>,
 }
 
 /// What a plugin asks for, as it is written in a manifest and in a source's list.
@@ -108,7 +112,7 @@ impl Permissions {
 }
 
 #[derive(Clone, Debug)]
-pub struct Manifest { pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
+pub struct Manifest { pub api: Option<String>, pub serve: Option<String>, pub screens: Vec<String>, pub id: String, pub name: String, pub version: String, pub command: String, pub permissions: Permissions, pub settings: Map<String, Value>, pub help: Map<String, Value>, pub choices: std::collections::BTreeMap<String, Vec<String>>, pub runtime: Option<String>, pub setup: Option<String>, pub trial: bool, pub profile: Option<visual::Profile> }
 
 impl Manifest {
     /// Whether a setting can have this value: any, unless it is one of a few.
@@ -130,8 +134,8 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if !id_fits(&m.id) { return Err("The id must be 1 to 40 lowercase letters, digits and dashes".into()) }
     if m.name.trim().is_empty() || m.name.chars().count() > 60 { return Err("The name must be 1 to 60 characters".into()) }
     if m.protocol != worker::PROTOCOL { return Err(format!("It speaks protocol {}, and Alcova speaks {}", m.protocol, worker::PROTOCOL)) }
-    let runs = m.adds.is_empty() || m.adds.iter().any(|a| a != screens::KIND);
-    if runs != !m.command.is_empty() { return Err("A plugin that only adds screens has no command, and any other needs one".into()) }
+    let runs = m.adds.is_empty() || m.adds.iter().any(|a| !WITHOUT_JOBS.contains(&a.as_str()));
+    if runs != !m.command.is_empty() { return Err("A plugin that only adds screens or an api has no command, and any other needs one".into()) }
     if runs && !plain_name(&m.command) { return Err("The command must be a file name in the plugin's folder".into()) }
     let permissions = RawPermissions { adds: m.adds, reads: m.reads, store: m.store, sites: m.sites, gpu: m.gpu }.read()?;
     let settings = serde_json::to_value(&m.settings).map_err(|e| e.to_string())?.as_object().cloned().unwrap_or_default();
@@ -151,7 +155,8 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if m.profile.is_some() != permissions.adds.iter().any(|k| k == visual::KIND) { return Err(format!("A plugin that adds {} has to say with which profile, and no other has one", visual::KIND)) }
     if let Some(p) = &m.profile { p.check()?; }
     screens::named(&m.screens, permissions.adds.iter().any(|k| k == screens::KIND))?;
-    Ok(Manifest { screens: m.screens, profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
+    plugin_api::named(m.api.as_deref(), m.serve.as_deref(), permissions.adds.iter().any(|k| k == plugin_api::KIND))?;
+    Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
 }
 
 // What is installed -----------------------------------------------------------------------------
@@ -182,6 +187,12 @@ fn settings_of(m: &Manifest, chosen: &Map<String, Value>) -> Map<String, Value> 
     s
 }
 
+/// The settings a plugin runs with now.
+pub fn settings(a: &App, m: &Manifest) -> Result<Map<String, Value>> {
+    let chosen: String = a.db.read(|c| Ok(c.prepare_cached("SELECT settings FROM plugins WHERE id=?1")?.query_row([&m.id], |r| r.get(0))?))?;
+    Ok(settings_of(m, &serde_json::from_str(&chosen).unwrap_or_default()))
+}
+
 /// Brings the table in line with the folders: new plugins are listed off, gone ones forgotten, a new version waits
 /// if it asks for more than was granted.
 pub fn sync(a: &App) -> Result<Vec<(String, Result<Manifest, String>)>> {
@@ -192,7 +203,7 @@ pub fn sync(a: &App) -> Result<Vec<(String, Result<Manifest, String>)>> {
             let Ok(id) = e.file_name().into_string() else { continue };
             let text = match std::fs::read_to_string(e.path().join("plugin.toml")) { Ok(t) => t, Err(_) => continue };
             let m = parse_manifest(&text).and_then(|m| if m.id == id { Ok(m) } else { Err(format!("The folder is called {id}, and the manifest says {}", m.id)) })
-                .and_then(|m| screens::read(&e.path(), &m).map(|_| m));
+                .and_then(|m| screens::read(&e.path(), &m).map(|_| m)).and_then(|m| plugin_api::read(&e.path(), &m).map(|_| m));
             found.push((id, m));
         }
     }
@@ -328,7 +339,7 @@ impl Place {
 /// fight over the same place. Vectors and pages have no such place: each has its own.
 fn rival(c: &Connection, found: &[(String, Result<Manifest, String>)], id: &str, asks: &Permissions) -> Result<Option<String>> {
     let on: Vec<String> = c.prepare("SELECT id FROM plugins WHERE state='on' AND id<>?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| k != visual::KIND && k != screens::KIND && asks.adds.contains(k))))))
+    Ok(on.into_iter().find(|o| found.iter().any(|f| &f.0 == o && f.1.as_ref().is_ok_and(|x| x.permissions.adds.iter().any(|k| k != visual::KIND && !WITHOUT_JOBS.contains(&k.as_str()) && asks.adds.contains(k))))))
 }
 
 /// Refuses a version that asks for more than was allowed, for a plugin that is on: it would be off after the update.
@@ -406,6 +417,8 @@ async fn change(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<Cha
             Ok(())
         })?;
         if b.on == Some(false) { a.plugins.stop(&id); }
+        // With other settings the program starts again.
+        if b.on == Some(false) || b.settings.is_some() { a.serving.stop(&id, "turned off, or set differently"); }
         let found = sync(&a)?;
         pass(&a, &id)?;
         Ok(Json(describe(&a, &id, &found.into_iter().find(|f| f.0 == id).map(|f| f.1).unwrap_or(Err(String::new())))?))
@@ -428,7 +441,7 @@ async fn free(State(a): S, who: Who, Path(id): Path<String>) -> R<Json<Plugin>> 
     }).await
 }
 
-/// Remove a plugin that is off: its folder, with its program, store and what it made
+/// Remove a plugin that is off: its folder, with its program, store and what it made. Of one that answers requests, a copy of what it kept stays in `plugin-copies`
 #[utoipa::path(delete, path = "/plugins/{id}", tag = "Plugins", params(("id" = String, Path)), responses((status = 204, description = "Removed")))]
 async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::StatusCode> {
     who.must_administer()?;
@@ -438,7 +451,13 @@ async fn remove(State(a): S, who: Who, Path(id): Path<String>) -> R<axum::http::
         let state: Option<String> = a.db.read(|c| Ok(c.query_row("SELECT state FROM plugins WHERE id=?1", [&id], |r| r.get(0)).optional()?))?;
         if state.as_deref() == Some("on") { return Err(Problem::field("id", "Turn it off first").into()) }
         a.plugins.stop(&id);
-        std::fs::remove_dir_all(folder(&a, &id)).context("removing the plugin's folder")?;
+        a.serving.while_stopped(&id, || -> Result<()> {
+            // What it kept can't be made again, so a copy stays. Without one, nothing is removed.
+            for (_, m) in found.iter().filter(|f| f.0 == id) {
+                if m.as_ref().map_or(true, |m| m.api.is_some()) && let Some(to) = plugin_api::copy(&a, &id, m.as_ref().map_or("unknown", |m| &m.version), true)? { tracing::info!("what the plugin {id} kept is in {}", to.display()); }
+            }
+            std::fs::remove_dir_all(folder(&a, &id)).context("removing the plugin's folder")
+        })?;
         sources::forget(&a, &id);
         visual::forget(&a, &id)?;
         sync(&a)?;

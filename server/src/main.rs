@@ -32,6 +32,7 @@ mod news;
 mod phash;
 mod pictures;
 mod play;
+mod plugin_api;
 mod plugins;
 mod load;
 mod machine;
@@ -72,6 +73,8 @@ mod screen_tests;
 mod file_tests;
 #[cfg(test)]
 mod lookup_tests;
+#[cfg(test)]
+mod plugin_api_tests;
 #[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]

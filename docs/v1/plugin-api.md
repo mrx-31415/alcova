@@ -1,7 +1,8 @@
 # Plugins with an API of their own
 
-**Design, nothing is built.** How a plugin can answer requests of its own, keep what they are about, and show up in the
-server's OpenAPI description. The tag trainer is the case it is tried on: it goes into Alcova as a whole, as one plugin.
+How a plugin can answer requests of its own, keep what they are about, and show up in the server's OpenAPI description.
+**The first part is built**; what isn't yet says so. The tag trainer is the case it is tried on: it goes into Alcova as a
+whole, as one plugin.
 
 ## The idea
 
@@ -14,12 +15,15 @@ what can be done on a page can be done by a script.
 ## What a plugin declares
 
 ```toml
-adds = ["api", "screens"]
+adds = ["api"]
+reads = []
 api = "api.json"
-serve = ["python", "serve.py"]
-asks = ["visual.search", "visual.vectors", "scenes.query"]
-store = "2 GB"
+serve = "serve"
+store = "100 MB"
 ```
+
+`serve` is a program in the plugin's folder. Other jobs of the plugin, if it has any, keep their `command`. The example is in
+[server/fixtures/apis/scene-notes](../../server/fixtures/apis/scene-notes): a small Python program that keeps notes on scenes.
 
 `api.json` is a small part of OpenAPI, so there is no new format to learn:
 
@@ -41,15 +45,16 @@ store = "2 GB"
 
 | Part | Means |
 |---|---|
-| Name | Becomes `POST /plugins/{plugin}/api/{name}` |
+| Name | 1 to 40 lowercase letters, digits and dashes. Becomes `POST /plugins/{plugin}/api/{name}` |
 | `for` | `everyone`, `editors` or `administrators` |
 | `reads` | It changes nothing, so a key that only reads may ask it |
-| `in`, `out` | JSON Schema: types, required, enum, lengths and limits. No references to other files |
-| `format` | `scene`, `performer`, `tag`, `studio`, `moment` or `frame`: a number or name of Alcova's |
+| `in`, `out` | Objects, described with a part of JSON Schema: `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, and least and most lengths and values. Anything else is refused, as nobody would check it. A field that isn't described isn't let through |
+| `format` | `scene` or `moment`, on an integer: it is the number of one of Alcova's. Others later |
 
-**In the description.** `/api/v1/openapi.json` of a server lists the requests of the plugins that are on, with their fields,
-under the plugin's name. Anyone can read the description now, also without signing in. This part is only for someone who is signed in, as which
-plugins there are is nobody else's business. The file in this repository has only Alcova's own.
+**In the description.** `/api/v1/openapi.json` of a server lists the requests you may ask of the plugins that are on, with
+their fields, under the plugin's name. So does the API page, at `/api`. Anyone can read the description, but this part
+is only for someone who is signed in, as which plugins there are is nobody else's business. The file in this repository has
+only Alcova's own.
 
 ## How a request goes
 
@@ -58,42 +63,63 @@ plugins there are is nobody else's business. The file in this repository has onl
 3. The plugin's program gets one line and answers with one:
 
 ```json
-{"type":"request","id":"r-41","name":"next-frame","person":"p-3","input":{}}
-{"type":"answer","id":"r-41","output":{"scene":77,"at":124.5}}
+{"type":"request","id":"r-41","name":"notes","person":"p-5f0c2a9e41d7b386","input":{"scene":77}}
+{"type":"answer","id":"r-41","output":{"notes":[{"note":4,"scene":77,"text":"The kite scene"}]}}
 ```
 
-4. The answer is checked against `out`. A thing this person can't see makes it an error, never a leak.
+4. The answer is checked against `out`. What this person can't see is left out of lists. Anywhere else it makes the whole
+   answer a 404.
 
-`person` is a name for this plugin only, and stays the same. The program starts at the first request, stays while it is used
-and stops after ten quiet minutes. It answers several requests at once, by their `id`.
+`person` is a name for this plugin only, and stays the same. It isn't Alcova's own number, as that can be given to someone
+else after a person is removed.
 
-**Asking Alcova.** While it answers, the program may ask back what is in `asks`, and gets what this person would get:
+**The program** says `{"type":"ready","protocol":1}` when it starts, and is told where to keep things and its settings:
+`{"type":"serve","store":"/abs/store","settings":{}}`. It starts at the first request and stops after five quiet minutes:
+its input ends, and it has two seconds to finish. It may answer several requests at once and in any order, by their `id`.
+Besides
+`answer` it can say:
+
+```json
+{"type":"refused","id":"r-41","message":"A note needs words"}
+{"type":"missing","id":"r-41"}
+```
+
+The person reads the first, and the second is a 404. A program that says anything else is stopped. After four starts in a
+minute it rests until the minute is over.
+
+**Asking Alcova, not built yet.** With a list in the manifest such as `asks = ["visual.search"]`, the program may ask back
+while it answers, and gets what this person would get:
 
 ```json
 {"type":"ask","id":"r-41","of":"visual.search","input":{"profile":1,"queries":[{"name":"a","vector":[]}]}}
 ```
 
-**What takes long.** An answer has ten seconds. For more, such as training or a model on another computer, the program starts
-a job of the plugin and answers at once with its number. `GET /plugins/{plugin}/jobs/{job}` tells how far it is.
+**What takes long, not built yet.** An answer has ten seconds. For more, such as training or a model on another computer,
+the program starts a job of the plugin and answers at once with its number. `GET /plugins/{plugin}/jobs/{job}` tells how far
+it is.
 
 | Limit | |
 |---|---|
 | Requests of a plugin | 40 |
 | In and out | 1 MB of JSON each. No pages, scripts or files: pictures are Alcova's own, by frame |
-| At once | 8 for a plugin, the rest wait |
+| At once | 8 for a plugin, the rest wait up to ten seconds |
 
 ## What it keeps
 
 The program has a folder of its own on the server, `store`, and keeps there what it likes, such as an SQLite database.
 Jobs on [other computers](workers.md) don't have it: they get what they need as input, and give back a result.
+The size in the manifest is what the plugin says it needs. Alcova shows it, and doesn't stop a program that keeps more.
 
 Until now a plugin's store could always be made again. With ratings in it that is no longer so:
 
-- **It is copied once a day,** and the last few copies stay, unless the manifest calls it a cache. Alcova copies only its own
-  database now, before an update that changes it, so this is new. The files are named in the guide for making backups.
+- **It is copied** before the program starts, if the last copy is a day old or another version starts, and something
+  changed. The last five stay in `plugin-copies/<plugin>/` in Alcova's data folder. Alcova doesn't put one back by itself:
+  turn the plugin off and copy the files into its `store`.
 - **Turning the plugin off** keeps it. Its requests are a 404, its pages and buttons go, and no job starts.
-- **Removing the plugin** says how much is in it and offers it as a file first.
-- **An update** starts the new program on the old store. It is copied before, and put back if the program doesn't start.
+- **Removing the plugin** leaves a last copy there. Without one, it isn't removed.
+- **When a person is removed,** the plugin isn't told yet, and what it kept of them stays under a name nobody has any more.
+
+A backup of Alcova's data folder has all of this in it.
 
 ## What Alcova can't promise
 
@@ -124,7 +150,7 @@ the step that replaces a part of it is there.
 
 | | Alcova gets | The trainer can | Also tried with |
 |---|---|---|---|
-| 1 | Requests, the description, the store and its copies | Save, undo and list ratings by script | A plugin that keeps notes on scenes |
+| 1, built | Requests, the description, the store and its copies | Save, undo and list ratings by script | A plugin that keeps notes on scenes |
 | 2 | `review` | Rate made-up pictures on every kind of client | Checking chapter boundaries |
 | 3 | Actions on tags, a search from the closest frame to a time | Rate the library, one tag at a time, in an order that learns | More like this |
 | 4 | `manage` | Keep classes, their parents, descriptions and groups | Presets |

@@ -395,7 +395,7 @@ async fn install(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<In
         }();
         let _ = std::fs::remove_file(&package);
         if let Err(e) = ready { let _ = std::fs::remove_dir_all(&new); return Err(e) }
-        a.plugins.while_stopped(&id, || { swap(&folder(&a, &id), &room, &new)?; Ok(std::fs::write(room.join("from.json"), serde_json::to_vec(&Origin { source: b.source.clone(), version: b.version.clone() })?)?) })?;
+        a.plugins.while_stopped(&id, || a.serving.while_stopped(&id, || { swap(&folder(&a, &id), &room, &new)?; Ok(std::fs::write(room.join("from.json"), serde_json::to_vec(&Origin { source: b.source.clone(), version: b.version.clone() })?)?) }))?;
         tracing::info!("plugin {id} {} was installed", l.version);
         plugins::settle(&a, &id, b.allow).map(Json)
     }).await
@@ -414,13 +414,13 @@ async fn back(State(a): S, who: Who, Path(id): Path<String>) -> R<Json<Plugin>> 
         let from = origin(&a, &id).map(|o| o.source);
         let new = room.join("new");
         let _ = std::fs::remove_dir_all(&new);
-        a.plugins.while_stopped(&id, || {
+        a.plugins.while_stopped(&id, || a.serving.while_stopped(&id, || {
             std::fs::rename(room.join("before"), &new)?;
             if let Err(e) = swap(&live, &room, &new) { if new.exists() { std::fs::rename(&new, room.join("before"))?; } return Err(e) }
             let _ = std::fs::remove_dir_all(room.join("before"));
             if let Some(source) = from { std::fs::write(room.join("from.json"), serde_json::to_vec(&Origin { source, version: version.clone() })?)?; }
             Ok(())
-        })?;
+        }))?;
         tracing::info!("plugin {id} is back at {version}");
         plugins::settle(&a, &id, false).map(Json)
     }).await

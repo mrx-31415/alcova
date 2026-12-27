@@ -2,8 +2,8 @@
 
 A plugin can make pages of its own, such as Curator's *Insights*. It hands over **blocks of data**, never code. Alcova
 checks them, keeps them and draws them. So a page follows the theme, SFW mode and the screen it is on, opens without
-waiting for the plugin, and a phone or TV app can draw it too. How plugins could answer requests of their own is
-[being designed](plugin-api.md).
+waiting for the plugin, and a phone or TV app can draw it too. A plugin can also
+answer [requests of its own](plugin-api.md).
 
 These pages only show things. For pages that react to what someone chooses there are [interactive pages](plugin-screens.md).
 

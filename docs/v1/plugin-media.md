@@ -92,6 +92,7 @@ a plugin made nothing. It asks again whenever a pass runs, and a plugin that cac
 hash answers in microseconds. A new photo has a new hash, so the plugin looks at it again by itself.
 
 A store's size is shown under Settings, Plugins with the plugin's media. Removing the plugin removes its store.
+Of a plugin that [answers requests](plugin-api.md), a copy stays.
 Backups include it unless the plugin marks it as cache, which can be thrown away.
 
 ## Workers on other computers

@@ -61,6 +61,7 @@ pub struct App {
     pub visual: crate::visual::Store,
     /// The worker plugins that are running.
     pub plugins: crate::plugins::Running,
+    pub serving: crate::plugin_api::Serving,
     /// Sleeping worker machines that were woken, and how that went.
     pub waking: crate::wake::Tries,
     /// What the worker machines said last that isn't worth keeping over a restart, by their ids.
@@ -87,7 +88,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() }))
+            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, visual: Default::default(), plugins: Default::default(), serving: Default::default(), waking: Default::default() }))
     }
     /// Call it after a change to these scenes was saved.
     pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
@@ -113,7 +114,14 @@ pub fn description() -> String { serde_json::to_string_pretty(&api::routes().1).
 pub fn router(app: Arc<App>) -> Router {
     let (api, description) = api::routes();
     let text: Arc<str> = serde_json::to_string(&description).unwrap().into();
-    api.route("/api/v1/openapi.json", axum::routing::get(move || async move { ([(header::CONTENT_TYPE, "application/json")], text.to_string()) }))
+    // With the requests of plugins, for someone who is signed in.
+    let whole = move |axum::extract::State(a): axum::extract::State<Arc<App>>, who: Option<axum::Extension<auth::Who>>| async move {
+        let Some(axum::Extension(who)) = who else { return ([(header::CONTENT_TYPE, "application/json")], text.to_string()) };
+        let own = text.clone();
+        let more = api::blocking(move || { let mut all: serde_json::Value = serde_json::from_str(&own)?; crate::plugin_api::describe(&a, &who, &mut all)?; Ok(all.to_string()) }).await;
+        ([(header::CONTENT_TYPE, "application/json")], more.unwrap_or_else(|_| text.to_string()))
+    };
+    api.route("/api/v1/openapi.json", axum::routing::get(whole))
         .fallback_service(Router::new().fallback(web).layer(tower_http::compression::CompressionLayer::new()))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth::gate))
         .layer(axum::middleware::map_response(|mut r: Response| async move {
