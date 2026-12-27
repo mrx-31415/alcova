@@ -122,8 +122,12 @@
     return parts.length ? parts.join(', ') + '.' : 'Stash and Alcova agree again.'
   }
   // Moving for good: first what still differs, and what Alcova only shows from Stash's folder.
-  let before = $state.raw<Schemas['BeforeLeaving']>(), files = $state(true)
-  const fits = $derived(!before || before.bytes + 5e8 < before.room)
+  let before = $state.raw<Schemas['BeforeLeaving']>(), files = $state(true), clips = $state<'make' | 'copy'>('make')
+  // Clips of moments can be made anew instead: then only the rest is copied, and they still need room.
+  const own = $derived(clips === 'make' && before?.new_clip_bytes != null)
+  const copies = $derived(before ? { files: before.files - (own ? before.clips : 0), bytes: before.bytes - (own ? before.clip_bytes : 0) } : { files: 0, bytes: 0 })
+  const needs = (b: Schemas['BeforeLeaving'], make: boolean) => b.bytes + (make ? (b.new_clip_bytes ?? 0) - b.clip_bytes : 0) + 5e8
+  const fits = $derived(!before || needs(before, own) < before.room)
   const stays = (y: Schemas['SyncState']) => {
     const n = (k: number, one: string, many: string) => `${num(k)} ${k === 1 ? one : many}`
     return [
@@ -134,11 +138,11 @@
   }
   async function lookBefore() {
     busy = true; error = ''
-    try { before = await api.get<Schemas['BeforeLeaving']>('/stash/leave'); files = true; await load() } catch (e) { error = (e as Error).message } finally { busy = false }
+    try { before = await api.get<Schemas['BeforeLeaving']>('/stash/leave'); files = true; clips = before.new_clip_bytes == null ? 'copy' : 'make'; await load() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function leaveStash() {
     busy = true; error = ''
-    try { s = await api.post<Schemas['StashConnection']>('/stash/leave', { files: files && fits && !!before?.files }); before = undefined; await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
+    try { s = await api.post<Schemas['StashConnection']>('/stash/leave', { files: files && fits && !!before?.files, clips: files && fits && own ? 'make' : 'copy' }); before = undefined; await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   async function stay() {
     busy = true; error = ''
@@ -157,6 +161,7 @@
     <h3 role="status" class="complete"><Icon name="check" />Alcova is the only home now</h3>
     <p>You moved for good on {new Date(left.at * 1000).toLocaleDateString([], { dateStyle: 'long' })}. {s?.copied ? 'Nothing comes from Stash or goes there any more, and Alcova forgot its key.' : 'It needs nothing from Stash any more.'}</p>
     {#if left.files}<p>{num(left.files)} {left.files === 1 ? 'file' : 'files'} with previews and pictures came along.{left.skipped ? ` ${num(left.skipped)} couldn’t be read, so Alcova makes its own when you ask for missing pictures.` : ''} <a href="#/settings/work">Background work</a></p>{/if}
+    {#if left.clips}<p>Alcova makes its own clips for {num(left.clips)} {left.clips === 1 ? 'moment' : 'moments'} in the background. <a href="#/settings/work">Background work</a></p>{/if}
     {#if s?.copied}<p class="copyHelp">Alcova still knows what everything is called in Stash, so you can connect the same Stash again.</p>{/if}
     {#if !editing}<div class="buttons"><button class="do" onclick={() => (editing = true)}>{s?.copied ? 'Connect again' : 'Connect to a Stash'}</button></div>{/if}
   </div></div>
@@ -299,9 +304,14 @@
         {#if differs.length}<ul class="left">{#each differs as d}<li>{d}</li>{/each}</ul>{/if}
         {#if sync}<p>{sync.last && !sync.last.ok ? 'The last sync didn’t reach Stash. ' : ''}What changed in Stash since {agreedAt == null ? 'the copy' : `the ${sync.last ? 'sync' : 'copy'} ${ago(agreedAt)}`} doesn’t come along. Sync once more if you used it since.</p>{:else if !before.files}<p>Alcova shows nothing from Stash’s folder any more.</p>{/if}
         {#if before.files}
-          <label class="tick"><input type="checkbox" checked={files && fits} disabled={!fits} onchange={e => (files = e.currentTarget.checked)} /><span class="word">Copy {num(before.files)} {before.files === 1 ? 'file' : 'files'} with previews and pictures ({bytes(before.bytes)})</span></label>
+          <label class="tick"><input type="checkbox" checked={files && fits} disabled={!fits} onchange={e => (files = e.currentTarget.checked)} /><span class="word">{#if copies.files || !own}Copy {num(copies.files)} {copies.files === 1 ? 'file' : 'files'} with previews and pictures ({bytes(copies.bytes)}){:else}Make new clips of moments{/if}</span></label>
           <p class="copyHelp">Stash made these, and Alcova shows them from Stash’s folder. If you delete that folder without a copy, Alcova has to make its own.</p>
-          {#if !fits}<p class="wrong">There isn’t enough room for a copy: the disk with Alcova’s data has {bytes(before.room)} left.</p>{/if}
+          {#if before.clips && before.new_clip_bytes != null}
+            <div class="clips1"><b>{num(before.clips)} {before.clips === 1 ? 'clip' : 'clips'} of moments</b>
+              <div class="seg" role="group" aria-label="Clips of moments">{#each [['make', 'Make new ones'], ['copy', 'Copy Stash’s']] as const as [v, t] (v)}<button aria-pressed={clips === v} disabled={!files && fits} onclick={() => (clips = v)}>{t}</button>{/each}</div>
+              <p class="copyHelp">{clips === 'make' ? `As if Stash was never there: with the length set under Background work, about ${bytes(before.new_clip_bytes)}. They are made in the background after the move, which can take days for a large library. Until a new one is ready, Stash’s plays if its folder is still there.` : `Kept as they are, ${bytes(before.clip_bytes)}. You can still make them again later, under Background work.`}</p></div>
+          {/if}
+          {#if !fits}<p class="wrong">There isn’t enough room: this needs {bytes(needs(before, own))}, and the disk with Alcova’s previews has {bytes(before.room)} left.</p>{/if}
         {/if}
         <div class="buttons"><button class="do main" disabled={busy || syncing || (!sync && before.files > 0 && !(files && fits))} onclick={leaveStash}>Move for good</button>{#if sync}<button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button>{/if}<button class="do" disabled={busy} onclick={() => (before = undefined)}>Cancel</button></div>
       </div>
@@ -439,4 +449,5 @@
   .both small{display:block}
   a.do{display:grid;place-items:center}
   @media(max-width:480px){.counts{gap:7px;font-size:13px;flex-wrap:wrap}.counts>div{padding:10px;flex-basis:40%}}
+  .clips1{display:grid;gap:8px}
 </style>

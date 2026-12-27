@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(folders)).routes(routes!(add)).routes(routes!(one, change, remove)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(query)).routes(routes!(facets)).routes(routes!(folders)).routes(routes!(add)).routes(routes!(one, change, remove)).routes(routes!(look_at_clips, remake_clips)) }
 pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(picture)).routes(routes!(clip)) }
 
 /// Stash names them by the scene's hash and the whole second.
@@ -68,6 +68,132 @@ pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<Mo
         if want.picture.is_some() || want.clip.is_some() { out.push(want); }
     }
     Ok(out)
+}
+
+// Clips made before the settings were what they are now ------------------------------------------
+
+/// About how much a second of a clip takes.
+pub const CLIP_BYTES: f64 = 60_000.0;
+/// Shorter than this isn't another length: a clip ends with a whole frame.
+const SAME: f64 = 0.3;
+/// Where a scene's moments start, and how long the clip there comes out in a video this long.
+pub fn lengths(a: &App, c: &Connection, scene: i64, duration: Option<f64>) -> Result<Vec<(f64, f64)>> {
+    Ok(clips(c, &a.work.settings(), scene)?.into_iter().map(|(t, s)| (t, crate::media::clip_length(t, s, duration.unwrap_or(0.0)))).collect())
+}
+/// How long Alcova's own clip is, if it has one and it should be another length.
+fn wrong_length(own: &std::path::Path, to: f64) -> Option<f64> { crate::media::clip_seconds(own).filter(|from| (from - to).abs() > SAME) }
+/// The clips of a scene to make again: Alcova's own of another length, and with `stash` also those only Stash has.
+pub fn to_remake(a: &App, c: &Connection, scene: i64, hash: &str, duration: Option<f64>, stash: bool) -> Result<Vec<MomentWanted>> {
+    if !a.work.settings().previews { return Ok(vec![]); }
+    Ok(lengths(a, c, scene, duration)?.into_iter().filter_map(|(at, seconds)| {
+        let own = own_file(a, hash, at, "mp4");
+        let wanted = if own.is_file() { wrong_length(&own, seconds).is_some() } else { stash && files(a, hash, at).1.is_some() };
+        wanted.then_some(MomentWanted { at, seconds, picture: None, clip: Some(own) })
+    }).collect())
+}
+/// Clips are made after what scenes lack. `stash` as in `to_remake`.
+pub fn queue_clips(a: &App, scenes: &[i64], stash: bool) -> Result<()> {
+    if scenes.is_empty() { return Ok(()); }
+    let options = if stash { serde_json::json!({"only": "clips", "stash": true}) } else { serde_json::json!({"only": "clips"}) };
+    a.db.write(|c| scenes.iter().try_for_each(|s| work::add(c, &work::NewJob { kind: "pictures", item: *s, options: options.clone(), priority: 8, delay_s: 0 }).map(drop)))?;
+    a.work.changed();
+    Ok(())
+}
+struct OldClip { at: f64, from: f64, to: f64, bytes: u64 }
+/// Every scene with clips of another length than the settings ask for, the newest first.
+fn old_clips(a: &App) -> Result<Vec<(i64, Vec<OldClip>)>> {
+    if !a.work.settings().previews { return Ok(vec![]); }
+    // On a disk that is off there would seem to be none.
+    let _reading = a.folders.hold(crate::folders::Kind::Previews)?;
+    let all: Vec<(i64, String, Vec<(f64, f64)>)> = a.db.read(|c| {
+        let scenes: Vec<(i64, String, Option<f64>)> = c.prepare("SELECT s.id,p.value,f.duration FROM scenes s JOIN files f ON f.id=s.file_id JOIN fingerprints p ON p.file_id=f.id AND p.type='oshash' WHERE f.missing_since IS NULL AND EXISTS(SELECT 1 FROM markers WHERE scene_id=s.id) ORDER BY s.id DESC")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        // Two scenes can have the same file, and so the same clips.
+        let mut seen = std::collections::HashSet::new();
+        scenes.into_iter().filter(|(_, h, _)| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit())).map(|(id, h, long)| {
+            let l = lengths(a, c, id, long)?.into_iter().filter(|x| seen.insert((h.clone(), x.0.to_bits()))).collect();
+            Ok((id, h, l))
+        }).collect()
+    })?;
+    // Most of the time goes to waiting for the disk, which may be another computer's.
+    let look = |(id, hash, all): &(i64, String, Vec<(f64, f64)>)| {
+        let old: Vec<OldClip> = all.iter().filter_map(|&(at, to)| {
+            let own = own_file(a, hash, at, "mp4");
+            Some(OldClip { at, from: wrong_length(&own, to)?, to, bytes: own.metadata().map_or(0, |m| m.len()) })
+        }).collect();
+        (!old.is_empty()).then_some((*id, old))
+    };
+    std::thread::scope(|s| {
+        let parts: Vec<_> = all.chunks(all.len().div_ceil(8).max(1)).map(|p| s.spawn(move || p.iter().filter_map(look).collect::<Vec<_>>())).collect();
+        parts.into_iter().map(|p| p.join().map_err(|_| anyhow::anyhow!("looking at clips failed"))).collect::<Result<Vec<_>>>().map(|v| v.into_iter().flatten().collect())
+    })
+}
+#[derive(Serialize, ToSchema)]
+struct LengthChange { /** Whole seconds */ from: i64, to: i64, clips: usize }
+#[derive(Serialize, ToSchema)]
+struct ClipChange { /** Where the moment starts, in seconds */ at: f64, /** Its title, or else its tag's name */ title: String, /** How long the clip is now, in seconds */ from: f64, /** How long it will be */ to: f64 }
+#[derive(Serialize, ToSchema)]
+struct ClipScene { scene: Card, clips: Vec<ClipChange> }
+/// What making clips again would do.
+#[derive(Serialize, ToSchema)]
+struct ClipsToRemake {
+    /** Clips are made at all. If not, nothing is made again */ previews: bool,
+    scenes: usize, clips: usize, /** Bytes they take now */ bytes: u64, /** About how many they take after */ bytes_after: u64,
+    /** How many go from which length to which, the most first */ changes: Vec<LengthChange>,
+    /** Some of the scenes, the newest first */ items: Vec<ClipScene>, /** Scenes among the ones asked for that you don't see */ hidden: usize,
+}
+#[derive(Deserialize, utoipa::IntoParams)]
+struct Part { #[serde(default)] offset: usize, /** 20 if left out, at most 100 */ limit: Option<usize> }
+/// See which clips would be made again
+///
+/// Those Alcova made with another length than the settings and the moment's end ask for now. Clips in Stash's folder aren't
+/// among them. For administrators.
+#[utoipa::path(get, path = "/moments/clips/remake", tag = "Moments", params(Part), responses((status = 200, body = ClipsToRemake)))]
+async fn look_at_clips(State(a): S, who: Who, Query(q): Query<Part>) -> R<Json<ClipsToRemake>> {
+    who.must_administer()?;
+    let limit = q.limit.unwrap_or(20);
+    if limit > 100 { return Err(Problem::field("limit", "at most 100")); }
+    blocking(move || {
+        let all = old_clips(&a)?;
+        let each = || all.iter().flat_map(|s| &s.1);
+        let mut changes: HashMap<(i64, i64), usize> = HashMap::new();
+        for x in each() { *changes.entry((x.from.round() as i64, x.to.round() as i64)).or_default() += 1; }
+        let mut changes: Vec<LengthChange> = changes.into_iter().map(|((from, to), clips)| LengthChange { from, to, clips }).collect();
+        changes.sort_by_key(|x| (std::cmp::Reverse(x.clips), x.from, x.to));
+        let some: Vec<&(i64, Vec<OldClip>)> = all.iter().skip(q.offset).take(limit).collect();
+        let items: Vec<ClipScene> = a.db.read(|c| {
+            let mut cards: HashMap<i64, Card> = scenes::cards(&a, c, &who, &some.iter().map(|s| s.0).filter(|s| a.index.can_see(&who.viewer, *s)).collect::<Vec<_>>())?.into_iter().map(|x| (x.id, x)).collect();
+            let mut named = c.prepare_cached("SELECT title,tag_id FROM markers WHERE scene_id=?1 AND seconds=?2 ORDER BY id LIMIT 1")?;
+            let mut out = vec![];
+            for (id, old) in &some {
+                let Some(scene) = cards.remove(id) else { continue };
+                let mut clips = vec![];
+                for x in old {
+                    let (title, tag): (Option<String>, Option<i64>) = named.query_row(params![id, x.at], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.unwrap_or_default();
+                    let title = title.filter(|t| !t.trim().is_empty()).or_else(|| tag.and_then(|t| a.index.name(c, &who.viewer, "tags", t))).unwrap_or_default();
+                    clips.push(ClipChange { at: x.at, title, from: x.from, to: x.to });
+                }
+                out.push(ClipScene { scene, clips });
+            }
+            Ok(out)
+        })?;
+        Ok(Json(ClipsToRemake { previews: a.work.settings().previews, scenes: all.len(), clips: each().count(), bytes: each().map(|x| x.bytes).sum(), bytes_after: (each().map(|x| x.to).sum::<f64>() * CLIP_BYTES) as u64, changes, hidden: some.len() - items.len(), items }))
+    }).await
+}
+#[derive(Serialize, ToSchema)]
+struct Remaking { scenes: usize, clips: usize }
+/// Make clips of another length again
+///
+/// In the background, after what scenes lack. The old clip plays until the new one is ready. A clip that has the right
+/// length by then is left alone. For administrators.
+#[utoipa::path(post, path = "/moments/clips/remake", tag = "Moments", responses((status = 200, body = Remaking)))]
+async fn remake_clips(State(a): S, who: Who) -> R<Json<Remaking>> {
+    who.must_administer()?;
+    blocking(move || {
+        let all = old_clips(&a)?;
+        queue_clips(&a, &all.iter().map(|s| s.0).collect::<Vec<_>>(), false)?;
+        Ok(Json(Remaking { scenes: all.len(), clips: all.iter().map(|s| s.1.len()).sum() }))
+    }).await
 }
 
 #[derive(Serialize, ToSchema)]
@@ -165,7 +291,8 @@ async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(w): Query<cra
 #[utoipa::path(get, path = "/moments/{id}/clip", tag = "Moments", params(("id" = i64, Path)), responses((status = 200, description = "The clip", content_type = "video/mp4")))]
 async fn clip(State(a): S, who: Who, Path(id): Path<i64>, req: Request) -> R<Response> {
     let p = blocking(move || file_of(&a, &who, id, true)).await?;
-    crate::api::send(p, None, req, "private, max-age=86400").await
+    // It can be made again, so it is asked about each time.
+    crate::api::send(p, None, req, "private, no-cache").await
 }
 
 /// A moment as it is saved: also what a removed one was, to put it back.
