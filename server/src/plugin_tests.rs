@@ -1415,6 +1415,47 @@ fn a_worker_that_stops_is_started_again_until_it_is_removed() {
 }
 
 #[test]
+fn each_system_starts_the_worker_its_own_way_and_forgets_it_when_it_is_removed() {
+    use crate::service::{PROGRAM, forget_on, install_on};
+    let t = tempfile::tempdir().unwrap();
+    let user = t.path().to_path_buf();
+    let var = |k: &str| match k { "HOME" | "LOCALAPPDATA" => Some(user.clone().into_os_string()), "USER" => Some("someone".into()), _ => None };
+    let said = std::sync::Mutex::new(vec![]);
+    let run = |args: &[&str]| { said.lock().unwrap().push(args.join(" ")); args[1] != "bootout" };
+    let heard = || std::mem::take(&mut *said.lock().unwrap());
+    // Windows: a line for its login, and the program itself right away. Without the line, the caller works.
+    let home = user.join("alcova-worker");
+    std::fs::create_dir_all(&home).unwrap();
+    let put = |home: &Path| { std::fs::write(home.join(PROGRAM), "#!/bin/sh\n").unwrap(); #[cfg(unix)] std::fs::set_permissions(home.join(PROGRAM), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap(); };
+    assert!(!install_on("windows", &home, &var, &run).unwrap(), "there is no program to start");
+    heard();
+    #[cfg(unix)] {
+        put(&home);
+        assert!(install_on("windows", &home, &var, &run).unwrap() && !install_on("windows", &home, &var, &|_: &[&str]| false).unwrap());
+        let line = heard().remove(0);
+        assert!(line.starts_with(r"reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Alcova worker /t REG_SZ") && line.contains(&format!("\"{}\" worker start", home.join(PROGRAM).display())), "{line}");
+    }
+    forget_on("windows", &home, &var, &run);
+    // A second one, in a folder of its own, leaves the first one's line alone.
+    forget_on("windows", &user.join("second"), &var, &run);
+    let lines = heard();
+    assert!(lines[0].ends_with("/v Alcova worker /f") && lines[1].contains("/v Alcova worker ") && lines[0] != lines[1], "{lines:?}");
+    // Mac: a login item, which goes when the machine was removed.
+    let item = user.join("Library/LaunchAgents/app.alcova.worker.plist");
+    assert!(install_on("macos", &home, &var, &run).unwrap() && item.exists());
+    forget_on("macos", &home, &var, &run);
+    assert!(!item.exists());
+    // Linux: a service, which ends well when it was removed and so stays off.
+    assert!(install_on("linux", &home, &var, &run).unwrap() && user.join(".config/systemd/user/alcova-worker.service").exists());
+    assert!(heard().contains(&"loginctl enable-linger someone".into()));
+    forget_on("linux", &home, &var, &run);
+    // Elsewhere, or when someone wants none, nothing is installed.
+    assert!(!install_on("plan9", &home, &var, &run).unwrap());
+    let none = |k: &str| if k == "ALCOVA_WORKER_NO_SERVICE" { Some("1".into()) } else { var(k) };
+    assert!(!install_on("linux", &home, &none, &run).unwrap() && heard().is_empty());
+}
+
+#[test]
 fn a_new_program_takes_the_place_of_the_one_before() {
     let t = tempfile::tempdir().unwrap();
     for text in ["one", "two"] {

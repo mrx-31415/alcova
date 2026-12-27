@@ -9,6 +9,7 @@ pub const PROGRAM: &str = if cfg!(windows) { "alcova.exe" } else { "alcova" };
 /// What the worker ends with when it put a new program in place of its own, and wants to be started again.
 pub const AGAIN: i32 = 75;
 
+type Run<'a> = &'a dyn Fn(&[&str]) -> bool;
 type Var<'a> = &'a dyn Fn(&str) -> Option<std::ffi::OsString>;
 
 /// The folder a worker keeps everything in: the one it was told, the one this program is in if a worker joined there,
@@ -35,20 +36,23 @@ fn run(args: &[&str]) -> bool {
 
 /// Installs what starts the worker from now on, and starts it. False where that can't be done: then the caller works.
 pub fn install(home: &Path) -> Result<bool> {
-    if std::env::var_os("ALCOVA_WORKER_NO_SERVICE").is_some() { return Ok(false) }
-    let var = |k: &str| std::env::var_os(k);
-    match std::env::consts::OS {
-        "linux" => systemd(home, &in_home(&var, "XDG_CONFIG_HOME", ".config")?.join("systemd/user"), &std::env::var("USER").unwrap_or_default(), &run),
-        "macos" => launchd(home, &agents()?, me(), &run),
-        "windows" => Ok(run(&["reg", "add", LOGIN, "/v", &login_name(home), "/t", "REG_SZ", "/d", &format!("\"{}\" worker start", home.join(PROGRAM).display()), "/f"]) && start(home).is_ok()),
+    install_on(std::env::consts::OS, home, &|k| std::env::var_os(k), &run)
+}
+pub(crate) fn install_on(os: &str, home: &Path, var: Var, run: Run) -> Result<bool> {
+    if var("ALCOVA_WORKER_NO_SERVICE").is_some() { return Ok(false) }
+    match os {
+        "linux" => systemd(home, &in_home(var, "XDG_CONFIG_HOME", ".config")?.join("systemd/user"), &var("USER").unwrap_or_default().to_string_lossy(), run),
+        "macos" => launchd(home, &agents(var)?, me(), run),
+        "windows" => Ok(run(&["reg", "add", LOGIN, "/v", &login_name(home, var), "/t", "REG_SZ", "/d", &format!("\"{}\" worker start", home.join(PROGRAM).display()), "/f"]) && start(home).is_ok()),
         _ => Ok(false),
     }
 }
 /// Takes away what starts it, after it was removed in Alcova. A service on Linux only stays off until the next start.
-pub fn forget(home: &Path) {
-    match std::env::consts::OS {
-        "macos" => if let Ok(d) = agents() { let _ = std::fs::remove_file(named(home, &d, "app.alcova.worker", "plist")); },
-        "windows" => { run(&["reg", "delete", LOGIN, "/v", &login_name(home), "/f"]); }
+pub fn forget(home: &Path) { forget_on(std::env::consts::OS, home, &|k| std::env::var_os(k), &run) }
+pub(crate) fn forget_on(os: &str, home: &Path, var: Var, run: Run) {
+    match os {
+        "macos" => if let Ok(d) = agents(var) { let _ = std::fs::remove_file(named(home, &d, "app.alcova.worker", "plist")); },
+        "windows" => { run(&["reg", "delete", LOGIN, "/v", &login_name(home, var), "/f"]); }
         _ => {}
     }
 }
@@ -68,7 +72,7 @@ fn named(home: &Path, dir: &Path, name: &str, end: &str) -> PathBuf {
 // Linux ----------------------------------------------------------------------------------------
 
 /// The service's unit in `units`, started with systemd's commands through `run`, which says whether one succeeded.
-pub(crate) fn systemd(home: &Path, units: &Path, user: &str, run: &dyn Fn(&[&str]) -> bool) -> Result<bool> {
+pub(crate) fn systemd(home: &Path, units: &Path, user: &str, run: Run) -> Result<bool> {
     if !run(&["systemctl", "--user", "show-environment"]) { return Ok(false) }
     std::fs::create_dir_all(units)?;
     let unit = named(home, units, "alcova-worker", "service");
@@ -85,7 +89,7 @@ pub(crate) fn systemd(home: &Path, units: &Path, user: &str, run: &dyn Fn(&[&str
 
 // Mac ------------------------------------------------------------------------------------------
 
-fn agents() -> Result<PathBuf> { Ok(PathBuf::from(std::env::var_os("HOME").ok_or_else(|| anyhow!("no home folder"))?).join("Library/LaunchAgents")) }
+fn agents(var: Var) -> Result<PathBuf> { Ok(PathBuf::from(var("HOME").ok_or_else(|| anyhow!("no home folder"))?).join("Library/LaunchAgents")) }
 #[cfg(unix)]
 // SAFETY: it can't fail, nor touches memory.
 fn me() -> u32 { unsafe { libc::getuid() } }
@@ -95,7 +99,7 @@ fn me() -> u32 { 0 }
 fn in_xml(p: &Path) -> String { p.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;") }
 
 /// The login item in `agents`, started with launchd's commands through `run`.
-pub(crate) fn launchd(home: &Path, agents: &Path, user: u32, run: &dyn Fn(&[&str]) -> bool) -> Result<bool> {
+pub(crate) fn launchd(home: &Path, agents: &Path, user: u32, run: Run) -> Result<bool> {
     std::fs::create_dir_all(agents)?;
     let file = named(home, agents, "app.alcova.worker", "plist");
     let label = file.file_stem().unwrap().to_string_lossy().into_owned();
@@ -128,8 +132,8 @@ pub(crate) fn launchd(home: &Path, agents: &Path, user: u32, run: &dyn Fn(&[&str
 
 /// Where Windows keeps what starts when this user logs in.
 const LOGIN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-fn login_name(home: &Path) -> String {
-    let first = home_in(&|k| if k == "ALCOVA_WORKER_HOME" { None } else { std::env::var_os(k) }, true).is_ok_and(|h| h == home);
+fn login_name(home: &Path, var: Var) -> String {
+    let first = home_in(&|k| if k == "ALCOVA_WORKER_HOME" { None } else { var(k) }, true).is_ok_and(|h| h == home);
     if first { "Alcova worker".into() } else { format!("Alcova worker {}", short(home)) }
 }
 
