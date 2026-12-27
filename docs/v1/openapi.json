@@ -18424,7 +18424,8 @@
           "has_key",
           "folders",
           "library",
-          "leave"
+          "leave",
+          "uses_folder"
         ],
         "properties": {
           "address": {
@@ -18525,6 +18526,10 @@
                 "type": "null"
               }
             ]
+          },
+          "uses_folder": {
+            "type": "boolean",
+            "description": "Alcova may show previews and pictures from Stash's `generated` folder, also without a copy: a library moved from Stash's database file does"
           }
         }
       },

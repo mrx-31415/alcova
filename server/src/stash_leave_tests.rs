@@ -143,3 +143,26 @@ async fn moving_for_good_needs_room() {
     assert!(s["left"].is_null() && s["leaving"]["error"].as_str().unwrap().starts_with("There isn’t enough room"), "{s}");
     assert!(shown(&a).iter().all(|p| p.starts_with(&g)));
 }
+
+/// A library moved from Stash's database file was never connected, and still shows Stash's folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_library_that_was_never_connected_can_leave_stash_s_folder_too() {
+    let t = tempfile::tempdir().unwrap();
+    let (dir, g) = (t.path().join("app"), t.path().join("generated"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = crate::tests::library(&dir, 5);
+    assert_eq!(Client::signed_in(&a, "One").await.ask("GET", "/stash/leave", None).await.status, 404, "nothing to leave");
+    drop(a);
+    std::fs::create_dir_all(g.join("vtt")).unwrap();
+    std::fs::write(g.join(format!("vtt/{HASH}_sprite.jpg")), "sheet").unwrap();
+    let a = App::open(&dir, serve::Config { stash_generated: Some(g.clone()), ..Default::default() }, false).unwrap();
+    a.db.write(|c| Ok(c.execute_batch(&format!("DELETE FROM fingerprints; INSERT INTO fingerprints SELECT file_id,'oshash','{HASH}' FROM scenes WHERE file_id IS NOT NULL LIMIT 2"))?)).unwrap();
+    let one = Client::signed_in(&a, "One").await;
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert_eq!((&s["uses_folder"], &s["sync"], &s["copied"]), (&json!(true), &Value::Null, &Value::Null), "{s}");
+    assert_eq!(one.ask("GET", "/stash/leave", None).await.json()["files"], 1, "a file two scenes share is one file");
+    let s = leave(&a, &one, true).await;
+    assert_eq!(s["left"]["files"], 1, "{s}");
+    std::fs::remove_dir_all(&g).unwrap();
+    assert_eq!(std::fs::read(scenes::sprite_file(&a, HASH).unwrap()).unwrap(), b"sheet");
+}

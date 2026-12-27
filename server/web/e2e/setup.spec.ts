@@ -471,7 +471,7 @@ test('Stash is connected, previewed, copied in the background, and the copy is u
   await expect(move).toHaveCount(0)
   await page.getByRole('button', { name: 'See what it does' }).click()
   await move.getByRole('button', { name: 'Move for good' }).click()
-  await expect(page.getByRole('status')).toHaveText('Alcova is the only home now', { timeout: 30_000 })
+  await expect(page.getByRole('status').filter({ hasText: 'Alcova is the only home now' })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/^\d+ files with previews and pictures came along\./)).toBeVisible()
   await expect(keep).toHaveCount(0)
   await noSideScroll(page)

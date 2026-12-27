@@ -182,6 +182,7 @@ You should see how far it is above the list, and then what was found.
 ## Move for good from Stash
 
 *Needs an administrator, and a Stash that is copied under Settings → **Connect to Stash**.* Do this when you no longer use Stash.
+If you moved from Stash's database file instead, only steps 3 to 5 are for you.
 
 1. Go to Settings → **Connect to Stash**, and press **Sync now** if you used Stash since the last sync.
 2. Under **Needs your choice**, choose for each. What you leave there stays as Alcova has it.

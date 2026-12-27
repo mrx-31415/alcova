@@ -1,7 +1,8 @@
 //! Moving for good: Alcova becomes the only home of the library. What it still shows straight from Stash's `generated`
 //! folder is copied first, if wanted, as it is gone when Stash is. Only when all of that is here does the connection end:
 //! no more syncing or sending, and the key is forgotten. What each thing is called in Stash is kept, so the same Stash
-//! can be connected again. Stash's folders are only read.
+//! can be connected again. A library moved from Stash's database file has no connection, but may show the same folder.
+//! Stash's folders are only read.
 use crate::stash_live::Saved;
 use crate::{App, db, disk, scenes, work};
 use anyhow::{Context, Result, ensure};
@@ -95,7 +96,8 @@ pub fn stop(a: &App) -> Result<()> {
 
 /// The job. What goes wrong is told on the page, and the connection stays as it was.
 pub fn work(a: &Arc<App>, job: i64, files: bool) -> Result<()> {
-    let Some(saved) = a.db.setting::<Saved>("stash")?.filter(|s| s.left.is_none()) else { return Ok(()) };
+    let saved: Saved = a.db.setting("stash")?.unwrap_or_default();
+    if saved.left.is_some() { return Ok(()); }
     NOW.lock().unwrap().insert(a.data.clone(), Leaving { state: "running".into(), at: db::now(), ..Default::default() });
     let done = leave(a, job, saved, files);
     let end = NOW.lock().unwrap().remove(&a.data).unwrap_or_default();

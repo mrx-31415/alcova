@@ -155,10 +155,10 @@
 {#if left}
   <div class="sets"><div class="set1 tall">
     <h3 role="status" class="complete"><Icon name="check" />Alcova is the only home now</h3>
-    <p>You moved for good on {new Date(left.at * 1000).toLocaleDateString([], { dateStyle: 'long' })}. Nothing comes from Stash or goes there any more, and Alcova forgot its key.</p>
+    <p>You moved for good on {new Date(left.at * 1000).toLocaleDateString([], { dateStyle: 'long' })}. {s?.copied ? 'Nothing comes from Stash or goes there any more, and Alcova forgot its key.' : 'It needs nothing from Stash any more.'}</p>
     {#if left.files}<p>{num(left.files)} {left.files === 1 ? 'file' : 'files'} with previews and pictures came along.{left.skipped ? ` ${num(left.skipped)} couldn’t be read, so Alcova makes its own when you ask for missing pictures.` : ''} <a href="#/settings/work">Background work</a></p>{/if}
-    <p class="copyHelp">Alcova still knows what everything is called in Stash, so you can connect the same Stash again.</p>
-    {#if !editing}<div class="buttons"><button class="do" onclick={() => (editing = true)}>Connect again</button></div>{/if}
+    {#if s?.copied}<p class="copyHelp">Alcova still knows what everything is called in Stash, so you can connect the same Stash again.</p>{/if}
+    {#if !editing}<div class="buttons"><button class="do" onclick={() => (editing = true)}>{s?.copied ? 'Connect again' : 'Connect to a Stash'}</button></div>{/if}
   </div></div>
 {:else if moving && s?.leaving}
   {@const l = s.leaving}
@@ -286,21 +286,24 @@
       <ul class="left">{#each gone as g}{@const to = link(g.kind, g.item)}<li>{WHAT[g.kind] ?? g.kind}: {#if to}<a href={to}>{g.name || 'Untitled'}</a>{:else}{g.name || 'Untitled'}{/if}</li>{/each}</ul>
     </details>
   {/if}
+{/if}
+
+{#if s && !left && !running && !moving && (sync || (s.uses_folder && !s.copied))}
   <div class="sets"><div class="set1 tall" id="s-leave">
     <h3>Move for good</h3>
-    <p class="copyHelp">For when you are done with Stash. Alcova stops syncing, forgets the key and becomes the only home of your library. Nothing that came over changes, and neither does Stash.</p>
-    {#if s?.leaving}<p class="wrong" role="status">It stopped {ago(s.leaving.at)}: {s.leaving.error}. You are still connected.</p>{/if}
+    <p class="copyHelp">{sync ? 'For when you are done with Stash. Alcova stops syncing, forgets the key and becomes the only home of your library. Nothing that came over changes, and neither does Stash.' : 'For when you are done with Stash. Alcova still shows previews and pictures from Stash’s folder, and copies them here first, so you can delete Stash.'}</p>
+    {#if s.leaving}<p class="wrong" role="status">It stopped {ago(s.leaving.at)}: {s.leaving.error}. {sync ? 'You are still connected.' : 'What was copied stays.'}</p>{/if}
     {#if before}
-      {@const differs = stays(sync)}
+      {@const differs = sync ? stays(sync) : []}
       <div class="dry" role="group" aria-label="Before you move">
         {#if differs.length}<ul class="left">{#each differs as d}<li>{d}</li>{/each}</ul>{/if}
-        <p>{sync.last && !sync.last.ok ? 'The last sync didn’t reach Stash. ' : ''}What changed in Stash since {agreedAt == null ? 'the copy' : `the ${sync.last ? 'sync' : 'copy'} ${ago(agreedAt)}`} doesn’t come along. Sync once more if you used it since.</p>
+        {#if sync}<p>{sync.last && !sync.last.ok ? 'The last sync didn’t reach Stash. ' : ''}What changed in Stash since {agreedAt == null ? 'the copy' : `the ${sync.last ? 'sync' : 'copy'} ${ago(agreedAt)}`} doesn’t come along. Sync once more if you used it since.</p>{:else if !before.files}<p>Alcova shows nothing from Stash’s folder any more.</p>{/if}
         {#if before.files}
           <label class="tick"><input type="checkbox" checked={files && fits} disabled={!fits} onchange={e => (files = e.currentTarget.checked)} /><span class="word">Copy {num(before.files)} {before.files === 1 ? 'file' : 'files'} with previews and pictures ({bytes(before.bytes)})</span></label>
           <p class="copyHelp">Stash made these, and Alcova shows them from Stash’s folder. If you delete that folder without a copy, Alcova has to make its own.</p>
           {#if !fits}<p class="wrong">There isn’t enough room for a copy: the disk with Alcova’s data has {bytes(before.room)} left.</p>{/if}
         {/if}
-        <div class="buttons"><button class="do main" disabled={busy || syncing} onclick={leaveStash}>Move for good</button><button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button><button class="do" disabled={busy} onclick={() => (before = undefined)}>Cancel</button></div>
+        <div class="buttons"><button class="do main" disabled={busy || syncing || (!sync && before.files > 0 && !(files && fits))} onclick={leaveStash}>Move for good</button>{#if sync}<button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button>{/if}<button class="do" disabled={busy} onclick={() => (before = undefined)}>Cancel</button></div>
       </div>
     {:else}<div class="buttons"><button class="do" disabled={busy || syncing} onclick={lookBefore}>See what it does</button></div>{/if}
   </div></div>

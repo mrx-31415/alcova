@@ -6392,6 +6392,8 @@ export interface components {
             /** @description `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */
             route?: string | null;
             sync?: components["schemas"]["SyncState"] | null;
+            /** @description Alcova may show previews and pictures from Stash's `generated` folder, also without a copy: a library moved from Stash's database file does */
+            uses_folder: boolean;
         };
         StashCount: {
             /** Format: int64 */

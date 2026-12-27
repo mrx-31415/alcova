@@ -203,6 +203,7 @@ struct StashConnection {
     /** The copy that runs, or the last one */ copy: Option<Copying>,
     /** The copy in place, for `/runs/{id}/undo` */ copied: Option<i64>,
     /** Keeping in step, once Stash is copied */ sync: Option<crate::stash_sync::SyncState>,
+    /** Alcova may show previews and pictures from Stash's `generated` folder, also without a copy: a library moved from Stash's database file does */ uses_folder: bool,
     /** Moving for good, while it runs or if it stopped */ leaving: Option<crate::stash_leave::Leaving>,
     /** Alcova is the only home now. Connect again to go back to keeping in step */ left: Option<crate::stash_leave::Left>,
 }
@@ -211,7 +212,7 @@ fn current(a: &App) -> Result<StashConnection> {
     let copied = if s.id.is_empty() { None } else { a.db.read(|c| stash_copy::copied(c, &s.id))? };
     let route = if s.readable_database().is_some() { Some("file") } else if s.address.is_some() { Some("download") } else { None };
     let sync = if copied.is_some() && s.left.is_none() { Some(crate::stash_sync::state(a, &s)?) } else { None };
-    Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync, leaving: crate::stash_leave::state(a)?, left: s.left,
+    Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync, uses_folder: a.config.stash_generated.is_some(), leaving: crate::stash_leave::state(a)?, left: s.left,
         library: if s.library.is_empty() { "Stash".into() } else { s.library }, address: s.address, database: s.database, pictures: s.pictures, folders: s.folders, leave: s.leave })
 }
 
@@ -495,12 +496,17 @@ async fn send_settings(State(a): S, who: Who, Json(b): Json<SendOn>) -> R<Json<c
 
 // Moving for good ---------------------------------------------------------------------------------
 
+/// Something to leave: a copied Stash, or its folder of previews, which a library moved from its database file uses too.
+fn can_leave(a: &App) -> R<()> {
+    let s: Saved = a.db.setting("stash")?.unwrap_or_default();
+    if s.left.is_none() && (a.config.stash_generated.is_some() || a.db.read(|c| stash_copy::copied(c, &s.id))?.is_some()) { Ok(()) } else { Err(Problem::not_found()) }
+}
 /// What moving for good would do: how much Alcova still shows from Stash's folder of previews. What differs from Stash
 /// is in `GET /stash`, under `sync`
 #[utoipa::path(get, path = "/stash/leave", tag = "Server", responses((status = 200, body = crate::stash_leave::BeforeLeaving)))]
 async fn before_leaving(State(a): S, who: Who) -> R<Json<crate::stash_leave::BeforeLeaving>> {
     who.must_administer()?;
-    blocking(move || { synced_stash(&a)?; Ok(Json(crate::stash_leave::look(&a)?)) }).await
+    blocking(move || { can_leave(&a)?; Ok(Json(crate::stash_leave::look(&a)?)) }).await
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -511,7 +517,7 @@ struct Leave { /** First copy the previews, timelines and pictures of moments Al
 #[utoipa::path(post, path = "/stash/leave", tag = "Server", request_body = Leave, responses((status = 200, body = StashConnection)))]
 async fn leave(State(a): S, who: Who, Json(b): Json<Leave>) -> R<Json<StashConnection>> {
     who.must_administer()?;
-    blocking(move || { synced_stash(&a)?; crate::stash_leave::start(&a, b.files)?; Ok(Json(current(&a)?)) }).await
+    blocking(move || { can_leave(&a)?; crate::stash_leave::start(&a, b.files)?; Ok(Json(current(&a)?)) }).await
 }
 /// Stop moving for good before the connection ends. Files copied so far stay
 #[utoipa::path(delete, path = "/stash/leave", tag = "Server", responses((status = 204, description = "Stopped, or it wasn't going on")))]
