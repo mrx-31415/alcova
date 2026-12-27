@@ -1500,6 +1500,7 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     assert!(!clip.exists() && long(2.0).unwrap().0 == 6.0);
     assert_eq!(one.ask("PATCH", "/settings", Some(json!({"moment_seconds": 301}))).await.status, 400);
     a.db.write(|c| Ok(c.execute("DELETE FROM markers WHERE scene_id=7", [])?)).unwrap();
+    a.index.load(&a.db).unwrap();
 
     // Added, changed, found by its own length and place, removed and put back.
     a.db.write(|c| Ok(c.execute("UPDATE files SET duration=600 WHERE id=(SELECT file_id FROM scenes WHERE id=2)", [])?)).unwrap();
