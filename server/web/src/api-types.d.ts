@@ -3972,6 +3972,8 @@ export interface components {
         FindPictures: {
             /** @description A folder to try. Left out, Alcova looks in the likely places */
             folder?: string | null;
+            /** @description Stash's `generated` folder to try. The likely ones if left out */
+            generated?: string | null;
         };
         FindState: {
             last?: components["schemas"]["LastFind"] | null;
@@ -4131,8 +4133,16 @@ export interface components {
             folder?: string | null;
             /** @description Of those, how many are there */
             found: number;
+            /** @description Stash's `generated` folder here, with previews and timeline pictures it made. None if it has none of the scenes tried */
+            generated?: string | null;
+            /** @description What Stash calls that folder */
+            generated_in_stash?: string | null;
             /** @description What Stash calls that folder, which may be another name than it has here */
             in_stash?: string | null;
+            /** @description Of those, how many have a preview or timeline there */
+            scenes_found: number;
+            /** @description Scenes looked for in it */
+            scenes_tried: number;
             /** @description Pictures looked for in it */
             tried: number;
         };
@@ -6639,6 +6649,8 @@ export interface components {
             every_minutes?: number | null;
             /** @description How Stash's folders are called here, and which come along */
             folders: components["schemas"]["Mapping"][];
+            /** @description Stash's `generated` folder here, from `POST /stash/pictures`. Left out, the one of the connection */
+            generated?: string | null;
             /** @description Tags whose description has one of these are left behind */
             leave?: string[];
             /** @description The name of the library for folders that aren't in one here yet */
@@ -6684,6 +6696,8 @@ export interface components {
             /** @description Stash's database file, when Alcova can read it */
             database?: string | null;
             folders: components["schemas"]["Mapping"][];
+            /** @description Stash's `generated` folder. Previews and timeline pictures it made are shown from there, and only the others are made */
+            generated?: string | null;
             /** @description The key itself is never told */
             has_key: boolean;
             /** @description Text in tags' descriptions that leaves them behind */

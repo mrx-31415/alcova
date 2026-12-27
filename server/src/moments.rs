@@ -23,8 +23,8 @@ pub fn media() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(
 /// Stash names them by the scene's hash and the whole second.
 fn stash_file(a: &App, hash: &str, second: i64, end: &str) -> Option<PathBuf> {
     let name = format!("{hash}/{second}.{end}");
-    let p = a.config.stash_generated.as_ref()?.join("markers").join(&name);
-    let known = a.made.get().is_some_and(|m| m.contains_key(&format!("markers/{name}")));
+    let p = a.generated()?.join("markers").join(&name);
+    let known = a.made().contains_key(&format!("markers/{name}"));
     (known || crate::scenes::usable(&p)).then_some(p)
 }
 pub(crate) fn own_file(a: &App, hash: &str, seconds: f64, end: &str) -> PathBuf {

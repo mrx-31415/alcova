@@ -165,6 +165,8 @@ async fn moving_for_good_needs_room() {
     let o = stash_with_everything(t.path());
     let (a, g) = connected(t.path(), json!({"database": o.database, "pictures": o.pictures})).await;
     std::fs::File::options().write(true).open(g.join(format!("screenshots/{HASH}.mp4"))).unwrap().set_len(crate::disk::free(t.path()).unwrap() + 1_000_000).unwrap();
+    // It was listed with its old size.
+    *a.made.write().unwrap() = Default::default();
     let one = Client::signed_in(&a, "One").await;
     let s = leave(&a, &one, true).await;
     assert!(s["left"].is_null() && s["leaving"]["error"].as_str().unwrap().starts_with("There isn’t enough room"), "{s}");

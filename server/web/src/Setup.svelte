@@ -34,7 +34,7 @@
 
   // Stash: connect, see what was found, and choose what happens afterwards. Then it is copied while the setup goes on.
   let stash = $state.raw<Schemas['StashConnection'] | null>(null), found = $state.raw<Schemas['StashPreview'] | null>(null), mine = $state<Schemas['FolderCheck'][]>([])
-  let address = $state(''), key = $state(''), database = $state(''), files = $state(false), blobs = $state<string | null>(null), own = $state(false), seeking = $state(false), pointing = $state(-1), way = $state<Then>('follow'), now = $state(Date.now())
+  let address = $state(''), key = $state(''), database = $state(''), files = $state(false), blobs = $state<string | null>(null), generated = $state<string | null>(null), own = $state(false), seeking = $state(false), pointing = $state(-1), way = $state<Then>('follow'), now = $state(Date.now())
   const copy = $derived(stash?.copy), copying = $derived(copy?.state === 'running' || copy?.state === 'waiting'), copied = $derived(!!stash?.copied), coming = $derived(copying || copied || copy?.state === 'failed')
   const inStash = $derived(found?.counts.find(c => c.what === 'Scenes')?.count ?? 0), wrongs = $derived(mine.filter(f => f.copy && f.tried && f.found * 10 < f.tried * 9))
   const chosen = $derived(WAYS.find(w => w.id === (stash?.then ?? way))!)
@@ -108,7 +108,7 @@
   }) }
   const bring = () => doing(async () => {
     const leave = found!.plugin_tags.map(p => `managed by: ${p.plugin}`.toLowerCase())
-    stash = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: mine.map(({ stash, here, copy }) => ({ stash, here, copy })), library: 'Videos', leave, pictures: blobs, own_pictures: own, then: way, every_minutes: 60 })
+    stash = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: mine.map(({ stash, here, copy }) => ({ stash, here, copy })), library: 'Videos', leave, pictures: blobs, generated, own_pictures: own, then: way, every_minutes: 60 })
     const to = STEPS[at + 1][0] as Step
     if (at + 1 > place(app.me?.setup)) { await api.put('/server/setup', { step: to }); if (app.me) app.me.setup = to }
     await go(at + 1)
@@ -198,7 +198,7 @@
               <small>{!f.copy ? 'Stays in Stash' : `${f.here === f.stash ? '' : `Here it is ${f.here}. `}${f.tried ? `${num(f.found)} of ${num(f.tried)} files tried are there` : 'Nothing to try in it'}`}</small>
               {#if pointing === i}<Folders choose={async at => { f.here = at; f.copy = true; await check(); pointing = -1 }} cancel={() => (pointing = -1)} />
               {:else}<span class="under"><button class="link" onclick={() => (pointing = i)}>{wrongs.includes(f) ? 'Show where it is' : 'Another folder'}</button>{#if mine.length > 1}<button class="link" onclick={() => (f.copy = !f.copy)}>{f.copy ? 'Leave it out' : 'Bring it along'}</button>{/if}</span>{/if}</div></li>{/each}</ul>
-          <StashPictures bind:folder={blobs} bind:own bind:busy={seeking} known={stash?.pictures} web={!!stash?.address} />
+          <StashPictures bind:folder={blobs} bind:generated bind:own bind:busy={seeking} known={stash?.pictures} web={!!stash?.address} />
           <p class="note">Ratings, plays, performers, tags, moments and saved filters come along, and every value is compared afterwards.{found.plugin_tags.length ? ` Tags that ${found.plugin_tags.map(p => p.plugin).join(' and ')} made for itself stay in Stash.` : ''}</p>
           {#if found.skips?.length}<details class="note"><summary>What Stash skips, Alcova skips too ({found.skips.length})</summary><ul>{#each found.skips as p (p)}<li><code>{p}</code></li>{/each}</ul></details>{:else if !found.skips}<p class="note">Was Stash told to skip some files? Its database doesn't say, so name those under Settings, Folders and files.</p>{/if}
           {#each found.warnings.filter(w => w.startsWith('Stash skips')) as w (w)}<p class="note warn">{w}.</p>{/each}
@@ -241,7 +241,7 @@
         </div>
         {@render nav('Continue', on)}
       {:else if step === 'files' && set && !page}
-        <h1 tabindex="-1">What Alcova makes</h1><p class="lead">Small files that make browsing nice. These choices suit most libraries, so you can just continue.</p>
+        <h1 tabindex="-1">What Alcova makes</h1><p class="lead">Small files that make browsing nice. These choices suit most libraries, so you can just continue.{stash?.generated ? ' What Stash made already is used, so only the rest is made.' : ''}</p>
         <div class="body">
           <div class="sets">{@render flip('Previews', 'Short clips that play when you point at a video.', set.previews, () => change({ previews: !set!.previews }))}{@render flip('Timeline pictures', 'Show where you are when you drag through a video.', set.sprites, () => change({ sprites: !set!.sprites }))}</div>
           {#if set.previews}<div class="sets"><div class="set1 tall"><div><h3>Clips of moments</h3><p>A moment is a place in a video that you mark and name, like the solo below. Later you can jump right to it, or see all solos together.</p></div>
@@ -252,7 +252,7 @@
         </div>
         {@render nav('Continue', () => go(at, 'making'))}
       {:else if step === 'files' && set}
-        <h1 tabindex="-1">Making those files</h1><p class="lead">It takes the server a while to go through a whole library, often hours. After that, only new videos need it.</p>
+        <h1 tabindex="-1">Making those files</h1><p class="lead">{stash?.generated ? 'Stash made most of them already. Alcova only makes what is missing, now and for new videos.' : 'It takes the server a while to go through a whole library, often hours. After that, only new videos need it.'}</p>
         <div class="body">
           <div class="sets"><div class="set1 tall"><div><h3>How hard may the server work on it?</h3><p>Playing a video and other programs always come first, whatever you choose.</p></div>
             <div class="seg" role="group" aria-label="How hard may the server work on it?">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div>

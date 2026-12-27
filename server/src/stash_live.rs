@@ -184,6 +184,8 @@ pub struct Saved {
     /// Names this Stash in the links of each item, which stay when its address changes.
     pub id: String,
     pub address: Option<String>, pub database: Option<String>, pub pictures: Option<String>,
+    /// Stash's `generated` folder here.
+    #[serde(default)] pub generated: Option<String>,
     #[serde(default)] pub folders: Vec<Mapping>, #[serde(default)] pub library: String, #[serde(default)] pub leave: Vec<String>,
     /// Who copied, and the libraries they could see then: a sync brings what it brings for them.
     #[serde(default)] pub owner: Option<i64>, #[serde(default)] pub libraries: Option<Vec<i64>>,
@@ -228,6 +230,7 @@ pub fn connect(a: &App, s: &Saved) -> Result<Stash> {
 #[derive(Serialize, ToSchema)]
 struct StashConnection {
     address: Option<String>, /** Stash's database file, when Alcova can read it */ database: Option<String>, /** Stash's `blobs` folder */ pictures: Option<String>,
+    /** Stash's `generated` folder. Previews and timeline pictures it made are shown from there, and only the others are made */ generated: Option<String>,
     /** The key itself is never told */ has_key: bool,
     /** `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */ route: Option<String>,
     folders: Vec<Mapping>, library: String, /** Text in tags' descriptions that leaves them behind */ leave: Vec<String>,
@@ -246,7 +249,7 @@ fn current(a: &App) -> Result<StashConnection> {
     let route = if s.readable_database().is_some() { Some("file") } else if s.address.is_some() { Some("download") } else { None };
     let sync = if copied.is_some() && s.left.is_none() { Some(crate::stash_sync::state(a, &s)?) } else { None };
     let own = if copied.is_some() && s.left.is_none() { Some(crate::stash_pictures::state(a, &s)?) } else { None };
-    Ok(StashConnection { own, then: s.then, has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync, uses_folder: a.config.stash_generated.is_some(), leaving: crate::stash_leave::state(a)?, left: s.left,
+    Ok(StashConnection { generated: a.generated().map(|g| g.display().to_string()), own, then: s.then, has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync, uses_folder: a.config.stash_generated.is_some(), leaving: crate::stash_leave::state(a)?, left: s.left,
         library: if s.library.is_empty() { "Stash".into() } else { s.library }, address: s.address, database: s.database, pictures: s.pictures, folders: s.folders, leave: s.leave })
 }
 
@@ -354,13 +357,13 @@ async fn preview(State(a): S, who: Who, Json(b): Json<PreviewStash>) -> R<Json<S
 #[derive(Deserialize, ToSchema, Default)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"folder": "/srv/stash/blobs"}))]
-struct FindPictures { /** A folder to try. Left out, Alcova looks in the likely places */ #[serde(default)] folder: Option<String> }
+struct FindPictures { /** A folder to try. Left out, Alcova looks in the likely places */ #[serde(default)] folder: Option<String>, /** Stash's `generated` folder to try. The likely ones if left out */ #[serde(default)] generated: Option<String> }
 /// Look for the folder with Stash's covers and photos, so they can be shown from there instead of copied. A few of
 /// Stash's newest pictures tell whether it is the right one. Nothing is kept: give the folder to `POST /stash/copy`
 #[utoipa::path(post, path = "/stash/pictures", tag = "Server", request_body = FindPictures, responses((status = 200, body = crate::stash_pictures::FoundPictures)))]
 async fn find_pictures(State(a): S, who: Who, Json(b): Json<FindPictures>) -> R<Json<crate::stash_pictures::FoundPictures>> {
     who.must_administer()?;
-    blocking(move || { let s = connected(&a)?; Ok(Json(crate::stash_pictures::find(&a, &s, b.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()))?)) }).await
+    blocking(move || { let s = connected(&a)?; Ok(Json(crate::stash_pictures::find(&a, &s, b.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()), b.generated.as_deref().map(str::trim).filter(|f| !f.is_empty()))?)) }).await
 }
 
 const WORDS: &[(&str, &str)] = &[("scenes", "Scenes"), ("performers", "Performers"), ("studios", "Studios"), ("tags", "Tags"), ("markers", "Moments"), ("files", "Files"), ("pictures", "Pictures"), ("saved filters", "Saved filters"), ("plays", "Plays")];
@@ -453,6 +456,7 @@ struct StartCopy {
     /** The name of the library for folders that aren't in one here yet */ library: String,
     /** Tags whose description has one of these are left behind */ #[serde(default)] leave: Vec<String>,
     /** Stash's `blobs` folder here, from `POST /stash/pictures`. Covers and photos are shown from there. Left out, the one of the connection; without any they are fetched from Stash's web address */ #[serde(default)] pictures: Option<String>,
+    /** Stash's `generated` folder here, from `POST /stash/pictures`. Left out, the one of the connection */ #[serde(default)] generated: Option<String>,
     /** Keep copies of covers and photos from the start. Moving for good always makes them */ #[serde(default)] own_pictures: bool,
     /** What happens once the copy is done. Left out, it is kept in step until that is turned off */ #[serde(default)] then: Option<Then>,
     /** How often Alcova keeps in step, in minutes */ #[serde(default)] every_minutes: Option<i64>,
@@ -474,6 +478,8 @@ async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashC
         if b.every_minutes.is_some_and(|m| !(5..=7 * 24 * 60).contains(&m)) { return Err(Problem::field("every_minutes", "Every 5 minutes to once a week").into()); }
         let pictures = b.pictures.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
         if pictures.as_ref().is_some_and(|p| !std::path::Path::new(p).is_dir()) { return Err(Problem::field("pictures", "There is no such folder").into()); }
+        let generated = b.generated.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+        if generated.as_ref().is_some_and(|p| !std::path::Path::new(p).is_dir()) { return Err(Problem::field("generated", "There is no such folder").into()); }
         if b.then == Some(Then::Both) {
             if s.address.is_none() { return Err(Problem::field("then", "Sending needs Stash's address and API key").into()); }
             // What is here already may differ from Stash, so sending it is only turned on after its dry run.
@@ -482,6 +488,7 @@ async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashC
         let running = stash_copy::state(&a)?.is_some_and(|c| c.state == "running" || c.state == "waiting");
         if !running {
             if pictures.is_some() { s.pictures = pictures; }
+            if generated.is_some() { s.generated = generated; }
             (s.own_pictures, s.then) = (b.own_pictures, b.then);
             if b.then.is_some() { s.sync.on = b.then != Some(Then::Move); }
             if let Some(m) = b.every_minutes { s.sync.every_minutes = m; }

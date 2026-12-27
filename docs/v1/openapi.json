@@ -11770,6 +11770,13 @@
               "null"
             ],
             "description": "A folder to try. Left out, Alcova looks in the likely places"
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder to try. The likely ones if left out"
           }
         },
         "additionalProperties": false,
@@ -12155,7 +12162,9 @@
         "required": [
           "apart",
           "tried",
-          "found"
+          "found",
+          "scenes_tried",
+          "scenes_found"
         ],
         "properties": {
           "apart": {
@@ -12174,12 +12183,36 @@
             "description": "Of those, how many are there",
             "minimum": 0
           },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder here, with previews and timeline pictures it made. None if it has none of the scenes tried"
+          },
+          "generated_in_stash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What Stash calls that folder"
+          },
           "in_stash": {
             "type": [
               "string",
               "null"
             ],
             "description": "What Stash calls that folder, which may be another name than it has here"
+          },
+          "scenes_found": {
+            "type": "integer",
+            "description": "Of those, how many have a preview or timeline there",
+            "minimum": 0
+          },
+          "scenes_tried": {
+            "type": "integer",
+            "description": "Scenes looked for in it",
+            "minimum": 0
           },
           "tried": {
             "type": "integer",
@@ -19123,6 +19156,13 @@
             },
             "description": "How Stash's folders are called here, and which come along"
           },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder here, from `POST /stash/pictures`. Left out, the one of the connection"
+          },
           "leave": {
             "type": "array",
             "items": {
@@ -19279,6 +19319,13 @@
             "items": {
               "$ref": "#/components/schemas/Mapping"
             }
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder. Previews and timeline pictures it made are shown from there, and only the others are made"
           },
           "has_key": {
             "type": "boolean",

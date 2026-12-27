@@ -74,7 +74,7 @@
   async function start() {
     busy = true; error = ''
     try {
-      s = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: folders.map(({ stash, here, copy }) => ({ stash, here, copy })), library: library.trim(), leave, pictures: blobs, own_pictures: keep })
+      s = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: folders.map(({ stash, here, copy }) => ({ stash, here, copy })), library: library.trim(), leave, pictures: blobs, generated: made, own_pictures: keep })
       preview = undefined
       await focus()
     } catch (e) { error = (e as Error).message; await focus() }
@@ -154,7 +154,7 @@
     try { await api.delete('/stash/leave'); await load(); await focus() } catch (e) { error = (e as Error).message } finally { busy = false }
   }
   // Where Stash's covers and photos are, for the copy.
-  let blobs = $state<string | null>(null), keep = $state(false), seeking = $state(false)
+  let blobs = $state<string | null>(null), made = $state<string | null>(null), keep = $state(false), seeking = $state(false)
   // What gives no progress says for how long it has been going.
   let now = $state(Date.now())
   $effect(() => { if (!running && !syncing) return; const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t) })
@@ -408,7 +408,7 @@
       <p class="copyHelp">Everything else comes over: moments, plays and where you stopped, ratings, Os, StashDB links, performer details and photos, the tag tree and saved filters.</p>
     {/if}
     <h3>Covers and photos</h3>
-    <StashPictures bind:folder={blobs} bind:own={keep} bind:busy={seeking} known={s?.pictures} web={!!s?.address} />
+    <StashPictures bind:folder={blobs} bind:generated={made} bind:own={keep} bind:busy={seeking} known={s?.pictures} web={!!s?.address} />
     {#if browsing < 0}
       <div class="buttons importActions"><button class="do" disabled={busy} onclick={() => preview = undefined}>Back</button>
         <button class="do main" disabled={busy || seeking || incomplete} onclick={start}>Copy everything</button>

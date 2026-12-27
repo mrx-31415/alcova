@@ -330,3 +330,10 @@ originals kept beside converted videos. The copy now takes Stash's patterns alon
 expressions beside Alcova's own simple list of names: turning them into names would only nearly fit. They are tried on the path as
 Stash knows it, because a pattern may start with a folder that is called something else here. Stash's database file doesn't have
 them, so that way asks to name them by hand.
+
+## What Stash made is found and used from the start (2026-12-27)
+Stash's `generated` folder could only be named in `config.toml`, so a library set up in the browser queued every scene to be made
+again, though Stash had nearly all of it. The folder is now looked for beside Stash's pictures and under the name Stash gives it, and
+told by a few scenes' files being in it: one is enough, as Stash doesn't make them for each. The copy lists it once, many files at a
+time, and queues only the scenes that lack something. `config.toml` still goes first. The folder keeps being used after moving for
+good without copying, as the one in `config.toml` was.

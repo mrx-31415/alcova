@@ -171,7 +171,8 @@ You can close the page in between: the same address goes on where you were.
 1. Choose **In Stash**, type its address and, if it has one, its API key, and press **Connect**.
 2. Check **Found your library**. Press **Show where it is** at a folder Alcova couldn't find on this computer.
 3. Under **Covers and photos**, see whether Alcova found Stash's folder with pictures, which Stash calls `blobs`. If not, press **Choose the folder**, or let Alcova get the pictures from Stash after the copy. In a container, share that folder with Alcova, read-only.
-4. Choose what happens afterwards: **Keep Alcova up to date**, **Sync both ways** or **Move over for good**. Then press **Copy my library**.
+4. Under **Previews and timelines**, see whether Alcova found what Stash made already, in the folder it calls `generated`. Alcova uses that and only makes what is missing. If it wasn't found, press **Choose their folder**.
+5. Choose what happens afterwards: **Keep Alcova up to date**, **Sync both ways** or **Move over for good**. Then press **Copy my library**.
 
 You should see **Copying from Stash** while you go on with the setup. The library comes first. Covers and photos are shown straight from Stash's folder, or come in the background.
 What Stash was told to skip, Alcova skips too.

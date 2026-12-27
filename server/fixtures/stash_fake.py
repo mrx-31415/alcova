@@ -209,6 +209,7 @@ def answer(q, base):
         return {'stats': dict(scene_count=count('scenes'), performer_count=count('performers'), studio_count=count('studios'), tag_count=count('tags'), image_count=0, gallery_count=0, group_count=count('groups')),
                 'findSavedFilters': [dict(name=f['name'], mode=f['mode']) for f in filters(c)], 'configuration': {'general': {'excludes': EXCLUDES, 'stashes': [dict(path=r, excludeVideo=False) for r in roots]}}}
     if 'AlcovaSkips' in t: return {'configuration': {'general': {'excludes': EXCLUDES}}}
+    if 'AlcovaMade' in t: return {'configuration': {'general': {'generatedPath': '/generated'}}, 'findScenes': scenes(c, base, {'page': 1, 'per': 24})}
     if 'AlcovaPictures' in t: return {'configuration': {'general': dict(blobsStorage='FILESYSTEM' if blobs else 'DATABASE', blobsPath='/blobs')}}
     if 'AlcovaFaces' in t:
         kind, some = next((k, f) for k, f in (('performers', performers), ('studios', studios), ('tags', tags)) if 'find' + k.title() in t)

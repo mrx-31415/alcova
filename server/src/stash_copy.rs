@@ -203,6 +203,9 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     if let Err(e) = stash_live::skip_as_stash(a, &saved) { staged.done(false); return Err(e); }
     let took = std::time::Instant::now();
     show(a, |n| n.phase = Some("saving".into()));
+    // Stash's disk has nothing else to do now, and after this it is known what is left to make.
+    let list = a.clone();
+    std::thread::spawn(move || crate::scenes::list_made(&list));
     let skip: Vec<String> = saved.folders.iter().filter(|f| !f.copy).map(|f| f.here.clone()).collect();
     let merged = a.db.write_beside(part, |c| merge(c, a, &viewer, &saved, &skip, part, &Mode::Copy));
     staged.done(true);
@@ -213,11 +216,13 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let took = std::time::Instant::now();
     a.names_changed()?;
     // Only the new scenes can lack pictures: looking through the whole library for them takes long in a large one.
-    let made = a.db.write(|c| {
+    let made = a.db.read(|c| {
         let new: Vec<i64> = c.prepare("SELECT item FROM stash_links WHERE run_id=?1 AND kind='scene' AND made ORDER BY item DESC")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        for i in &new { work::add(c, &work::pictures(*i, 10))?; }
-        Ok(new.len())
+        Ok(new)
     })?;
+    // What Stash made already isn't made again, so first it has to be known what that is.
+    crate::scenes::list_made(a);
+    let made = work::make_for(a, &made.into_iter().collect())?;
     work::step(a, job, "finishing", Some(took.elapsed().as_secs_f64()), Some(&format!("pictures to make for {made} scenes")));
     match saved.then {
         Some(stash_live::Then::Move) => {
@@ -400,7 +405,13 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
         c.execute("UPDATE temp.m_file SET made=1 WHERE new IS NULL", [])?;
 
         // Scenes: by the files here at the same place, then by oshash, length and size; else they are new.
-        {
+        if one(c, "SELECT NOT EXISTS(SELECT 1 FROM main.scenes) AND NOT EXISTS(SELECT 1 FROM main.stash_links WHERE kind='scene')")? {
+            // Nothing to find them among.
+            let all: i64 = one(c, "SELECT count(*) FROM n.scenes")?;
+            n.scenes.new = c.execute("INSERT INTO temp.m_scene(old,made,how) SELECT s.id,1,'new' FROM n.scenes s WHERE NOT EXISTS(SELECT 1 FROM n.scene_files x WHERE x.scene_id=s.id)
+                OR EXISTS(SELECT 1 FROM n.scene_files x JOIN temp.m_file f ON f.old=x.file_id WHERE x.scene_id=s.id)", [])? as i64;
+            n.scenes.skipped = all - n.scenes.new;
+        } else {
             let staged = ids(c, "SELECT id FROM n.scenes ORDER BY id")?;
             let mut files = c.prepare("SELECT f.old IS NOT NULL,f.new,f.made FROM n.scene_files x LEFT JOIN temp.m_file f ON f.old=x.file_id WHERE x.scene_id=?1")?;
             let mut owner = c.prepare("SELECT scene_id FROM main.scene_files WHERE file_id=?1")?;
@@ -509,7 +520,9 @@ pub(crate) fn merge(c: &Connection, a: &App, who: &Viewer, saved: &Saved, skip: 
         }
         crate::stash_sync::agree(c, &r, a, who, stash, part, match mode { Mode::Sync { owner, .. } => *owner, Mode::Copy => who.person }, &mut synced)?;
         if sync { crate::stash_sync::gone(c, run, stash, &mut synced)?; }
-        let touched = ids(c, &format!("SELECT new FROM temp.m_scene WHERE how IS NOT 'link' UNION SELECT item FROM main.changes WHERE run_id={run} AND kind='scene'"))?;
+        let touched = ids(c, &format!("SELECT new FROM temp.m_scene WHERE how IS NOT 'link' AND NOT made UNION SELECT item FROM main.changes WHERE run_id={run} AND kind='scene'"))?;
+        // New ones aren't in there yet, so they go in all at once.
+        c.execute(&format!("{} JOIN temp.m_scene m ON m.new=s.id WHERE m.made", scenes::WORDS), [])?;
         for s in &touched { scenes::words_changed(c, *s)?; }
         check(c)?;
         if sync && synced.nothing(&n) { return Err(Unchanged.into()); }

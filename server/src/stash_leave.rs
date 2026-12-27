@@ -56,11 +56,11 @@ pub fn busy(a: &App) -> Result<bool> { Ok(state(a)?.is_some_and(|l| l.state != "
 /// A file shown from Stash's folder, and where Alcova keeps its own. For a clip of a moment also how long Alcova's would be.
 struct Shown { from: PathBuf, size: u64, to: PathBuf, scene: i64, clip: Option<f64> }
 fn shown_from_stash(a: &App) -> Result<Vec<Shown>> {
-    let Some(g) = &a.config.stash_generated else { return Ok(vec![]) };
+    let Some(g) = a.generated() else { return Ok(vec![]) };
     let hashes: Vec<(i64, String, Option<f64>)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,p.value,f.duration FROM scenes s JOIN files f ON f.id=s.file_id JOIN fingerprints p ON p.file_id=f.id AND p.type='oshash' ORDER BY s.id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
     let (mut out, mut seen) = (vec![], HashSet::new());
     let mut take = |scene: i64, from: Option<PathBuf>, to: PathBuf, clip: Option<f64>| {
-        let Some(from) = from.filter(|f| f.starts_with(g)) else { return };
+        let Some(from) = from.filter(|f| f.starts_with(&g)) else { return };
         // Two scenes can have the same file.
         if seen.insert(to.clone()) { let size = scenes::made_size(a, &from); out.push(Shown { from, size, to, scene, clip }); }
     };
@@ -165,7 +165,7 @@ fn bring_pictures(a: &Arc<App>, job: i64, saved: &Saved) -> Result<()> {
 /// `more` is what will be made besides, in bytes.
 fn copy(a: &App, job: i64, all: &[Shown], more: u64) -> Result<(usize, usize)> {
     let started = Instant::now();
-    let Some(g) = a.config.stash_generated.as_ref().filter(|_| !all.is_empty()) else { return Ok((0, 0)) };
+    let Some(g) = a.generated().filter(|_| !all.is_empty()) else { return Ok((0, 0)) };
     // Not where a disk that is off would be.
     let _writing = a.folders.hold(crate::folders::Kind::Previews)?;
     let of: u64 = all.iter().map(|x| x.size).sum();
@@ -182,7 +182,7 @@ fn copy(a: &App, job: i64, all: &[Shown], more: u64) -> Result<(usize, usize)> {
         let _ = a.work.events.send(work::Event::Work);
         Ok(())
     };
-    for x in all { if one(g, &x.from, &x.to, &mut on)? { copied += 1; } else { skipped += 1; } }
+    for x in all { if one(&g, &x.from, &x.to, &mut on)? { copied += 1; } else { skipped += 1; } }
     work::step(a, job, "files from Stash", Some(started.elapsed().as_secs_f64()), Some(&format!("{copied} copied, {skipped} couldn’t be read")));
     Ok((copied, skipped))
 }

@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, Ordering::Relaxed}};
 use std::time::{Duration, Instant};
@@ -440,7 +440,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let w = Wanted { moments, path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
     // What isn't made says why, so the log shows where a preview came from.
     let had = |on: bool, own: Option<PathBuf>, name: &str| {
-        let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| a.config.stash_generated.as_ref().is_some_and(|g| p.starts_with(g))) { "from Stash" } else if own.is_some() { "made before" } else { return };
+        let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| a.generated().is_some_and(|g| p.starts_with(g))) { "from Stash" } else if own.is_some() { "made before" } else { return };
         step(a, j.id, name, None, Some(why));
     };
     if !only_clips {
@@ -499,23 +499,37 @@ fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
 }
 
 /// Makes what is missing for scenes that were here before Alcova could, after everything newer.
-pub fn make_missing(a: &App) -> Result<usize> { queue_lacking(a, false) }
+pub fn make_missing(a: &App) -> Result<usize> { queue_lacking(a, false, None) }
 /// At start, moment pictures get the sizes cards ask for, after everything else. Only that: what else is missing
 /// waits until it is asked for, so starting never sets off heavier work.
-pub fn make_moment_cards(a: &App) -> Result<usize> { queue_lacking(a, true) }
-fn queue_lacking(a: &App, only_cards: bool) -> Result<usize> {
+pub fn make_moment_cards(a: &App) -> Result<usize> { queue_lacking(a, true, None) }
+/// Queues what these new scenes lack, and nothing for those that have it all: what Stash made counts. How many get anything
+/// but their moment pictures made small, which is quick work of its own.
+pub fn make_for(a: &App, scenes: &HashSet<i64>) -> Result<usize> {
+    if scenes.is_empty() { return Ok(0); }
+    let made = queue_lacking(a, false, Some(scenes))?;
+    // Looking which small ones there are asks the disk about every moment, and new scenes have none yet.
+    let mut with: Vec<i64> = a.db.read(|c| Ok(c.prepare("SELECT DISTINCT scene_id FROM markers m WHERE NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind='pictures' AND j.item=m.scene_id) ORDER BY 1 DESC")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    with.retain(|i| scenes.contains(i));
+    a.db.write(|c| with.iter().try_for_each(|i| add(c, &moment_cards(*i)).map(drop)))?;
+    a.work.changed();
+    Ok(made)
+}
+fn queue_lacking(a: &App, only_cards: bool, of: Option<&HashSet<i64>>) -> Result<usize> {
     // On a disk that is off everything would seem to be missing.
     if !a.folders.can_make() { return Ok(0); }
     let s = a.work.settings();
     let all: Vec<(i64, Option<String>, bool)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),s.cover IS NOT NULL AND EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash') FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL ORDER BY s.id DESC")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
-    let lacks: Vec<i64> = all.into_iter().filter(|(i, h, rest)| h.as_ref().is_some_and(|h| {
+    let mut lacks: Vec<i64> = all.into_iter().filter(|x| of.is_none_or(|o| o.contains(&x.0))).filter(|(i, h, rest)| h.as_ref().map_or(of.is_some(), |h| {
         let other = || !rest || s.previews && scenes::preview_file(a, h).is_none() || s.sprites && scenes::sprite_file(a, h).is_none()
             || a.db.read(|c| crate::moments::lacking(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
         let cards = || a.db.read(|c| crate::moments::without_card_sizes(a, c, *i, h)).is_ok_and(|l| !l.is_empty());
-        if only_cards { cards() } else { other() || cards() }
+        if only_cards { cards() } else { other() || of.is_none() && cards() }
     })).map(|x| x.0).collect();
     if lacks.is_empty() { return Ok(0); }
+    // The newest first.
+    lacks.sort_by(|a, b| b.cmp(a));
     a.db.write(|c| lacks.iter().try_for_each(|i| add(c, &if only_cards { moment_cards(*i) } else { pictures(*i, 10) }).map(drop)))?;
     a.work.changed();
     Ok(lacks.len())

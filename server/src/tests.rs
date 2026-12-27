@@ -1627,8 +1627,8 @@ fn stash_files_it_may_not_read_are_missing() {
     let check = || { let ((p, k), own) = ask(); assert_eq!((p.is_some(), k.is_some() || root, own), (true, root, true)); };
     check();
     crate::scenes::list_made(&a);
-    assert!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.jpg"));
-    assert_eq!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.mp4"), root);
+    assert!(a.made().contains_key("markers/0123456789abcdef/30.jpg"));
+    assert_eq!(a.made().contains_key("markers/0123456789abcdef/30.mp4"), root);
     check();
     assert!(crate::scenes::preview_file(&a, "0123456789abcdef").is_some());
 }

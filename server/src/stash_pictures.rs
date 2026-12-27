@@ -31,7 +31,10 @@ pub fn original(a: &App, hash: &str) -> Option<PathBuf> {
 pub fn changed(a: &App) -> Result<()> {
     let s: Option<Saved> = a.db.setting("stash")?;
     // Not whether it is there: its disk can be off now and on later.
+    // What Stash made is shown until Alcova has its own, also after moving for good.
+    let generated = a.config.stash_generated.clone().or_else(|| s.as_ref().and_then(|s| s.generated.clone()).map(PathBuf::from));
     *a.stash_pictures.write().unwrap() = s.filter(|s| s.left.is_none()).and_then(|s| s.pictures_place());
+    if a.generated() != generated { *a.generated.write().unwrap() = generated; *a.made.write().unwrap() = Default::default(); }
     Ok(())
 }
 
@@ -194,6 +197,38 @@ pub struct FoundPictures {
     /** What Stash calls that folder, which may be another name than it has here */ pub in_stash: Option<String>,
     /** The folder here, if it is the right one */ pub folder: Option<String>,
     /** Pictures looked for in it */ pub tried: usize, /** Of those, how many are there */ pub found: usize,
+    /** Stash's `generated` folder here, with previews and timeline pictures it made. None if it has none of the scenes tried */ pub generated: Option<String>,
+    /** What Stash calls that folder */ pub generated_in_stash: Option<String>,
+    /** Scenes looked for in it */ pub scenes_tried: usize, /** Of those, how many have a preview or timeline there */ pub scenes_found: usize,
+}
+/// A few scenes by the names Stash gives to what it makes of them, and what it calls the folder.
+fn some_scenes(a: &App, s: &Saved) -> Result<(Option<String>, Vec<String>)> {
+    if let Some(d) = s.readable_database() {
+        let l = db::read_only(&d)?.prepare("SELECT DISTINCT p.fingerprint FROM scenes_files x JOIN files_fingerprints p ON p.file_id=x.file_id AND p.type='oshash' ORDER BY (x.scene_id*7919)%10007 LIMIT 24")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        return Ok((None, l));
+    }
+    let r = connect(a, s)?.ask("query AlcovaMade{configuration{general{generatedPath}} findScenes(filter:{per_page:24,sort:\"random\"}){scenes{files{fingerprints{type value}}}}}", json!({}))?;
+    let l = r["data"]["findScenes"]["scenes"].as_array().into_iter().flatten().filter_map(|x| x["files"][0]["fingerprints"].as_array()?.iter().find(|p| p["type"] == "oshash")?["value"].as_str()).map(String::from).collect();
+    Ok((r["data"]["configuration"]["general"]["generatedPath"].as_str().filter(|p| !p.is_empty()).map(String::from), l))
+}
+/// Looks for what Stash made of scenes: in the folder given, or in the likely ones. Stash doesn't make it for every scene, so one is enough.
+fn find_generated(a: &App, s: &Saved, folder: Option<&str>, out: &mut FoundPictures) -> Result<()> {
+    let (said, some) = some_scenes(a, s)?;
+    let mut likely: Vec<PathBuf> = vec![];
+    if let Some(f) = folder { likely.extend([f.into(), Path::new(f).join("generated")]); } else {
+        likely.extend(a.generated());
+        if let Some(p) = &said { likely.extend([p.into(), stash::here(&s.map(), p).into()]); }
+        // Stash keeps the two beside each other unless told otherwise.
+        for beside in [out.folder.as_ref().map(PathBuf::from), s.database.as_ref().map(PathBuf::from)].into_iter().flatten() {
+            if let Some(d) = beside.parent() { likely.push(d.join("generated")); if let Some(n) = said.as_ref().and_then(|p| Path::new(p).file_name()) { likely.push(d.join(n)); } }
+        }
+    }
+    (out.generated_in_stash, out.scenes_tried) = (said, some.len());
+    for p in likely {
+        let n = some.iter().filter(|h| h.len() == 16 && [p.join("vtt").join(format!("{h}_sprite.jpg")), p.join("screenshots").join(format!("{h}.mp4"))].iter().any(|f| crate::scenes::usable(f))).count();
+        if n > 0 { (out.generated, out.scenes_found) = (Some(p.display().to_string()), n); break; }
+    }
+    Ok(())
 }
 const SOME: usize = 8;
 /// A few of Stash's pictures by their names: the newest, so an old copy of the folder doesn't pass for it.
@@ -221,7 +256,13 @@ fn some(a: &App, s: &Saved) -> Result<(bool, Option<String>, Vec<String>)> {
 }
 fn fits(folder: &Path, some: &[String]) -> usize { some.iter().filter(|h| in_blobs(folder, h).is_file()).count() }
 /// Looks whether `folder` is Stash's, or for it in the likely places if none is given.
-pub fn find(a: &App, s: &Saved, folder: Option<&str>) -> Result<FoundPictures> {
+pub fn find(a: &App, s: &Saved, folder: Option<&str>, generated: Option<&str>) -> Result<FoundPictures> {
+    let mut out = find_blobs(a, s, folder)?;
+    // An old Stash may not say; then Alcova makes its own.
+    if let Err(e) = find_generated(a, s, generated, &mut out) { tracing::info!("looking for what Stash made: {e:#}"); }
+    Ok(out)
+}
+fn find_blobs(a: &App, s: &Saved, folder: Option<&str>) -> Result<FoundPictures> {
     let (apart, in_stash, some) = some(a, s)?;
     let mut out = FoundPictures { apart, in_stash: in_stash.clone(), tried: some.len(), ..Default::default() };
     if !apart || some.is_empty() { return Ok(out); }
@@ -234,7 +275,7 @@ pub fn find(a: &App, s: &Saved, folder: Option<&str>) -> Result<FoundPictures> {
     }
     let mut likely: Vec<PathBuf> = s.pictures_place().into_iter().collect();
     if let Some(p) = &in_stash { likely.push(p.into()); likely.push(stash::here(&s.map(), p).into()); }
-    likely.extend(a.config.stash_generated.as_ref().and_then(|g| Some(g.parent()?.join("blobs"))));
+    likely.extend(a.generated().and_then(|g| Some(g.parent()?.join("blobs"))));
     if likely.iter().any(|p| best(p)) { return Ok(out); }
     let _ = nearby(&PLACES.map(PathBuf::from), Duration::from_secs(4), &mut best);
     Ok(out)

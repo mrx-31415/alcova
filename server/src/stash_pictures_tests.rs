@@ -188,3 +188,42 @@ async fn what_stash_skips_is_not_new_here() {
     assert_eq!((here("extra~Orig.MP4"), here("hidden.mp4"), here("shown.mp4"), here("really new.mp4")), (0, 0, 1, 1), "by Stash's own names for its folders");
 }
 fn p_bytes() -> &'static [u8] { b"not really a video" }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_stash_made_is_used_and_only_the_rest_is_made() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    assert_eq!(one.ask("PUT", "/stash", Some(json!({"address": f.at, "key": "made-up-key"}))).await.status, 200);
+    // One scene has everything, with a hash as Stash names them.
+    let c = rusqlite::Connection::open(&m.database).unwrap();
+    let hash = "0123456789abcdef";
+    c.execute_batch(&format!("DELETE FROM files_fingerprints; INSERT INTO files_fingerprints VALUES(2,'oshash','{hash}'),(2,'phash',-2),(3,'oshash','fedcba9876543210'),(3,'phash',-3); DELETE FROM scene_markers_tags; DELETE FROM scene_markers; UPDATE scenes SET cover_blob='{}' WHERE id=1;", m.hash)).unwrap();
+    let look = async |b: Value| one.ask("POST", "/stash/pictures", Some(b)).await.json();
+    let none = look(json!({"folder": m.blobs.display().to_string()})).await;
+    assert_eq!((&none["generated"], &none["generated_in_stash"]), (&Value::Null, &json!("/generated")), "{none}");
+    let g = m.blobs.parent().unwrap().join("generated");
+    for (d, f) in [("screenshots", format!("{hash}.mp4")), ("vtt", format!("{hash}_sprite.jpg"))] { std::fs::create_dir_all(g.join(d)).unwrap(); std::fs::write(g.join(d).join(f), "x").unwrap(); }
+    // Beside the pictures it is found by itself; the folder it is in will do too, and another one won't.
+    for b in [json!({"folder": m.blobs.display().to_string()}), json!({"generated": m.dir.display().to_string()}), json!({"generated": g.display().to_string()})] {
+        assert_eq!(look(b.clone()).await["generated"], json!(g.display().to_string()), "{b}");
+    }
+    assert_eq!(look(json!({"generated": m.blobs.display().to_string()})).await["generated"], Value::Null);
+
+    start(&one, &m, &f.at, json!({"pictures": m.blobs.display().to_string(), "generated": g.display().to_string()})).await;
+    work::finish_kind(&a, "stash");
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert_eq!((&s["copy"]["state"], &s["generated"]), (&json!("done"), &json!(g.display().to_string())), "{s}");
+    let scene = |h: &str| count(&a, &format!("SELECT s.id FROM scenes s JOIN fingerprints p ON p.file_id=s.file_id AND p.type='oshash' AND p.value='{h}'"));
+    let queued = |i: i64| count(&a, &format!("SELECT count(*) FROM jobs WHERE kind='pictures' AND item={i}"));
+    assert_eq!((queued(scene(hash)), queued(scene("fedcba9876543210"))), (0, 1), "only what is missing is made");
+    assert!(crate::scenes::sprite_file(&a, hash).unwrap().starts_with(&g));
+    // The same after a restart, when nothing was listed yet.
+    drop(one);
+    let dir = a.data.clone();
+    drop(a);
+    let a = App::open(&dir, Default::default(), false).unwrap();
+    assert_eq!(a.generated(), Some(g));
+    assert!(crate::scenes::preview_file(&a, hash).is_some());
+}

@@ -390,7 +390,9 @@ fn pictures(o: &Options, c: &Connection, to: &Path, say: &(dyn Fn(String) + Sync
         }
         Ok((have, lost))
     };
-    let all: Vec<Found> = std::thread::scope(|s| (0..8).map(|_| s.spawn(work)).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect::<Result<_>>())?;
+    // Asking a network disk whether something is there is mostly waiting. Reading and writing them all isn't.
+    let at_once = if o.keep == Keep::There { 32 } else { 8 };
+    let all: Vec<Found> = std::thread::scope(|s| (0..at_once).map(|_| s.spawn(work)).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect::<Result<_>>())?;
     let mut lost = vec![];
     let mut add = c.prepare("INSERT INTO main.pictures(hash,bytes) VALUES(?1,?2)")?;
     for (have, l) in all {
