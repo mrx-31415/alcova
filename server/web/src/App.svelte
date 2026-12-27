@@ -23,6 +23,7 @@
   import Tidy from './Tidy.svelte'
   import Changes from './Changes.svelte'
   import Results from './Results.svelte'
+  import Review from './Review.svelte'
   import { chosen, parts } from './lib/filter'
   import { api, type Schemas } from './lib/api'
   import { num } from './lib/format'
@@ -139,7 +140,7 @@
       {#if opened.tags}<div hidden={here !== 'tags'}><Tags bind:total={tagsTotal} visible={here === 'tags'} /></div>{/if}
       {#if opened.studios}<div hidden={here !== 'studios'}><Studios bind:total={studiosTotal} visible={here === 'studios'} /></div>{/if}
       {#if opened.collections}<div hidden={here !== 'collections'}><Collections visible={here === 'collections'} /></div>{/if}
-      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
+      {#if app.page === 'scene'}<Scene id={+app.path[1]} />{:else if app.page === 'performer'}{#key app.path[1]}<Performer id={+app.path[1]} />{/key}{:else if app.page === 'changes' && app.path[1] && app.me?.can_edit}<Changes />{:else if app.page === 'results' && app.path[1] === 'unsure' && app.me?.can_edit}{#key app.path[2]}<Review scene={+app.path[2] || null} />{/key}{:else if app.page === 'results' && app.me?.can_edit}<Results />{:else if app.page === 'tags' && app.path[1] === 'tidy' && app.me?.can_edit}<Tidy />{:else if app.page === 'tag'}{#key app.path[1]}<Tag id={+app.path[1]} />{/key}{:else if app.page === 'health' && app.path[1] === 'duplicates' && app.me?.can_edit}<Duplicates />{:else if app.page === 'health' || (['new', 'changes'].includes(app.page) && app.me?.can_edit)}<Library />{:else if app.page === 'for-you'}<ForYou />{:else if app.page === 'page'}<PluginPage plugin={app.path[1]} id={app.path[2]} />{:else if app.page === 'studio'}{#key app.path[1]}<Studio id={+app.path[1]} />{/key}{:else if app.page === 'collection'}{#key app.path[1]}<Collection id={+app.path[1]} />{/key}{:else if app.page === 'settings'}<Settings />{/if}
     </main>
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
