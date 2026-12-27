@@ -3345,3 +3345,36 @@ test('a plugin’s review page: answer with one tap or a few choices, undo, and 
   if (!tv && page.viewportSize()!.width >= 1080) { await page.getByRole('heading', { name: 'Sort pictures' }).click(); await page.keyboard.press('s'); await at(907) } else { await press(answer.getByRole('button', { name: 'Skip' })); await at(907) }
   await press(save); await at(908); await press(save); await expect(page.getByText('Nothing more to look at for now.')).toBeVisible()
 })
+
+test('a picture from a scene becomes an example of a tag, and is changed, taken away and put back', async ({ page }) => {
+  await open(page); 
+  // All clients share the library, and each has a tag of its own here.
+  const all = (await (await page.request.get('/api/v1/tags')).json()).tags.map((t: { name: string }) => t.name).sort() as string[], name = all[test.info().config.projects.findIndex(p => p.name === test.info().project.name) % all.length]
+  await page.goto('/#/scene/4'); await page.getByRole('tab', { name: 'Moments' }).click()
+  await page.getByRole('button', { name: 'Example of a tag' }).click()
+  const box = page.getByRole('dialog', { name: 'Add an example' }), img = box.locator('.shot1 img')
+  await expect(img).toBeVisible(); expect((await img.boundingBox())!.height).toBeGreaterThan(150); await box.getByRole('button', { name: '1 second on' }).click(); await expect(img).toHaveAttribute('src', /at=1(\.\d)?&/); await noSideScroll(page)
+  await box.getByRole('button', { name: 'Save' }).click(); await expect(box.getByRole('alert')).toHaveText('Choose a tag first')
+  // The scene's own are there to press, and typing finds any.
+  await expect(box.locator('.from button').first()).toBeVisible(); await box.getByLabel('Another tag').fill(name); await box.locator('.sug button').first().click(); await expect(box.getByRole('alert')).toBeHidden()
+  await expect(box.locator('.ec')).toHaveText(name)
+  await box.getByRole('button', { name: 'Only looks like it' }).click(); await box.getByLabel('Note').fill('A lake')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/example-add-${test.info().project.name}.png` })
+  await box.getByRole('button', { name: 'Save' }).click(); await expect(box).toBeHidden()
+  await page.getByRole('status').getByRole('link', { name, exact: true }).click()
+
+  const part = page.getByRole('region', { name: 'Examples' }), one = part.locator('.exone'), look = page.getByRole('dialog', { name: 'Example' })
+  await expect(part.getByRole('heading', { name: 'Only looks like it' })).toBeVisible(); await expect(one).toHaveCount(1); await expect(one).toContainText('A lake')
+  // A picture of one's own comes beside it.
+  await part.locator('input[type=file]').setInputFiles({ name: 'own.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') })
+  await expect(part.getByRole('heading', { name: 'Shows it' })).toBeVisible(); await expect(one).toHaveCount(2)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/example-tag-${test.info().project.name}.png` })
+  await one.filter({ hasText: 'A lake' }).click(); await expect.poll(() => look.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100); await expect(look.getByRole('link', { name: 'Go to the scene' })).toHaveAttribute('href', /#\/scene\/4\/\d+$/); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/example-look-${test.info().project.name}.png` })
+  await look.getByLabel('Note').fill('By the sea'); await look.getByRole('button', { name: 'It does show it' }).click(); await expect(look).toBeHidden()
+  await expect(part.getByRole('heading', { name: 'Only looks like it' })).toBeHidden(); await expect(one.filter({ hasText: 'By the sea' })).toBeVisible()
+  await one.filter({ hasText: 'By the sea' }).click(); await look.getByRole('button', { name: 'Remove' }).click(); await expect(one).toHaveCount(1)
+  await part.getByRole('button', { name: 'Undo' }).click(); await expect(one).toHaveCount(2)
+  // As it was, for the tests after this.
+  for (let n = 1; n >= 0; n--) { await one.first().click(); await look.getByRole('button', { name: 'Remove' }).click(); await expect(one).toHaveCount(n) }
+})

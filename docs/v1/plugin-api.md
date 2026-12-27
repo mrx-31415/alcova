@@ -128,6 +128,20 @@ With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is i
   `not_found` in a search, and empty in a sample.
 - At most 4 questions at once. One more is `busy`. The time they take counts for the answer's ten seconds.
 
+### Examples of tags
+
+A plugin that reads `tags.examples` may ask for the pictures that show what a tag means, as far as the person it answers can see them:
+
+```json
+{"type":"ask","id":"q-5","for":"r-9","of":"tags.examples","input":{"tags":[12]}}
+{"type":"told","id":"q-5","output":{"tags":[{"id":12,"examples":[{"id":3,"picture":"9e10…","shows":true,"note":null,"scene":7,"seconds":61.5}]}]}}
+```
+
+- `shows: false` marks a picture that is easily taken for the tag, and isn't it.
+- `scene` and `seconds` say where it is from. `visual.at` gives the closest vector of that time, and `/scenes/{id}/frame` the picture.
+  Both are null for a picture someone gave: it has no vector yet.
+- A tag this person can't see is left out. At most 200 tags at once.
+
 ### A vision model
 
 A plugin with `adds = ["picture-answers"]` and `reads = ["scene.pictures"]` holds a model and answers. One is on at a time. Which model it uses is a
