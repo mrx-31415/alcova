@@ -41,7 +41,7 @@ Alcova is a separate project with its own code and its own taste.
 
 One app that adapts to what you hold. On a phone the menu sits by your thumb, and holding a cover plays its preview. On a TV, open Alcova in
 the browser: text gets larger, and the arrow keys on the remote are enough to browse, play and go back. Apps for Android and Android TV are on the
-[roadmap](docs/roadmap.md#plugins-and-clients).
+[roadmap](docs/roadmap.md#open-issues).
 
 Several people can use it, each with their own ratings, favourites and history, and one switch makes the screen safe for work.
 
@@ -189,6 +189,9 @@ They go in `config.toml` in Alcova's own folder, and none are required:
 listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
+
+[folders]                                 # where the files Alcova makes are kept, if not in its own folder
+all = '/path/to/another/disk'             # or one for each: previews, small, pictures, vectors, archive
 ```
 
 Everything else is in the app, under Settings. On Windows, write folders in single quotes: `'D:\Videos'`.

@@ -5,7 +5,7 @@
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
   let set = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
-  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash', plugin: 'Plugin work' }
+  const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash', folders: 'Moving files', plugin: 'Plugin work' }
   // What a plugin does, by its task: while it works, for one that is done, what it is done to, and what waits.
   const TASKS: Record<string, { doing: string; did: string; failed: string; unit: [string, string]; waits: string }> = {
     moments: { doing: 'is going through videos', did: 'went through a video', failed: "couldn't go through a video", unit: ['scene', 'scenes'], waits: 'to go through' },
@@ -45,7 +45,7 @@
   const addMachine = () => save(async () => { made = await api.post<Schemas['Joining']>('/workers', { name: machine }); machine = ''; await readMachines() })
   const again = (w: Schemas['Worker']) => save(async () => { on = SYSTEMS.find(s => s[0] === (w.system as { os?: string }).os)?.[0] ?? on; made = await api.post<Schemas['Joining']>(`/workers/${w.id}/join`, {}) })
   const removeMachine = (w: Schemas['Worker']) => save(async () => { await api.delete(`/workers/${w.id}`); if (made?.id === w.id) made = null; await readMachines(); note = `${w.name} was removed` })
-  const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash', plugin: 'Plugin work finished' }
+  const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash', folders: 'Moved files', plugin: 'Plugin work finished' }
   const secs = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString()) + ' s'
   const ready = (r: Schemas['Running']) => [...new Set(r.parts.filter(p => p.seconds != null && p.name !== 'moments').map(p => p.name))]
   const steps = (d: Schemas['Done']) => (d.kind === 'pictures' && d.parts.some(p => p.seconds != null && p.name !== 'moments') ? 'Made together · ' : '') + d.parts.map(p => p.name === 'moments' && p.note ? `${p.note} moments ready` : p.seconds != null ? `${p.name} ${d.kind === 'pictures' ? 'ready after ' : ''}${secs(p.seconds)}` : `${p.name} ${p.note ?? 'skipped'}`).join(' · ')

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::Semaphore;
 
-#[derive(Deserialize, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub listen: SocketAddr,
@@ -23,8 +23,10 @@ pub struct Config {
     pub hosts: Vec<String>,
     /// Stash's `generated` folder, to use the previews and timeline pictures it has made. Only read.
     pub stash_generated: Option<PathBuf>,
+    /// Where the files Alcova makes are kept, if not in the data folder.
+    pub folders: crate::folders::Places,
 }
-impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None } } }
+impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default() } } }
 
 /// Lets a player have one file, without the player knowing who it is for.
 pub struct Ticket { pub path: PathBuf, pub plan: play::Plan, pub session: Option<Vec<u8>>, pub until: Instant }
@@ -36,6 +38,8 @@ pub struct App {
     /// config.toml, which the settings are kept in.
     pub config_file: crate::config::File,
     pub db: db::Db,
+    /// Where the files it makes are.
+    pub folders: crate::folders::Folders,
     pub index: Index,
     pub cache: scenes::Cache,
     /// Goes up when the library changes.
@@ -84,11 +88,12 @@ impl App {
         *work.settings.lock().unwrap() = settings;
         let sign_in: Option<bool> = db.setting("sign_in")?;
         let setup = (sign_in.is_none() || set_up_again).then(auth::secret);
+        let folders = crate::folders::Folders::open(data, &db)?;
         let index = Index::default();
         index.load(&db)?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
-        Ok(Arc::new(Self { data: data.into(), config, config_file, db, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+        Ok(Arc::new(Self { data: data.into(), config, config_file, db, folders, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
             passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), made: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() }))
     }
     /// Call it after a change to these scenes was saved.
@@ -166,6 +171,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Resul
             match work::make_moment_cards(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} scenes get their moment pictures made small for cards"), Err(e) => tracing::warn!("making moment cards: {e:#}") }
             if let Err(e) = crate::stash_sync::resume(&a) { tracing::warn!("planning the next sync with Stash: {e:#}"); }
         });
+        if let Err(e) = crate::folders::follow(&app) { tracing::warn!("moving files to the folders in config.toml: {e:#}"); }
         work::start(&app);
         crate::config::watch(app.clone());
         crate::wake::watch(app.clone());

@@ -15,6 +15,9 @@ mod pages;
 mod people_find;
 mod runs;
 mod filters;
+#[cfg(test)]
+mod folder_tests;
+mod folders;
 mod found;
 mod for_you;
 mod frames;
