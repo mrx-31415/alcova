@@ -99,6 +99,7 @@ fn show(a: &App, f: impl FnOnce(&mut Copying)) {
 
 /// The job: reads Stash, makes and checks the copy, and adds it.
 pub fn work(a: &Arc<App>, job: i64, options: Value) -> Result<()> {
+    if crate::stash_leave::is_leave(&options) { return crate::stash_leave::work(a, job, options["files"] == serde_json::json!(true)); }
     if crate::stash_sync::is_sync(&options) { return crate::stash_sync::work(a, job); }
     let o: Job = serde_json::from_value(options)?;
     NOW.lock().unwrap().insert(a.data.clone(), Copying { state: "running".into(), phase: Some("reading".into()), at: db::now(), ..Default::default() });

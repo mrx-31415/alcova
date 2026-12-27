@@ -74,7 +74,7 @@ pub fn stop(a: &App) -> Result<()> {
 /// At start: a sync that is on gets its next turn, a minute after starting so it doesn't slow that.
 pub fn resume(a: &App) -> Result<()> {
     let s: Option<Saved> = a.db.setting("stash")?;
-    let Some(s) = s.filter(|s| s.sync.on) else { return Ok(()) };
+    let Some(s) = s.filter(|s| s.sync.on && s.left.is_none()) else { return Ok(()) };
     if a.db.read(|c| stash_copy::copied(c, &s.id))?.is_some() { schedule(a, 60)?; }
     Ok(())
 }
@@ -98,7 +98,7 @@ pub fn state(a: &App, s: &Saved) -> Result<SyncState> {
 
 /// The job: one sync, then the next one is planned. A Stash that can't be read is only noted.
 pub fn work(a: &Arc<App>, job: i64) -> Result<()> {
-    let saved: Saved = match a.db.setting("stash")? { Some(s) => s, None => return Ok(()) };
+    let Some(saved) = a.db.setting::<Saved>("stash")?.filter(|s| s.left.is_none()) else { return Ok(()) };
     if a.db.read(|c| stash_copy::copied(c, &saved.id))?.is_none() { return Ok(()); }
     NOW.lock().unwrap().insert(a.data.clone(), Copying { state: "running".into(), phase: Some("reading".into()), at: db::now(), ..Default::default() });
     let took = std::time::Instant::now();

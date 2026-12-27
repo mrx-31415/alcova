@@ -300,3 +300,12 @@ value of its own when an item was linked, that value is kept beside the agreed o
 over Stash's. Lists send what Alcova links and keep the rest of Stash's list, such as tags left behind at the copy. What was sent is a
 run under Changes; undoing it changes Alcova back, and the next turn sends that like any change, so undo never writes to Stash by
 itself. Creating and deleting items in Stash wait for their own confirmed step.
+
+## Moving for good copies what Stash made before it ends the connection (2026-12-27)
+Alcova shows previews, timelines and pictures of moments straight from Stash's `generated` folder where it has none of its own. They
+go when Stash does, so moving for good offers to copy them first. The key is forgotten and syncing ends only when every file is here:
+a full disk, or a Stash folder that can't be read, leaves the connection as it was. A single file that is gone is only counted, as
+Alcova can make its own. Stash's ids and the values both last agreed on stay, so connecting the same Stash again carries on instead of
+copying everything twice. Syncing is off then, because Stash may have changed a lot. What still differs is shown before, not refused:
+someone who is done with Stash may not care. Moving in one step during setup, from Stash's database file, is still done from the
+command line.

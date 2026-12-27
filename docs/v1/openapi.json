@@ -6645,6 +6645,96 @@
         }
       }
     },
+    "/api/v1/stash/leave": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "What moving for good would do: how much Alcova still shows from Stash's folder of previews. What differs from Stash\nis in `GET /stash`, under `sync`",
+        "operationId": "before_leaving",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BeforeLeaving"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Move for good, in the background: copy what is asked for, then stop syncing and sending, and forget the key. Nothing\nthat came from Stash changes, and Stash itself doesn't either",
+        "operationId": "leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Leave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashConnection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Stop moving for good before the connection ends. Files copied so far stay",
+        "operationId": "stay",
+        "responses": {
+          "204": {
+            "description": "Stopped, or it wasn't going on"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/preview": {
       "post": {
         "tags": [
@@ -8951,6 +9041,34 @@
           "type": "string"
         }
       },
+      "BeforeLeaving": {
+        "type": "object",
+        "description": "What moving for good would do.",
+        "required": [
+          "files",
+          "bytes",
+          "room"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How large they are together",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "description": "Previews, timelines and pictures of moments Alcova shows from Stash's folder",
+            "minimum": 0
+          },
+          "room": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes the disk with Alcova's data has left",
+            "minimum": 0
+          }
+        }
+      },
       "Between": {
         "type": "object",
         "description": "From and to, both included. Either can be left out.",
@@ -10373,6 +10491,13 @@
           },
           "ok": {
             "type": "boolean"
+          },
+          "only": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A part of the kind's work only, as for what runs"
           },
           "parts": {
             "type": "array",
@@ -12670,26 +12795,80 @@
       "Leave": {
         "type": "object",
         "required": [
-          "leave"
+          "files"
         ],
         "properties": {
           "files": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
-            "description": "Two to a hundred files, each pair of which is meant. Without it all that were left alone, to bring them back"
-          },
-          "leave": {
             "type": "boolean",
-            "description": "False brings them back"
+            "description": "First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "example": {
+          "files": true
+        }
+      },
+      "Leaving": {
+        "type": "object",
+        "description": "How moving for good goes, or why it stopped.",
+        "required": [
+          "state",
+          "done",
+          "of",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes copied, of all",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`waiting`, `running` or `failed`"
+          }
+        }
+      },
+      "Left": {
+        "type": "object",
+        "description": "When Alcova became the only home of the library.",
+        "required": [
+          "at",
+          "files",
+          "skipped"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "files": {
+            "type": "integer",
+            "description": "Files copied from Stash's folder",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "description": "Files that were gone, or that Alcova may not read",
+            "minimum": 0
+          }
+        }
       },
       "Library": {
         "type": "object",
@@ -18296,6 +18475,28 @@
               "type": "string"
             },
             "description": "Text in tags' descriptions that leaves them behind"
+          },
+          "leaving": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Leaving",
+                "description": "Moving for good, while it runs or if it stopped"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Left",
+                "description": "Alcova is the only home now. Connect again to go back to keeping in step"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "library": {
             "type": "string"

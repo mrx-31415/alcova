@@ -66,6 +66,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
     { id: 'stash', name: 'Connect to Stash', icon: 'down', about: 'Copy, and keep in sync', words: 'import copy migrate move address api key database file blobs folder', needs: 'administrator', settings: [
       { id: 'sync', name: 'Keep in sync', words: 'stash synchronise synchronize sync now how often', sometimes: true },
       { id: 'two-way', name: 'Two-way sync', words: 'stash send changes back both synchronise synchronize', sometimes: true },
+      { id: 'leave', name: 'Move for good', words: 'stash leave end disconnect stop migrate only home', sometimes: true },
     ] },
   ] },
   { name: 'Server', sections: [

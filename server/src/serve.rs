@@ -55,7 +55,8 @@ pub struct App {
     pub frames: crate::frames::Frames,
     pub converting: Arc<Semaphore>,
     pub drawing: Arc<Semaphore>,
-    pub made: std::sync::OnceLock<std::collections::HashSet<String>>,
+    /// Files Stash made, by name, with their size.
+    pub made: std::sync::OnceLock<HashMap<String, u64>>,
     pub work: work::Work,
     /// The files with the vectors of videos.
     pub visual: crate::visual::Store,

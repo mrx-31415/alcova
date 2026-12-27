@@ -2129,6 +2129,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What moving for good would do: how much Alcova still shows from Stash's folder of previews. What differs from Stash
+         *     is in `GET /stash`, under `sync`
+         */
+        get: operations["before_leaving"];
+        put?: never;
+        /**
+         * Move for good, in the background: copy what is asked for, then stop syncing and sending, and forget the key. Nothing
+         *     that came from Stash changes, and Stash itself doesn't either
+         */
+        post: operations["leave"];
+        /** Stop moving for good before the connection ends. Files copied so far stay */
+        delete: operations["stay"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/preview": {
         parameters: {
             query?: never;
@@ -2937,6 +2962,21 @@ export interface components {
         BTreeMap: {
             [key: string]: string;
         };
+        /** @description What moving for good would do. */
+        BeforeLeaving: {
+            /**
+             * Format: int64
+             * @description How large they are together
+             */
+            bytes: number;
+            /** @description Previews, timelines and pictures of moments Alcova shows from Stash's folder */
+            files: number;
+            /**
+             * Format: int64
+             * @description Bytes the disk with Alcova's data has left
+             */
+            room: number;
+        };
         /** @description From and to, both included. Either can be left out. */
         Between: {
             /** Format: double */
@@ -3479,6 +3519,8 @@ export interface components {
             /** @description The file it was about, if any */
             name?: string | null;
             ok: boolean;
+            /** @description A part of the kind's work only, as for what runs */
+            only?: string | null;
             /** @description Steps and how long each took, in seconds, or what was there already */
             parts: components["schemas"]["Part"][];
             /**
@@ -4349,11 +4391,38 @@ export interface components {
             seconds: number;
             synced?: components["schemas"]["Synced"] | null;
         };
+        /**
+         * @example {
+         *       "files": true
+         *     }
+         */
         Leave: {
-            /** @description Two to a hundred files, each pair of which is meant. Without it all that were left alone, to bring them back */
-            files?: number[] | null;
-            /** @description False brings them back */
-            leave: boolean;
+            /** @description First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */
+            files: boolean;
+        };
+        /** @description How moving for good goes, or why it stopped. */
+        Leaving: {
+            /** Format: int64 */
+            at: number;
+            /**
+             * Format: int64
+             * @description Bytes copied, of all
+             */
+            done: number;
+            error?: string | null;
+            /** Format: int64 */
+            of: number;
+            /** @description `waiting`, `running` or `failed` */
+            state: string;
+        };
+        /** @description When Alcova became the only home of the library. */
+        Left: {
+            /** Format: int64 */
+            at: number;
+            /** @description Files copied from Stash's folder */
+            files: number;
+            /** @description Files that were gone, or that Alcova may not read */
+            skipped: number;
         };
         Library: {
             /** Format: int64 */
@@ -6315,6 +6384,8 @@ export interface components {
             has_key: boolean;
             /** @description Text in tags' descriptions that leaves them behind */
             leave: string[];
+            leaving?: components["schemas"]["Leaving"] | null;
+            left?: components["schemas"]["Left"] | null;
             library: string;
             /** @description Stash's `blobs` folder */
             pictures?: string | null;
@@ -12101,6 +12172,93 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    before_leaving: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BeforeLeaving"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Leave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashConnection"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped, or it wasn't going on */
             204: {
                 headers: {
                     [name: string]: unknown;

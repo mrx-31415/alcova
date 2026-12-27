@@ -20,7 +20,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(start))
         .routes(routes!(sync_settings, sync_now)).routes(routes!(choices, choose)).routes(routes!(gone))
-        .routes(routes!(send_preview)).routes(routes!(send_settings))
+        .routes(routes!(send_preview)).routes(routes!(send_settings)).routes(routes!(before_leaving, leave, stay))
 }
 
 fn stash_endpoint(address: &str) -> R<String> {
@@ -169,6 +169,8 @@ pub struct Saved {
     #[serde(default)] pub sync: crate::stash_sync::Every,
     /// Sending what changes here back to Stash: off until someone turns it on, after a dry run.
     #[serde(default)] pub send: crate::stash_send::Sending,
+    /// Alcova is the only home now: nothing is read from or sent to this Stash until it is connected again.
+    #[serde(default)] pub left: Option<crate::stash_leave::Left>,
 }
 impl Saved {
     /// Stash's database, if this program may read it.
@@ -201,13 +203,15 @@ struct StashConnection {
     /** The copy that runs, or the last one */ copy: Option<Copying>,
     /** The copy in place, for `/runs/{id}/undo` */ copied: Option<i64>,
     /** Keeping in step, once Stash is copied */ sync: Option<crate::stash_sync::SyncState>,
+    /** Moving for good, while it runs or if it stopped */ leaving: Option<crate::stash_leave::Leaving>,
+    /** Alcova is the only home now. Connect again to go back to keeping in step */ left: Option<crate::stash_leave::Left>,
 }
 fn current(a: &App) -> Result<StashConnection> {
     let s: Saved = a.db.setting("stash")?.unwrap_or_default();
     let copied = if s.id.is_empty() { None } else { a.db.read(|c| stash_copy::copied(c, &s.id))? };
     let route = if s.readable_database().is_some() { Some("file") } else if s.address.is_some() { Some("download") } else { None };
-    let sync = if copied.is_some() { Some(crate::stash_sync::state(a, &s)?) } else { None };
-    Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync,
+    let sync = if copied.is_some() && s.left.is_none() { Some(crate::stash_sync::state(a, &s)?) } else { None };
+    Ok(StashConnection { has_key: services::stash_key(a)?.is_some(), route: route.map(String::from), copy: stash_copy::state(a)?, copied, sync, leaving: crate::stash_leave::state(a)?, left: s.left,
         library: if s.library.is_empty() { "Stash".into() } else { s.library }, address: s.address, database: s.database, pictures: s.pictures, folders: s.folders, leave: s.leave })
 }
 
@@ -234,6 +238,7 @@ async fn connect_stash(State(a): S, who: Who, Json(b): Json<ConnectStash>) -> R<
     blocking(move || {
         let busy = stash_copy::state(&a)?.is_some_and(|c| c.state == "running" || c.state == "waiting");
         if busy { return Err(Problem::field("address", "Wait until the copy is done").into()); }
+        if crate::stash_leave::busy(&a)? { return Err(Problem::field("address", "Wait until moving for good is done, or stop it").into()); }
         let mut s: Saved = a.db.setting("stash")?.unwrap_or_default();
         let clean = |v: Option<String>| v.map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
         let (address, database, pictures) = (clean(b.address), clean(b.database), clean(b.pictures));
@@ -252,6 +257,8 @@ async fn connect_stash(State(a): S, who: Who, Json(b): Json<ConnectStash>) -> R<
         let moved = s.address != address || s.database != database;
         (s.address, s.database, s.pictures) = (address, database, pictures);
         if moved { s.folders.clear(); }
+        // Connected again after moving for good. Without its copy it starts as any other; with it, syncing waits to be turned on.
+        if s.left.take().is_some() && a.db.read(|c| stash_copy::copied(c, &s.id))?.is_none() { s.sync = Default::default(); }
         a.db.write(|c| db::set_setting(c, "stash", &s))?;
         services::set_stash_key(&a, key.as_deref())?;
         Ok(Json(current(&a)?))
@@ -296,7 +303,7 @@ fn filter_problems(rows: impl Iterator<Item = (String, String, Value, Value)>) -
 async fn preview(State(a): S, who: Who, Json(b): Json<PreviewStash>) -> R<Json<StashPreview>> {
     who.must_administer()?;
     blocking(move || {
-        let mut s: Saved = a.db.setting("stash")?.ok_or_else(|| Problem::field("address", "Connect to Stash first"))?;
+        let mut s = connected(&a)?;
         if let Some(f) = b.folders { s.folders = f; }
         if let Some(l) = b.leave { s.leave = l; }
         let copied = a.db.read(|c| stash_copy::copied(c, &s.id))?;
@@ -376,7 +383,7 @@ struct StartCopy {
 async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashConnection>> {
     who.must_administer()?;
     blocking(move || {
-        let mut s: Saved = a.db.setting("stash")?.ok_or_else(|| Problem::field("address", "Connect to Stash first"))?;
+        let mut s = connected(&a)?;
         if a.db.read(|c| stash_copy::copied(c, &s.id))?.is_some() { return Err(Problem::field("folders", "Stash is copied already. Undo that copy under Changes to copy it again.").into()); }
         let library = named(&b.library).map_err(|_| Problem::field("library", "A name has 1 to 60 characters"))?;
         let mut seen = HashSet::new();
@@ -397,8 +404,9 @@ async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashC
 
 // Keeping in step ------------------------------------------------------------------------------
 
+fn connected(a: &App) -> R<Saved> { Ok(a.db.setting::<Saved>("stash")?.filter(|s| s.left.is_none()).ok_or_else(|| Problem::field("address", "Connect to Stash first"))?) }
 fn synced_stash(a: &App) -> R<Saved> {
-    let s: Saved = a.db.setting("stash")?.ok_or_else(Problem::not_found)?;
+    let s = a.db.setting::<Saved>("stash")?.filter(|s| s.left.is_none()).ok_or_else(Problem::not_found)?;
     if a.db.read(|c| stash_copy::copied(c, &s.id))?.is_none() { return Err(Problem::not_found()); }
     Ok(s)
 }
@@ -483,4 +491,31 @@ async fn send_settings(State(a): S, who: Who, Json(b): Json<SendOn>) -> R<Json<c
         if b.on { crate::stash_sync::schedule(&a, 0)?; }
         Ok(Json(crate::stash_sync::state(&a, &s)?))
     }).await
+}
+
+// Moving for good ---------------------------------------------------------------------------------
+
+/// What moving for good would do: how much Alcova still shows from Stash's folder of previews. What differs from Stash
+/// is in `GET /stash`, under `sync`
+#[utoipa::path(get, path = "/stash/leave", tag = "Server", responses((status = 200, body = crate::stash_leave::BeforeLeaving)))]
+async fn before_leaving(State(a): S, who: Who) -> R<Json<crate::stash_leave::BeforeLeaving>> {
+    who.must_administer()?;
+    blocking(move || { synced_stash(&a)?; Ok(Json(crate::stash_leave::look(&a)?)) }).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"files": true}))]
+struct Leave { /** First copy the previews, timelines and pictures of moments Alcova shows from Stash's folder */ files: bool }
+/// Move for good, in the background: copy what is asked for, then stop syncing and sending, and forget the key. Nothing
+/// that came from Stash changes, and Stash itself doesn't either
+#[utoipa::path(post, path = "/stash/leave", tag = "Server", request_body = Leave, responses((status = 200, body = StashConnection)))]
+async fn leave(State(a): S, who: Who, Json(b): Json<Leave>) -> R<Json<StashConnection>> {
+    who.must_administer()?;
+    blocking(move || { synced_stash(&a)?; crate::stash_leave::start(&a, b.files)?; Ok(Json(current(&a)?)) }).await
+}
+/// Stop moving for good before the connection ends. Files copied so far stay
+#[utoipa::path(delete, path = "/stash/leave", tag = "Server", responses((status = 204, description = "Stopped, or it wasn't going on")))]
+async fn stay(State(a): S, who: Who) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || { crate::stash_leave::stop(&a)?; Ok(StatusCode::NO_CONTENT) }).await
 }
