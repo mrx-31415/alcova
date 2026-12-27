@@ -138,7 +138,8 @@ pub(crate) fn read(a: &App, job: i64, saved: &Saved, dir: &Path, sync: bool, rou
     let file = saved.readable_database();
     let mut pictures = file.as_ref().and_then(|_| saved.pictures_folder());
     let mut unpacked = None;
-    let ours = a.data.join("pictures");
+    let _writing = a.folders.hold(crate::folders::Kind::Pictures)?;
+    let ours = a.folders.path("pictures");
     let how = match &file {
         // Work from a complete copy, so a running Stash can't change things halfway.
         Some(d) => { route("file"); db::copy(&db::read_only(d)?, &snapshot)?; "file" }
@@ -176,7 +177,8 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     ensure!(a.db.read(|c| copied(c, &saved.id))?.is_none(), "Stash is copied already. Undo that copy under Changes to copy it again.");
     let viewer = Viewer { person: o.who, libraries: o.libraries.clone(), edits: false };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
-    let staged = read(a, job, &saved, &a.data.join("archive"), false, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
+    let _archive = a.folders.hold(crate::folders::Kind::Archive)?;
+    let staged = read(a, job, &saved, &a.folders.path("archive"), false, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
     let (part, report) = (&staged.part, &staged.report);
     let took = std::time::Instant::now();
     show(a, |n| n.phase = Some("saving".into()));
