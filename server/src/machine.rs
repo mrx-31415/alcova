@@ -3,11 +3,13 @@
 //! own. Everything lives in one folder of the user's. See docs/v1/workers.md.
 
 use crate::remote::{Hello, Join, Joined, System, Wanted, Welcome};
+use crate::service;
 use crate::worker::{self, Status, Step};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -33,20 +35,6 @@ const LOOK: Duration = Duration::from_secs(300);
 /// How long a folder or file may take to answer. A network folder whose server is away can keep one waiting for good.
 const ANSWER: Duration = if cfg!(test) { Duration::from_millis(1500) } else { Duration::from_secs(10) };
 
-/// The folder it keeps everything in.
-pub fn home() -> Result<PathBuf> { home_in(&|k| std::env::var_os(k)) }
-
-/// The folder by the environment's variables, as `var` reads them.
-pub(crate) fn home_in(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Result<PathBuf> {
-    if let Some(d) = var("ALCOVA_WORKER_HOME") { return Ok(d.into()) }
-    Ok(in_home(var, "XDG_DATA_HOME", ".local/share")?.join("alcova-worker"))
-}
-
-/// The folder an XDG variable names, or its default in the home folder.
-fn in_home(var: &dyn Fn(&str) -> Option<std::ffi::OsString>, xdg: &str, default: &str) -> Result<PathBuf> {
-    var(xdg).map(PathBuf::from).or_else(|| var("HOME").map(|h| Path::new(&h).join(default))).ok_or_else(|| anyhow!("no home folder"))
-}
-
 #[derive(Serialize, Deserialize)]
 struct Config { server: String, key: String, name: String }
 fn config(home: &Path) -> Result<Config> {
@@ -61,10 +49,16 @@ pub fn system() -> System {
     System { os: std::env::consts::OS.into(), arch: std::env::consts::ARCH.into(), cpus: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1), gpu }
 }
 
+fn system_name() -> &'static str { match std::env::consts::OS { "windows" => "Windows", "macos" => "Macs", _ => "this system" } }
+
 /// Joins with the setup line's code and keeps the key. With `service`, also installs a service that works from now on;
 /// true if it did, and otherwise the caller works.
 pub fn join(home: &Path, server: &str, code: &str, service: bool) -> Result<bool> {
     let server = server.trim_end_matches('/').to_string();
+    // The setup line looks for this too, before it puts another program there.
+    if let Ok(c) = config(home) && c.server != server && std::env::var_os("ALCOVA_WORKER_REPLACE").is_none() {
+        bail!("This computer already works for the Alcova at {}. Nothing was changed. Set ALCOVA_WORKER_REPLACE=1 to have it work for this one instead", c.server)
+    }
     std::fs::create_dir_all(home)?;
     let http = agent();
     let mut r = http.post(format!("{server}/api/v1/work/join")).send_json(Join { code: code.into(), system: system() })?;
@@ -78,32 +72,12 @@ pub fn join(home: &Path, server: &str, code: &str, service: bool) -> Result<bool
     std::fs::write(&file, serde_json::to_string_pretty(&Config { server, key: j.key, name: j.name.clone() })?)?;
     crate::system::only_for_me(&file)?;
     println!("Joined as {}.", j.name);
-    if service && install_service(home)? { println!("It runs as a service now, also after a restart. Alcova shows how it is, under Background work."); return Ok(true) }
+    if service && service::install(home)? {
+        println!("It works by itself now, {}. Alcova shows how it is, under Background work.", if cfg!(target_os = "linux") { "also after a restart" } else { "whenever you are logged in" });
+        return Ok(true)
+    }
     println!("Working. Alcova shows how it is, under Background work. Stop with Ctrl-C.");
     Ok(false)
-}
-
-/// Installs and starts a user service, so it starts with the machine and again if it stops. False where there is none.
-fn install_service(home: &Path) -> Result<bool> {
-    if std::env::var_os("ALCOVA_WORKER_NO_SERVICE").is_some() || std::env::consts::OS != "linux" { return Ok(false) }
-    let units = in_home(&|k| std::env::var_os(k), "XDG_CONFIG_HOME", ".config")?.join("systemd/user");
-    let run = |args: &[&str]| std::process::Command::new(args[0]).args(&args[1..]).stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
-    service_in(home, &units, &std::env::var("USER").unwrap_or_default(), &run)
-}
-
-/// The service's unit in `units`, started with systemd's commands through `run`, which says whether one succeeded.
-pub(crate) fn service_in(home: &Path, units: &Path, user: &str, run: &dyn Fn(&[&str]) -> bool) -> Result<bool> {
-    if !run(&["systemctl", "--user", "show-environment"]) { return Ok(false) }
-    std::fs::create_dir_all(units)?;
-    std::fs::write(units.join("alcova-worker.service"), format!(
-        "[Unit]\nDescription=Alcova worker machine\nAfter=network-online.target\n\n[Service]\nExecStart=\"{}\" worker run\nEnvironment=ALCOVA_WORKER_HOME={}\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n",
-        home.join("alcova").display(), home.display()))?;
-    let ok = |args: &[&str]| run(&[&["systemctl", "--user"], args].concat());
-    if !(ok(&["daemon-reload"]) && ok(&["enable", "alcova-worker.service"]) && ok(&["restart", "alcova-worker.service"])) { return Ok(false) }
-    // Without lingering, a user's services stop when they log out. Allowed for oneself on most systems.
-    if !run(&["loginctl", "enable-linger", user]) { println!("Note: it stops when you log out. `sudo loginctl enable-linger {user}` keeps it running.") }
-    Ok(true)
 }
 
 fn agent() -> ureq::Agent {
@@ -156,12 +130,20 @@ struct Ready { hash: String, dir: PathBuf, supervisor: Option<worker::Worker> }
 
 /// Works until stopped, or until the machine is removed in Alcova.
 pub fn run(home: &Path) -> Result<()> {
-    let mut m = Machine::of(home)?;
-    let s = m.s.clone();
-    crate::load::watch(move |l| s.busy(&l));
-    while m.keep_on() {}
-    println!("Removed in Alcova: stopping.");
-    Ok(())
+    loop {
+        let mut m = Machine::of(home)?;
+        let (s, over) = (m.s.clone(), Arc::new(AtomicBool::new(false)));
+        let done = over.clone();
+        crate::load::watch(move |l| !done.load(Ordering::Relaxed) && s.busy(&l));
+        while !m.joined_again() && m.keep_on() {}
+        over.store(true, Ordering::Relaxed);
+        // Joining makes the old key useless a moment before the new one is written.
+        if !m.joined_again() { std::thread::sleep(Duration::from_secs(3)); }
+        if m.joined_again() { println!("This computer joined again: going on with that"); continue }
+        println!("Removed in Alcova: stopping.");
+        service::forget(home);
+        return Ok(())
+    }
 }
 
 pub(crate) struct Machine {
@@ -185,6 +167,9 @@ impl Machine {
         let c = config(home)?;
         Ok(Machine::new(home, Server::new(&c.server, &c.key)))
     }
+
+    /// Whether its folder has another key by now: a setup line was run again while this one works.
+    pub(crate) fn joined_again(&self) -> bool { config(&self.home).is_ok_and(|c| format!("Worker {}", c.key) != self.s.auth) }
 
     fn hello(&mut self, state: &str) -> Result<Welcome> {
         self.state = state.into();
@@ -210,8 +195,9 @@ impl Machine {
         let w = self.hello(&self.state.clone())?;
         // What it already took comes before a new program or a changed plugin.
         let mut done = 0;
-        if (w.program != crate::remote::program_hash()? && !cfg!(test) || !self.next_fits(&w.plugins)) && let Some(n) = self.next.take() { self.one(n, false); done += 1; }
-        if w.program != crate::remote::program_hash()? && !cfg!(test) {
+        let old = !w.program.is_empty() && w.program != crate::remote::program_hash()? && !cfg!(test);
+        if (old || !self.next_fits(&w.plugins)) && let Some(n) = self.next.take() { self.one(n, false); done += 1; }
+        if old {
             let r = self.update();
             // Said with the next hello: a machine that can't update takes no jobs, so it isn't ready.
             if let Err(e) = &r { self.state = format!("Needs attention: it couldn't start Alcova's new version ({e:#})").chars().take(120).collect(); }
@@ -284,18 +270,17 @@ impl Machine {
         let program = self.fetch_program()?;
         println!("The server has a new program: starting it");
         #[cfg(unix)] { use std::os::unix::process::CommandExt; return Err(std::process::Command::new(&program).args(["worker", "run"]).exec().into()) }
-        #[cfg(not(unix))] std::process::exit(0)
+        #[cfg(not(unix))] { drop(program); std::process::exit(service::AGAIN) }
     }
 
     /// The server's program in place of its own.
     pub(crate) fn fetch_program(&self) -> Result<PathBuf> {
-        let program = self.home.join("alcova");
         let part = self.home.join("alcova.part");
         let mut f = std::fs::File::create(&part)?;
         std::io::copy(&mut self.s.get("/work/program", None)?.body_mut().with_config().limit(u64::MAX).reader(), &mut f)?;
         #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))?; }
-        std::fs::rename(&part, &program)?;
-        Ok(program)
+        drop(f);
+        service::replace(&self.home, &part)
     }
 
     /// Deletes what it has of plugins that aren't installed any more. One that is only off, or picked other machines, keeps
@@ -348,6 +333,9 @@ impl Machine {
         self.s.get(&format!("/work/plugins/{}", w.id), None)?.body_mut().with_config().limit(1 << 30).reader().read_to_end(&mut zip)?;
         // Its environment, models and store stay: setting up again only changes what changed.
         zip::ZipArchive::new(std::io::Cursor::new(zip))?.extract(&dir)?;
+        let m = crate::plugins::parse_manifest(&std::fs::read_to_string(dir.join("plugin.toml"))?).map_err(|e| anyhow!(e))?;
+        let here = |name: &str| crate::plugins::program_in(&dir, name, cfg!(windows));
+        if !cfg!(test) && here(&m.command).is_none() { bail!("it doesn't work on {} yet", system_name()) }
         let mut path = std::env::var_os("PATH").unwrap_or_default();
         if let Some(r) = &w.runtime {
             let version = r.strip_prefix("python-").ok_or_else(|| anyhow!("runtime {r} is unknown"))?;
@@ -356,11 +344,13 @@ impl Machine {
             let out = std::process::Command::new(&uv).args(["venv", "--seed", "--allow-existing", "--quiet", "--python", version]).arg(dir.join("venv"))
                 .env("UV_PYTHON_INSTALL_DIR", self.home.join("python")).env("UV_CACHE_DIR", self.home.join("cache/uv")).output()?;
             if !out.status.success() { bail!("Python {version}: {}", last_line(&out.stderr)) }
-            path = std::env::join_paths(std::iter::once(dir.join("venv/bin")).chain(std::env::split_paths(&path)))?;
+            path = std::env::join_paths(std::iter::once(crate::plugins::venv_programs(&dir)).chain(std::env::split_paths(&path)))?;
         }
         if let Some(script) = &w.setup {
             let log = std::fs::File::create(dir.join("setup.log"))?;
-            let ok = std::process::Command::new(dir.join(script)).current_dir(&dir).env("PATH", &path).env("VIRTUAL_ENV", dir.join("venv"))
+            let Some(found) = here(script) else { bail!("it can't be set up on {} yet", system_name()) };
+            let (program, args) = crate::plugins::start_of(&found, &dir)?;
+            let ok = std::process::Command::new(program).args(args).current_dir(&dir).env("PATH", &path).env("VIRTUAL_ENV", dir.join("venv"))
                 .stdout(log.try_clone()?).stderr(log).status().with_context(|| format!("starting {script}"))?;
             if !ok.success() { bail!("{script}: {}", last_line(&std::fs::read(dir.join("setup.log")).unwrap_or_default())) }
         }

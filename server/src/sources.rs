@@ -159,7 +159,7 @@ fn agent(wait: Duration) -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(wait)).max_redirects(5).https_only(true).user_agent(format!("alcova/{}", env!("CARGO_PKG_VERSION"))).build().new_agent()
 }
 /// Opens an address or a file on the server. Only https, or this very computer, where nobody is in between.
-fn open(at: &str, wait: Duration) -> Result<Box<dyn Read>> {
+pub(crate) fn open(at: &str, wait: Duration) -> Result<Box<dyn Read>> {
     if !web(at) { return Ok(Box::new(std::fs::File::open(at).map_err(|e| anyhow::anyhow!("{at} can't be read: {}", e.kind()))?)) }
     let u = url::Url::parse(at).context("That isn't an address")?;
     let here = u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
@@ -257,7 +257,7 @@ fn alone(a: &App) -> Result<std::sync::MutexGuard<'_, ()>> {
 }
 
 /// Gets the package, and stops as soon as it is longer than it may be. Only the file that was listed is any good.
-fn download(at: &str, sha256: &str, to: &File) -> Result<()> {
+pub(crate) fn download(at: &str, sha256: &str, to: &File) -> Result<()> {
     let (mut from, mut out, mut h, mut n, mut b) = (open(at, Duration::from_secs(1800))?, std::fs::File::create(to)?, Sha256::new(), 0u64, vec![0u8; 1 << 16]);
     loop {
         let k = match from.read(&mut b) { Ok(k) => k, Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue, Err(_) => bail!("The download broke off. Nothing was changed") };
@@ -390,7 +390,8 @@ async fn install(State(a): S, who: Who, Path(id): Path<String>, Json(b): Json<In
             unpack(&package, &new)?;
             let m = plugins::parse_manifest(&std::fs::read_to_string(new.join("plugin.toml"))?).map_err(|e| anyhow::anyhow!("Its manifest has a problem: {e}"))?;
             ensure!(m.id == l.id && m.version == l.version && m.permissions.same(&l.asks), "The package isn't what the source says: its name, version or what it asks for differ. Nothing was changed");
-            ensure!([m.command.clone(), format!("{}{}", m.command, std::env::consts::EXE_SUFFIX)].iter().any(|c| new.join(c).is_file()), "The package lacks its program, {}", m.command);
+            // On whichever system: a worker machine may have another one than this server.
+            ensure!([true, false].iter().any(|w| plugins::program_in(&new, &m.command, *w).is_some()), "The package lacks its program, {}", m.command);
             Ok(())
         }();
         let _ = std::fs::remove_file(&package);
