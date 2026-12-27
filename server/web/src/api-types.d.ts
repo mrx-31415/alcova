@@ -821,6 +821,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/found/unsure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Found moments that wait and that the plugin is less than half sure of, all of one word after each other */
+        get: operations["unsure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/query": {
         parameters: {
             query?: never;
@@ -2923,6 +2940,8 @@ export interface components {
              * @description Your run from an answer before, to keep several scenes together. One that was undone starts anew
              */
             run?: number | null;
+            /** @description Take back a yes from `run`: these moments go away and are proposed again, also if they were changed since */
+            take_back?: number[];
         };
         Answered: {
             /** @description Moments */
@@ -5709,6 +5728,8 @@ export interface components {
             tags: components["schemas"]["Outcome"];
             /** @description Scenes that fit what was asked for */
             total: number;
+            /** @description Moments that wait and that it isn't sure of, for `/moments/found/unsure` */
+            unsure: number;
             /** @description The words there are, those in most scenes first */
             words: components["schemas"]["WordCount"][];
         };
@@ -6977,6 +6998,19 @@ export interface components {
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
             scenes?: number[] | null;
+        };
+        Unsure: {
+            moments: components["schemas"]["UnsureMoment"][];
+            /** @description The plugin that found them */
+            plugin?: string | null;
+            /** @description How many fit what was asked for */
+            total: number;
+            /** @description All words with some, in the order of the list, whichever word was asked for */
+            words: components["schemas"]["WordCount"][];
+        };
+        UnsureMoment: {
+            moment: components["schemas"]["FoundMoment"];
+            scene: components["schemas"]["Card"];
         };
         /** @description Tags that may need tidying, in groups of the same kind. */
         Untidy: {
@@ -9224,6 +9258,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GaveTags"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    unsure: {
+        parameters: {
+            query?: {
+                /** @description Only this word of the plugin */
+                label?: string | null;
+                /** @description Only in this scene */
+                scene?: number | null;
+                offset?: number;
+                /** @description At most 60 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unsure"];
                 };
             };
             /** @description It didn't work. `code` says why */

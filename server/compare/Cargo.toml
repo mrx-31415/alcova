@@ -1,0 +1,7 @@
+[package]
+name = "alcova-compare"
+description = "The loop of visual search, apart so that it is also quick in a development build"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false

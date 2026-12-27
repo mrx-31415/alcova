@@ -20,6 +20,7 @@ mod for_you;
 mod frames;
 mod recommend;
 mod results;
+mod unsure;
 mod tracks;
 mod icons;
 mod index;

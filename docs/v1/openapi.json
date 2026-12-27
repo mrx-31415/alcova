@@ -2593,6 +2593,84 @@
         }
       }
     },
+    "/api/v1/moments/found/unsure": {
+      "get": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Found moments that wait and that the plugin is less than half sure of, all of one word after each other",
+        "operationId": "unsure",
+        "parameters": [
+          {
+            "name": "label",
+            "in": "query",
+            "description": "Only this word of the plugin",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "scene",
+            "in": "query",
+            "description": "Only in this scene",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 60",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 24,
+              "maximum": 60,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unsure"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/query": {
       "post": {
         "tags": [
@@ -8911,6 +8989,14 @@
             ],
             "format": "int64",
             "description": "Your run from an answer before, to keep several scenes together. One that was undone starts anew"
+          },
+          "take_back": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Take back a yes from `run`: these moments go away and are proposed again, also if they were changed since"
           }
         },
         "additionalProperties": false,
@@ -16721,6 +16807,7 @@
           "scenes",
           "moments",
           "tags",
+          "unsure",
           "words",
           "total",
           "items"
@@ -16750,6 +16837,11 @@
           "total": {
             "type": "integer",
             "description": "Scenes that fit what was asked for",
+            "minimum": 0
+          },
+          "unsure": {
+            "type": "integer",
+            "description": "Moments that wait and that it isn't sure of, for `/moments/found/unsure`",
             "minimum": 0
           },
           "words": {
@@ -20292,6 +20384,56 @@
         },
         "additionalProperties": false,
         "example": {}
+      },
+      "Unsure": {
+        "type": "object",
+        "required": [
+          "total",
+          "words",
+          "moments"
+        ],
+        "properties": {
+          "moments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnsureMoment"
+            }
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin that found them"
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many fit what was asked for",
+            "minimum": 0
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WordCount"
+            },
+            "description": "All words with some, in the order of the list, whichever word was asked for"
+          }
+        }
+      },
+      "UnsureMoment": {
+        "type": "object",
+        "required": [
+          "scene",
+          "moment"
+        ],
+        "properties": {
+          "moment": {
+            "$ref": "#/components/schemas/FoundMoment"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
       },
       "Untidy": {
         "type": "object",
