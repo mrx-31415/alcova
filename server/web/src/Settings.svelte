@@ -12,6 +12,7 @@
   import Metadata from './Metadata.svelte'
   import Fields from './Fields.svelte'
   import StashConnect from './StashConnect.svelte'
+  import Storage from './Storage.svelte'
   import Work from './Work.svelte'
   import SharedThemes from './SharedThemes.svelte'
   import ThemeEditor from './ThemeEditor.svelte'
@@ -136,6 +137,7 @@
     {:else if here === 'metadata' && app.me?.administrator}<Metadata />
     {:else if here === 'fields' && app.me?.administrator}<Fields />
     {:else if here === 'work' && app.me?.administrator}<Work />
+    {:else if here === 'storage' && app.me?.administrator}<Storage />
     {:else if here === 'plugins' && app.me?.administrator}<Plugins />
     {:else if here === 'system' && app.me?.administrator}<h2>System</h2><p class="scope">For everyone on this server</p>
       <Tabs tabs={[{ key: 'access', name: 'Signing in' }, { key: 'config', name: 'Config file' }, { key: 'log', name: 'Log' }]} at={tab} go={k => (location.hash = '#/settings/system' + (k === 'access' ? '' : '/' + k))} label="System" />

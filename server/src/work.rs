@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use utoipa::ToSchema;
 
 /// What there is to do, and how many at once.
-const KINDS: [(&str, usize); 11] = [("stash", 1), ("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1)];
+const KINDS: [(&str, usize); 12] = [("folders", 1), ("stash", 1), ("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1)];
 pub const TRIES: i64 = 3;
 
 // Settings -------------------------------------------------------------------------------------
@@ -171,7 +171,7 @@ pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.he
 const YIELDS: &str = "?3 AND kind='plugin' AND json_extract(options,'$.kind')='frame-embeddings'";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
-    if s.paused { return Ok(None); }
+    if s.paused || kind == "pictures" && !a.folders.can_make() { return Ok(None); }
     let busy = playing(a);
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
     let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS})"))?.exists(params![kind, now(), busy])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
@@ -188,7 +188,7 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "stash" => crate::stash_copy::work(a, j.id, j.options.clone()), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "stash" => crate::stash_copy::work(a, j.id, j.options.clone()), "folders" => crate::folders::work(a, j.id), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
     close(a, &j, took.elapsed().as_secs_f64(), only, done)?;
     Ok(true)
 }
@@ -394,7 +394,7 @@ fn do_read(a: &Arc<App>, j: &Job) -> Result<()> {
     Ok(())
 }
 
-pub fn made_file(a: &App, what: &str, hash: &str, end: &str) -> PathBuf { a.data.join("cache").join(what).join(&hash[..2]).join(format!("{hash}.{end}")) }
+pub fn made_file(a: &App, what: &str, hash: &str, end: &str) -> PathBuf { a.folders.path(&format!("cache/{what}")).join(&hash[..2]).join(format!("{hash}.{end}")) }
 
 /// What a scene still lacks: fingerprint, cover, timeline pictures and preview, whichever are wanted.
 fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
@@ -403,6 +403,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
         .query_row([j.item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))? else { return Ok(()) };
     let hash = hash.filter(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit())).context("the file is too small to be a video")?;
     if j.options["only"] == "cards" { return card_sizes(a, j, &hash); }
+    let _writing = a.folders.hold(crate::folders::Kind::Previews)?;
     let s = a.work.settings();
     let place = |on: bool, has: Option<PathBuf>, what: &str, end: &str| -> Result<Option<PathBuf>> {
         if !on || has.is_some() { return Ok(None); }
@@ -419,7 +420,7 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let w = Wanted { moments, path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
     // What isn't made says why, so the log shows where a preview came from.
     let had = |on: bool, own: Option<PathBuf>, name: &str| {
-        let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| p.starts_with(&a.data)) { "made before" } else if own.is_some() { "from Stash" } else { return };
+        let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| a.config.stash_generated.as_ref().is_some_and(|g| p.starts_with(g))) { "from Stash" } else if own.is_some() { "made before" } else { return };
         step(a, j.id, name, None, Some(why));
     };
     had(s.sprites, scenes::sprite_file(a, &hash), "timeline");
@@ -479,6 +480,8 @@ pub fn make_missing(a: &App) -> Result<usize> { queue_lacking(a, false) }
 /// waits until it is asked for, so starting never sets off heavier work.
 pub fn make_moment_cards(a: &App) -> Result<usize> { queue_lacking(a, true) }
 fn queue_lacking(a: &App, only_cards: bool) -> Result<usize> {
+    // On a disk that is off everything would seem to be missing.
+    if !a.folders.can_make() { return Ok(0); }
     let s = a.work.settings();
     let all: Vec<(i64, Option<String>, bool)> = a.db.read(|c| Ok(c.prepare("SELECT s.id,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),s.cover IS NOT NULL AND EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash') FROM scenes s JOIN files f ON f.id=s.file_id WHERE f.missing_since IS NULL ORDER BY s.id DESC")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;

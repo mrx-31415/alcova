@@ -1056,6 +1056,165 @@
         }
       }
     },
+    "/api/v1/folders": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Where Alcova keeps the files it makes, and how moving them goes",
+        "operationId": "show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Storage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Keep files elsewhere. What is there is moved in the background, and used from its old place until all of it is there.\nLeave a folder out for the data folder",
+        "operationId": "change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoragePlaces"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Storage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Stop moving files. What was moved whole stays in its new place, the rest where it was",
+        "operationId": "stop",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Storage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/folders/sizes": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "How much there is of each kind. It looks at every file, which takes a while on a network disk",
+        "operationId": "sizes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StorageSize"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/folders/without": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Go on without the folders that can't be reached, such as on a disk that broke. Those files are kept in the data\nfolder from now on, and made again where that is possible. Nothing in the old folder is changed",
+        "operationId": "without",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Storage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/folders/{id}": {
       "delete": {
         "tags": [
@@ -18448,6 +18607,202 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "Storage": {
+        "type": "object",
+        "required": [
+          "data",
+          "set",
+          "folders"
+        ],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "The data folder, with the database, keys and plugins"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageFolder"
+            },
+            "description": "What is used"
+          },
+          "moving": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StorageMove"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "set": {
+            "$ref": "#/components/schemas/StoragePlaces",
+            "description": "What config.toml says"
+          }
+        }
+      },
+      "StorageFolder": {
+        "type": "object",
+        "required": [
+          "kind",
+          "path",
+          "chosen"
+        ],
+        "properties": {
+          "chosen": {
+            "type": "boolean",
+            "description": "It isn't in the data folder"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StorageKind"
+          },
+          "path": {
+            "type": "string",
+            "description": "The folder it is in now: the data folder or a chosen one"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its files can't be used now"
+          },
+          "room": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes its disk has left",
+            "minimum": 0
+          }
+        }
+      },
+      "StorageKind": {
+        "type": "string",
+        "enum": [
+          "previews",
+          "small",
+          "pictures",
+          "vectors",
+          "archive"
+        ]
+      },
+      "StorageMove": {
+        "type": "object",
+        "description": "How moving files goes, or why it stopped",
+        "required": [
+          "state",
+          "done",
+          "of"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes, of all",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StorageKind",
+                "description": "What is moved now"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "of": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`waiting`, `running` or `failed`"
+          }
+        }
+      },
+      "StoragePlaces": {
+        "type": "object",
+        "description": "Folders for what Alcova makes, as in config.toml. What isn't set is in the data folder",
+        "properties": {
+          "all": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For everything below that has no folder of its own"
+          },
+          "archive": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Copies of Stash's database"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Covers and photos as they came"
+          },
+          "previews": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Previews, timelines and clips of moments"
+          },
+          "small": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pictures in the sizes that lists show"
+          },
+          "vectors": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What plugins saw in videos, to search by picture"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StorageSize": {
+        "type": "object",
+        "required": [
+          "kind",
+          "files",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StorageKind"
           }
         }
       },

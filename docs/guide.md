@@ -167,6 +167,15 @@ A file that is gone keeps its scene and details, in case its disk was off.
 **Undo:** press **Remove** beside the folder. Read what it says first: its scenes go **with their ratings and history**, and that can't be
 undone. The files stay where they are.
 
+## Keep Alcova's files on another disk
+
+Previews, covers and what else Alcova makes are in its data folder. **Settings → Storage** puts them on another disk or a network disk, all in one folder or a folder for each kind.
+
+1. Make an empty folder there, and press **Choose a folder for everything**.
+2. Open that folder and press **Use this folder**. Alcova copies the files, uses the new ones once all are there, and then deletes the old ones. You can go on using it, or stop.
+
+Small pictures are what lists show, so they are quickest on a disk in the computer itself. The database, settings, keys and plugins stay in the data folder. When the disk is off, Alcova makes no pictures and waits for it.
+
 ## Let Alcova look up details
 
 *Needs an administrator. This asks other sites:* they get fingerprints of your new files, and words from a file's name if the file isn't known.
