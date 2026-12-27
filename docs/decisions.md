@@ -245,6 +245,8 @@ it before signing the first version.
 ## Settings are a file (2026-12-18)
 The server's settings live in `config.toml` in the data folder, not in the database, so they can be edited while Alcova is stopped, kept in a backup or in git, and read by people. Alcova writes to it when a setting changes there, keeping comments, and uses changes made elsewhere within a few seconds. A file with a mistake is refused and the last good settings stay. Keys stay in `secrets.toml`; libraries, people and whether signing in is asked stay in the database, as they belong with the data.
 
+**Files Alcova makes can be kept elsewhere.** `[folders]` in `config.toml` says where, together or by kind, and Alcova moves them itself. Files are copied, then used, then deleted from the old place, so stopping or a crash loses nothing. A hidden file in the folder says whose it is, so a network disk that is off isn't taken for an empty folder. The database never goes there: SQLite's locks can't be relied on over a network. Plugins stay too, as their Python environments don't survive a move.
+
 ## Tags are matched with StashDB's whole list (2026-12-19)
 StashDB's tags have no tree, only a group and a category. Alcova reads each service's whole list of tags (a few thousand, about
 30 requests) when a key is added and then weekly, and keeps it, so that unlinked tags can be matched by name and other name

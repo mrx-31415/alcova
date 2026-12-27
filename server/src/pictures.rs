@@ -1,5 +1,6 @@
 //! Covers and photos in the few widths the pages use. They are made the first time someone looks, then kept.
 use crate::App;
+use crate::folders::Kind;
 use anyhow::{Context, Result};
 use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
 use std::path::{Path, PathBuf};
@@ -10,19 +11,23 @@ pub struct Picture { pub path: PathBuf, pub kind: &'static str }
 
 /// The picture at most this wide, as WebP. One that can't be read as a picture, such as a drawing, is sent as it is.
 pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
-    let original = crate::stash::picture(&app.data.join("pictures"), hash);
-    let small = app.data.join("cache/pictures").join(&hash[..2]).join(format!("{hash}-{width}.webp"));
+    let original = crate::stash::picture(&app.folders.path("pictures"), hash);
+    let small = app.folders.path("cache/pictures").join(&hash[..2]).join(format!("{hash}-{width}.webp"));
     if small.exists() { return Ok(Some(Picture { path: small, kind: "image/webp" })); }
     if !original.exists() { return Ok(None); }
+    // Its disk is off, or it is being moved: a picture too large is better than none.
+    let Some(_writing) = app.folders.try_hold(Kind::Small) else { return Ok(Some(as_it_is(original)?)) };
     match make(&original, &small, width) {
         Ok(()) => Ok(Some(Picture { path: small, kind: "image/webp" })),
-        Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => {
-            let start = std::fs::read(&original)?;
-            let text = String::from_utf8_lossy(&start[..start.len().min(1000)]).to_lowercase();
-            Ok(Some(Picture { path: original, kind: if text.contains("<svg") { "image/svg+xml" } else if start.get(4..12) == Some(b"ftypavif") { "image/avif" } else { "application/octet-stream" } }))
-        }
+        Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => Ok(Some(as_it_is(original)?)),
         Err(e) => Err(e),
     }
+}
+fn as_it_is(original: PathBuf) -> Result<Picture> {
+    let start = std::fs::read(&original)?;
+    let text = String::from_utf8_lossy(&start[..start.len().min(1000)]).to_lowercase();
+    let kind = if text.contains("<svg") { "image/svg+xml" } else if start.get(4..12) == Some(b"ftypavif") { "image/avif" } else { image::guess_format(&start).map_or("application/octet-stream", |f| f.to_mime_type()) };
+    Ok(Picture { path: original, kind })
 }
 
 /// A picture that is a file of its own, such as a moment's, at most this wide, as WebP. It is made the first time and
@@ -30,6 +35,7 @@ pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
 pub fn sized(app: &App, from: &Path, width: u32) -> Result<Picture> {
     let small = sized_file(app, from, width)?;
     if small.exists() { return Ok(Picture { path: small, kind: "image/webp" }); }
+    let Some(_writing) = app.folders.try_hold(Kind::Small) else { return Ok(Picture { path: from.to_path_buf(), kind: "image/jpeg" }) };
     match make(from, &small, width) {
         Ok(()) => Ok(Picture { path: small, kind: "image/webp" }),
         Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => Ok(Picture { path: from.to_path_buf(), kind: "image/jpeg" }),
@@ -41,8 +47,8 @@ fn sized_file(app: &App, from: &Path, width: u32) -> Result<PathBuf> {
     use md5::Digest;
     let m = std::fs::metadata(from)?;
     let when = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-    let key: String = md5::Md5::digest(format!("{}\0{}\0{when}", from.display(), m.len())).iter().map(|b| format!("{b:02x}")).collect();
-    Ok(app.data.join("cache/sized").join(&key[..2]).join(format!("{key}-{width}.webp")))
+    let key: String = md5::Md5::digest(format!("{}\0{}\0{when}", app.folders.at_home(from).display(), m.len())).iter().map(|b| format!("{b:02x}")).collect();
+    Ok(app.folders.path("cache/sized").join(&key[..2]).join(format!("{key}-{width}.webp")))
 }
 /// The widths cards ask for most, made ahead so the first look is quick. Phones with sharp screens may ask for more.
 pub const CARD: [u32; 2] = [480, 960];
@@ -53,6 +59,7 @@ pub fn make_card_sizes(app: &App, from: &Path) -> Result<bool> {
     let want: Vec<(u32, PathBuf)> = CARD.iter().map(|w| Ok((*w, sized_file(app, from, *w)?))).collect::<Result<_>>()?;
     if want.iter().all(|(_, p)| p.exists()) { return Ok(false); }
     let im = match read(ImageReader::open(from)?) { Ok(im) => im, Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => return Ok(false), Err(e) => return Err(e) };
+    let _writing = app.folders.hold(Kind::Small)?;
     for (w, p) in want { if !p.exists() { shrink(im.clone(), &p, w)?; } }
     Ok(true)
 }
@@ -65,7 +72,8 @@ impl Kept {
         use md5::Digest;
         let im = read(ImageReader::new(std::io::Cursor::new(b)))?;
         let hash: String = md5::Md5::digest(b).iter().map(|b| format!("{b:02x}")).collect();
-        let to = crate::stash::picture(&app.data.join("pictures"), &hash);
+        let _writing = app.folders.hold(Kind::Pictures)?;
+        let to = crate::stash::picture(&app.folders.path("pictures"), &hash);
         std::fs::create_dir_all(to.parent().context("no folder")?)?;
         let part = to.with_extension("part");
         std::fs::write(&part, b)?;
