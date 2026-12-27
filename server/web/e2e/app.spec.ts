@@ -3427,7 +3427,7 @@ async function listed(page: Page, project: string, tag: number | null = null) {
   const things = [['kite', 'Kites', []], ['red', 'Red kites', ['kite']], ['ball', 'Balls', []]].map(([thing, name, parents]) => ({ thing: thing as string, name: name as string, parents: parents as string[], about: '', rev: 1, away: false, tag: thing === 'kite' ? tag : null })), sent: { name: string; body: Record<string, unknown> }[] = []
   let answers = Array.from({ length: 30 }, (_, n) => ({ scene: 901 + n, at: 10, says: { [n % 3 ? 'kite' : 'red']: 'yes', ...(n === 1 ? { ball: 'no' } : {}) } as Says, revision: 1 })), fail = false
   const receipts = new Map<string, typeof answers>(), is = (a: Says, t: string) => a[t] ?? (t === 'kite' && a.red === 'yes' ? 'yes' : undefined), counts = (t: string) => Object.fromEntries(['yes', 'no'].map(w => [w, answers.filter(a => is(a.says, t) === w).length]))
-  const from = { ask: 'things', list: 'things', id: 'thing', name: 'name', ...(tag == null ? {} : { tag: 'tag', link: 'link-thing' }), parents: 'parents', revision: 'rev', counts: 'counts', about: 'about', edit: 'save-thing', away: { ask: 'retire', field: 'away' }, join: { preview: 'preview', ask: 'join', undo: 'undo' } }
+  const from = { ask: 'things', list: 'things', id: 'thing', name: 'name', ...(tag == null ? {} : { tag: 'tag', link: 'link-thing', new: 'add-thing' }), parents: 'parents', revision: 'rev', counts: 'counts', about: 'about', edit: 'save-thing', away: { ask: 'retire', field: 'away' }, join: { preview: 'preview', ask: 'join', undo: 'undo' } }
   await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }, { plugin: 'sorter', id: 'things', name: 'Things', offers: [] }] } }) })
   await page.route('**/api/v1/screens/sorter/*/query', route => {
     const { thing, order = 'Last first' } = route.request().postDataJSON().values, sorting = route.request().url().includes('/sort/')
@@ -3447,7 +3447,7 @@ async function listed(page: Page, project: string, tag: number | null = null) {
     if (name === 'undo') { answers = receipts.get(b.receipt)!; return route.fulfill({ json: {} }) }
     receipts.set(b.request, answers)
     if (name === 'change') { answers = answers.map(a => (a.scene === b.scene ? { ...a, revision: a.revision + 1, says: Object.fromEntries(Object.entries({ ...a.says, ...b.says }).filter(([k]) => !b.clear?.includes(k))) as Says } : a)); const { says, revision } = answers.find(a => a.scene === b.scene)!; return route.fulfill({ json: { receipt: b.request, rating: { says, revision } } }) }
-    if (name === 'save-thing') Object.assign(one!, { name: b.name, about: b.about, rev: one!.rev + 1 }); else if (name === 'retire') Object.assign(one!, { away: b.away, rev: one!.rev + 1 })
+    if (name === 'add-thing') things.push({ ...things[0], thing: 'more', name: b.name, tag: b.tag }); else if (name === 'save-thing') Object.assign(one!, { name: b.name, about: b.about, rev: one!.rev + 1 }); else if (name === 'retire') Object.assign(one!, { away: b.away, rev: one!.rev + 1 })
     return route.fulfill({ json: { receipt: b.request } })
   })
   const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${project}.png` }) }
@@ -3487,6 +3487,18 @@ test('one of a plugin’s list that stands for a tag goes by its name, and gives
   const one = page.getByRole('region', { name: tag.name, exact: true }); await expect(one.getByRole('link', { name: tag.name })).toHaveAttribute('href', `#/tag/${tag.id}`); await expect(one.getByLabel('Name', { exact: true })).toHaveCount(0)
   await one.getByLabel('What counts, and what doesn’t').fill('On a string'); await press(one.getByRole('button', { name: 'Save' })); await expect.poll(() => sent.at(-1)?.body).toMatchObject({ name: 'Kites', about: 'On a string' }); await shot('linked')
   await press(shots.first()); const dialog = page.getByRole('dialog'); await press(dialog.getByRole('button', { name: `Keep as an example of ${tag.name}` })); await expect(dialog.getByRole('status')).toContainText('Kept as an example'); expect(kept).toEqual([{ scene: 901, seconds: 10, shows: true, note: null }])
+})
+
+test('one of the tags is added to a plugin’s list from the list itself', async ({ page }, info) => {
+  await open(page); const [kite, other] = ((await (await page.request.get('/api/v1/tags')).json()).tags as { id: number; name: string; parents: number[] }[]).filter(t => !t.parents.length)
+  const { press, sent, shot, list } = await listed(page, info.project.name, kite.id)
+  await page.goto('/#/screen/sorter/things'); await page.reload(); await expect(list).toBeVisible(); await shot('add')
+  await press(page.getByRole('button', { name: 'Add to Things' })); const dialog = page.getByRole('dialog', { name: 'Things' })
+  // All tags at once: what is in the list already is behind it.
+  await expect(dialog.getByRole('button', { name: 'All tags' })).toHaveAttribute('aria-pressed', 'true'); await dialog.getByLabel('Find a tag or one of the list').fill(other.name); await shot('adding')
+  await press(dialog.getByRole('tree', { name: 'Tags' }).getByRole('button', { name: new RegExp(`^${other.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first())
+  await expect(page.getByRole('region', { name: other.name, exact: true })).toBeVisible(); expect(sent.filter(s => s.name === 'add-thing').map(s => s.body)).toMatchObject([{ name: other.name, tag: other.id }])
+  await press(page.getByRole('link', { name: 'All of them' })); await expect(list.getByRole('link', { name: new RegExp(`^${other.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, `) })).toBeVisible()
 })
 
 test('what was answered on a plugin’s page is looked at and changed, one or many at once', async ({ page }, info) => {

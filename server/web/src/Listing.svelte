@@ -11,7 +11,7 @@
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
   /** What a plugin lists, to look through, and one of it to change. Its requests are described in docs/v1/plugin-screens.md. */
-  let { plugin, block, items, to, reload, pick }: { plugin: string; block: Extract<Block, { block: 'list' }>; items?: Item[]; /** The address of this page with one of them chosen, or none */ to: (id: string | null) => string; /** After a change */ reload: () => Promise<unknown>; /** Chooses another, and says which tag it stands for */ pick?: Snippet } = $props()
+  let { plugin, block, items, to, reload, pick, grow }: { plugin: string; block: Extract<Block, { block: 'list' }>; items?: Item[]; /** The address of this page with one of them chosen, or none */ to: (id: string | null) => string; /** After a change */ reload: () => Promise<unknown>; /** Chooses another, and says which tag it stands for */ pick?: Snippet; /** Adds one to the list */ grow?: Snippet } = $props()
   const from = $derived(block.from), ask = <T,>(name: string, input: object) => api.post<T>(`/plugins/${plugin}/api/${name}`, input)
   let typed = $state(''), by = $state(''), opened = $state<(string | number)[]>([]), away = $state(false), put = $state.raw<Item[]>([]), busy = $state(false), wrong = $state('')
   $effect(() => { if (from.tag) load().catch(() => {}) })
@@ -80,6 +80,7 @@
 {:else}
   <div class="bar1"><input type="text" bind:value={typed} aria-label="Find in {block.title}" placeholder="Find by name" autocomplete="off" maxlength="100" />
     <label><span class="sr">Order</span><select bind:value={by}><option value="">By name</option>{#each words as w (w)}<option value={w}>Fewest {w}</option>{/each}</select></label>
+    {#if !away}{@render grow?.()}{/if}
     {#if from.away}<button class="do" aria-pressed={away} disabled={busy} onclick={() => { away = !away; if (away) fetchAway().catch(e => (wrong = (e as Error).message)) }}>Those put away</button>{/if}</div>
   {#if items}
     <div class="list1" role="region" aria-label={block.title}>

@@ -105,7 +105,7 @@
   const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
 </script>
 
-{#snippet picker(b: Extract<Block, { block: 'pick' | 'list' }>)}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} alone={!!b.from.alone} marks={b.from.marks ?? []} mark={b.from.mark ? (...m) => mark(b.from, ...m) : undefined} />{/snippet}
+{#snippet picker(b: Extract<Block, { block: 'pick' | 'list' }>, grows = false)}<PickListed {grows} title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} alone={!!b.from.alone} marks={b.from.marks ?? []} mark={b.from.mark ? (...m) => mark(b.from, ...m) : undefined} />{/snippet}
 {#snippet draw(b: Block)}
   {#if b.block === 'text'}<p class="said">{b.text}</p>
   {:else if b.block === 'chosen'}
@@ -126,8 +126,8 @@
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
   {:else if b.block === 'review'}<Answering {plugin} block={b} />
   {:else if b.block === 'list'}
-    {#snippet its()}{#if b.from.tag}{@render picker(b)}{/if}{/snippet}
-    {#key `${plugin} ${b.id}`}<Listing {plugin} block={b} items={lists[`${plugin} ${b.from.ask}`]} to={id => address(plugin, shown!.id, { ...shown!.values, [b.value]: id ?? undefined })} reload={() => list(plugin, b.from)} pick={its} />{/key}
+    {#snippet its()}{#if b.from.tag}{@render picker(b)}{/if}{/snippet}{#snippet more()}{#if b.from.new}{@render picker(b, true)}{/if}{/snippet}
+    {#key `${plugin} ${b.id}`}<Listing {plugin} block={b} items={lists[`${plugin} ${b.from.ask}`]} to={id => address(plugin, shown!.id, { ...shown!.values, [b.value]: id ?? undefined })} reload={() => list(plugin, b.from)} pick={its} grow={more} />{/key}
   {:else if b.block === 'answers'}
     {#if !b.waits}{@const about = subject(b.with[b.key])}{@const tag = about?.tag == null ? undefined : byId().get(about.tag)}{#key `${plugin} ${b.id} ${JSON.stringify(b.with)}`}<Given {plugin} block={b} item={about && tag ? { ...about, name: tag.name } : about} {tag} sort={n => set(b.order!.value, n)} changed={refresh} />{/key}{/if}
   {:else}

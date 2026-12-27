@@ -215,6 +215,8 @@ as pictures by answer, to look at and change one by one or many at once:
     "ask": {"list": "given", "choices": "names", "save": "change", "undo": "undo"}}]
 ```
 
+With `new` the list gets a button that adds to it, one of the tags or a name of their own, and then opens what was added.
+
 What a list names besides, each of it optional:
 
 - `counts` is where an item has an object with a number for each word, such as `{"yes": 41, "no": 7}`. `about` is where its description is.
