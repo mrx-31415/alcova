@@ -101,7 +101,7 @@ language, and a poor one. What needs thinking goes into the plugin's program.
 | | Now |
 |---|---|
 | Shapes | `read`, `explore`, `review` |
-| Values | `times`: moments or stretches of scenes, the oldest makes room when there are more than `most`. `scene_filter`. `choice`: one of 2 to 20, each with a `name` and a `value`. `listed`: one of what a request of the plugin lists |
+| Values | `times`: moments or stretches of scenes, the oldest makes room when there are more than `most`. `scene_filter`. `choice`: one of 2 to 20, each with a `name` and a `value`. `listed`: one of what a request of the plugin lists. With `new`, the request that adds one, people can add their own: it gets `request` and the name, and the list is asked again |
 | Sources | `visual.search`: `like`, `unlike`, `filter`. `scenes`: `filter`, `sort`, `desc`, and `where`, a condition as in `/scenes/query` that always counts |
 | Blocks | `text`, `chosen`, `filter`, `choice`, `pick` for a `listed` value, `review`, `moments` with up to 4 actions in `more`, `scenes` |
 | Actions | `add` to a list of times. It leaves the other lists of the page. Opening it is always there and needs no words |
@@ -129,7 +129,7 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 ```json
 {
   "id": "sort", "name": "Sort pictures", "shape": "review",
-  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name"}},
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind"}},
   "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}],
   "main": [{"block": "review", "with": {"kind": "$kind"},
     "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]

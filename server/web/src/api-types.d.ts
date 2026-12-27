@@ -5624,6 +5624,11 @@ export interface components {
              * @example name
              */
             name: string;
+            /**
+             * @description The request that adds one, with `request` and what it is called under `name`
+             * @example save-class
+             */
+            new?: string | null;
         };
         /** @description A page of a plugin's */
         PluginPage: {

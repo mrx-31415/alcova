@@ -11,6 +11,7 @@
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
   import Answering from './Answering.svelte'
+  import NewListed from './NewListed.svelte'
   import SceneCard from './SceneCard.svelte'
   import ThingCard from './ThingCard.svelte'
   /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
@@ -64,8 +65,21 @@
   let lists = $state.raw<Record<string, { id: string; name: string }[]>>({})
   $effect(() => {
     const p = plugin, all = shown?.controls.flatMap(b => (b.block === 'pick' ? [b.from] : [])) ?? []
-    untrack(() => { for (const f of all) if (!lists[`${p} ${f.ask}`]) api.post<Record<string, Record<string, unknown>[]>>(`/plugins/${p}/api/${f.ask}`, {}).then(r => (lists = { ...lists, [`${p} ${f.ask}`]: r[f.list].map(x => ({ id: String(x[f.id]), name: String(x[f.name]) })) }), e => (wrong = (e as Error).message)) })
+    untrack(() => { for (const f of all) if (!lists[`${p} ${f.ask}`]) list(p, f).catch(e => (wrong = (e as Error).message)) })
   })
+  type From = Extract<Block, { block: 'pick' }>['from']
+  async function list(p: string, f: From) {
+    const r = await api.post<Record<string, Record<string, unknown>[]>>(`/plugins/${p}/api/${f.ask}`, {}), all = r[f.list].map(x => ({ id: String(x[f.id]), name: String(x[f.name]) }))
+    lists = { ...lists, [`${p} ${f.ask}`]: all }
+    return all
+  }
+  /** Adds one under this name, and chooses it. */
+  async function add(b: Extract<Block, { block: 'pick' }>, request: string, name: string) {
+    const p = plugin, had = new Set(lists[`${p} ${b.from.ask}`]?.map(o => o.id))
+    await api.post(`/plugins/${p}/api/${b.from.new}`, { request, [b.from.name]: name })
+    const all = await list(p, b.from), one = all.find(o => !had.has(o.id) && o.name === name) ?? all.find(o => o.name === name)
+    if (one && p === plugin) await set(b.value, one.id)
+  }
   const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
 </script>
 
@@ -84,6 +98,7 @@
     <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
   {:else if b.block === 'pick'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
+    {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
   {:else if b.block === 'review'}<Answering {plugin} block={b} />
   {:else}
     {#if b.problem}<p class="wrong" role="alert">{b.problem}</p>{:else if !b.things.length}<Empty text="Nothing fits. Choose something else, or fewer conditions." />{/if}
@@ -119,7 +134,7 @@
   .ctl1 { display: grid; gap: 6px; font-weight: 600; font-size: 15px; } .ctl1 select { width: 100%; min-width: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }
   .head .opens { width: auto; padding: 0 14px; font-size: inherit; }
   .opens b { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on); font-size: 13px; text-align: center; }
-  .above { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; } .above .ctl1 { flex: 1 1 220px; max-width: 420px; }
+  .above { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; } .above .ctl1 { flex: 1 1 220px; max-width: 420px; }
   .things { grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); }
   .stop { display: flex; align-items: center; justify-content: space-between; font-size: 18px; }
   @media (min-width: 1080px) { .beside { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; align-items: start; } aside { position: sticky; top: 96px; max-height: calc(100vh - 110px); overflow-y: auto; padding: 4px; } .opens, .stop { display: none; } }

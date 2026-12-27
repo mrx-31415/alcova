@@ -16539,6 +16539,14 @@
             "type": "string",
             "description": "What to show of each",
             "example": "name"
+          },
+          "new": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request that adds one, with `request` and what it is called under `name`",
+            "example": "save-class"
           }
         },
         "additionalProperties": false

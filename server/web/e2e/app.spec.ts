@@ -3192,6 +3192,27 @@ test('a page a plugin describes follows what is chosen, from the player and with
   await page.reload(); await expect(things.first()).toBeVisible(); await expect(things.first().locator('h3')).not.toHaveText(title)
 })
 
+test('a list of a plugin that is still empty can be added to from its page', async ({ page }, info) => {
+  await open(page); const kinds: { id: string; name: string }[] = [], asked: string[] = []; let down = true
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => { const kind = route.request().postDataJSON().values.kind; return route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: kind ? { kind } : {}, controls: [{ block: 'pick', id: 'controls.0', title: 'Kind', value: 'kind', from: { ask: 'kinds', list: 'kinds', id: 'id', name: 'name', new: 'add-kind' }, now: kind ?? null }], main: [{ block: 'review', id: 'main.0', ask: { next: 'next', choices: 'choices', save: 'save' }, key: 'choice', with: kind ? { kind } : {}, waits: !kind }] } }) })
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON()
+    if (name === 'kinds') return route.fulfill({ json: { kinds } })
+    // The first time it is added, but the answer is lost.
+    if (name === 'add-kind') { asked.push(b.request); if (!kinds.some(k => k.id === b.request)) kinds.push({ id: b.request, name: b.name }); if (down) { down = false; return route.fulfill({ status: 502, json: { error: { code: 'plugin_failed', message: 'The plugin didn’t answer' } } }) } return route.fulfill({ json: {} }) }
+    return route.fulfill({ json: name === 'next' ? { items: [] } : { groups: [], sets: [] } })
+  })
+  await page.goto('/#/screen/sorter/sort'); await page.reload()
+  const form = page.getByRole('form', { name: 'Add to Kind' }), add = form.getByRole('button', { name: 'Add' }), list = page.getByRole('combobox', { name: 'Kind' })
+  await expect(add).toBeDisabled(); await form.getByLabel('New name').fill(' Hats '); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/new-${info.project.name}.png` })
+  await add.focus(); await page.keyboard.press('Enter'); await expect(form.getByRole('alert')).toContainText('didn’t answer')
+  await add.focus(); await page.keyboard.press('Enter'); await expect(form).toHaveCount(0)
+  await expect(list.locator('option:checked')).toHaveText('Hats'); await expect(page.getByText('Nothing more to look at for now.')).toBeVisible(); expect(kinds).toHaveLength(1); expect(asked[1]).toBe(asked[0])
+  // With something in the list it is a button beside it.
+  const more = page.getByRole('button', { name: 'Add to Kind' }); await more.focus(); await page.keyboard.press('Enter'); await form.getByLabel('New name').fill('Kites'); await page.keyboard.press('Enter')
+  await expect(list.locator('option:checked')).toHaveText('Kites'); await expect(list.locator('option')).toHaveCount(3); await noSideScroll(page)
+})
 test('a plugin’s review page: answer with one tap or a few choices, undo, and nothing is lost when saving fails', async ({ page }, info) => {
   // Played here, like the page above. The pictures are drawn boxes.
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }

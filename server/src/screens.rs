@@ -58,7 +58,8 @@ enum Kind {
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PluginList)]
-pub struct Listed { /** The plugin's request, asked with `{}` */ #[schema(example = "classes")] ask: String, /** The list in the answer */ #[schema(example = "classes")] list: String, /** What to keep of each */ #[schema(example = "class")] id: String, /** What to show of each */ #[schema(example = "name")] name: String }
+pub struct Listed { /** The plugin's request, asked with `{}` */ #[schema(example = "classes")] ask: String, /** The list in the answer */ #[schema(example = "classes")] list: String, /** What to keep of each */ #[schema(example = "class")] id: String, /** What to show of each */ #[schema(example = "name")] name: String,
+    /** The request that adds one, with `request` and what it is called under `name` */ #[serde(default, skip_serializing_if = "Option::is_none")] #[schema(example = "save-class")] new: Option<String> }
 /// The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -185,6 +186,7 @@ impl Screen {
         for v in self.values.values() {
             let Kind::Listed(l) = v else { continue };
             let r = get(&l.ask)?;
+            if let Some(n) = &l.new { has(n, get(n)?.takes(&["request", &l.name]))?; }
             has(&l.ask, r.takes(&[]))?; has(&l.ask, r.gives(&[&format!("{}[].{}", l.list, l.id), &format!("{}[].{}", l.list, l.name)]))?;
         }
         for b in &self.main {
