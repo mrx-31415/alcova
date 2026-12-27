@@ -66,18 +66,21 @@ export const PARTS: { name: string; sections: Section[] }[] = [
     { id: 'stash', name: 'Connect to Stash', icon: 'down', about: 'Copy, and keep in sync', words: 'import copy migrate move address api key database file blobs folder', needs: 'administrator', settings: [
       { id: 'sync', name: 'Keep in sync', words: 'stash synchronise synchronize sync now how often', sometimes: true },
       { id: 'two-way', name: 'Two-way sync', words: 'stash send changes back both synchronise synchronize', sometimes: true },
+      { id: 'leave', name: 'Move for good', words: 'stash leave end disconnect stop migrate only home', sometimes: true },
     ] },
   ] },
   { name: 'Server', sections: [
     { id: 'work', name: 'Background work', icon: 'work', about: 'Jobs, pictures, other computers', words: 'jobs queue tasks progress recently done failed', needs: 'administrator', settings: [
       { id: 'pause', name: 'Pause', words: 'stop jobs resume' },
       { id: 'previews', name: 'Previews of scenes', words: 'make generate video clips under the mouse' },
+      { id: 'moment-length', name: 'Length of moment clips', words: 'seconds duration longer shorter preview markers video custom' },
+      { id: 'whole-moments', name: 'Moments that last longer', words: 'end time whole entire duration cap clips markers' },
       { id: 'sprites', name: 'Pictures for the timeline', words: 'sprites thumbnails scrubber generate' },
       { id: 'make', name: 'Make what is missing', words: 'generate pictures previews' },
       { id: 'power', name: 'Use the computer', words: 'cpu power speed gently normally fully performance load threads' },
       { id: 'night', name: 'Only at night', words: 'schedule hours time makes pictures' },
       { id: 'busy', name: 'This server', words: 'machine status processor memory ram gpu graphics card busy usage' },
-      { id: 'machines', name: 'Other computers', words: 'add worker machine remote gpu graphics card plugins' },
+      { id: 'machines', name: 'Other computers', words: 'add worker machine remote gpu graphics card plugins windows mac linux' },
     ] },
     { id: 'plugins', name: 'Plugins', icon: 'plug', about: 'What is installed, and more to add', words: 'extensions addons add-ons permissions', needs: 'administrator', settings: [
       { id: 'updates', name: 'Check for updates', words: 'newer version upgrade', sometimes: true },

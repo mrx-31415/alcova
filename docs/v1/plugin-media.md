@@ -122,10 +122,10 @@ the machine, takes back the job it holds.
 
 | Request (`Authorization: Worker <key>`) | |
 |---|---|
-| `GET /work/join/{code}` | The setup script, pointing back at the address it was fetched from. No key: the code is the proof, used once |
-| `GET /work/program` | This server's own program, with the code (`?code=`) or a key. Ranges are answered |
+| `GET /work/join/{code}` | The setup script, pointing back at the address it was fetched from. With `?on=windows`, one for PowerShell. No key: the code is the proof, used once |
+| `GET /work/program` | Alcova's program of this version for the machine's system (`os`, `arch`), with the code (`?code=`) or a key. Ranges are answered |
 | `POST /work/join` | `{"code": "…", "system": {…}}`: the machine's key, in exchange for the code |
-| `POST /work/hello` | `{"system": {…}, "state": "Ready"}`. The answer lists the plugins that picked it and are on, each with its version, package hash, runtime and setup, and the hash of the server's program |
+| `POST /work/hello` | `{"system": {…}, "state": "Ready"}`. The answer lists the plugins that picked it and are on, each with its version, package hash, runtime and setup, and the hash of the program for its system, or nothing while that isn't known |
 | `GET /work/plugins/{id}` | A plugin's package, as a zip: its folder without `venv`, `models`, `work`, `store`, `media`, `cache`, hidden files and links |
 | `POST /work/claim` | `{"plugins": ["moving-portraits"]}`, the plugins this machine has. The next job of those that picked it, or 204: a lease token, the plugin, the kind, the plugin's input and settings, the most its files may take, and the files it reads by name, each with its link, hash and size. `"holding": ["…"]` names the lease it still works on, and gets it the next job, to fetch the files of meanwhile: two at most. Asking again gives up what it doesn't name |
 | `GET /work/{lease}/files/{name}` | A file the job names, and nothing else of the library. Ranges are answered, so a large one comes in parts |
@@ -144,6 +144,11 @@ the machine, takes back the job it holds.
   `setup = "setup.sh"` is run next, with the `venv` first on the path, to install packages and fetch models. Whatever
   fails shows as *Needs attention* with the last line it printed, and is tried again when the plugin changes or after
   ten minutes.
+- **On each system.** `command` and `setup` name a file. A Python one (`worker.py`) is started by Alcova with the plugin's
+  own Python, or the computer's where it has none, and works everywhere. Scripts of the shell only start on Linux and Mac:
+  on Windows, `command = "run"` is `run.exe`, `run.py` or `run.cmd` in the same folder, and `setup = "setup.sh"` is `setup.exe`,
+  `setup.py` or `setup.cmd`. So one package can serve all systems. The environment's programs are in `venv/Scripts` on
+  Windows. A plugin starts without a `PATH` there too, and everything it started ends with it.
 - **What stays local:** progress pictures, the plugin's store (each worker keeps its own) and nothing of the library
   but the files of the job it holds. A worker keeps fetched files by hash, so a photo or video comes once.
 

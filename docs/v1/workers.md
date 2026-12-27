@@ -26,13 +26,32 @@ the media a plugin adds of [X10](plugin-media.md), the portraits of
    for ten minutes: `curl -fsSL http://alcova.example:8600/api/v1/work/join/K7Q4MX2P | sh`. Making it is the
    administrator's say-so, so there is nothing to allow afterwards.
 2. On the other computer: paste that line into a terminal. It fetches the program from Alcova itself, so there is no
-   separate download. (Windows will get the same as a PowerShell line.)
+   separate download. Windows gets a line for its PowerShell instead: `irm 'http://…/K7Q4MX2P?on=windows' | iex`.
 3. On each plugin's page, switch on the machines it may use.
 
 Then, by itself: the worker keeps its key, offers to start with the computer, fetches the plugin and what it runs
 on, downloads its models, and takes jobs. Background work shows each machine as **Setting up** (with what it is
 doing, such as "downloading models, 60%"), **Ready**, **Working**, **Asleep** or **Needs attention**, with the
 reason in plain words. Nothing has to be read in a terminal.
+
+### Linux, Mac and Windows
+
+Windows and Mac workers are **beta**: they are tried on GitHub's machines before each release, but little used on real ones.
+
+| | Starts | Kept in |
+|---|---|---|
+| Linux | With the computer, as a user's service (systemd) | `~/.local/share/alcova-worker` |
+| Mac, Apple chips | When its user logs in, as a login item | `~/.local/share/alcova-worker` |
+| Windows, 64-bit | When its user logs in, without a window | `%LOCALAPPDATA%\alcova-worker` |
+
+- None needs an administrator. Its log is in the system's journal on Linux, and in `worker.log` in that folder elsewhere.
+- The program for another system than the server's is the one of the same version from Alcova's releases. The server
+  fetches it when a machine first asks, and checks it against the checksum released with it. For a server without internet, or one that
+  runs something that wasn't released, put it in the data folder as `programs/windows-x86_64/alcova.exe`,
+  `programs/macos-aarch64/alcova`, `programs/linux-x86_64/alcova` or `programs/linux-aarch64/alcova`.
+- A computer that works for another Alcova already isn't taken over: the setup line says so and changes nothing, unless
+  `ALCOVA_WORKER_REPLACE=1` is set.
+- Not every plugin runs everywhere. One that can't says so under *Needs attention*.
 
 ### Waking a machine that sleeps
 
@@ -151,6 +170,9 @@ A worker tells Alcova its system, processor and graphics card when it connects. 
 that support it. A Python plugin with ONNX models is the same everywhere; a plugin with a program of its own carries
 one per system (`bin/windows-x86_64/…`), each under its own hash.
 
+Of this, `runtime`, `gpu` and different files per system are there now. The last goes by their names: see
+[Setting a plugin up](plugin-media.md).
+
 When Alcova is updated, its workers update themselves to the same version, and their plugins with them.
 
 ## Trust
@@ -171,7 +193,7 @@ Nothing in the bridge depends on the server and the worker being the same: the c
 files are bytes by hash, and paths are made on the worker.
 
 - **The worker is part of Alcova:** `alcova worker`, built for every system Alcova is, so nothing else needs
-  installing. On Windows it stops a plugin with a job object; on Linux and Mac with its process group.
+  installing. On Windows it stops a plugin with a job object, and a second process starts the worker again when it stops; on Linux and Mac with its process group.
 - **What differs per system** is said in the manifest (above), never guessed.
 - **What stays the plugin's** is running on that system: experiment 14's portraits need a Windows launcher and a
   bundled encoder, and PyTorch for the smile has builds with CUDA for Windows.
@@ -196,7 +218,7 @@ Each is its own pull request, and everything works after each.
 | 1 | [X12](https://github.com/mrx-31415/alcova/issues/101) (#119) | Kinds own their inputs and results; named files fetched by hash, in ranges; a worker that knows no kinds. The portrait clip is the first kind |
 | 2 | [X13](https://github.com/mrx-31415/alcova/issues/121) (Linux done, over plain requests; the WebSocket and running here through it to come) | `alcova worker`; pairing with a one-time link; the WebSocket channel; status under Background work; running here through the same path |
 | 3 | [X14](https://github.com/mrx-31415/alcova/issues/122) | Plugins and their runtimes delivered to workers, pinned by hash; models downloaded and cached; updates with Alcova; the bootstrapping test |
-| 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer; waking a sleeping worker (done, with a command of your own); a Windows worker for real; AutoSeek's moments as the second kind |
+| 4 | [X15](https://github.com/mrx-31415/alcova/issues/123) | Confinement and memory caps per system; start with the computer (done); waking a sleeping worker (done, with a command of your own); a Windows worker for real (done on GitHub's machines); AutoSeek's moments as the second kind |
 
 ## Not in scope
 
