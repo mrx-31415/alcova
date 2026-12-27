@@ -85,7 +85,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
     ] },
     { id: 'storage', name: 'Storage', icon: 'down', about: 'Where Alcova keeps its files', words: 'disk space folder directory location path nas network move data cache', needs: 'administrator', settings: [
       { id: 'all', name: 'Keep files in', words: 'folder location path directory nas network disk move everything data' },
-      { id: 'previews', name: 'Previews', words: 'folder location clips timelines moments generated' },
+      { id: 'previews', name: 'Previews', words: 'folder location clips moments generated' },
       { id: 'small', name: 'Small pictures', words: 'folder location thumbnails cache' },
       { id: 'pictures', name: 'Covers and photos', words: 'folder location images blobs' },
       { id: 'vectors', name: 'Visual index', words: 'folder location vectors embeddings search by picture' },
