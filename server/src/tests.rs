@@ -537,7 +537,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"),
     ("post", "/stash/copy", "", r#"{"folders":[{"stash":"/hidden","here":"/hidden"}],"library":"hidden"}"#),
     ("put", "/stash/sync", "", r#"{"on":true,"every_minutes":60}"#), ("post", "/stash/sync", "", ""), ("get", "/stash/choices", "", ""),
-    ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),
+    ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/leave", "", ""), ("post", "/stash/leave", "", r#"{"files":false}"#), ("delete", "/stash/leave", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
     ("get", "/server/folders", "", ""), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
@@ -1481,6 +1481,31 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     let hidden = n("SELECT min(id) FROM markers WHERE scene_id%5=0");
     assert_eq!(two.ask("GET", &format!("/moments/{hidden}/clip"), None).await.status, StatusCode::NOT_FOUND);
 
+    // Its clip stops where a moment does. A longer one is cut, unless all of it is wanted, and its clip is made again with another end.
+    let long = |t: f64| a.db.read(|c| crate::moments::lacking(&a, c, 7, "00000000000000aa")).unwrap().iter().find(|m| m.at == t).map(|m| (m.seconds, m.clip.clone()));
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM markers WHERE scene_id=7; UPDATE files SET duration=600 WHERE id=(SELECT file_id FROM scenes WHERE id=7);
+        INSERT OR REPLACE INTO fingerprints SELECT file_id,'oshash','00000000000000aa' FROM scenes WHERE id=7;
+        INSERT INTO markers(scene_id,seconds,end_seconds,created_at) VALUES(7,1,NULL,0),(7,2,6,0),(7,3,103,0),(7,4,2,0),(7,5,6,0),(7,5,9,0)")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let all = || [1.0, 2.0, 3.0, 4.0, 5.0].map(|t| long(t).unwrap().0);
+    assert_eq!(all(), [10.0, 4.0, 10.0, 10.0, 4.0]);
+    one.ask("PATCH", "/settings", Some(json!({"moment_seconds": 3}))).await;
+    assert_eq!(all(), [3.0; 5]);
+    one.ask("PATCH", "/settings", Some(json!({"whole_moments": true}))).await;
+    assert_eq!(all(), [3.0, 4.0, 100.0, 3.0, 4.0]);
+    let clip = long(2.0).unwrap().1.unwrap();
+    std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
+    std::fs::write(&clip, "a clip").unwrap();
+    let id = n("SELECT id FROM markers WHERE scene_id=7 AND seconds=2");
+    let edit = async |b: Value| assert_eq!(one.ask("PUT", &format!("/moments/{id}"), Some(b)).await.status, 200);
+    edit(json!({"seconds": 2, "end": 6, "title": "Named"})).await;
+    assert!(clip.exists(), "only its name changed");
+    edit(json!({"seconds": 2, "end": 8})).await;
+    assert!(!clip.exists() && long(2.0).unwrap().0 == 6.0);
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"moment_seconds": 301}))).await.status, 400);
+    a.db.write(|c| Ok(c.execute("DELETE FROM markers WHERE scene_id=7", [])?)).unwrap();
+    a.index.load(&a.db).unwrap();
+
     // Added, changed, found by its own length and place, removed and put back.
     a.db.write(|c| Ok(c.execute("UPDATE files SET duration=600 WHERE id=(SELECT file_id FROM scenes WHERE id=2)", [])?)).unwrap();
     let new = async |b: Value| one.ask("POST", "/moments", Some(b)).await;
@@ -1547,8 +1572,8 @@ fn stash_files_it_may_not_read_are_missing() {
     let check = || { let ((p, k), own) = ask(); assert_eq!((p.is_some(), k.is_some() || root, own), (true, root, true)); };
     check();
     crate::scenes::list_made(&a);
-    assert!(a.made.get().unwrap().contains("markers/0123456789abcdef/30.jpg"));
-    assert_eq!(a.made.get().unwrap().contains("markers/0123456789abcdef/30.mp4"), root);
+    assert!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.jpg"));
+    assert_eq!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.mp4"), root);
     check();
     assert!(crate::scenes::preview_file(&a, "0123456789abcdef").is_some());
 }
