@@ -298,7 +298,7 @@ pub const READ: &str = "visual.frames";
 struct Nothing {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Sample { profile: i64, #[serde(default)] exclude: Vec<i64>, #[serde(default = "few")] limit: usize, #[serde(default = "one")] views: usize }
+struct Sample { profile: i64, #[serde(default)] exclude: Vec<i64>, #[serde(default = "few")] limit: usize, #[serde(default = "one")] views: usize, /** Only scenes that fit, as for `/scenes/query` */ #[serde(default)] filter: Option<Value> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct At { profile: i64, times: Vec<Time> }
@@ -337,6 +337,7 @@ fn sample(a: &App, who: &Who, q: &Sample) -> Result<Value> {
     use std::hash::BuildHasher;
     let (not, by): (HashSet<i64>, _) = (q.exclude.iter().copied().collect(), std::hash::RandomState::new());
     let mut sets: Vec<SetRow> = seen(a, who, a.db.read(|c| visual::sets(c, q.profile))?).into_values().filter(|s| s.frames > 0 && !not.contains(&s.scene)).collect();
+    if let Some(f) = &q.filter { let fit: HashSet<i64> = a.db.read(|c| a.index.query(c, &who.viewer, Some(f), "", "created_at", false))?.into_iter().collect(); sets.retain(|s| fit.contains(&s.scene)); }
     sets.sort_by_cached_key(|s| by.hash_one(s.scene));
     let mut scenes = vec![];
     for s in sets {
@@ -346,7 +347,10 @@ fn sample(a: &App, who: &Who, q: &Sample) -> Result<Value> {
         at.dedup();
         scenes.push(json!({"scene": s.scene, "frames": at.into_iter().map(|i| json!({"id": name(s.id, t[i].0), "seconds": seconds(&s, t[i].1)})).collect::<Vec<_>>()}));
     }
-    Ok(json!({"scenes": scenes}))
+    let mut out = json!({"scenes": scenes});
+    // An Alcova that doesn't know filters would give any scene, so it says that these fit.
+    if q.filter.is_some() { out["filtered"] = json!(true); }
+    Ok(out)
 }
 /// The frame closest to each time. How far off it is shows from its seconds, and whether that will do is for who asks to say.
 fn nearest(a: &App, who: &Who, q: &At) -> Result<Value> {

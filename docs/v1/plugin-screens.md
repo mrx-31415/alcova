@@ -163,6 +163,22 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 - What was judged is exactly what was shown: a picture that isn't there yet, or can't be shown, can't be answered.
 - An app that can't draw `review` says so. Half an answer would be a wrong one.
 
+### Where a review begins
+
+A plugin that learns from the answers has nothing to go by at first. With `start` the page says so, and lets people point it somewhere:
+
+```json
+"start": {"mode": "mode", "names": {"tags": "Tagged scenes", "any": "All scenes", "alike": "Similar pictures", "wait": "Learning"},
+  "first": ["tags", "any"], "soon": ["wait"], "tags": "tags", "say": "Find one clear example"}
+```
+
+- `mode` is where `next` says how it found what it gives, and `names` is what the page calls that.
+- `first` are the ways from before anything was learned. After the first `yes` the page asks `next` again, and what it gives takes the place of
+  what waited. The picture someone is looking at stays.
+- `soon` are the ways that say something better comes in a moment. The page asks again every two seconds.
+- `tags` is where `next` takes up to 20 ids of tags to look under first, and says which it used. Left out it chooses itself, and `[]` is none.
+  People see them with `say` until something was learned, and can take them out or add others. They are hints: they say nothing about a picture.
+
 ### Lists that go with tags
 
 A list whose items can stand for Alcova's tags names where: `"tag": "tag", "parents": "parents", "link": "link-class"`. People then choose in a window

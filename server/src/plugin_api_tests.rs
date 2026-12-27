@@ -249,6 +249,11 @@ async fn a_program_asks_alcova_as_the_person_it_answers() {
     let all = asks(&two, "visual.sample", json!({"profile": p, "exclude": [1, 2], "limit": 100, "views": 2})).await;
     assert_eq!(scenes(&all), (3..=20).filter(|s| s % 5 != 0).collect::<Vec<_>>());
     assert_eq!((scenes(&asks(&one, "visual.sample", json!({"profile": p, "limit": 100})).await).len(), asks(&one, "visual.sample", json!({"profile": p, "limit": 3})).await["scenes"].as_array().unwrap().len()), (20, 3));
+    // Only those that fit, and it says so. Nobody learns of a hidden scene that way.
+    let few = json!({"field": "tags", "op": "any", "value": [4, 11], "children": true});
+    let of = async |c: &Client<'_>| { let mut l: Vec<i64> = c.ask("POST", "/scenes/query", Some(json!({"filter": few, "limit": 100}))).await.json()["items"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect(); l.sort(); l };
+    for c in [&one, &two] { let s = asks(c, "visual.sample", json!({"profile": p, "filter": few, "limit": 100})).await; assert_eq!((scenes(&s), &s["filtered"]), (of(c).await, &json!(true))); }
+    assert!(all.get("filtered").is_none());
     let frames = all["scenes"][0]["frames"].as_array().unwrap(); assert!(frames.len() == 2 && frames[0]["seconds"].as_f64() < frames[1]["seconds"].as_f64());
     // A frame it was shown is found again at its own second. One nearby says how far off it is.
     let (scene, at) = (all["scenes"][0]["scene"].as_i64().unwrap(), frames[0]["seconds"].as_f64().unwrap());

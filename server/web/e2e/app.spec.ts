@@ -3300,6 +3300,41 @@ test('a plugin’s review page: pictures come as they pass a check, and it says 
   const pack = page.getByRole('button', { name: 'A kite' }); await expect(pack).toBeEnabled(); await pack.focus(); await page.keyboard.press('Enter')
   await expect(page.getByText('No vision model is on.')).toBeVisible()
 })
+test('a plugin’s review page: it says where it begins, looks under other tags, and goes on by the first yes', async ({ page }, info) => {
+  await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const tag = (id: number, name: string) => ({ id, name, aliases: [], parents: [], scenes: 1, total: 1, moments: 0 })
+  const next: { tags?: number[]; waiting: { scene: number }[] }[] = []; let yes = 0, n = 100
+  await page.route('**/api/v1/tags', async route => { const r = await route.fetch(); const all = await r.json(); await route.fulfill({ response: r, json: { ...all, tags: [...all.tags, { ...all.tags[0], ...tag(9001, 'Paper kites') }, { ...all.tags[0], ...tag(9002, 'Windy days') }] } }) })
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: {}, controls: [], main: [{ block: 'review', id: 'main.0', ask: { next: 'next', choices: 'choices', save: 'save' }, key: 'choice', with: {}, next_with: {}, waits: false,
+    start: { mode: 'mode', names: { tags: 'Tagged scenes', any: 'All scenes', wait: 'Learning', alike: 'Similar pictures' }, first: ['tags', 'any'], soon: ['wait'], tags: 'tags', say: 'Find one clear example' } }] } }))
+  await page.route('**/api/v1/scenes/*/frame?*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#567"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON()
+    if (name === 'choices') return route.fulfill({ json: { groups: [], sets: [{ name: 'A kite', says: { kite: 'yes' } }, { name: 'No kite', says: { kite: 'no' } }] } })
+    if (name === 'save') { if (b.says.kite === 'yes') yes++; return route.fulfill({ json: { receipt: b.request } }) }
+    next.push(b)
+    const tags = b.tags ?? [9001], some = () => Array.from({ length: 6 }, () => ({ views: [{ scene: ++n, at: yes ? 20 : 10 }] }))
+    // After the yes it first has to learn.
+    if (yes && yes++ < 3) return route.fulfill({ json: { items: [], mode: 'wait', tags: [] } })
+    return route.fulfill({ json: { items: some(), mode: yes ? 'alike' : tags.length ? 'tags' : 'any', tags } })
+  })
+  await page.goto('/#/screen/sorter/sort'); await page.reload()
+  const from = page.getByRole('group', { name: 'Look under these tags first' }), pack = (name: string) => page.getByRole('button', { name })
+  await expect(page.getByText('Find one clear example')).toBeVisible(); await expect(page.getByText('Tagged scenes')).toBeVisible(); expect(next[0].tags).toBeUndefined()
+  await press(from.getByRole('button', { name: 'Another tag' })); await page.getByLabel('A tag to look under').fill('windy'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/first-${info.project.name}.png` })
+  await press(page.getByRole('button', { name: /^Windy days/ })); await expect.poll(() => next.at(-1)?.tags).toEqual([9001, 9002]); expect(next.at(-1)!.waiting).toEqual([])
+  for (const t of ['Paper kites', 'Windy days']) await press(from.getByRole('button', { name: `Don’t look under ${t}` }))
+  await expect(page.getByText('All scenes')).toBeVisible(); expect(next.at(-1)!.tags).toEqual([]); await expect(from.getByRole('button', { name: 'Start from a tag' })).toBeVisible()
+  // A no teaches it little. After a yes the one on the screen stays, and those behind it are other ones.
+  await expect(pack('No kite')).toBeEnabled(); await press(pack('No kite')); await expect(pack('A kite')).toBeEnabled(); await press(pack('A kite'))
+  const link = page.getByRole('link', { name: /Open the scene at/ }), was = await link.getAttribute('href')
+  await expect.poll(() => yes, { timeout: 12000 }).toBeGreaterThan(3); await page.waitForTimeout(300)
+  await expect(link).toHaveAttribute('href', was!); await expect(page.getByText('All scenes')).toBeVisible()
+  await expect(pack('No kite')).toBeEnabled(); await press(pack('No kite'))
+  await expect(page.getByText('Similar pictures')).toBeVisible(); await expect(link).toHaveAttribute('href', /\/20$/); await expect(from).toHaveCount(0); await expect(page.getByText('Find one clear example')).toHaveCount(0)
+  await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/alike-${info.project.name}.png` })
+})
 test('a plugin’s review page: answer with one tap or a few choices, undo, and nothing is lost when saving fails', async ({ page }, info) => {
   // Played here, like the page above. The pictures are drawn boxes.
   await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }

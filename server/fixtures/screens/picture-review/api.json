@@ -157,6 +157,13 @@
     },
     "last": {
      "type": "boolean"
+    },
+    "tags": {
+     "type": "array",
+     "maxItems": 20,
+     "items": {
+      "type": "integer"
+     }
     }
    }
   },
@@ -219,6 +226,21 @@
         }
        }
       }
+     }
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "tags",
+      "any",
+      "alike"
+     ]
+    },
+    "tags": {
+     "type": "array",
+     "maxItems": 20,
+     "items": {
+      "type": "integer"
      }
     }
    }

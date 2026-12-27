@@ -17979,6 +17979,70 @@
         },
         "additionalProperties": false
       },
+      "ReviewStart": {
+        "type": "object",
+        "description": "How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers.",
+        "required": [
+          "mode",
+          "names",
+          "first"
+        ],
+        "properties": {
+          "first": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ways from before anything was learned. After a yes the client asks again, and what waited goes when there is better",
+            "example": [
+              "tags"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "description": "Where `next` says how it found what it gives",
+            "example": "mode"
+          },
+          "names": {
+            "type": "object",
+            "description": "What to call each way",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "example": {
+              "alike": "Similar pictures",
+              "tags": "Tagged scenes"
+            }
+          },
+          "say": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to do, shown until something was learned",
+            "example": "Find one clear example"
+          },
+          "soon": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ways that say something better comes in a moment"
+          },
+          "tags": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where `next` takes the ids of tags to look under first, and says which it used. Left out it chooses itself, and `[]` is none",
+            "example": "tags"
+          }
+        },
+        "additionalProperties": false
+      },
       "RunCollection": {
         "type": "object",
         "description": "What a run did with one collection.",
@@ -19349,6 +19413,16 @@
               "next_with": {
                 "type": "object",
                 "description": "Goes with `next` only. Another value means other pictures"
+              },
+              "start": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewStart"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "waits": {
                 "type": "boolean",
