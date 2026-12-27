@@ -75,6 +75,6 @@ release-please keeps a pull request open with the next version and its changes. 
 `gh workflow run check.yml --ref release-please--branches--main--components--alcova`. Merging makes the release
 with the programs for Linux (Intel/AMD and arm64), Windows and Mac (Apple chips) and the image, as `mrx31415/alcova` on Docker Hub and `ghcr.io/mrx-31415/alcova`. All of them have ffmpeg inside,
 built by `scripts/ffmpeg.sh`. `docker build -t alcova:try . && scripts/image-check.sh alcova:try` does the same here.
-`scripts/try.py PROGRAM` tries a program on any system. Windows, Mac and arm64 are only built and tried for a release: to do it
+`scripts/try.py PROGRAM` tries a program on any system, and `scripts/try-worker.py PROGRAM` as a worker machine. Windows, Mac and arm64 are only built and tried for a release: to do it
 for a branch, `gh workflow run check.yml --ref BRANCH`, with `-f only=mac` for one of them.
 While the repository is private, minutes are limited, and Windows counts twice and Mac ten times.
