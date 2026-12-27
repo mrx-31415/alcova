@@ -52,6 +52,7 @@ mod stash_api;
 mod stash_copy;
 mod stash_sync;
 mod stash_send;
+mod stash_leave;
 mod system;
 mod studios;
 mod tags;
@@ -87,6 +88,8 @@ mod track_tests;
 mod stash_copy_tests;
 #[cfg(test)]
 mod stash_sync_tests;
+#[cfg(test)]
+mod stash_leave_tests;
 #[cfg(test)]
 mod stash_send_tests;
 #[cfg(test)]
