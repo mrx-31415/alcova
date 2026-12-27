@@ -625,3 +625,48 @@ fn what_a_plugin_may_say_it_measured() {
         assert!(e.contains(why), "{bad}: {e}");
     }
 }
+
+#[tokio::test]
+async fn unsure_ones_come_word_by_word_and_a_single_yes_is_taken_back() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    assert_eq!(one.ask("GET", "/moments/found/unsure", None).await.json()["plugin"], Value::Null);
+    says(&one, json!([{"label": "Leap", "start": 10, "end": 20, "sure": 0.3}, {"label": "TAG3", "start": 30, "sure": 0.2}, {"label": "Leap", "start": 50, "end": 60, "sure": 0.4}, {"label": "TAG3", "start": 70, "sure": 0.9}, {"label": "Leap", "start": 80}])).await;
+    look(&a, &one, 1).await; look(&a, &one, 5).await;
+    let list = async |q: &str| {
+        let j = one.ask("GET", &format!("/moments/found/unsure{q}"), None).await.json();
+        let m: Vec<(String, i64, f64)> = j["moments"].as_array().unwrap().iter().map(|m| (m["moment"]["label"].as_str().unwrap().into(), m["scene"]["id"].as_i64().unwrap(), m["moment"]["seconds"].as_f64().unwrap())).collect();
+        (j["total"].as_u64().unwrap(), m, j)
+    };
+    let l = |s: &str, scene: i64, at: f64| (s.to_owned(), scene, at);
+    // The word found most often first, then scene by scene. What it is sure of, or says nothing about, isn't there.
+    let (n, m, j) = list("").await;
+    assert_eq!((n, m), (6, vec![l("Leap", 5, 10.0), l("Leap", 5, 50.0), l("Leap", 1, 10.0), l("Leap", 1, 50.0), l("TAG3", 5, 30.0), l("TAG3", 1, 30.0)]));
+    assert_eq!((&j["words"][0]["n"], &j["words"][1]["n"], &j["words"][1]["tag"]["id"], &j["moments"][4]["moment"]["tag"]["id"]), (&json!(4), &json!(2), &json!(3), &json!(3)));
+    assert_eq!(one.ask("GET", "/moments/results", None).await.json()["unsure"], 6);
+    let (n, m, j) = list("?label=TAG3").await;
+    assert_eq!((n, m, j["words"].as_array().unwrap().len()), (2, vec![l("TAG3", 5, 30.0), l("TAG3", 1, 30.0)], 2));
+    assert_eq!(list("?scene=1&offset=1&limit=1").await.1, [l("Leap", 1, 50.0)]);
+    assert_eq!(two.ask("GET", "/moments/found/unsure", None).await.status, StatusCode::FORBIDDEN);
+    // Two of a scene are added in one run, and only one of them is taken back, also after someone changed it.
+    let ids: Vec<i64> = list("?scene=1").await.2["moments"].as_array().unwrap().iter().map(|m| m["moment"]["id"].as_i64().unwrap()).collect();
+    let say = async |b: Value| { let r = one.ask("POST", "/scenes/1/found", Some(b)).await; assert_eq!(r.status, StatusCode::OK); r.json() };
+    let run = say(json!({"add": [ids[0]]})).await["run"].clone();
+    assert_eq!(say(json!({"add": [ids[1]], "run": run})).await["run"], run);
+    a.db.write(|c| Ok(c.execute("UPDATE markers SET title='Mine' WHERE seconds=50", [])?)).unwrap();
+    // Without the run, or with one of someone else, nothing happens.
+    say(json!({"take_back": [ids[1]]})).await; say(json!({"take_back": [ids[1]], "run": 999})).await;
+    assert_eq!(count(&a, "SELECT count(*) FROM markers"), 2);
+    say(json!({"take_back": [ids[1]], "run": run})).await;
+    assert_eq!((count(&a, "SELECT count(*) FROM markers WHERE seconds=10"), count(&a, "SELECT count(*) FROM markers")), (1, 1));
+    assert_eq!(list("?scene=1").await.1, [l("Leap", 1, 50.0), l("TAG3", 1, 30.0)]);
+    assert_eq!(count(&a, "SELECT count(*) FROM runs WHERE undone_at IS NOT NULL"), 0);
+    // The last one taken back leaves nothing to undo, and the next yes starts anew.
+    say(json!({"take_back": [ids[0]], "run": run})).await;
+    assert_eq!((count(&a, "SELECT count(*) FROM markers"), count(&a, "SELECT count(*) FROM runs WHERE undone_at IS NOT NULL")), (0, 1));
+    assert_ne!(say(json!({"add": [ids[0]], "run": run})).await["run"], run);
+    // Another file: what was found in the one before isn't about it.
+    a.db.write(|c| Ok(c.execute("UPDATE files SET size=size+1 WHERE id=5", [])?)).unwrap();
+    assert_eq!(list("?scene=5").await.0, 0);
+}

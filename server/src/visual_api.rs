@@ -235,15 +235,7 @@ impl Direction {
         Some(Self { q: v.iter().map(|x| (*x as f64 * fits).round() as i16).collect(), scale: (1.0 / (len * fits)) as f32, own: v.iter().map(|x| (*x as f64 / len) as f32).collect() })
     }
     fn score(&self, v: &[u8]) -> f32 {
-        #[inline(always)]
-        fn sums(v: &[u8], q: &[i16]) -> (i32, i32) { v.iter().zip(q).fold((0i32, 0i32), |(d, o), (x, q)| { let x = *x as i8 as i32; (d + x * *q as i32, o + x * x) }) }
-        #[cfg(target_arch = "x86_64")]
-        #[target_feature(enable = "avx2")]
-        unsafe fn wide(v: &[u8], q: &[i16]) -> (i32, i32) { sums(v, q) }
-        #[cfg(target_arch = "x86_64")]
-        let (dot, own) = if is_x86_feature_detected!("avx2") { unsafe { wide(v, &self.q) } } else { sums(v, &self.q) };
-        #[cfg(not(target_arch = "x86_64"))]
-        let (dot, own) = sums(v, &self.q);
+        let (dot, own) = alcova_compare::sums(v, &self.q);
         dot as f32 * self.scale / (own as f32).sqrt()
     }
 }
