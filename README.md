@@ -189,6 +189,9 @@ They go in `config.toml` in Alcova's own folder, and none are required:
 listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
+
+[folders]                                 # where the files Alcova makes are kept, if not in its own folder
+all = '/path/to/another/disk'             # or one for each: previews, small, pictures, vectors, archive
 ```
 
 Everything else is in the app, under Settings. On Windows, write folders in single quotes: `'D:\Videos'`.
