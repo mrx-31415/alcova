@@ -22,6 +22,11 @@ export function moved(m: Times, which: 'start' | 'end', t: number, length: numbe
   if (which === 'end') return { seconds: m.seconds, end: tenth(Math.min(last, Math.max(t, m.seconds + least))) }
   return { seconds: tenth(Math.max(0, Math.min(t, end == null ? last - least : end - least))), end }
 }
+/** The pictures with this place among them too, and some room beyond it. */
+export function wider(s: Span, t: number, length: number | null): Span {
+  const pad = Math.min(45, (s.to - s.from) * 0.15)
+  return { from: t < s.from ? tenth(Math.max(0, t - pad)) : s.from, to: t > s.to ? tenth(Math.min(length || Infinity, t + pad)) : s.to }
+}
 /** Whether a line is so near the edge of the pictures that one can't see past it. */
 export const tight = (s: Span, m: Times, length: number | null) => {
   const room = (s.to - s.from) * 0.08

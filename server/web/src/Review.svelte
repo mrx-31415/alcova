@@ -4,7 +4,7 @@
   import { api, type Schemas } from './lib/api'
   import { television } from './lib/arrows'
   import { clock, num } from './lib/format'
-  import { around, ending, moved, pictures, score, tight, whole, type Span } from './lib/review'
+  import { around, ending, moved, pictures, score, tight, whole, wider, type Span } from './lib/review'
   import Icon from './Icon.svelte'
   import MomentEditor from './MomentEditor.svelte'
   import ReviewClip from './ReviewClip.svelte'
@@ -41,11 +41,14 @@
   let span = $state<Span>({ from: 0, to: 1 }), go = $state.raw<Span>({ from: 0, to: 5 }), at = $state(0), still = $state(false)
   // Before the next one is drawn, so nothing of the one before is seen with it.
   const id = $derived(cur?.moment.id)
-  $effect.pre(() => { if (id == null) return; untrack(() => { drag = null; still = false; span = around(saved, length); watch('start') }) })
+  $effect.pre(() => { if (id == null) return; untrack(() => { drag = null; aimed = null; still = false; span = around(saved, length); watch('start') }) })
   /** All of it plays round and round. To see how it ends it begins shortly before that, once. */
   function watch(which: 'start' | 'end') { still = false; go = { ...whole(saved, length), ...(which === 'end' ? { from: ending(saved) } : {}) }; at = go.from }
   /** From a place on, also before or after the moment, and then all of it again. */
   function from(t: number) { const all = whole(saved, length); still = false; go = { from: t, to: t < all.to ? all.to : span.to }; at = t }
+  /** Where the wheel or a touchpad would go. Once there it stays still, so a line can be put exactly there. */
+  let aimed = $state<number | null>(null)
+  function seek(t: number) { t = Math.round(t * 10) / 10; span = wider(span, t, length); from(t); still = true }
   const draft = (o: One): Edit => edits[o.moment.id] ?? { seconds: o.moment.seconds, end: o.moment.end ?? null, title: null, tags: [o.moment.tag, ...o.moment.more.map(x => x.tag)].flatMap(x => (x ? [x.id] : [])) }
   function put(which: 'start' | 'end', t: number) {
     const m = moved(saved, which, t, length); edits[cur!.moment.id] = { ...draft(cur!), ...m }
@@ -59,6 +62,9 @@
   const cells = $derived(pictures(span, count))
   const frame = (s: number, t: number) => `/api/v1/scenes/${s}/frame?at=${t}&exact=true`
   const got = new SvelteSet<string>()
+  /** The exact picture, and until it is there the closest one there is, so the row doesn't go blank when it widens. */
+  const seen = $derived([...got].filter(u => u.startsWith(`/api/v1/scenes/${cur?.scene.id}/`)).map(u => ({ u, t: +u.split('at=')[1].split('&')[0] })))
+  const pic = (t: number) => { const u = frame(cur!.scene.id, t); return got.has(u) ? u : seen.reduce<{ u: string; t: number } | null>((a, b) => (a && Math.abs(a.t - t) <= Math.abs(b.t - t) ? a : b), null)?.u }
   const start = (o: One) => frame(o.scene.id, o.moment.seconds)
   $effect(() => {
     if (!cur || !wide || drag) return
@@ -107,15 +113,16 @@
       {#if got.has(start(cur))}<img src={start(cur)} alt="" />{/if}
       <!-- One video for each scene: the next moment is often in the same one. -->
       {#each after && after.scene.id !== cur.scene.id && !television() ? [cur, after] : [cur] as o (o.scene.id)}
-        {#if o === cur}<ReviewClip scene={o.scene.id} live {go} look={drag ? (drag.which === 'end' ? now.end : now.seconds) : null} {still} bind:at done={() => watch('start')} />
-        {:else}<ReviewClip scene={o.scene.id} live={false} go={whole(o.moment, o.scene.duration ?? null)} />{/if}
+        {#if o === cur}<ReviewClip scene={o.scene.id} live {go} look={drag ? (drag.which === 'end' ? now.end : now.seconds) : null} {still} {length} aim={t => (aimed = t)} {seek} bind:at done={() => watch('start')} />
+        {:else}<ReviewClip scene={o.scene.id} live={false} go={whole(o.moment, o.scene.duration ?? null)} length={null} aim={() => {}} seek={() => {}} />{/if}
       {/each}
+      {#if still && aimed == null}<div class="rvhere"><button disabled={saved.end != null && at >= saved.end} onclick={e => { e.stopPropagation(); put('start', at) }}>Start here</button><button disabled={at <= saved.seconds} onclick={e => { e.stopPropagation(); put('end', at) }}>End here</button></div>{/if}
       <button class="rvplay" class:still aria-label={still ? 'Play' : 'Pause'} onclick={e => { e.stopPropagation(); still = !still }}><Icon name={still ? 'play' : 'pause'} /></button>
     </div>
     <div class="rvstrip" bind:this={bar} bind:clientWidth={wide} role="group" aria-label="Before, during and after">
-      <div class="rvcells">{#each cells as c, k (k)}{@const u = frame(cur.scene.id, c.at)}<button aria-label="Play from {clock(c.from)}" title={clock(c.from)} class:out={c.at < now.seconds || (now.end != null && c.at > now.end)} onclick={() => from(c.from)}>{#if got.has(u)}<img src={u} alt="" />{/if}</button>{/each}</div>
+      <div class="rvcells">{#each cells as c, k (k)}{@const u = pic(c.at)}<button aria-label="Play from {clock(c.from)}" title={clock(c.from)} class:out={c.at < now.seconds || (now.end != null && c.at > now.end)} onclick={() => from(c.from)}>{#if u}<img src={u} alt="" />{/if}</button>{/each}</div>
       {#if now.end != null}<i class="rvin" style:left="{pct(now.seconds)}%" style:width="{pct(now.end) - pct(now.seconds)}%"></i>{/if}
-      {#if !drag}<i class="rvat" style:left="{pct(at)}%"></i>{/if}
+      {#if !drag}<i class="rvat" style:left="{pct(aimed ?? at)}%"></i>{/if}
       {#each ['start', 'end'] as const as w (w)}{@const t = w === 'end' ? now.end : now.seconds}{#if t != null}
         <span class="rvline at-{w}" role="slider" tabindex="0" aria-label={w === 'end' ? 'End' : 'Start'} aria-valuemin={0} aria-valuemax={length ?? undefined} aria-valuenow={t} aria-valuetext={clock(t)} style:left="{pct(t)}%"
           onpointerdown={e => down(e, w)} onpointermove={e => { if (drag) drag.t = spot(e) }} onpointerup={() => up(true, w)} onpointercancel={() => up(false, w)} onkeydown={e => nudge(e, w)}>{#if drag?.which === w}<em>{clock(t)}</em>{/if}</span>{/if}{/each}
@@ -144,6 +151,7 @@
   @keyframes rvnew { from { color: var(--accent); } }
   .rvstage { position: relative; height: min(46dvh, calc((100vw - 32px) * .5625)); overflow: hidden; border-radius: calc(14px * var(--rs)); background: #000; cursor: pointer; } .rvstage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .rvplay { position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #0008; color: #fff; opacity: 0; transition: opacity .2s; } .rvplay :global(svg) { width: 20px; height: 20px; } .rvplay.still, .rvstage:hover .rvplay, .rvplay:focus-visible { opacity: 1; }
+  .rvhere { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 8px; } .rvhere button { min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: #000b; color: #fff; font-weight: 600; } .rvhere button:hover { background: #fff; color: #000; } .rvhere button:disabled { opacity: .45; pointer-events: none; }
   .rvstrip { position: relative; margin: 26px 10px 10px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .rvcells { display: flex; gap: 2px; border-radius: calc(8px * var(--rs)); overflow: hidden; } .rvcells button { flex: 1; min-width: 0; aspect-ratio: 16 / 10; overflow: hidden; background: var(--up); } .rvcells img { display: block; width: 100%; height: 100%; object-fit: cover; } .rvcells .out img { opacity: .42; }
   .rvin { position: absolute; top: -3px; bottom: -3px; border: solid var(--accent); border-width: 3px 0; pointer-events: none; }

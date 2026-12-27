@@ -2685,6 +2685,14 @@ test('what a plugin is unsure of is gone through one at a time, with its times s
   await b('Yes').click(); await expect(where).toHaveText('2 of 3'); await plays(17.9, 21.2)
   // The next is in another scene; without an end there is one line.
   await b('No').click(); await expect(word).toHaveText('Run?'); await expect(end).toHaveCount(0); await plays(2.9, 13.2); await expect(page.locator('.rvsay')).toContainText('Fast'); await noSideScroll(page)
+  // Two fingers on a touchpad go anywhere in the video, also past the pictures, which widen then. It stays still there, and a line can be put there.
+  if (!test.info().project.use.isMobile) {
+    const stage = (await page.locator('.rvstage').boundingBox())!, value = async (l: typeof start) => +(await l.getAttribute('aria-valuenow'))!, last = await cells.last().getAttribute('title')
+    const slide = async (by: number, times: number) => { await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2); for (let k = 0; k < times; k++) await page.mouse.wheel(by, 0); await expect(page.locator('.jhud')).toBeHidden() }
+    await slide(-300, 6); await b('Start here').click(); await expect.poll(() => value(start)).toBeLessThan(2.9); if (browserName !== 'webkit') await plays(0, 5)
+    await slide(400, 14); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/unsure3-${test.info().project.name}.png` })
+    await expect(b('Start here')).toBeEnabled(); await b('End here').click(); expect(await value(end)).toBeGreaterThan(17); expect(await cells.last().getAttribute('title')).not.toBe(last)
+  }
   // Undo takes back one answer, not everything in the scene.
   await b('Undo').click(); await expect(where).toHaveText('2 of 3'); await expect(word).toHaveText('Leaping?'); await b('Undo').click(); await expect(where).toHaveText('1 of 3'); await expect(start).toHaveAttribute('aria-valuenow', '8.5')
   await page.keyboard.press('y'); await expect(where).toHaveText('2 of 3'); await page.keyboard.press('n'); await expect(where).toHaveText('3 of 3'); await page.keyboard.press('l')

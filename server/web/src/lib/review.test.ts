@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { around, ending, moved, pictures, score, tight, whole } from './review'
+import { around, ending, moved, pictures, score, tight, whole, wider } from './review'
 test('the pictures begin before a moment and end after it, inside the video', () => {
   expect(around({ seconds: 100, end: 140 }, 600)).toEqual({ from: 88, to: 152 })
   expect(around({ seconds: 100, end: 102 }, 600)).toEqual({ from: 96, to: 106 })
@@ -16,6 +16,11 @@ test('the lines never cross, and stay in the video', () => {
   expect(moved(m, 'start', 25.04, 60)).toEqual({ seconds: 25, end: 30 }); expect(moved(m, 'start', 40, 60)).toEqual({ seconds: 29.5, end: 30 }); expect(moved(m, 'start', -3, 60)).toEqual({ seconds: 0, end: 30 })
   expect(moved(m, 'end', 5, 60)).toEqual({ seconds: 20, end: 20.5 }); expect(moved(m, 'end', 99, 60)).toEqual({ seconds: 20, end: 60 }); expect(moved(m, 'end', 99, null).end).toBe(99)
   expect(moved({ seconds: 5 }, 'start', 80, 60)).toEqual({ seconds: 59.5, end: null })
+})
+test('the pictures widen to a place outside them', () => {
+  const s = { from: 100, to: 200 }
+  expect(wider(s, 150, 600)).toEqual(s); expect(wider(s, 40, 600)).toEqual({ from: 25, to: 200 }); expect(wider(s, 5, 600).from).toBe(0)
+  expect(wider(s, 300, 600)).toEqual({ from: 100, to: 315 }); expect(wider(s, 300, 305).to).toBe(305); expect(wider(s, 300, null).to).toBe(315)
 })
 test('it says when one can no longer see past a line', () => {
   const s = { from: 10, to: 110 }
