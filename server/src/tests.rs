@@ -539,7 +539,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("put", "/stash/sync", "", r#"{"on":true,"every_minutes":60}"#), ("post", "/stash/sync", "", ""), ("get", "/stash/choices", "", ""),
     ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/leave", "", ""), ("post", "/stash/leave", "", r#"{"files":false}"#), ("delete", "/stash/leave", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
-    ("get", "/server/folders", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
+    ("get", "/server/folders", "", ""), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
@@ -551,7 +551,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/visual/indexing", "", ""), ("post", "/visual/indexing", "", r#"{"plugin":"none","scenes":[1],"count":true}"#), ("delete", "/visual/indexing", "/visual/indexing?plugin=none", ""), ("delete", "/visual/profiles/{id}", "/visual/profiles/99", ""),
     ("get", "/visual/profiles", "", ""), ("get", "/visual/scenes/{id}/frames", "/visual/scenes/S/frames?profile=1", ""), ("get", "/visual/frames/{id}/picture", "/visual/frames/S-0/picture", ""), ("post", "/visual/vectors", "", r#"{"frames":["1-0"]}"#), ("post", "/visual/search", "", r#"{"profile":1,"queries":[{"name":"a","frame":"1-0"}]}"#),
-    ("get", "/moments/found", "", ""), ("get", "/moments/words", "", ""), ("get", "/moments/results", "", ""), ("delete", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("put", "/scenes/{id}/intro", "/scenes/S/intro", r#"{"seconds":null}"#), ("post", "/moments/found/tags", "", r#"{"words":{},"count":true}"#), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
+    ("get", "/moments/found", "", ""), ("get", "/moments/words", "", ""), ("get", "/moments/results", "", ""), ("get", "/moments/found/unsure", "", ""), ("delete", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("put", "/scenes/{id}/intro", "/scenes/S/intro", r#"{"seconds":null}"#), ("post", "/moments/found/tags", "", r#"{"words":{},"count":true}"#), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
     ("get", "/plugins", "", ""), ("get", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("post", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("delete", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
     ("get", "/server/load", "", ""), ("post", "/work/load", "", r#"{"cpu":0,"memory_used":0,"memory_total":0}"#), ("get", "/workers", "", ""), ("post", "/workers", "", r#"{"name":"b"}"#), ("delete", "/workers/{id}", "/workers/0", ""), ("post", "/workers/{id}/join", "/workers/0/join", ""),
@@ -579,6 +579,9 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         INSERT OR IGNORE INTO scene_tags VALUES(2,7),(5,7);
         INSERT OR REPLACE INTO ratings VALUES(2,'scene',2,50),(2,'scene',5,50);
         UPDATE files SET captions=id%2 WHERE id<9;
+        INSERT INTO visual_profiles(id,plugin,model,weights,preparation,dims,made_at) VALUES(1,'eyes','a','w','p',16,1),(2,'eyes','b','w','p',16,1);
+        INSERT INTO visual_sets(profile_id,file_id,size,mtime_ns,spacing,stream,tb_num,tb_den,start_us,frames,missed,segment,at_byte,bytes,hash,made_at)
+            SELECT p.id,f.id,f.size+(f.id%4=0),f.mtime_ns,10,0,1,1000,0,1,'[]',1,0,28,'x',1 FROM files f, visual_profiles p WHERE f.id<11 AND f.id%(p.id+1)=0;
         INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
         INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
         INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0); INSERT INTO collection_scenes VALUES(1,2,0),(1,5,1);
@@ -623,6 +626,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "cover" => ("s.cover", Value::Null),
                 "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
                 "captions" => ("coalesce(f.captions,0)", json!(true)),
+                "indexed" => ("(f.missing_since IS NULL AND (SELECT count(*) FROM visual_sets v WHERE v.file_id=f.id AND v.size=f.size AND v.mtime_ns=f.mtime_ns)>0)", json!(true)),
                 "date" => ("CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)", json!("2020")),
                 "organized" => ("s.organized", json!(true)),
                 "created_at" => ("s.created_at", json!(12)),
@@ -673,7 +677,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 let scalar = match field {
                     "date" => json!(20200000),
                     "production_date" => json!(20190500),
-                    "organized" | "my.favorite" | "my.favorite_performer" | "my.unfinished" | "captions" => json!(1),
+                    "organized" | "my.favorite" | "my.favorite_performer" | "my.unfinished" | "captions" | "indexed" => json!(1),
                     _ => value.clone(),
                 };
                 let cmp = match op {
@@ -1476,6 +1480,31 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     assert_eq!(crate::moments::files(&a, "0123456789abcdef", 30.6), (None, None));
     let hidden = n("SELECT min(id) FROM markers WHERE scene_id%5=0");
     assert_eq!(two.ask("GET", &format!("/moments/{hidden}/clip"), None).await.status, StatusCode::NOT_FOUND);
+
+    // Its clip stops where a moment does. A longer one is cut, unless all of it is wanted, and its clip is made again with another end.
+    let long = |t: f64| a.db.read(|c| crate::moments::lacking(&a, c, 7, "00000000000000aa")).unwrap().iter().find(|m| m.at == t).map(|m| (m.seconds, m.clip.clone()));
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM markers WHERE scene_id=7; UPDATE files SET duration=600 WHERE id=(SELECT file_id FROM scenes WHERE id=7);
+        INSERT OR REPLACE INTO fingerprints SELECT file_id,'oshash','00000000000000aa' FROM scenes WHERE id=7;
+        INSERT INTO markers(scene_id,seconds,end_seconds,created_at) VALUES(7,1,NULL,0),(7,2,6,0),(7,3,103,0),(7,4,2,0),(7,5,6,0),(7,5,9,0)")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let all = || [1.0, 2.0, 3.0, 4.0, 5.0].map(|t| long(t).unwrap().0);
+    assert_eq!(all(), [10.0, 4.0, 10.0, 10.0, 4.0]);
+    one.ask("PATCH", "/settings", Some(json!({"moment_seconds": 3}))).await;
+    assert_eq!(all(), [3.0; 5]);
+    one.ask("PATCH", "/settings", Some(json!({"whole_moments": true}))).await;
+    assert_eq!(all(), [3.0, 4.0, 100.0, 3.0, 4.0]);
+    let clip = long(2.0).unwrap().1.unwrap();
+    std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
+    std::fs::write(&clip, "a clip").unwrap();
+    let id = n("SELECT id FROM markers WHERE scene_id=7 AND seconds=2");
+    let edit = async |b: Value| assert_eq!(one.ask("PUT", &format!("/moments/{id}"), Some(b)).await.status, 200);
+    edit(json!({"seconds": 2, "end": 6, "title": "Named"})).await;
+    assert!(clip.exists(), "only its name changed");
+    edit(json!({"seconds": 2, "end": 8})).await;
+    assert!(!clip.exists() && long(2.0).unwrap().0 == 6.0);
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"moment_seconds": 301}))).await.status, 400);
+    a.db.write(|c| Ok(c.execute("DELETE FROM markers WHERE scene_id=7", [])?)).unwrap();
+    a.index.load(&a.db).unwrap();
 
     // Added, changed, found by its own length and place, removed and put back.
     a.db.write(|c| Ok(c.execute("UPDATE files SET duration=600 WHERE id=(SELECT file_id FROM scenes WHERE id=2)", [])?)).unwrap();

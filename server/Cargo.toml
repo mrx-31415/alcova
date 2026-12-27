@@ -5,6 +5,7 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
+alcova-compare = { path = "compare" }
 libc = "0.2.191"
 anyhow = "1.0.105"
 argon2 = "0.6.0"

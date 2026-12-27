@@ -1,6 +1,6 @@
 # The prototype, kept running until version 1 (server/) has taken over everything from it.
 [workspace]
-members = ["server"]
+members = ["server", "server/compare"]
 exclude = ["experiments"]
 
 [package]
@@ -42,6 +42,8 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+[profile.dev.package.alcova-compare]
+opt-level = 3
 [profile.release]
 debug = false
 

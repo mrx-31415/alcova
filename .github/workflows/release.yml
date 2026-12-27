@@ -71,3 +71,8 @@ jobs:
       - run: |
           echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+  dockerhub:
+    needs: [release, image]
+    uses: ./.github/workflows/dockerhub.yml
+    with: { version: "${{ needs.release.outputs.version }}" }
+    secrets: inherit

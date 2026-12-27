@@ -35,7 +35,7 @@ struct RawClipAbout {
     duration: f64, fps: f64, avcc: [u8; 3],
 }
 unsafe extern "C" {
-    fn video_open(path: *const c_char, out: *mut *mut RawVideo, w: *mut c_int, h: *mut c_int, rotated: *mut c_int) -> c_int;
+    fn video_open(path: *const c_char, out: *mut *mut RawVideo, w: *mut c_int, h: *mut c_int, rotated: *mut c_int, threads: c_int) -> c_int;
     fn video_turn(v: *mut RawVideo, w: *mut c_int, h: *mut c_int) -> c_int;
     fn video_close(v: *mut RawVideo);
     fn video_at(v: *mut RawVideo, us: i64, keyframes_only: c_int) -> c_int;
@@ -70,10 +70,11 @@ fn text(b: &[c_char]) -> Option<String> { Some(unsafe { CStr::from_ptr(b.as_ptr(
 struct Video { raw: *mut RawVideo, width: u32, height: u32, jumps: bool }
 impl Video {
     /// `jumps` is false for files whose index is missing or wrong: those are read from the start.
-    fn open(path: &Path, jumps: bool) -> Result<Self> {
+    fn open(path: &Path, jumps: bool) -> Result<Self> { Self::with(path, jumps, 1) }
+    fn with(path: &Path, jumps: bool, threads: usize) -> Result<Self> {
         let p = system::c_path(path)?;
         let (mut raw, mut w, mut h, mut turned) = (std::ptr::null_mut(), 0, 0, 0);
-        check(unsafe { video_open(p.as_ptr(), &mut raw, &mut w, &mut h, &mut turned) })?;
+        check(unsafe { video_open(p.as_ptr(), &mut raw, &mut w, &mut h, &mut turned, threads as c_int) })?;
         let mut v = Self { raw, width: 0, height: 0, jumps };
         check(unsafe { video_turn(raw, &mut w, &mut h) })?;
         ensure!(w > 0 && h > 0, "the video has no size");
@@ -105,27 +106,41 @@ impl Drop for Video { fn drop(&mut self) { unsafe { video_close(self.raw) } } }
 struct Part { frames: Vec<u8>, height: u32, fps: f64, colorspace: c_int }
 /// Continues from the picture just decoded and collects the next seconds at a constant frame rate.
 fn part(v: &mut Video, seconds: f64) -> Result<Part> {
-    let fps = match unsafe { video_fps(v.raw) } { f if f.is_finite() && f >= 1.0 => if f > 31.0 { if f / 2.0 <= 31.0 { f / 2.0 } else { 30.0 } } else { f }, _ => 30.0 };
-    let height = Video::other(PREVIEW_WIDTH, v.width, v.height);
-    let (size, count) = ((PREVIEW_WIDTH * height * 3 / 2) as usize, (seconds * fps).round().max(1.0) as usize);
-    let colorspace = unsafe { video_colorspace(v.raw) };
-    let mut frames = vec![0; size * count];
-    let start = unsafe { video_time(v.raw) };
-    let mut shown = 0;
-    while shown < count {
-        let due = (((unsafe { video_time(v.raw) } - start) * fps + 0.5).floor().max(0.0) as usize + 1).min(count);
-        if due > shown {
-            check(unsafe { video_scale(v.raw, 1, PREVIEW_WIDTH as c_int, height as c_int, frames[(due - 1) * size..].as_mut_ptr()) })?;
-            // Where the source skipped a beat, hold the new picture.
-            for i in shown..due - 1 { frames.copy_within((due - 1) * size..due * size, i * size); }
-            shown = due;
-        }
-        if shown < count && unsafe { video_next(v.raw, 0) } < 0 {
-            for i in shown..count { frames.copy_within((shown - 1) * size..shown * size, i * size); }
-            shown = count;
-        }
+    let mut c = Cut::new(v);
+    let count = c.frames(seconds);
+    c.next(v, count)
+}
+/// A stretch of a video, taken a piece at a time: its frames as they are would fill the memory.
+struct Cut { fps: f64, height: u32, colorspace: c_int, start: f64, given: usize, last: Vec<u8> }
+impl Cut {
+    /// From the picture the video is at.
+    fn new(v: &Video) -> Self {
+        let fps = match unsafe { video_fps(v.raw) } { f if f.is_finite() && f >= 1.0 => if f > 31.0 { if f / 2.0 <= 31.0 { f / 2.0 } else { 30.0 } } else { f }, _ => 30.0 };
+        Self { fps, height: Video::other(PREVIEW_WIDTH, v.width, v.height), colorspace: unsafe { video_colorspace(v.raw) }, start: unsafe { video_time(v.raw) }, given: 0, last: vec![] }
     }
-    Ok(Part { frames, height, fps, colorspace })
+    fn frames(&self, seconds: f64) -> usize { (seconds * self.fps).round().max(1.0) as usize }
+    fn next(&mut self, v: &mut Video, count: usize) -> Result<Part> {
+        let size = (PREVIEW_WIDTH * self.height * 3 / 2) as usize;
+        let mut frames = vec![0; size * count];
+        let mut shown = 0;
+        while shown < count {
+            let due = (((unsafe { video_time(v.raw) } - self.start) * self.fps + 0.5).floor().max(0.0) as usize + 1).saturating_sub(self.given).min(count);
+            if due > shown {
+                check(unsafe { video_scale(v.raw, 1, PREVIEW_WIDTH as c_int, self.height as c_int, frames[(due - 1) * size..].as_mut_ptr()) })?;
+                // Where the source skipped a beat, hold the new picture.
+                for i in shown..due - 1 { frames.copy_within((due - 1) * size..due * size, i * size); }
+                shown = due;
+            }
+            if shown < count && unsafe { video_next(v.raw, 0) } < 0 {
+                // The video is over: its last picture stays, which may be from the piece before.
+                for i in shown..count { if shown == 0 { frames[i * size..(i + 1) * size].copy_from_slice(&self.last); } else { frames.copy_within((shown - 1) * size..shown * size, i * size); } }
+                shown = count;
+            }
+        }
+        self.given += count;
+        self.last = frames[(count - 1) * size..].to_vec();
+        Ok(Part { frames, height: self.height, fps: self.fps, colorspace: self.colorspace })
+    }
 }
 struct Writer(*mut RawClip);
 impl Drop for Writer { fn drop(&mut self) { unsafe { clip_close(self.0) } } }
@@ -160,8 +175,8 @@ pub enum Question { About { path: PathBuf }, Pictures(Wanted), /** A clip a plug
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Wanted { pub path: PathBuf, pub duration: f64, pub threads: usize, pub phash: bool, pub sprites: Option<PathBuf>, pub preview: Option<PathBuf>, pub cover: Option<PathBuf>, #[serde(default)] pub moments: Vec<MomentWanted> }
 /// A picture and a short clip from one moment, where they are wanted.
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
-pub struct MomentWanted { pub at: f64, pub picture: Option<PathBuf>, pub clip: Option<PathBuf> }
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MomentWanted { pub at: f64, /** How long the clip is */ #[serde(default = "moment_seconds")] pub seconds: f64, pub picture: Option<PathBuf>, pub clip: Option<PathBuf> }
 #[derive(Serialize, Deserialize, Debug, Default, PartialEq)]
 pub struct About { pub duration: Option<f64>, pub frame_rate: Option<f64>, pub bit_rate: Option<i64>, pub width: i64, pub height: i64, pub container: String, pub video: String, pub audio: Option<String>, pub oshash: Option<String> }
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -272,7 +287,9 @@ fn pictures(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()>
     if w.moments.is_empty() { Ok(()) } else { moments(w, say) }
 }
 const MOMENT_WIDTH: u32 = 640;
-const MOMENT_SECONDS: f64 = 6.0;
+/// How long a moment's clip is, unless it is set.
+pub const MOMENT_SECONDS: f64 = 10.0;
+fn moment_seconds() -> f64 { MOMENT_SECONDS }
 /// A picture and a few seconds from each moment. One that can't be made doesn't stop the others.
 fn moments(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> {
     let mut v = Video::open(&w.path, true)?;
@@ -283,10 +300,18 @@ fn moments(w: &Wanted, say: &(dyn Fn(Made) -> Result<()> + Sync)) -> Result<()> 
             v.at(t, false)?;
             if let Some(dest) = &m.picture { let width = v.width.min(MOMENT_WIDTH).max(2) & !1; save_jpeg(&v.rgb(width, Video::other(width, v.width, v.height))?, dest, 85)?; }
             if let Some(dest) = &m.clip {
-                let (tx, rx) = mpsc::channel();
-                tx.send((0, part(v, MOMENT_SECONDS.min(w.duration - t).max(0.5))?))?;
-                drop(tx);
-                write_preview(rx, 1, dest)?;
+                let mut c = Cut::new(v);
+                let (all, piece) = (c.frames(m.seconds.min(w.duration - t).max(0.5)), c.frames(1.0));
+                // Written while the next second is read, so that no more than a few seconds are in memory.
+                let (tx, rx) = mpsc::sync_channel(1);
+                std::thread::scope(|s| -> Result<()> {
+                    let writer = s.spawn(move || write_preview(rx, all.div_ceil(piece), dest));
+                    let read = (0..all.div_ceil(piece)).try_for_each(|i| { let p = c.next(v, piece.min(all - i * piece))?; tx.send((i, p)).context("the clip couldn't be written") });
+                    drop(tx);
+                    // Why writing failed says more than that it did.
+                    writer.join().map_err(|_| anyhow!("writing the clip failed"))??;
+                    read
+                })?;
             }
             say(Made::Moment(i))
         };
@@ -384,7 +409,8 @@ const KEPT: usize = 60;
 /// A video that is looked around in. Going back means decoding a stretch again, so some pictures of it are kept on the way.
 struct Around { v: Video, kept: VecDeque<(f64, RgbImage)> }
 impl Around {
-    fn open(path: &Path) -> Result<Self> { Ok(Self { v: Video::open(path, true)?, kept: VecDeque::new() }) }
+    /// Someone waits for these pictures, and one between two keyframes can need seconds of video decoded: worth a few cores.
+    fn open(path: &Path) -> Result<Self> { Ok(Self { v: Video::with(path, true, std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4))?, kept: VecDeque::new() }) }
     fn keep(&mut self, w: u32, h: u32) -> Result<f64> {
         let t = self.v.time();
         if !self.kept.iter().any(|k| (k.0 - t).abs() < APART * 0.8) {
@@ -496,6 +522,24 @@ mod tests {
         assert!(frame(&mut None, &t.path().join("none.mp4"), &Frame { at: 1.0, width: 320, ..Frame::default() }).is_err());
     }
 
+    /// One certain picture is the same however it is come to: a keyframe, one right after it, and one that shows before the
+    /// keyframe it is stored after, which needs the pictures before that.
+    #[test]
+    fn certain_frames_are_the_same_as_reading_on() {
+        let t = tempfile::tempdir().unwrap();
+        for (name, more) in [("closed", "scenecut=0"), ("open", "scenecut=0:open-gop=1")] {
+            let f = t.path().join(format!("{name}.mp4"));
+            ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=9", "-c:v", "libx264", "-g", "30", "-bf", "3", "-x264-params", more, "-pix_fmt", "yuv420p", "-video_track_timescale", "10240", f.to_str().unwrap()]);
+            let (mut a, mut b) = (Around::open(&f).unwrap(), Video::open(&f, false).unwrap());
+            let all: Vec<RgbImage> = (0..90).map(|i| { b.at(i as f64 / 10.0, false).unwrap(); b.rgb(320, 180).unwrap() }).collect();
+            for i in (0..90).rev().chain([30, 31, 29, 60, 58, 0]) {
+                a.v.exactly(&Exact { stream: 0, time_base: (1, 10240), pts: i as i64 * 1024 }).unwrap_or_else(|e| panic!("{name} {i}: {e:#}"));
+                assert!(a.v.rgb(320, 180).unwrap() == all[i], "{name}, picture {i}");
+            }
+            assert!(a.v.exactly(&Exact { stream: 0, time_base: (1, 10240), pts: 30 * 1024 + 1 }).is_err());
+        }
+    }
+
     /// Going on from where it is ends at the same picture as jumping there, in any order. One that stopped halfway goes on.
     #[test]
     fn frames_near_and_onwards() {
@@ -546,14 +590,16 @@ mod tests {
         let f = t.path().join("v.mp4");
         ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=10:d=12", "-c:v", "libx264", f.to_str().unwrap()]);
         let p = |n: &str| Some(t.path().join(n));
-        let moments = vec![MomentWanted { at: 3.0, picture: p("a.jpg"), clip: p("a.mp4") }, MomentWanted { at: 50.0, picture: p("b.jpg"), clip: None }, MomentWanted { at: 5.0, picture: p("nowhere/c.jpg"), clip: None }];
+        let moments = vec![MomentWanted { at: 3.0, seconds: 6.0, picture: p("a.jpg"), clip: p("a.mp4") }, MomentWanted { at: 9.5, seconds: 20.0, picture: None, clip: p("end.mp4") }, MomentWanted { at: 50.0, seconds: 6.0, picture: p("b.jpg"), clip: None }, MomentWanted { at: 5.0, seconds: 6.0, picture: p("nowhere/c.jpg"), clip: None }];
         let w = Wanted { path: f, duration: 12.0, threads: 1, phash: false, sprites: None, preview: None, cover: None, moments };
         let made = Mutex::new(vec![]);
         assert!(pictures(&w, &|m| { made.lock().unwrap().push(m); Ok(()) }).is_err(), "the one it couldn't write");
-        assert_eq!(*made.lock().unwrap(), vec![Made::Moment(0), Made::Moment(1)]);
+        assert_eq!(*made.lock().unwrap(), vec![Made::Moment(0), Made::Moment(1), Made::Moment(2)]);
         assert_eq!(image::open(t.path().join("a.jpg")).unwrap().width(), 320);
         let clip = about(&t.path().join("a.mp4")).unwrap();
         assert!((clip.duration.unwrap() - 6.0).abs() < 0.3 && clip.width == 640, "{clip:?}");
+        let end = about(&t.path().join("end.mp4")).unwrap().duration.unwrap();
+        assert!((end - 2.5).abs() < 0.3, "it stops where the video does, not after {end} s");
         assert!(t.path().join("b.jpg").exists());
     }
 

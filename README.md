@@ -128,7 +128,7 @@ Save this as `compose.yaml`, or [download it](compose.yaml), and change the vide
 ```yaml
 services:
   alcova:
-    image: ghcr.io/mrx-31415/alcova:latest
+    image: mrx31415/alcova:latest
     restart: unless-stopped
     init: true
     user: "1000:1000"                # has to be able to read your videos
@@ -189,6 +189,9 @@ They go in `config.toml` in Alcova's own folder, and none are required:
 listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
+
+[folders]                                 # where the files Alcova makes are kept, if not in its own folder
+all = '/path/to/another/disk'             # or one for each: previews, small, pictures, vectors, archive
 ```
 
 Everything else is in the app, under Settings. On Windows, write folders in single quotes: `'D:\Videos'`.

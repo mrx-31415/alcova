@@ -23,10 +23,12 @@ const TOP: &str = "# Alcova's settings. Edit them here or under Settings; a chan
 # Keys for StashDB and other databases are kept apart, in secrets.toml.
 ";
 /// What each setting is, written above it when the file gets it.
-const SAID: [(&str, &str); 12] = [
+const SAID: [(&str, &str); 14] = [
     ("check", "How often to look for new files: \"often\" (every five minutes), \"hourly\", \"nightly\" or \"never\""),
     ("skip", "Names of files and folders to leave out, separated by commas. * stands for anything"),
     ("previews", "Make previews, which play under the mouse"),
+    ("moment_seconds", "Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. Clips that are there already stay as they are"),
+    ("whole_moments", "The clip of a moment with an end lasts until that end, however long it is"),
     ("sprites", "Make the pictures for the timeline"),
     ("power", "How much of the computer making pictures may use: \"low\" (a quarter), \"half\" or \"all\". Other programs go first either way"),
     ("night_only", "Make pictures only between 1 and 7 at night"),
@@ -57,7 +59,7 @@ pub fn read(text: &str) -> Result<(Config, Settings)> {
         }
     }
     let settings: Settings = serde_json::from_value(s).map_err(|e| anyhow::anyhow!("in [settings]: {e}"))?;
-    anyhow::ensure!(settings.skip.len() < 2000, "skip is too long");
+    settings.check()?;
     Ok((config, settings))
 }
 pub(crate) fn value(v: &Value) -> toml_edit::Value {
@@ -117,6 +119,7 @@ pub fn check(a: &App) -> bool {
     let text = std::fs::read_to_string(&f.path).unwrap_or_default();
     match read(&text) {
         Ok((_, s)) => {
+            if let Err(e) = crate::folders::follow(a) { tracing::warn!("moving files to the folders in {NAME}: {e:#}"); }
             *f.problem.lock().unwrap() = None;
             if *a.work.settings.lock().unwrap() != s { tracing::info!("{NAME} changed: using its settings"); *a.work.settings.lock().unwrap() = s; a.work.changed(); }
         }
@@ -136,6 +139,26 @@ pub fn keep(a: &App, s: &Settings) -> Result<()> {
     *f.seen.lock().unwrap() = modified(&f.path);
     Ok(())
 }
+/// The folders for what Alcova makes, as they were chosen in Alcova.
+pub fn keep_folders(a: &App, p: &crate::folders::Places) -> Result<()> {
+    let f = &a.config_file;
+    let text = std::fs::read_to_string(&f.path).unwrap_or_default();
+    if read(&text).is_err() { anyhow::bail!("{NAME} has a mistake, so this can't be saved there. Correct it under Settings, System, Config file"); }
+    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    if doc.get("folders").is_none() {
+        if *p == Default::default() { return Ok(()); }
+        let mut t = toml_edit::Table::new();
+        t.decor_mut().set_prefix("\n# Where the files Alcova makes are kept, if not in the data folder. Changing this moves them\n");
+        doc.insert("folders", toml_edit::Item::Table(t));
+    }
+    let t = doc["folders"].as_table_like_mut().context("folders has to be a section")?;
+    for (k, v) in serde_json::to_value(p)?.as_object().into_iter().flatten() {
+        match v.as_str().filter(|v| !v.trim().is_empty()) { Some(v) if t.get(k).and_then(|x| x.as_str()) == Some(v) => {} Some(v) => { t.insert(k, toml_edit::value(v)); } None => { t.remove(k); } }
+    }
+    write(&f.path, &doc.to_string())?;
+    *f.seen.lock().unwrap() = modified(&f.path);
+    Ok(())
+}
 
 #[derive(Serialize, ToSchema)]
 pub struct ConfigFile {
@@ -147,7 +170,7 @@ fn shown(a: &App) -> Result<ConfigFile> {
     check(a);
     let f = &a.config_file;
     let text = std::fs::read_to_string(&f.path).unwrap_or_default();
-    let restart = read(&text).is_ok_and(|(c, _)| c != f.started);
+    let restart = read(&text).is_ok_and(|(c, _)| Config { folders: Default::default(), ..c } != Config { folders: Default::default(), ..f.started.clone() });
     Ok(ConfigFile { path: f.path.display().to_string(), problem: f.problem.lock().unwrap().clone(), restart, text })
 }
 /// The settings file, `config.toml`, as it is
@@ -174,7 +197,16 @@ async fn replace(State(a): S, who: Who, body: Bytes) -> R<Json<ConfigFile>> {
         *a.config_file.seen.lock().unwrap() = modified(&a.config_file.path);
         *a.config_file.problem.lock().unwrap() = None;
         *a.work.settings.lock().unwrap() = s;
+        crate::folders::follow(&a)?;
         a.work.changed();
         Ok(Json(shown(&a)?))
     }).await
+}
+
+#[cfg(test)]
+#[test]
+fn a_clip_has_a_length_that_makes_sense() {
+    assert_eq!(read("").unwrap().1.moment_seconds, 10);
+    assert_eq!(read("[settings]\nmoment_seconds = 20").unwrap().1.moment_seconds, 20);
+    for n in ["0", "1", "301", "70000", "-1", "2.5"] { assert!(read(&format!("[settings]\nmoment_seconds = {n}")).is_err(), "{n}"); }
 }

@@ -29,7 +29,7 @@ const MORE: usize = 5;
 /// The most tags one look may propose for a scene.
 const TAGS: usize = 100;
 /// What it says less than this of isn't chosen, unless someone does.
-const SURE: f64 = 0.5;
+pub const SURE: f64 = 0.5;
 /// What is added by itself within this time is one entry in the list of changes, and undone together or scene by scene.
 const TOGETHER_S: i64 = 12 * 3600;
 
@@ -373,13 +373,15 @@ fn as_saved(c: &Connection, id: i64) -> Result<Option<Value>> {
 }
 /// Takes away the moments a run added, and proposes them again. One that someone changed since is theirs and stays,
 /// unless `changed` says to take that back too.
-pub fn undo(c: &Connection, run: i64, only: Option<&[i64]>, changed: bool) -> Result<Vec<i64>> {
+pub fn undo(c: &Connection, run: i64, only: Option<&[i64]>, changed: bool) -> Result<Vec<i64>> { undo_some(c, run, |scene, _| only.is_none_or(|o| o.contains(&scene)), changed) }
+/// The same for those of its moments that `fits` takes, by their scene and what was found.
+fn undo_some(c: &Connection, run: i64, fits: impl Fn(i64, Option<i64>) -> bool, changed: bool) -> Result<Vec<i64>> {
     let all: Vec<(i64, String)> = c.prepare("SELECT item,after FROM changes WHERE run_id=?1 AND kind='moment' AND field='found'")?.query_map([run], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut touched = vec![];
     for (id, after) in all {
         let was: Value = serde_json::from_str(&after)?;
         let scene = was["scene"].as_i64().unwrap_or_default();
-        if only.is_some_and(|o| !o.contains(&scene)) { continue }
+        if !fits(scene, was["found"].as_i64()) { continue }
         // It went into another scene. Once that is undone, this can be too.
         if !c.prepare_cached("SELECT 1 FROM scenes WHERE id=?1")?.exists([scene])? { continue }
         // Its other tags in any order. Entries from before moments had some say nothing.
@@ -422,6 +424,13 @@ pub struct FoundMoments {
 }
 #[derive(Serialize, ToSchema)]
 pub struct FoundTag { /** The plugin's own word for it */ pub label: String, /** The tag it is. Without one, adding it makes a tag with this name */ pub tag: Option<Ref>, /** From 0 to 1, if the plugin says */ pub sure: Option<f64> }
+/// A found moment with the tags its words stand for. A tag only found on what someone can't see isn't named.
+pub fn with_tags(a: &App, c: &Connection, who: &Who, plugin: &str, m: FoundMoment, tag: Option<i64>, more: &str) -> Result<FoundMoment> {
+    let named = |t: Option<i64>| t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? }));
+    let mut all = vec![];
+    for label in serde_json::from_str::<Vec<String>>(more)? { let tag = named(c.prepare_cached("SELECT tag_id FROM plugin_labels WHERE plugin=?1 AND label=?2")?.query_row([plugin, &label], |r| r.get(0)).optional()?.flatten()); all.push(MoreWord { label, tag }); }
+    Ok(FoundMoment { tag: named(tag), more: all, ..m })
+}
 fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
     let mut f = FoundMoments { plugin: None, looking: Looking::No, changed: false, held: None, paused: false, ahead: 0, done: None, note: None, error: None, at: None, moments: vec![], tags: vec![] };
     let Some((plugin, name, base)) = finder(a)? else { return Ok(f) };
@@ -437,13 +446,7 @@ fn state(a: &App, who: &Who, scene: i64) -> Result<FoundMoments> {
             f.changed = !b.is_empty() && b != base;
             let rows: Vec<(FoundMoment, Option<i64>, String)> = c.prepare_cached("SELECT f.id,f.seconds,f.end_seconds,f.label,f.sure,l.tag_id,f.more FROM plugin_found f LEFT JOIN plugin_labels l ON l.plugin=f.plugin AND l.label=f.label WHERE f.scene_id=?1 AND f.plugin=?2 AND f.state='open' ORDER BY f.seconds,f.id")?
                 .query_map(params![scene, plugin], |r| Ok((FoundMoment { id: r.get(0)?, seconds: r.get(1)?, end: r.get(2)?, label: r.get(3)?, sure: r.get(4)?, tag: None, more: vec![] }, r.get(5)?, r.get(6)?)))?.collect::<rusqlite::Result<_>>()?;
-            // A tag only found on what someone can't see isn't named.
-            let named = |t: Option<i64>| t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? }));
-            for (m, t, more) in rows {
-                let mut all = vec![];
-                for label in serde_json::from_str::<Vec<String>>(&more)? { let tag = named(c.prepare_cached("SELECT tag_id FROM plugin_labels WHERE plugin=?1 AND label=?2")?.query_row([&plugin, &label], |r| r.get(0)).optional()?.flatten()); all.push(MoreWord { label, tag }); }
-                f.moments.push(FoundMoment { tag: named(t), more: all, ..m });
-            }
+            for (m, t, more) in rows { f.moments.push(with_tags(a, c, who, &plugin, m, t, &more)?); }
             let rows: Vec<(String, Option<f64>, Option<i64>)> = c.prepare_cached("SELECT f.label,f.sure,l.tag_id FROM plugin_scene_tags f LEFT JOIN plugin_labels l ON l.plugin=f.plugin AND l.label=f.label WHERE f.scene_id=?1 AND f.plugin=?2 AND f.state='open' ORDER BY f.label COLLATE NOCASE")?
                 .query_map(params![scene, plugin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
             f.tags = rows.into_iter().map(|(label, sure, t)| FoundTag { label, sure, tag: t.and_then(|t| Some(Ref { id: t, name: a.index.name(c, &who.viewer, "tags", t)? })) }).collect();
@@ -545,7 +548,7 @@ async fn look(State(a): S, who: Who, Path(id): Path<i64>) -> R<Json<FoundMoments
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(example = json!({"add": [4, 5], "refuse": [6]}))]
-struct Answer { /** Make these moments */ #[serde(default)] add: Vec<i64>, /** Not these: they aren't proposed again */ #[serde(default)] refuse: Vec<i64>, /** Your run from an answer before, to keep several scenes together. One that was undone starts anew */ #[serde(default)] run: Option<i64>, /** Corrections to moments that are added, by their id */ #[serde(default)] change: BTreeMap<i64, crate::moments::MomentEdit>, /** Take back a no */ #[serde(default)] reopen: Vec<i64>,
+struct Answer { /** Make these moments */ #[serde(default)] add: Vec<i64>, /** Not these: they aren't proposed again */ #[serde(default)] refuse: Vec<i64>, /** Your run from an answer before, to keep several scenes together. One that was undone starts anew */ #[serde(default)] run: Option<i64>, /** Corrections to moments that are added, by their id */ #[serde(default)] change: BTreeMap<i64, crate::moments::MomentEdit>, /** Take back a no */ #[serde(default)] reopen: Vec<i64>, /** Take back a yes from `run`: these moments go away and are proposed again, also if they were changed since */ #[serde(default)] take_back: Vec<i64>,
     /** The same for tags of the whole scene, by their labels */ #[serde(default)] add_tags: Vec<String>, #[serde(default)] refuse_tags: Vec<String>, #[serde(default)] reopen_tags: Vec<String> }
 #[derive(Serialize, ToSchema)]
 struct Answered { /** For `/runs/{id}/undo`, if any were added */ run: Option<i64>, /** Moments */ added: usize, tags: usize, found: FoundMoments }
@@ -561,7 +564,7 @@ async fn answer(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Answer
             let (title, tags) = crate::moments::checked(&a, &who, id, m)?;
             better.insert(*f, Better { seconds: m.seconds, end: m.end, title: title.map(str::to_owned), tags });
         }
-        let took = a.db.write(|c| {
+        let (took, gone) = a.db.write(|c| {
             let run = b.run.map(|r| c.prepare_cached("SELECT id FROM runs WHERE id=?1 AND person_id=?2 AND what=?3 AND undone_at IS NULL")?.query_row(params![r, who.id, WHAT], |r| r.get(0)).optional()).transpose()?.flatten();
             let took = take(c, Some(who.id), &plugin, id, &b.add, &b.add_tags, run, &better)?;
             for (list, from, to) in [(&b.refuse, "open", "refused"), (&b.reopen, "refused", "open")] {
@@ -570,8 +573,15 @@ async fn answer(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Answer
             for (list, from, to) in [(&b.refuse_tags, "open", "refused"), (&b.reopen_tags, "refused", "open")] {
                 for f in list { c.execute("UPDATE plugin_scene_tags SET state=?5 WHERE scene_id=?1 AND plugin=?2 AND label=?3 AND state=?4", params![id, plugin, f, from, to])?; }
             }
-            Ok(took)
+            let mut gone = false;
+            if let (Some(run), false) = (run, b.take_back.is_empty()) {
+                gone = !undo_some(c, run, |s, f| s == id && f.is_some_and(|f| b.take_back.contains(&f)), true)?.is_empty();
+                // With nothing left in it there is nothing to undo there any more.
+                if !c.prepare_cached("SELECT 1 FROM changes WHERE run_id=?1")?.exists([run])? { c.execute("UPDATE runs SET undone_at=?2 WHERE id=?1", [run, now()])?; }
+            }
+            Ok((took, gone))
         })?;
+        if gone { a.library_changed(&[id])?; }
         if took.run.is_some() { a.work.changed(); if took.made { a.names_changed()?; } else { a.library_changed(&[id])?; } }
         Ok(Json(Answered { run: took.run, added: took.moments, tags: took.tags, found: state(&a, &who, id)? }))
     }).await
