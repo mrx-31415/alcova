@@ -7477,6 +7477,96 @@
         }
       }
     },
+    "/api/v1/tag-examples/{id}": {
+      "delete": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Takes an example away from its tag. The scene and the file stay as they are",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Changes what is said about an example, or puts back one that was taken away in the last 30 days",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExampleEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags": {
       "get": {
         "tags": [
@@ -7867,6 +7957,159 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TagsChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}/examples": {
+      "get": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Pictures that show what a tag means, and ones that only look like it, as far as you can see them",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Adds a picture of your own to a tag, sent as the picture itself (JPEG, PNG, WebP or GIF, at most 30 MB). Everyone who sees the tag sees it",
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "shows",
+            "in": "query",
+            "description": "Whether it shows the tag. If not, it only looks like it",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/*": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tags"
+        ],
+        "summary": "Adds the picture at a time in a scene to a tag. It is kept by itself, so it stays the same when the file is replaced",
+        "operationId": "add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewExample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagExamples"
                 }
               }
             }
@@ -11421,6 +11664,35 @@
           }
         }
       },
+      "ExampleEdit": {
+        "type": "object",
+        "properties": {
+          "gone": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`false` puts back one that was taken away"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty takes it away"
+          },
+          "shows": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "shows": false
+        }
+      },
       "Extra": {
         "type": "object",
         "required": [
@@ -14782,6 +15054,39 @@
             "format": "int64",
             "description": "New scenes that still need something from a person"
           }
+        }
+      },
+      "NewExample": {
+        "type": "object",
+        "required": [
+          "scene",
+          "seconds"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One line, such as what to look at"
+          },
+          "scene": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "shows": {
+            "type": "boolean",
+            "description": "Whether it shows the tag. If not, it only looks like it"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "scene": 1,
+          "seconds": 61.5
         }
       },
       "NewFiles": {
@@ -21000,6 +21305,69 @@
           "parents": [
             3
           ]
+        }
+      },
+      "TagExample": {
+        "type": "object",
+        "required": [
+          "id",
+          "picture",
+          "shows"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "picture": {
+            "type": "string",
+            "description": "For `/pictures/{hash}`"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The scene it is from. None for a picture that was given"
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "shows": {
+            "type": "boolean",
+            "description": "Whether it shows the tag. If not, it only looks like it"
+          }
+        }
+      },
+      "TagExamples": {
+        "type": "object",
+        "required": [
+          "examples",
+          "most"
+        ],
+        "properties": {
+          "examples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagExample"
+            }
+          },
+          "most": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many a tag can have"
+          }
         }
       },
       "Tags": {

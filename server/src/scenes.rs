@@ -281,6 +281,7 @@ pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {
     a.db.read(|c| {
         let mut q = c.prepare_cached("SELECT 'scene',id FROM scenes WHERE cover=?1 UNION ALL SELECT 'performers',id FROM performers WHERE picture=?1 UNION ALL SELECT 'studio',id FROM studios WHERE picture=?1 UNION ALL SELECT 'tags',id FROM tags WHERE picture=?1")?;
         let used: Vec<(String, i64)> = q.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        Ok(used.iter().any(|(kind, id)| if kind == "scene" { a.index.can_see(&who.viewer, *id) } else { a.index.name(c, &who.viewer, kind, *id).is_some() }))
+        if used.iter().any(|(kind, id)| if kind == "scene" { a.index.can_see(&who.viewer, *id) } else { a.index.name(c, &who.viewer, kind, *id).is_some() }) { return Ok(true) }
+        crate::examples::sees(a, c, who, hash)
     })
 }

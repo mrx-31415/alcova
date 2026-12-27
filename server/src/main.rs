@@ -58,6 +58,7 @@ mod stash_leave;
 mod system;
 mod studios;
 mod tags;
+mod examples;
 mod themes;
 mod trash;
 mod trial;
@@ -95,6 +96,8 @@ mod source_tests;
 mod track_tests;
 #[cfg(test)]
 mod vision_tests;
+#[cfg(test)]
+mod example_tests;
 #[cfg(test)]
 mod stash_copy_tests;
 #[cfg(test)]

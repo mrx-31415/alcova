@@ -637,7 +637,7 @@ pub fn undo(a: &App, run: i64) -> Result<usize> {
         for p in made("performer")? { if !c.prepare_cached("SELECT 1 FROM scene_performers WHERE performer_id=?1")?.exists([p])? { forget(c, "performer", p)?; c.execute("DELETE FROM performers WHERE id=?1", [p])?; } }
         for s in made("studio")? { if !c.prepare_cached("SELECT 1 FROM scenes WHERE studio_id=?1")?.exists([s])? { forget(c, "studio", s)?; c.execute("DELETE FROM studios WHERE id=?1", [s])?; } }
         for t in made("tag")? {
-            if !c.prepare_cached("SELECT 1 FROM scene_tags WHERE tag_id=?1 UNION ALL SELECT 1 FROM markers WHERE tag_id=?1 UNION ALL SELECT 1 FROM marker_tags WHERE tag_id=?1 UNION ALL SELECT 1 FROM performer_tags WHERE tag_id=?1")?.exists([t])? {
+            if !c.prepare_cached("SELECT 1 FROM scene_tags WHERE tag_id=?1 UNION ALL SELECT 1 FROM markers WHERE tag_id=?1 UNION ALL SELECT 1 FROM marker_tags WHERE tag_id=?1 UNION ALL SELECT 1 FROM performer_tags WHERE tag_id=?1 UNION ALL SELECT 1 FROM tag_examples WHERE tag_id=?1")?.exists([t])? {
                 forget(c, "tag", t)?; c.execute("DELETE FROM tags WHERE id=?1", [t])?;
             }
         }
