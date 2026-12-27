@@ -84,8 +84,10 @@ async fn answers_are_checked_and_a_program_that_fails_harms_nobody() {
     // The second answer went to nobody, and the program runs on.
     assert_eq!((said(&one, json!({"do": "who"})).await.1, a.serving.running()), (x.clone(), 1));
     // Several at once, and a slow one keeps nobody waiting.
-    let (slow, (quick, took)) = tokio::join!(said(&one, json!({"do": "slow"})), async { let t = std::time::Instant::now(); (said(&one, json!({"do": "who"})).await, t.elapsed()) });
-    assert!(slow == (200, json!("slow")) && quick.0 == 200 && took < Duration::from_millis(390), "{took:?}");
+    let first = std::sync::Mutex::new(vec![]);
+    let (slow, quick) = tokio::join!(async { let r = said(&one, json!({"do": "slow"})).await; first.lock().unwrap().push("slow"); r }, async { let r = said(&one, json!({"do": "who"})).await; first.lock().unwrap().push("quick"); r });
+    assert!(slow == (200, json!("slow")) && quick.0 == 200, "{slow:?} {quick:?}");
+    assert_eq!(*first.lock().unwrap(), ["quick", "slow"]);
     // One that isn't answered ends by itself, and the next starts the program again if it says nothing at all.
     assert_eq!(said(&one, json!({"do": "nothing"})).await, (504, json!("too_slow")));
     assert_eq!(said(&one, json!({"do": "who"})).await.1, x);
