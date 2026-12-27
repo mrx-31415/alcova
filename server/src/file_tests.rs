@@ -316,6 +316,14 @@ async fn private_libraries_stay_private() {
     let jobs = two.ask("GET", "/jobs", None).await.json();
     assert_eq!(jobs["failed"], json!([]));
     assert_eq!(jobs["failed_total"], 0);
+    // Nor what a plugin does with videos there, whichever kind of work that is.
+    for kind in ["moments", "frame-embeddings"] {
+        t.a.db.write(|c| Ok(c.execute("INSERT INTO jobs(kind,item,options,state,error,created_at) SELECT 'plugin',s.id,json_object('plugin','eyes','kind',?1),x.value,'no',0 FROM scenes s JOIN files f ON f.id=s.file_id JOIN json_each('[\"failed\",\"waiting\"]') x WHERE f.name='a.mp4'", [kind])?)).unwrap();
+        let (all, some) = (me.ask("GET", "/jobs", None).await.json(), two.ask("GET", "/jobs", None).await.json());
+        let mine = |j: &Value| j["waiting"].as_array().unwrap().iter().filter(|w| w["kind"] == "plugin").count();
+        assert_eq!((&all["failed_total"], mine(&all), &some["failed_total"], &some["failed"], mine(&some)), (&json!(2), 1, &json!(0), &json!([]), 0), "{kind}");
+        t.a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE kind='plugin'", [])?)).unwrap();
+    }
     assert_eq!(two.ask("GET", "/libraries", None).await.json().as_array().unwrap().len(), 1);
     for (m, at, b) in [("PATCH", format!("/libraries/{id}"), json!({"everyone": true})), ("POST", format!("/libraries/{id}/folders"), json!({"path": "/"})), ("DELETE", format!("/libraries/{id}"), json!({})), ("DELETE", "/folders/2".into(), json!({}))] { assert_eq!(two.ask(m, &at, Some(b)).await.status, 404, "{m} {at}"); }
     let (here, nowhere) = (two.ask("POST", "/scans", Some(json!({"path": p}))).await, two.ask("POST", "/scans", Some(json!({"path": "/nowhere"}))).await);
