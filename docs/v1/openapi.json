@@ -18514,6 +18514,7 @@
               "ask",
               "key",
               "with",
+              "next_with",
               "waits",
               "block"
             ],
@@ -18534,6 +18535,10 @@
                 "type": "string",
                 "description": "How a choice's id is called in `choices`",
                 "example": "class"
+              },
+              "next_with": {
+                "type": "object",
+                "description": "Goes with `next` only. Another value means other pictures"
               },
               "waits": {
                 "type": "boolean",

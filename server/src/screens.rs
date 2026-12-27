@@ -88,7 +88,7 @@ enum Block {
     Moments { of: String, #[serde(default)] more: Vec<Action> },
     Scenes { of: String },
     Pick { title: String, of: String },
-    Review { ask: Asks, /** How a choice's id is called in `choices` */ #[serde(default = "choice")] key: String, /** What goes with every request, from the page's values */ #[serde(default)] with: BTreeMap<String, String> },
+    Review { ask: Asks, /** How a choice's id is called in `choices` */ #[serde(default = "choice")] key: String, /** What goes with every request, from the page's values */ #[serde(default)] with: BTreeMap<String, String>, /** Choices that only go with `next`, such as an order */ #[serde(default)] next_with: BTreeMap<String, String> },
 }
 fn choice() -> String { "choice".into() }
 #[derive(Deserialize, Clone, Debug)]
@@ -165,9 +165,10 @@ impl Screen {
                 }
                 Block::Scenes { of } => { self.source(of)?; }
                 Block::Pick { title, of } => { line("A title", title, 1, 40)?; ensure!(matches!(self.kind(of)?, Kind::Listed(_)), "{of} isn't chosen from a list"); }
-                Block::Review { with, .. } => {
+                Block::Review { with, next_with, .. } => {
                     ensure!(self.shape == Shape::Review && self.main.len() == 1, "A review is a page of its own, of the shape review");
                     for v in with.values() { ensure!(matches!(self.kind(v)?, Kind::Listed(_)), "{v} isn't chosen from a list"); }
+                    for (k, v) in next_with { ensure!(matches!(self.kind(v)?, Kind::Choice { .. }), "{v} isn't a choice"); ensure!(!with.contains_key(k), "{k} goes with every request already"); }
                 }
             }
         }
@@ -196,10 +197,10 @@ impl Screen {
             for f in l.tag.iter().chain(&l.parents) { has(&l.ask, get(&l.ask)?.may_give(&[&format!("{}[].{f}", l.list)]))?; }
         }
         for b in &self.main {
-            let Block::Review { ask, key, with } = b else { continue };
+            let Block::Review { ask, key, with, next_with } = b else { continue };
             let also: Vec<&str> = with.keys().map(String::as_str).collect();
             let takes = |n: &str, own: &[&str]| has(n, get(n)?.takes(&[own, &also[..]].concat()));
-            takes(&ask.next, &["count", "waiting"])?; has(&ask.next, get(&ask.next)?.gives(&["items[].views[].scene", "items[].views[].at"]))?;
+            takes(&ask.next, &[&["count", "waiting"], &next_with.keys().map(String::as_str).collect::<Vec<_>>()[..]].concat())?; has(&ask.next, get(&ask.next)?.gives(&["items[].views[].scene", "items[].views[].at"]))?;
             takes(&ask.choices, &[])?; has(&ask.choices, get(&ask.choices)?.gives(&[&format!("groups[].choices[].{key}"), "groups[].choices[].name", "groups[].name", "sets[].name", "sets[].says"]))?;
             takes(&ask.save, &["request", "scene", "at", "says", "revision"])?;
             if let Some(s) = &ask.skip { takes(s, &["request", "scene", "at"])?; }
@@ -311,7 +312,7 @@ enum ShownBlock {
     /// One of what the plugin lists, asked at `/plugins/{plugin}/api/{ask}`. Its id goes in `values` under `value`
     Pick { id: String, title: String, value: String, from: Listed, now: Option<String> },
     /// Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`
-    Review { id: String, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Something has to be chosen above first */ waits: bool },
+    Review { id: String, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Goes with `next` only. Another value means other pictures */ #[schema(value_type = Object)] next_with: BTreeMap<String, Value>, /** Something has to be chosen above first */ waits: bool },
 }
 #[derive(Serialize, ToSchema)]
 #[schema(as = ScreenTime)]
@@ -468,9 +469,10 @@ async fn show(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>,
                     Block::Moments { of, more } if draws("scenes") => ShownBlock::Scenes(things(id, of, more)?),
                     Block::Scenes { of } if draws("scenes") => ShownBlock::Scenes(things(id, of, &[])?),
                     Block::Pick { title, of } if draws("pick") => { let Kind::Listed(l) = s.kind(of)? else { bail!("{of} isn't chosen from a list") }; ShownBlock::Pick { id, title: title.clone(), value: of[1..].into(), from: l.clone(), now: c.listed.get(&of[1..]).cloned() } }
-                    Block::Review { ask, key, with } if draws("review") => {
+                    Block::Review { ask, key, with, next_with } if draws("review") => {
                         let with: BTreeMap<String, Option<String>> = with.iter().map(|(k, v)| (k.clone(), c.listed.get(&v[1..]).cloned())).collect();
-                        ShownBlock::Review { id, ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
+                        let next_with = next_with.iter().map(|(k, v)| Ok((k.clone(), match s.kind(v)? { Kind::Choice { of, .. } => of[c.picks[&v[1..]]].value.clone(), _ => bail!("{v} isn't a choice") }))).collect::<Result<_>>()?;
+                        ShownBlock::Review { id, next_with, ask: ask.clone(), key: key.clone(), waits: with.values().any(Option::is_none), with: with.into_iter().filter_map(|(k, v)| Some((k, v?))).collect() }
                     }
                     // Half an answer would be a wrong one, so it isn't made simpler.
                     Block::Review { .. } => ShownBlock::Text { id, text: "This app can't show this page yet. Open it in a browser.".into() },

@@ -1,8 +1,9 @@
 {
   "id": "sort", "name": "Sort pictures", "shape": "review",
   "about": "Say what is in one picture after another",
-  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind", "tag": "tag", "parents": "parents", "link": "link-kind"}},
-  "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}],
-  "main": [{"block": "review", "with": {"kind": "$kind"},
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind", "tag": "tag", "parents": "parents", "link": "link-kind"},
+    "order": {"kind": "choice", "of": [{"name": "First to last", "value": false}, {"name": "Last to first", "value": true}]}},
+  "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}, {"block": "choice", "title": "Order", "of": "$order"}],
+  "main": [{"block": "review", "with": {"kind": "$kind"}, "next_with": {"last": "$order"},
     "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]
 }

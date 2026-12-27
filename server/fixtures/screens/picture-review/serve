@@ -14,9 +14,9 @@ SETS = {"sort": [("A kite", {"kite": "yes"}), ("No kite", {"kite": "no"}), ("Red
 GROUPS = [{"name": c, "choices": [{"choice": f"{c}-{t}".lower(), "name": f"{c} {t}"} for t in ("kite", "ball")]} for c in ("Red", "Blue")]
 
 
-def following(db, person, kind, count=6, waiting=()):
+def following(db, person, kind, count=6, waiting=(), last=False):
     had = {r[0] for r in db.execute("SELECT scene FROM answers WHERE person=? AND kind=?", (person, kind))} | {w["scene"] for w in waiting}
-    left = [s for s in range(1, 41) if s not in had][:count]
+    left = [s for s in (range(40, 0, -1) if last else range(1, 41)) if s not in had][:count]
     return {"items": [{"views": [{"scene": s, "at": 10.5}, {"scene": s, "at": 20.5}][: 1 if kind == "cuts" else 2]} for s in left]}
 
 

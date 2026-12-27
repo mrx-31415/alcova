@@ -144,6 +144,8 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 | `skip`, optional | `request`, `scene`, `at` | `receipt` |
 | `undo`, optional | `request`, `receipt`, and nothing of `with` | `rating` with `says` and `revision`, if the picture had one before |
 
+- `next_with` names choices of the page that go with `next` only, such as `"next_with": {"last": "$order"}`. When one changes, the pictures that
+  waited are dropped and asked for again.
 - `says` is an object with an answer for each choice: `yes`, `no`, `unsure` or a word of the plugin's. What isn't in it
   wasn't judged.
 - The id of a choice is called `choice`. With `"key": "class"` it is called `class`.
