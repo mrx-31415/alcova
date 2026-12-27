@@ -70,7 +70,7 @@ impl Message {
 
 enum Event { Line(String), TooLong, Closed }
 
-struct Running { child: Child, stdin: ChildStdin, rx: Receiver<Event> }
+struct Running { child: Child, stdin: ChildStdin, rx: Receiver<Event>, /** Stops whatever it started when this goes */ #[cfg(windows)] _together: Option<crate::system::Together> }
 
 pub struct Worker {
     program: PathBuf,
@@ -145,7 +145,7 @@ impl Worker {
         cmd.args(&self.args).env_clear().current_dir(&self.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // Programs on Windows can't start without these.
         #[cfg(windows)]
-        for k in ["SystemRoot", "TEMP", "TMP"] { if let Some(v) = std::env::var_os(k) { cmd.env(k, v); } }
+        for k in ["SystemRoot", "SystemDrive", "TEMP", "TMP", "COMSPEC", "PATHEXT", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE"] { if let Some(v) = std::env::var_os(k) { cmd.env(k, v); } }
         // Its own process group, so stopping it reaches whatever it started too.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
@@ -165,7 +165,8 @@ impl Worker {
             s.push_back(cut(&String::from_utf8_lossy(&l), 300));
             true
         }));
-        self.running = Some(Running { child, stdin, rx });
+        #[cfg(windows)] let _together = crate::system::Together::with(&child);
+        self.running = Some(Running { child, stdin, rx, #[cfg(windows)] _together });
         let until = now + self.limits.ready;
         let rx = &self.running.as_ref().unwrap().rx;
         let mut first = rx.recv_timeout(self.limits.ready);

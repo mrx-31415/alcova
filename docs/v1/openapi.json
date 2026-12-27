@@ -8314,7 +8314,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "The setup script for a worker machine. Run with `curl -fsSL <url> | sh`",
+        "summary": "The setup script for a worker machine. Run with `curl -fsSL <url> | sh`, or on Windows `irm '<url>?on=windows' | iex`",
         "operationId": "script",
         "parameters": [
           {
@@ -8323,6 +8323,18 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "description": "`windows` for a script for its PowerShell",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],
@@ -8449,7 +8461,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "This server's own program, for a worker machine of the same system. With a worker's key, or a setup code",
+        "summary": "Alcova's program of this server's version, for a worker machine's system. With a worker's key, or a setup code. One for another\nsystem than this server's is fetched from Alcova's releases first",
         "operationId": "program",
         "parameters": [
           {
@@ -8467,7 +8479,7 @@
           {
             "name": "os",
             "in": "query",
-            "description": "The machine's system and processor, such as linux and x86_64. Another than this server's can't have its program",
+            "description": "The machine's system and processor, such as linux and x86_64. What the machine said when it joined, or this server's, if left out",
             "required": false,
             "schema": {
               "type": [
@@ -8507,7 +8519,10 @@
             "description": "The code was used or is too old"
           },
           "422": {
-            "description": "A machine of another system"
+            "description": "There is no Alcova for this system"
+          },
+          "502": {
+            "description": "It couldn't be fetched"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -20867,7 +20882,7 @@
           },
           "program": {
             "type": "string",
-            "description": "The hash of this server's program. A machine with another one fetches it and starts again"
+            "description": "The hash of the program of this server's version for the machine's system. A machine with another one fetches it and\nstarts again. Empty while that isn't known, such as while this server fetches it"
           }
         }
       },

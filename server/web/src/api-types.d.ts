@@ -2725,7 +2725,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The setup script for a worker machine. Run with `curl -fsSL <url> | sh` */
+        /** The setup script for a worker machine. Run with `curl -fsSL <url> | sh`, or on Windows `irm '<url>?on=windows' | iex` */
         get: operations["script"];
         put?: never;
         post?: never;
@@ -2776,7 +2776,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** This server's own program, for a worker machine of the same system. With a worker's key, or a setup code */
+        /**
+         * Alcova's program of this server's version, for a worker machine's system. With a worker's key, or a setup code. One for another
+         *     system than this server's is fetched from Alcova's releases first
+         */
         get: operations["program"];
         put?: never;
         post?: never;
@@ -7236,7 +7239,10 @@ export interface components {
             installed?: string[] | null;
             /** @description The plugins that picked it and are on */
             plugins: components["schemas"]["Wanted"][];
-            /** @description The hash of this server's program. A machine with another one fetches it and starts again */
+            /**
+             * @description The hash of the program of this server's version for the machine's system. A machine with another one fetches it and
+             *     starts again. Empty while that isn't known, such as while this server fetches it
+             */
             program: string;
         };
         /**
@@ -13715,7 +13721,10 @@ export interface operations {
     };
     script: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `windows` for a script for its PowerShell */
+                on?: string | null;
+            };
             header?: never;
             path: {
                 code: string;
@@ -13823,7 +13832,7 @@ export interface operations {
             query?: {
                 /** @description A setup code that still works, for a machine that has no key yet */
                 code?: string | null;
-                /** @description The machine's system and processor, such as linux and x86_64. Another than this server's can't have its program */
+                /** @description The machine's system and processor, such as linux and x86_64. What the machine said when it joined, or this server's, if left out */
                 os?: string | null;
                 arch?: string | null;
             };
@@ -13848,8 +13857,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description A machine of another system */
+            /** @description There is no Alcova for this system */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It couldn't be fetched */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

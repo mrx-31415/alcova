@@ -27,3 +27,6 @@ jobs:
       - run: choco install ffmpeg-full -y --no-progress | Select-Object -Last 3
       - run: python scripts/try.py alcova.exe
         env: { PYTHONUTF8: 1 }
+      - run: python scripts/try-worker.py alcova.exe
+        timeout-minutes: 10
+        env: { PYTHONUTF8: 1 }
