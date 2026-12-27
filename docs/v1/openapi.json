@@ -6255,6 +6255,41 @@
         }
       }
     },
+    "/api/v1/server/setup": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Go on with the guided setup of a new server",
+        "description": "It only goes forward: an earlier step, or any after it is done, changes nothing. `GET /me` says where it is.",
+        "operationId": "go_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupAt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server/sign-in": {
       "put": {
         "tags": [
@@ -13946,6 +13981,17 @@
           "settings": {
             "type": "object",
             "description": "Whatever clients keep for this person"
+          },
+          "setup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetupStep",
+                "description": "Where the guided setup of this server is, for administrators. Null once it is done"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -18586,6 +18632,10 @@
             "type": "string",
             "description": "From the link the server printed when it started"
           },
+          "guided": {
+            "type": "boolean",
+            "description": "Then go through the guided setup: `GET /me` says at which step it is, and no previews are made until those are chosen"
+          },
           "name": {
             "type": "string",
             "example": "Alex"
@@ -18682,6 +18732,33 @@
           }
         },
         "additionalProperties": false
+      },
+      "SetupAt": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetupStep",
+                "description": "Null when it is done, or skipped"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupStep": {
+        "type": "string",
+        "enum": [
+          "library",
+          "arrivals",
+          "files",
+          "look",
+          "ready"
+        ]
       },
       "Shared": {
         "type": "object",
@@ -18929,6 +19006,10 @@
               "null"
             ],
             "description": "Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for"
+          },
+          "quick": {
+            "type": "boolean",
+            "description": "Only in folders that changed since the last time, as Alcova does by itself. Not with a path"
           }
         },
         "additionalProperties": false,
@@ -19282,6 +19363,15 @@
             ],
             "format": "int64",
             "description": "Bytes its disk has left",
+            "minimum": 0
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes its disk has in all",
             "minimum": 0
           }
         }

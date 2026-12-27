@@ -78,7 +78,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'remake-clips', name: 'Clips made before', words: 'remake regenerate again redo length moments markers', sometimes: true },
       { id: 'sprites', name: 'Pictures for the timeline', words: 'sprites thumbnails scrubber generate' },
       { id: 'make', name: 'Make what is missing', words: 'generate pictures previews' },
-      { id: 'power', name: 'Use the computer', words: 'cpu power speed gently normally fully performance load threads' },
+      { id: 'power', name: 'How hard may the server work?', words: 'use the computer cpu power speed gently normally fully performance load threads' },
       { id: 'night', name: 'Only at night', words: 'schedule hours time makes pictures' },
       { id: 'busy', name: 'This server', words: 'machine status processor memory ram gpu graphics card busy usage' },
       { id: 'machines', name: 'Other computers', words: 'add worker machine remote gpu graphics card plugins windows mac linux' },

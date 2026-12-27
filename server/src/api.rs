@@ -49,7 +49,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::captions::routes())
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::folders::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::performers::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::folders::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
     let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::frames::routes()).merge(crate::visual_api::media()).merge(crate::plugins::media()).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();
@@ -109,6 +109,8 @@ struct SetUp {
     #[schema(example = "Alex")] name: String,
     /// Leave it out to use this server without signing in. Anyone who can reach it can then use it
     password: Option<String>,
+    /// Then go through the guided setup: `GET /me` says at which step it is, and no previews are made until those are chosen
+    #[serde(default)] guided: bool,
 }
 /// Set up a new server: your name, and a password or none
 #[utoipa::path(post, path = "/setup", tag = "Start", security(()), request_body = SetUp, responses((status = 204, description = "Done. With a password you are now signed in")))]
@@ -128,6 +130,8 @@ async fn set_up(State(a): S, from: auth::From, h: HeaderMap, Json(b): Json<SetUp
             let one = match one { Some(i) => i, None => { c.execute("INSERT INTO people(name,role,can_edit,created_at) VALUES(?1,'admin',1,?2)", params![name, db::now()])?; c.last_insert_rowid() } };
             c.execute("UPDATE people SET name=?2,password=?3 WHERE id=?1", params![one, name, hash])?;
             c.execute("DELETE FROM sessions WHERE person_id=?1", [one])?;
+            if b.guided { crate::guide::begin(c)?; }
+            a.work.choosing.store(crate::guide::holds(c)?, Relaxed);
             db::set_setting(c, "sign_in", &hash.is_some())?;
             hash.is_some().then(|| auth::start_session(c, one, &auth::device(&h), auth::secure(&h))).transpose()
         })?;
@@ -189,14 +193,15 @@ async fn sign_out(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode
 // Me -------------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage> }
+struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
 /// Who am I, and what may I do?
 #[utoipa::path(get, path = "/me", tag = "Me", responses((status = 200, body = Me)))]
 async fn me(State(a): S, who: Who) -> R<Json<Me>> {
     blocking(move || {
         let made_by = crate::plugins::makers(&a)?;
         let pages = a.db.read(|c| crate::pages::mine(c, &who.viewer))?;
-        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages }))?))
+        let setup = if who.admin { a.db.read(crate::guide::now)? } else { None };
+        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, setup }))?))
     }).await.map(Json)
 }
 #[derive(Deserialize, ToSchema)]

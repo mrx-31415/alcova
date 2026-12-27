@@ -213,6 +213,8 @@ struct StartScan {
     path: Option<String>,
     /// Also when a large part of the library is gone, which otherwise changes nothing
     #[serde(default)] force: bool,
+    /// Only in folders that changed since the last time, as Alcova does by itself. Not with a path
+    #[serde(default)] quick: bool,
 }
 /// Look for new, changed and missing files now
 #[utoipa::path(post, path = "/scans", tag = "Server", request_body = StartScan, responses((status = 202, description = "It starts as soon as a running one is done")))]
@@ -231,7 +233,7 @@ async fn start_scan(State(a): S, who: Who, Json(b): Json<StartScan>) -> R<Status
             }
             None => None,
         };
-        a.db.write(|c| work::add(c, &work::scan(&work::Scan { mode: if path.is_some() { Mode::Path } else { Mode::Full }, path, force: b.force }, 0)?))?;
+        a.db.write(|c| work::add(c, &work::scan(&work::Scan { mode: if path.is_some() { Mode::Path } else if b.quick { Mode::Quick } else { Mode::Full }, path, force: b.force }, 0)?))?;
         a.work.changed();
         Ok(StatusCode::ACCEPTED)
     }).await

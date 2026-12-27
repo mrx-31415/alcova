@@ -36,6 +36,7 @@
   import Panel from './Panel.svelte'
   import Scene from './Scene.svelte'
   import Scenes from './Scenes.svelte'
+  import Setup from './Setup.svelte'
   import ReviewTour from './ReviewTour.svelte'
   import Settings from './Settings.svelte'
   import type { Trouble } from './lib/trouble'
@@ -91,6 +92,8 @@
   }
   // The player has its own button for this.
   $effect(() => { addEventListener('sfw', sfw); return () => removeEventListener('sfw', sfw) })
+  /** A new server is set up first: from the link it printed, until its last step is done. */
+  const guided = $derived(app.setting_up || (inside ? !!app.me?.setup : !app.trouble && !!app.status?.needs_setup && app.page === 'setup' && !!app.path[1]))
   const working = $derived(app.me?.administrator && !!app.jobs?.running.length)
   const shut = () => document.getElementById('menu')?.hidePopover()
   const MODES = [['dark', 'Dark', 'Dark colours'], ['light', 'Light', 'Light colours'], ['auto', 'Auto', 'Like the device']] as const
@@ -120,7 +123,8 @@
   <a class="work-link" href="#/settings/work" aria-label="Background work is running" title="Background work is running" aria-current={app.page === 'settings' && app.path[1] === 'work' ? 'page' : undefined}><Icon name="work" />{#if label}Work{/if}</a>
 {/snippet}
 {#if !['theme', 'plain', 'grain'].includes(device.behind)}<Backdrop kind={device.behind} />{/if}
-{#if !inside}{#if app.status || app.trouble}<Door />{/if}
+{#if guided}<Setup />
+{:else if !inside}{#if app.status || app.trouble}<Door />{/if}
 {:else}
   <header id="bar">
     {#if working}<a class="logo working" href="#/settings/work" aria-label="Alcova, work is running" title="Background work is running"><Logo /></a>{:else}<a class="logo" href="#/scenes" aria-label="Alcova, scenes"><Logo /></a>{/if}

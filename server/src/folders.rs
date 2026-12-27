@@ -352,7 +352,7 @@ fn clear(a: &App) -> Result<()> {
 
 #[derive(Serialize, ToSchema)]
 #[schema(as = StorageFolder)]
-pub struct Folder { pub kind: Kind, /** The folder it is in now: the data folder or a chosen one */ pub path: String, /** It isn't in the data folder */ pub chosen: bool, /** Why its files can't be used now */ pub problem: Option<String>, /** Bytes its disk has left */ pub room: Option<u64> }
+pub struct Folder { pub kind: Kind, /** The folder it is in now: the data folder or a chosen one */ pub path: String, /** It isn't in the data folder */ pub chosen: bool, /** Why its files can't be used now */ pub problem: Option<String>, /** Bytes its disk has left */ pub room: Option<u64>, /** Bytes its disk has in all */ pub size: Option<u64> }
 #[derive(Serialize, ToSchema)]
 #[schema(as = Storage)]
 pub struct FoldersNow { /** The data folder, with the database, keys and plugins */ pub data: String, /** What config.toml says */ pub set: Places, /** What is used */ pub folders: Vec<Folder>, pub moving: Option<Moving> }
@@ -361,7 +361,8 @@ fn now(a: &App) -> Result<FoldersNow> {
     let folders = KINDS.into_iter().map(|k| {
         let (base, problem) = (a.folders.base(k), a.folders.usable(k).err().map(|e| e.to_string()));
         let dir = base.clone().or_else(|| std::path::absolute(&a.data).ok()).unwrap_or_default();
-        Folder { kind: k, room: problem.is_none().then(|| disk::free(&dir).ok()).flatten(), path: dir.display().to_string(), chosen: base.is_some(), problem }
+        let (room, size) = problem.is_none().then(|| disk::room(&dir).ok()).flatten().unzip();
+        Folder { kind: k, room, size, path: dir.display().to_string(), chosen: base.is_some(), problem }
     }).collect();
     Ok(FoldersNow { data: std::path::absolute(&a.data)?.display().to_string(), set: wanted(a).unwrap_or_default(), folders, moving })
 }

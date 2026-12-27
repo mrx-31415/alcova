@@ -659,7 +659,7 @@ test('searching everything finds settings too, last, and also when the library c
   await open(page)
   const find = () => (phone(page) ? page.locator('#dock').getByRole('button', { name: 'Search' }) : page.locator('#all')).click()
   const sets = page.locator('#found .fsets a'), power = page.locator('#s-power [aria-pressed=true]')
-  await find(); await page.locator('#fq').fill('cpu'); await expect(sets).toHaveCount(1); await expect(sets).toContainText('Use the computer'); await expect(sets).toContainText('Background work'); await expect(page.locator('#found :is(.hint,.every)')).toHaveCount(0)
+  await find(); await page.locator('#fq').fill('cpu'); await expect(sets).toHaveCount(1); await expect(sets).toContainText('How hard may the server work?'); await expect(sets).toContainText('Background work'); await expect(page.locator('#found :is(.hint,.every)')).toHaveCount(0)
   await page.locator('#fq').press('Enter')
   await expect(page).toHaveURL(/#\/settings\/work\/power$/); await expect(page.locator('#find')).toHaveCount(0); await expect(power).toBeFocused()
   // The setting that is open already is shown again.
@@ -902,7 +902,7 @@ test('every settings page fits, and colours change', async ({ page }) => {
 test('a setting is found by another word for it, opened, marked, and the search is still there on the way back', async ({ page }) => {
   await open(page); await page.goto('/#/settings')
   const box = page.getByLabel('Find a setting'), hits = page.locator('.snav .hits a')
-  await box.fill('cpu'); await expect(hits).toHaveCount(1); await expect(hits).toContainText('Use the computer'); await expect(hits).toContainText('Background work'); await noSideScroll(page)
+  await box.fill('cpu'); await expect(hits).toHaveCount(1); await expect(hits).toContainText('How hard may the server work?'); await expect(hits).toContainText('Background work'); await noSideScroll(page)
   await hits.click()
   await expect(page).toHaveURL(/#\/settings\/work\/power$/)
   const row = page.locator('#s-power'); await expect(row).toBeInViewport(); await expect(row).toHaveClass(/foundset/)

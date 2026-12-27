@@ -160,8 +160,8 @@ Leave out `--listen` to reach it only from the same computer.
 
 ### Then
 
-Choose your name and password, and bring your videos: pick folders in **Settings → Folders and files** (`/videos` with Docker), or go to
-**Settings → Connect to Stash**.
+The first page asks for a name and password, and takes you through the rest: where your videos are (`/videos` with Docker, or in Stash), how
+often to look for new ones, and which previews to make. You can skip it, and change all of it later in Settings.
 
 <details>
 <summary><b>Move from Stash's database file instead</b></summary>

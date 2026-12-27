@@ -1988,6 +1988,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Go on with the guided setup of a new server
+         * @description It only goes forward: an earlier step, or any after it is done, changes nothing. `GET /me` says where it is.
+         */
+        put: operations["go_on"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server/sign-in": {
         parameters: {
             query?: never;
@@ -4837,6 +4857,7 @@ export interface components {
             scope: components["schemas"]["Scope"];
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
+            setup?: components["schemas"]["SetupStep"] | null;
         };
         Measured: {
             options: components["schemas"]["TriedChoice"][];
@@ -6378,6 +6399,8 @@ export interface components {
         SetUp: {
             /** @description From the link the server printed when it started */
             code: string;
+            /** @description Then go through the guided setup: `GET /me` says at which step it is, and no previews are made until those are chosen */
+            guided?: boolean;
             /** @example Alex */
             name: string;
             /** @description Leave it out to use this server without signing in. Anyone who can reach it can then use it */
@@ -6457,6 +6480,11 @@ export interface components {
              */
             whole_moments: boolean;
         };
+        SetupAt: {
+            step?: components["schemas"]["SetupStep"] | null;
+        };
+        /** @enum {string} */
+        SetupStep: "library" | "arrivals" | "files" | "look" | "ready";
         Shared: {
             /** @description Whether the machine finds it. Null: it hasn't said yet */
             found?: boolean | null;
@@ -6554,6 +6582,8 @@ export interface components {
             force?: boolean;
             /** @description Only this folder, or the one this file is in. For programs that know what they just saved: it isn't waited for */
             path?: string | null;
+            /** @description Only in folders that changed since the last time, as Alcova does by itself. Not with a path */
+            quick?: boolean;
         };
         /** @description One field both sides changed. */
         StashChoice: {
@@ -6656,6 +6686,11 @@ export interface components {
              * @description Bytes its disk has left
              */
             room?: number | null;
+            /**
+             * Format: int64
+             * @description Bytes its disk has in all
+             */
+            size?: number | null;
         };
         /** @enum {string} */
         StorageKind: "previews" | "small" | "pictures" | "vectors" | "archive";
@@ -12085,6 +12120,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ServerLoad"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    go_on: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupAt"];
+            };
+        };
+        responses: {
+            /** @description Kept */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

@@ -25,6 +25,7 @@ mod recommend;
 mod results;
 mod unsure;
 mod tracks;
+mod guide;
 mod icons;
 mod index;
 mod lookup;
