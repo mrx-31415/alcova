@@ -365,3 +365,50 @@ async fn settings_decide_when_and_what() {
     let s = Client::new(&a).ask("GET", "/settings", None).await.json();
     assert_eq!((s["skip"].as_str(), s["check"].as_str()), (Some("*.part, b*"), Some("hourly")));
 }
+
+/// Clips of another length than the settings ask for are shown first, then made again. The others are left alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn clips_are_made_again_when_their_length_is_set_to_another() {
+    let t = setup();
+    video(&t.lib.join("walk.mp4"), "320x180", 14, &X264);
+    fs::File::options().write(true).open(t.lib.join("walk.mp4")).unwrap().set_modified(SystemTime::now() - Duration::from_secs(1000)).unwrap();
+    let me = Client::new(&t.a);
+    let finish = async || { let a = t.a.clone(); tokio::task::spawn_blocking(move || { a.db.write(|c| Ok(c.execute("UPDATE jobs SET run_after=0", [])?)).unwrap(); work::finish(&a); }).await.unwrap() };
+    t.scan(Mode::Full);
+    finish().await;
+    let scene = t.n("SELECT id FROM scenes");
+    // One with no end, one that stops sooner, and one the video stops.
+    for m in [json!({"scene": scene, "seconds": 1, "title": "Kite"}), json!({"scene": scene, "seconds": 2, "end": 4}), json!({"scene": scene, "seconds": 11.5})] { assert_eq!(me.ask("POST", "/moments", Some(m)).await.status, 201); }
+    finish().await;
+    let look = async |p: &str| me.ask("GET", &format!("/moments/clips/remake{p}"), None).await.json();
+    let l = look("").await;
+    assert_eq!((&l["previews"], &l["clips"], &l["scenes"], &l["items"]), (&json!(true), &json!(0), &json!(0), &json!([])), "all as they should be: {l}");
+    let set = async |b: Value| assert_eq!(me.ask("PATCH", "/settings", Some(b)).await.status, 200);
+    set(json!({"moment_seconds": 5})).await;
+    let l = look("").await;
+    assert_eq!((&l["clips"], &l["scenes"], &l["changes"], &l["hidden"]), (&json!(1), &json!(1), &json!([{"from": 10, "to": 5, "clips": 1}]), &json!(0)), "{l}");
+    let c = &l["items"][0]["clips"][0];
+    assert_eq!((&l["items"][0]["scene"]["id"], &c["title"], &c["at"], &c["to"], l["bytes"].as_u64().unwrap() > 1000, &l["bytes_after"]), (&json!(scene), &json!("Kite"), &json!(1.0), &json!(5.0), true, &json!(300_000)), "{l}");
+    assert!((c["from"].as_f64().unwrap() - 10.0).abs() < 0.3);
+    assert_eq!(look("?offset=1").await["items"], json!([]));
+    assert_eq!(me.ask("GET", "/moments/clips/remake?limit=101", None).await.status, 400);
+    // What makes missing pictures leaves them alone. Asked twice is asked once.
+    assert_eq!(me.ask("POST", "/scenes/make-pictures", None).await.json()["scenes"], 0);
+    let own = |at: f64| crate::moments::own_file(&t.a, &t.a.db.read(|c| crate::scenes::oshash(c, scene)).unwrap().unwrap(), at, "mp4");
+    let (long, before) = (|at: f64| crate::media::clip_seconds(&own(at)).unwrap(), fs::read(own(2.0)).unwrap());
+    for _ in 0..2 { assert_eq!(me.ask("POST", "/moments/clips/remake", None).await.json(), json!({"scenes": 1, "clips": 1})); }
+    assert_eq!(t.n("SELECT count(*) FROM jobs WHERE kind='pictures'"), 1);
+    assert!((long(1.0) - 10.0).abs() < 0.3, "the old one plays until then");
+    finish().await;
+    assert!((long(1.0) - 5.0).abs() < 0.3 && (long(2.0) - 2.0).abs() < 0.3 && (long(11.5) - 2.5).abs() < 0.3);
+    assert_eq!((fs::read(own(2.0)).unwrap(), &look("").await["clips"]), (before, &json!(0)));
+    // A length that was set back before its turn came changes nothing, and without previews there are no clips to make.
+    set(json!({"moment_seconds": 3})).await;
+    me.ask("POST", "/moments/clips/remake", None).await;
+    set(json!({"moment_seconds": 5})).await;
+    finish().await;
+    assert!((long(1.0) - 5.0).abs() < 0.3);
+    set(json!({"moment_seconds": 3, "previews": false})).await;
+    let l = look("").await;
+    assert_eq!((&l["previews"], &l["clips"]), (&json!(false), &json!(0)));
+}
