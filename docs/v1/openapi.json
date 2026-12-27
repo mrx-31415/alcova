@@ -18149,6 +18149,14 @@
             "description": "Load the icons of sites that scenes link to. The server asks each site once",
             "default": true
           },
+          "moment_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. For clips made from now on",
+            "default": 10,
+            "maximum": 300,
+            "minimum": 2
+          },
           "names": {
             "$ref": "#/components/schemas/ByName",
             "description": "What the name of a file may lead to, when the file itself isn't known",
@@ -18193,6 +18201,11 @@
           "trash": {
             "type": "boolean",
             "description": "Files that can go may be moved to a trash folder. While it is off, no video file is ever touched",
+            "default": false
+          },
+          "whole_moments": {
+            "type": "boolean",
+            "description": "The clip of a moment with an end lasts until that end, however long it is",
             "default": false
           }
         },

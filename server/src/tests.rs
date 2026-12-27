@@ -1481,6 +1481,31 @@ async fn moments_are_found_like_scenes_but_by_their_own_tags() {
     let hidden = n("SELECT min(id) FROM markers WHERE scene_id%5=0");
     assert_eq!(two.ask("GET", &format!("/moments/{hidden}/clip"), None).await.status, StatusCode::NOT_FOUND);
 
+    // Its clip stops where a moment does. A longer one is cut, unless all of it is wanted, and its clip is made again with another end.
+    let long = |t: f64| a.db.read(|c| crate::moments::lacking(&a, c, 7, "00000000000000aa")).unwrap().iter().find(|m| m.at == t).map(|m| (m.seconds, m.clip.clone()));
+    a.db.write(|c| Ok(c.execute_batch("DELETE FROM markers WHERE scene_id=7; UPDATE files SET duration=600 WHERE id=(SELECT file_id FROM scenes WHERE id=7);
+        INSERT OR REPLACE INTO fingerprints SELECT file_id,'oshash','00000000000000aa' FROM scenes WHERE id=7;
+        INSERT INTO markers(scene_id,seconds,end_seconds,created_at) VALUES(7,1,NULL,0),(7,2,6,0),(7,3,103,0),(7,4,2,0),(7,5,6,0),(7,5,9,0)")?)).unwrap();
+    a.index.load(&a.db).unwrap();
+    let all = || [1.0, 2.0, 3.0, 4.0, 5.0].map(|t| long(t).unwrap().0);
+    assert_eq!(all(), [10.0, 4.0, 10.0, 10.0, 4.0]);
+    one.ask("PATCH", "/settings", Some(json!({"moment_seconds": 3}))).await;
+    assert_eq!(all(), [3.0; 5]);
+    one.ask("PATCH", "/settings", Some(json!({"whole_moments": true}))).await;
+    assert_eq!(all(), [3.0, 4.0, 100.0, 3.0, 4.0]);
+    let clip = long(2.0).unwrap().1.unwrap();
+    std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
+    std::fs::write(&clip, "a clip").unwrap();
+    let id = n("SELECT id FROM markers WHERE scene_id=7 AND seconds=2");
+    let edit = async |b: Value| assert_eq!(one.ask("PUT", &format!("/moments/{id}"), Some(b)).await.status, 200);
+    edit(json!({"seconds": 2, "end": 6, "title": "Named"})).await;
+    assert!(clip.exists(), "only its name changed");
+    edit(json!({"seconds": 2, "end": 8})).await;
+    assert!(!clip.exists() && long(2.0).unwrap().0 == 6.0);
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"moment_seconds": 301}))).await.status, 400);
+    a.db.write(|c| Ok(c.execute("DELETE FROM markers WHERE scene_id=7", [])?)).unwrap();
+    a.index.load(&a.db).unwrap();
+
     // Added, changed, found by its own length and place, removed and put back.
     a.db.write(|c| Ok(c.execute("UPDATE files SET duration=600 WHERE id=(SELECT file_id FROM scenes WHERE id=2)", [])?)).unwrap();
     let new = async |b: Value| one.ask("POST", "/moments", Some(b)).await;
