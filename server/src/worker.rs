@@ -15,6 +15,9 @@ pub const PROTOCOL: u32 = 1;
 /// graphics card from everything else on the computer, and may keep it from going to sleep.
 pub const REST: Duration = Duration::from_secs(300);
 
+/// How long the next job may wait to be told to a program that works on another.
+const LOOK: Duration = Duration::from_millis(200);
+
 #[derive(Clone, Debug)]
 pub struct Limits {
     /// From starting the program to its `ready`.
@@ -87,6 +90,8 @@ pub struct Worker {
     pub starts: usize,
     /// When its last job ended.
     used: Instant,
+    /// The job after the one it works on, for a program that likes to read ahead. Said once, as soon as it is here.
+    pub coming: Arc<Mutex<Option<Value>>>,
 }
 
 fn cut(s: &str, n: usize) -> String { s.chars().take(n).collect() }
@@ -108,7 +113,7 @@ impl Worker {
     /// `dir` is where the program starts. It gets no environment and no arguments but `args`.
     pub fn new(program: &Path, args: &[String], dir: &Path, limits: Limits) -> Worker {
         Worker { program: program.into(), args: args.to_vec(), dir: dir.into(), limits, running: None, next: 1, ended: VecDeque::new(), started: VecDeque::new(),
-            stderr: Default::default(), starts: 0, used: Instant::now() }
+            stderr: Default::default(), starts: 0, used: Instant::now(), coming: Default::default() }
     }
 
     /// Stops the program and whatever it started.
@@ -204,6 +209,8 @@ impl Worker {
     pub fn run(&mut self, input: Value, settings: &Value, progress: &mut dyn FnMut(&Step) -> bool) -> Status {
         let id = self.next_job();
         self.next += 1;
+        // What was coming is this job, or won't come at all.
+        *self.coming.lock().unwrap() = None;
         let status = self.work(&id, input, settings, progress);
         if self.ended.len() >= 1000 { self.ended.pop_front(); }
         self.ended.push_back(id);
@@ -223,7 +230,16 @@ impl Worker {
         let mut cancelling: Option<(Status, Instant)> = None;
         loop {
             let until = match &cancelling { Some((_, until)) => *until, None => (heard + l.idle).min(began + l.deadline) };
-            let event = self.running.as_ref().unwrap().rx.recv_timeout(until.saturating_duration_since(Instant::now()));
+            let coming = self.coming.lock().unwrap().take().filter(|_| cancelling.is_none());
+            if let Some(Value::Object(mut soon)) = coming {
+                soon.insert("type".into(), "soon".into());
+                soon.insert("job".into(), self.next_job().into());
+                self.send(Value::Object(soon));
+            }
+            // In short turns, to notice the next job while the program is quiet.
+            let left = until.saturating_duration_since(Instant::now());
+            let event = self.running.as_ref().unwrap().rx.recv_timeout(left.min(LOOK));
+            if left > LOOK && matches!(event, Err(RecvTimeoutError::Timeout)) { continue }
             let broke = |s: &mut Self, why: String| { s.stop(&why); Status::Failed(format!("It broke the rules: {why}")) };
             let line = match event {
                 Err(RecvTimeoutError::Timeout) => match cancelling.take() {
