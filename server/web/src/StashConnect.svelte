@@ -305,7 +305,7 @@
         {/if}
         <div class="buttons"><button class="do main" disabled={busy || syncing || (!sync && before.files > 0 && !(files && fits))} onclick={leaveStash}>Move for good</button>{#if sync}<button class="do" disabled={busy || syncing} onclick={syncNow}>{syncing ? 'Syncing…' : 'Sync once more'}</button>{/if}<button class="do" disabled={busy} onclick={() => (before = undefined)}>Cancel</button></div>
       </div>
-    {:else}<div class="buttons"><button class="do" disabled={busy || syncing} onclick={lookBefore}>See what it does</button></div>{/if}
+    {:else}<div class="buttons"><button class="do" disabled={busy || syncing} onclick={lookBefore}>{busy ? 'Looking…' : 'See what it does'}</button></div>{/if}
   </div></div>
 {/if}
 
