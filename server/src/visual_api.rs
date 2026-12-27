@@ -176,7 +176,7 @@ struct Vectors { /** None if none of them is there */ profile: Option<i64>, /** 
 #[utoipa::path(post, path = "/visual/vectors", tag = "Frames", request_body = WantVectors, responses((status = 200, body = Vectors)))]
 async fn vectors(State(a): S, who: Who, Json(b): Json<WantVectors>) -> R<Json<Vectors>> {
     if !(1..=VECTORS).contains(&b.frames.len()) { return Err(Problem::field("frames", format!("1 to {VECTORS} frames"))) }
-    let _turn = a.visual.asking.turn.acquire().await.map_err(anyhow::Error::from)?;
+    let _turn = crate::timing::turn(a.visual.asking.turn.acquire()).await.map_err(anyhow::Error::from)?;
     let a = a.clone();
     blocking(move || {
         let want: Vec<Option<(i64, u32)>> = b.frames.iter().map(|f| parse(f)).collect();
@@ -249,7 +249,7 @@ async fn search(State(a): S, who: Who, Json(b): Json<VisualSearch>) -> R<Json<Se
     if !(1..=VIEWS).contains(&b.views) { return Err(Problem::field("views", format!("1 to {VIEWS}"))) }
     if !(b.apart.is_finite() && b.apart >= 0.0) { return Err(Problem::field("apart", "Seconds, not below 0")) }
     if b.exclude.len() > LISTED || b.scenes.as_ref().is_some_and(|s| s.len() > LISTED) { return Err(Problem::field("scenes", format!("At most {LISTED} scenes"))) }
-    let _turn = a.visual.asking.turn.acquire().await.map_err(anyhow::Error::from)?;
+    let _turn = crate::timing::turn(a.visual.asking.turn.acquire()).await.map_err(anyhow::Error::from)?;
     let a = a.clone();
     blocking(move || {
         let sets = a.db.read(|c| within(&a, c, &who, &b))?;

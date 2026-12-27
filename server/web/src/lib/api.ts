@@ -13,7 +13,10 @@ function ask<T>(method: string, path: string, body?: unknown, keepalive = false)
   if (changes(method, path, body)) on.changing(answer)
   return answer
 }
-async function send<T>(method: string, path: string, body: unknown, keepalive: boolean): Promise<T> {
+/** How many questions wait for their answer. */
+export const waiting = { n: 0 }
+async function send<T>(...asked: Parameters<typeof through>): Promise<T> { waiting.n++; try { return await through<T>(...asked) } finally { waiting.n-- } }
+async function through<T>(method: string, path: string, body: unknown, keepalive: boolean): Promise<T> {
   let r: Response
   // A file goes as it is, such as a photo; anything else as JSON.
   const raw = body instanceof Blob
