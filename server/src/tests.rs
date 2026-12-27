@@ -551,7 +551,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/settings", "", ""), ("patch", "/settings", "", r#"{"paused":true}"#), ("get", "/events", "", ""),
     ("get", "/visual/indexing", "", ""), ("post", "/visual/indexing", "", r#"{"plugin":"none","scenes":[1],"count":true}"#), ("delete", "/visual/indexing", "/visual/indexing?plugin=none", ""), ("delete", "/visual/profiles/{id}", "/visual/profiles/99", ""),
     ("get", "/visual/profiles", "", ""), ("get", "/visual/scenes/{id}/frames", "/visual/scenes/S/frames?profile=1", ""), ("get", "/visual/frames/{id}/picture", "/visual/frames/S-0/picture", ""), ("post", "/visual/vectors", "", r#"{"frames":["1-0"]}"#), ("post", "/visual/search", "", r#"{"profile":1,"queries":[{"name":"a","frame":"1-0"}]}"#),
-    ("get", "/moments/found", "", ""), ("get", "/moments/words", "", ""), ("get", "/moments/results", "", ""), ("delete", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("put", "/scenes/{id}/intro", "/scenes/S/intro", r#"{"seconds":null}"#), ("post", "/moments/found/tags", "", r#"{"words":{},"count":true}"#), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
+    ("get", "/moments/found", "", ""), ("get", "/moments/words", "", ""), ("get", "/moments/results", "", ""), ("get", "/moments/found/unsure", "", ""), ("delete", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("put", "/scenes/{id}/intro", "/scenes/S/intro", r#"{"seconds":null}"#), ("post", "/moments/found/tags", "", r#"{"words":{},"count":true}"#), ("get", "/moments/scan", "", ""), ("post", "/moments/scan", "", r#"{"scenes":[1],"count":true}"#), ("delete", "/moments/scan", "", ""), ("get", "/scenes/{id}/found", "/scenes/S/found", ""), ("post", "/scenes/{id}/found", "/scenes/S/found", r#"{"refuse":[1]}"#), ("post", "/scenes/{id}/found/look", "/scenes/S/found/look", ""), ("get", "/scenes/{id}/tracks", "/scenes/S/tracks", ""), ("get", "/plugins/{id}/labels", "/plugins/none/labels", ""), ("put", "/plugins/{id}/labels", "/plugins/none/labels", r#"{"x":null}"#),
     ("post", "/plugins/{id}/api/{request}", "/plugins/none/api/none", "{}"),
     ("get", "/plugins", "", ""), ("get", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("post", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("delete", "/plugins/{id}/trial", "/plugins/none/trial", ""), ("get", "/plugin-sources", "", ""), ("post", "/plugin-sources/look", "", ""), ("post", "/plugins/{id}/install", "/plugins/none/install", r#"{"source":"none","version":"1"}"#), ("post", "/plugins/{id}/back", "/plugins/none/back", ""), ("put", "/plugins/{id}", "/plugins/none", r#"{"on":true}"#), ("delete", "/plugins/{id}/media", "/plugins/none/media", ""), ("delete", "/plugins/{id}", "/plugins/none", ""),
     ("get", "/performers/{id}/clip/{hash}", "/performers/X/clip/P", ""),
@@ -580,6 +580,9 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
         INSERT OR IGNORE INTO scene_tags VALUES(2,7),(5,7);
         INSERT OR REPLACE INTO ratings VALUES(2,'scene',2,50),(2,'scene',5,50);
         UPDATE files SET captions=id%2 WHERE id<9;
+        INSERT INTO visual_profiles(id,plugin,model,weights,preparation,dims,made_at) VALUES(1,'eyes','a','w','p',16,1),(2,'eyes','b','w','p',16,1);
+        INSERT INTO visual_sets(profile_id,file_id,size,mtime_ns,spacing,stream,tb_num,tb_den,start_us,frames,missed,segment,at_byte,bytes,hash,made_at)
+            SELECT p.id,f.id,f.size+(f.id%4=0),f.mtime_ns,10,0,1,1000,0,1,'[]',1,0,28,'x',1 FROM files f, visual_profiles p WHERE f.id<11 AND f.id%(p.id+1)=0;
         INSERT INTO favorites VALUES(2,'scene',2),(2,'scene',5);
         INSERT INTO history(person_id,scene_id,what,at) VALUES(2,2,'o',12),(2,5,'o',12);
         INSERT INTO collections VALUES(1,'kites',NULL,NULL,0,0); INSERT INTO collection_scenes VALUES(1,2,0),(1,5,1);
@@ -624,6 +627,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 "cover" => ("s.cover", Value::Null),
                 "file" => ("CASE WHEN f.missing_since IS NULL THEN f.id END", Value::Null),
                 "captions" => ("coalesce(f.captions,0)", json!(true)),
+                "indexed" => ("(f.missing_since IS NULL AND (SELECT count(*) FROM visual_sets v WHERE v.file_id=f.id AND v.size=f.size AND v.mtime_ns=f.mtime_ns)>0)", json!(true)),
                 "date" => ("CAST(substr(replace(s.date,'-','')||'0000',1,8) AS INT)", json!("2020")),
                 "organized" => ("s.organized", json!(true)),
                 "created_at" => ("s.created_at", json!(12)),
@@ -674,7 +678,7 @@ async fn advertised_filter_operations_match_sql_on_scenes_and_moments() {
                 let scalar = match field {
                     "date" => json!(20200000),
                     "production_date" => json!(20190500),
-                    "organized" | "my.favorite" | "my.favorite_performer" | "my.unfinished" | "captions" => json!(1),
+                    "organized" | "my.favorite" | "my.favorite_performer" | "my.unfinished" | "captions" | "indexed" => json!(1),
                     _ => value.clone(),
                 };
                 let cmp = match op {

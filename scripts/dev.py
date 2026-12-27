@@ -34,8 +34,8 @@ def copy():
 
 def code():
     """When the server's code last changed."""
-    files = [root / 'Cargo.toml', root / 'Cargo.lock', root / 'server/Cargo.toml', root / 'server/build.rs']
-    for d in ('server/src', 'server/migrations', 'csrc'): files += (root / d).rglob('*')
+    files = [root / 'Cargo.toml', root / 'Cargo.lock', root / 'server/Cargo.toml', root / 'server/build.rs', root / 'server/compare/Cargo.toml']
+    for d in ('server/src', 'server/compare/src', 'server/migrations', 'csrc'): files += (root / d).rglob('*')
     return max(f.stat().st_mtime_ns for f in files if f.is_file())
 
 server = web = None
