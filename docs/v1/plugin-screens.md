@@ -138,7 +138,7 @@ The answer has the values as they are then and the blocks to draw. `more` with a
   "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name", "new": "add-kind", "tag": "tag", "parents": "parents", "link": "link-kind"}},
   "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}],
   "main": [{"block": "review", "with": {"kind": "$kind"},
-    "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]
+    "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo", "picture": "dress"}}]
 }
 ```
 
@@ -149,6 +149,7 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 | `save` | `request`, `scene`, `at`, `says`, and `revision` when the picture had a rating | `receipt` |
 | `skip`, optional | `request`, `scene`, `at` | `receipt` |
 | `undo`, optional | `request`, `receipt`, and nothing of `with` | `rating` with `says` and `revision`, if the picture had one before |
+| `picture`, optional | `request`, `button` with the ids a button says yes to, `picture` with `scene`, `at` and `part`, or null to choose by itself again. Nothing of `with` | From then on `likely` gives it first, to that person |
 
 - `next_with` names choices of the page that go with `next` only, such as `"next_with": {"last": "$order"}`. When one changes, the pictures that
   waited are dropped and asked for again.

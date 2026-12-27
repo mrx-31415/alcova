@@ -82,7 +82,7 @@ struct Mark { /** Where each says whether it is so */ #[schema(example = "detail
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ReviewRequests)]
-struct Asks { /** What to show, a few at a time */ next: String, /** What can be said about each */ choices: String, save: String, /** Not now */ #[serde(default, skip_serializing_if = "Option::is_none")] skip: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] undo: Option<String> }
+struct Asks { /** What to show, a few at a time */ next: String, /** What can be said about each */ choices: String, save: String, /** Not now */ #[serde(default, skip_serializing_if = "Option::is_none")] skip: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] undo: Option<String>, /** Puts a part of what is shown on a button of what is likely */ #[serde(default, skip_serializing_if = "Option::is_none")] picture: Option<String> }
 /// How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -244,6 +244,7 @@ impl Screen {
             if let Some(t) = tally {
                 for n in [&ask.choices, &ask.save].into_iter().chain(&ask.skip).chain(&ask.undo) { has(n, get(n)?.may_give(&[&format!("{t}.counts[].name"), &format!("{t}.counts[].n")]))?; }
             }
+            if let Some(p) = &ask.picture { has(p, get(p)?.takes(&["request", "button", "picture"]))?; }
             if let Some(s) = &ask.skip { takes(s, &["request", "scene", "at"])?; }
             if let Some(u) = &ask.undo {
                 has(u, get(u)?.takes(&["request", "receipt"]))?;

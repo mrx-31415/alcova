@@ -7,5 +7,5 @@
   "controls": [{"block": "pick", "title": "Sort by", "of": "$kind"}, {"block": "choice", "title": "Order", "of": "$order"}],
   "main": [{"block": "review", "with": {"kind": "$kind"}, "next_with": {"last": "$order"}, "tally": "tally",
     "start": {"mode": "mode", "names": {"tags": "Tagged scenes", "any": "All scenes", "alike": "After your answers"}, "first": ["tags", "any"], "tags": "tags", "say": "Find one clear example"},
-    "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo"}}]
+    "ask": {"next": "next", "choices": "choices", "save": "save", "skip": "skip", "undo": "undo", "picture": "dress"}}]
 }

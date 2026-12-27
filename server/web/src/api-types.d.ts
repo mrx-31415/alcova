@@ -6146,6 +6146,8 @@ export interface components {
             choices: string;
             /** @description What to show, a few at a time */
             next: string;
+            /** @description Puts a part of what is shown on a button of what is likely */
+            picture?: string | null;
             save: string;
             /** @description Not now */
             skip?: string | null;

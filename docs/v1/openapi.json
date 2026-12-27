@@ -18074,6 +18074,13 @@
             "type": "string",
             "description": "What to show, a few at a time"
           },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Puts a part of what is shown on a button of what is likely"
+          },
           "save": {
             "type": "string"
           },
