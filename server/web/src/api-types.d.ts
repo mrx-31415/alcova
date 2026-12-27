@@ -6142,7 +6142,7 @@ export interface components {
             link_icons: boolean;
             /**
              * Format: int32
-             * @description Seconds a clip of a moment lasts, from 3 to 30. For clips made from now on
+             * @description Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. For clips made from now on
              * @default 10
              */
             moment_seconds: number;
@@ -6192,6 +6192,11 @@ export interface components {
              * @default false
              */
             trash: boolean;
+            /**
+             * @description The clip of a moment with an end lasts until that end, however long it is
+             * @default false
+             */
+            whole_moments: boolean;
         };
         Shared: {
             /** @description Whether the machine finds it. Null: it hasn't said yet */

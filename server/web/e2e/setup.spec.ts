@@ -278,6 +278,17 @@ test('the settings are a file, shown in colour, changed, refused when wrong, and
   await context.close()
 })
 
+test('how long clips of moments are is chosen or typed, and whether long moments are whole', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
+  await page.goto('/#/settings/work'); const length = page.locator('#s-moment-length'), typed = length.getByRole('spinbutton'), whole = page.locator('#s-whole-moments')
+  await expect(length.getByRole('button', { name: '10 s' })).toHaveAttribute('aria-pressed', 'true'); await expect(typed).toHaveValue('10')
+  await typed.fill('12'); await typed.press('Enter'); await expect(length.locator('[aria-pressed=true]')).toHaveCount(0); await expect(whole.getByRole('button', { name: 'First 12 s' })).toHaveAttribute('aria-pressed', 'true')
+  await typed.fill('1'); await typed.press('Enter'); await page.reload(); await expect(typed).toHaveValue('12')
+  await whole.getByRole('button', { name: 'All of it' }).click(); await expect(whole.getByRole('button', { name: 'All of it' })).toHaveAttribute('aria-pressed', 'true')
+  await length.getByRole('button', { name: '10 s' }).click(); await expect(typed).toHaveValue('10'); await whole.getByRole('button', { name: 'First 10 s' }).click(); await noSideScroll(page)
+  await context.close()
+})
+
 test('tags are changed, merged and tidied, and all of it is undone', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
   await page.goto('/#/tag/8'); await expect(page.locator('.tline h1')).toHaveText('Rainy')

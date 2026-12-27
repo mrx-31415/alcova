@@ -45,15 +45,26 @@ pub fn without_card_sizes(a: &App, c: &Connection, scene: i64, hash: &str) -> Re
     let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     Ok(all.into_iter().filter_map(|t| files(a, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
 }
+/// Where a scene's moments start, and how long the clip there is. Moments that start together share the longest.
+fn clips(c: &Connection, s: &work::Settings, scene: i64) -> Result<Vec<(f64, f64)>> {
+    let most = f64::from(s.moment_seconds);
+    let mut out: Vec<(f64, f64)> = vec![];
+    for r in c.prepare_cached("SELECT seconds,end_seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, Option<f64>>(1)?)))? {
+        let (t, end) = r?;
+        // An end before the start says nothing.
+        let long = match end.map(|e| e - t).filter(|l| *l > 0.0) { None => most, Some(l) if s.whole_moments => l, Some(l) => l.min(most) };
+        match out.last_mut().filter(|x| x.0 == t) { Some(x) => x.1 = x.1.max(long), None => out.push((t, long)) }
+    }
+    Ok(out)
+}
 /// What the moments of a scene lack: a picture always, a clip if previews are made.
 pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<MomentWanted>> {
-    let work::Settings { previews: clips, moment_seconds, .. } = a.work.settings();
-    let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let s = a.work.settings();
     let mut out = vec![];
-    for t in all {
+    for (t, seconds) in clips(c, &s, scene)? {
         let (p, k) = files(a, hash, t);
         let place = |end| own_file(a, hash, t, end);
-        let want = MomentWanted { at: t, seconds: moment_seconds.into(), picture: p.is_none().then(|| place("jpg")), clip: (clips && k.is_none()).then(|| place("mp4")) };
+        let want = MomentWanted { at: t, seconds, picture: p.is_none().then(|| place("jpg")), clip: (s.previews && k.is_none()).then(|| place("mp4")) };
         if want.picture.is_some() || want.clip.is_some() { out.push(want); }
     }
     Ok(out)
@@ -188,6 +199,8 @@ pub(crate) fn checked<'b>(a: &App, who: &Who, scene: i64, b: &'b MomentEdit) -> 
 fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
     let scene = b.scene.ok_or_else(|| field("scene", "which scene it is in"))?;
     let (title, tags) = checked(a, who, scene, b)?;
+    let set = a.work.settings();
+    let before = a.db.read(|c| clips(c, &set, scene))?;
     let id = a.db.write(|c| {
         let at = crate::db::now();
         let tags_changed = if let Some(id) = id {
@@ -209,6 +222,13 @@ fn save(a: &App, who: &Who, id: Option<i64>, b: &MomentEdit) -> Result<i64> {
         work::add(c, &work::pictures(scene, 20))?;
         Ok(id)
     })?;
+    // With another end, its clip is another. Stash's own are left as they are.
+    if set.previews {
+        let hash: Option<String> = a.db.read(|c| Ok(c.query_row("SELECT p.value FROM scenes s JOIN fingerprints p ON p.file_id=s.file_id AND p.type='oshash' WHERE s.id=?1", [scene], |r| r.get(0)).optional()?))?;
+        for (t, long) in a.db.read(|c| clips(c, &set, scene))? {
+            if let Some(h) = &hash && before.iter().any(|b| b.0 == t && b.1 != long) { let _ = std::fs::remove_file(own_file(a, h, t, "mp4")); }
+        }
+    }
     a.work.changed();
     a.library_changed(&[scene])?;
     Ok(id)

@@ -117,7 +117,9 @@
   <h2>Pictures</h2>
   <div class="sets">
     {@render flip('previews', 'Previews of scenes', 'Played under the mouse. A little under 1 MB each.', set.previews, v => change({ previews: v }))}
-    <div class="set1 tall" id="s-moment-length"><div><h3>Length of moment clips</h3><p>For clips made from now on. Longer ones take more room: about 60 KB a second.</p></div><div class="seg" role="group" aria-label="Length of moment clips">{#each LENGTHS.includes(set.moment_seconds) ? LENGTHS : [...LENGTHS, set.moment_seconds].sort((a, b) => a - b) as n (n)}<button aria-pressed={set.moment_seconds === n} onclick={() => change({ moment_seconds: n })}>{n} s</button>{/each}</div></div>
+    <div class="set1 tall" id="s-moment-length"><div><h3>Length of moment clips</h3><p>For clips made from now on. A second takes about 60 kB. A moment that ends sooner has a shorter clip.</p></div><div class="cliplen"><div class="seg" role="group" aria-label="Length of moment clips">{#each LENGTHS as n (n)}<button aria-pressed={set.moment_seconds === n} onclick={() => change({ moment_seconds: n })}>{n} s</button>{/each}</div>
+      <label class="fld">Or<input type="number" inputmode="numeric" min="2" max="300" required aria-label="Seconds, from 2 to 300" value={set.moment_seconds} onchange={e => { const i = e.currentTarget; if (i.reportValidity()) change({ moment_seconds: i.valueAsNumber }) }} />seconds</label></div></div>
+    <div class="set1 tall" id="s-whole-moments"><div><h3>Moments that last longer</h3><p>For those with an end time. All of a long one can be many minutes.</p></div><div class="seg" role="group" aria-label="Moments that last longer">{#each [[false, `First ${set.moment_seconds} s`], [true, 'All of it']] as const as [v, t] (v)}<button aria-pressed={set.whole_moments === v} onclick={() => change({ whole_moments: v })}>{t}</button>{/each}</div></div>
     {@render flip('sprites', 'Pictures for the timeline', '', set.sprites, v => change({ sprites: v }))}
     <div class="set1" id="s-make"><div><h3>Make what is missing</h3><p>For scenes that were here before.</p></div><button class="do" onclick={make}>Make them</button></div>
     <div class="set1 tall" id="s-power"><div><h3>Use the computer</h3><p>Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="Use the computer">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>
@@ -133,3 +135,6 @@
     </div>
   </div>
 {/if}
+<style>
+  .cliplen{display:grid;gap:10px}.cliplen input{width:84px}
+</style>

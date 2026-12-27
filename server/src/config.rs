@@ -23,11 +23,12 @@ const TOP: &str = "# Alcova's settings. Edit them here or under Settings; a chan
 # Keys for StashDB and other databases are kept apart, in secrets.toml.
 ";
 /// What each setting is, written above it when the file gets it.
-const SAID: [(&str, &str); 13] = [
+const SAID: [(&str, &str); 14] = [
     ("check", "How often to look for new files: \"often\" (every five minutes), \"hourly\", \"nightly\" or \"never\""),
     ("skip", "Names of files and folders to leave out, separated by commas. * stands for anything"),
     ("previews", "Make previews, which play under the mouse"),
-    ("moment_seconds", "Seconds a clip of a moment lasts, from 3 to 30. Clips that are there already stay as they are"),
+    ("moment_seconds", "Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. Clips that are there already stay as they are"),
+    ("whole_moments", "The clip of a moment with an end lasts until that end, however long it is"),
     ("sprites", "Make the pictures for the timeline"),
     ("power", "How much of the computer making pictures may use: \"low\" (a quarter), \"half\" or \"all\". Other programs go first either way"),
     ("night_only", "Make pictures only between 1 and 7 at night"),
@@ -185,5 +186,5 @@ async fn replace(State(a): S, who: Who, body: Bytes) -> R<Json<ConfigFile>> {
 fn a_clip_has_a_length_that_makes_sense() {
     assert_eq!(read("").unwrap().1.moment_seconds, 10);
     assert_eq!(read("[settings]\nmoment_seconds = 20").unwrap().1.moment_seconds, 20);
-    for n in ["0", "2", "31", "300", "-1"] { assert!(read(&format!("[settings]\nmoment_seconds = {n}")).is_err(), "{n}"); }
+    for n in ["0", "1", "301", "70000", "-1", "2.5"] { assert!(read(&format!("[settings]\nmoment_seconds = {n}")).is_err(), "{n}"); }
 }
