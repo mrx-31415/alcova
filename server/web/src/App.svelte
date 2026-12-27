@@ -163,12 +163,14 @@
       <a class="narrow2" href="#/collections" onclick={shut}><Icon name="collection" /><span>Collections</span></a>
     </div></section>
     {#if plugins.length}<section aria-label="Plugins"><h2>Plugins</h2>{#each plugins as p (p.plugin)}<a href={p.href} onclick={shut}><Icon name={p.icon} /><span>{p.name}</span>{#if p.href === '#/results' && toCheck}<small>{num(toCheck)} to check</small>{/if}</a>{/each}</section>{/if}
-    {#if app.me?.can_edit}<section class="mline" aria-label="Library"><a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a></section>{/if}
+    <section class="mline" aria-label="Library and settings">
+      {#if app.me?.can_edit}<a href={app.fresh ? '#/new' : '#/health'} onclick={shut}><Icon name="library" /><span>Library</span>{#if app.fresh}<i class="newn phone1" aria-label="{app.fresh} new">{app.fresh > 99 ? '99+' : app.fresh}</i>{/if}</a>{/if}
+      <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
+    </section>
     <!-- What these change shows behind the menu, so it stays open. -->
     <div class="qset">
       <div class="seg" role="group" aria-label="Colours">{#each MODES as [k, name, title] (k)}<button aria-pressed={device.mode === k} {title} onclick={() => device.set('mode', k)}>{name}</button>{/each}</div>
       <button class="sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}>SFW</button>
-      <a href="#/settings" onclick={shut}><Icon name="gear" /><span>Settings</span></a>
     </div>
   </div>
 {/if}
