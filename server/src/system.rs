@@ -84,3 +84,46 @@ pub fn write_secret(to: &Path, what: &[u8]) -> Result<()> {
     std::io::Write::write_all(&mut f, what)?;
     Ok(f.sync_all()?)
 }
+
+/// A program and everything it starts, on Windows: all of it ends when this goes, also when this program is killed.
+#[cfg(windows)]
+pub struct Together(*mut std::ffi::c_void);
+// SAFETY: a handle may be used from any thread.
+#[cfg(windows)]
+unsafe impl Send for Together {}
+#[cfg(windows)]
+mod jobs {
+    use std::ffi::c_void;
+    #[repr(C)] #[derive(Default)]
+    pub struct Basic { pub times: [i64; 2], pub flags: u32, pub set: [usize; 2], pub most: u32, pub affinity: usize, pub priority: u32, pub scheduling: u32 }
+    #[repr(C)] #[derive(Default)]
+    pub struct Limits { pub basic: Basic, pub io: [u64; 6], pub memory: [usize; 4] }
+    #[cfg(target_pointer_width = "64")]
+    const _: () = assert!(size_of::<Limits>() == 144);
+    unsafe extern "system" {
+        pub fn CreateJobObjectW(security: *const c_void, name: *const u16) -> *mut c_void;
+        pub fn SetInformationJobObject(job: *mut c_void, class: u32, info: *const c_void, size: u32) -> i32;
+        pub fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        pub fn TerminateJobObject(job: *mut c_void, code: u32) -> i32;
+        pub fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+}
+#[cfg(windows)]
+impl Together {
+    pub fn with(child: &std::process::Child) -> Option<Together> {
+        const LIMITS: u32 = 9;
+        const END_WITH_IT: u32 = 0x2000;
+        let l = jobs::Limits { basic: jobs::Basic { flags: END_WITH_IT, ..Default::default() }, ..Default::default() };
+        // SAFETY: the handles are this program's own, and the structure has the shape and size Windows expects.
+        unsafe {
+            let job = jobs::CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() { return None }
+            let t = Together(job);
+            let ok = jobs::SetInformationJobObject(job, LIMITS, (&raw const l).cast(), size_of::<jobs::Limits>() as u32) != 0
+                && jobs::AssignProcessToJobObject(job, std::os::windows::io::AsRawHandle::as_raw_handle(child).cast()) != 0;
+            ok.then_some(t)
+        }
+    }
+}
+#[cfg(windows)]
+impl Drop for Together { fn drop(&mut self) { unsafe { jobs::TerminateJobObject(self.0, 1); jobs::CloseHandle(self.0); } } }

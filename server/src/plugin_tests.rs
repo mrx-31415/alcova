@@ -913,7 +913,18 @@ async fn a_worker_machine_joins_once_with_its_setup_line_and_gets_only_its_plugi
     let text = String::from_utf8(script.body.clone()).unwrap();
     assert!(text.starts_with("#!/bin/sh") && text.contains("SERVER='http://localhost:8600'") && text.contains(&format!("CODE='{code}'")), "{text}");
     assert_eq!(w.send("GET", "/api/v1/work/join/wrong", None, &[]).await.status, 410);
-    // The program comes with the code, for this server's own system only.
+    // Windows gets one for its PowerShell.
+    let script = w.send("GET", &format!("/api/v1/work/join/{code}?on=windows"), None, &[("host", "localhost:8600")]).await;
+    let text = String::from_utf8(script.body.clone()).unwrap();
+    assert!(text.contains("$server = 'http://localhost:8600'") && text.contains(&format!("$code = '{code}'")) && !text.contains("#!/bin/sh"), "{text}");
+    // The program comes with the code. One for another system is one put there by hand, or a released one.
+    let (os, file) = if cfg!(windows) { ("linux", "alcova") } else { ("windows", "alcova.exe") };
+    let other = format!("/api/v1/work/program?code={code}&os={os}&arch=x86_64");
+    assert_eq!(w.send("GET", &other, None, &[]).await.status, 502);
+    let by_hand = a.data.join(format!("programs/{os}-x86_64")).join(file);
+    std::fs::create_dir_all(by_hand.parent().unwrap()).unwrap();
+    std::fs::write(&by_hand, "for another system").unwrap();
+    assert_eq!(w.send("GET", &other, None, &[]).await.body, b"for another system");
     let program = format!("/api/v1/work/program?code={code}&os={}&arch={}", std::env::consts::OS, std::env::consts::ARCH);
     let head = w.send("GET", &program, None, &[("range", "bytes=0-3")]).await;
     assert_eq!((head.status.as_u16(), head.body.as_slice()), (206, &std::fs::read(std::env::current_exe().unwrap()).unwrap()[..4]));
@@ -931,6 +942,13 @@ async fn a_worker_machine_joins_once_with_its_setup_line_and_gets_only_its_plugi
     let welcome = hi(key.clone(), "Ready").await.json();
     assert_eq!((welcome["plugins"].as_array().unwrap().len(), welcome["program"].as_str().unwrap().len()), (0, 32));
     assert_eq!(worker_list(&a)[0].2.as_deref(), Some("Ready"));
+    // Each hears of the program for its own system, and gets that one with its key.
+    let of = |os: &'static str| { let (w, key) = (Client::new(&a), key.clone()); async move { w.as_worker(&key, "POST", "/work/hello", Some(json!({"system": {"os": os, "arch": "x86_64", "cpus": 4}, "state": "Ready"}).to_string().into_bytes())).await.json()["program"].as_str().unwrap().to_string() } };
+    assert_eq!(of(os).await, crate::programs::hash_of(&by_hand).unwrap());
+    assert_eq!(w.as_worker(&key, "GET", "/work/program", None).await.body, b"for another system");
+    // For one there is no program for, that isn't known, and the list says so.
+    assert_eq!(of("plan9").await, "");
+    assert_eq!(worker_list(&a)[0].2.as_deref(), Some("Needs attention: this version of Alcova couldn't be fetched for it (there is no Alcova for plan9 x86_64)"));
     admin.ask("PUT", "/plugins/fake", Some(json!({"workers": [id], "place": "away"}))).await;
     turn_on(&admin, json!({"ffmpeg": which("ffmpeg")})).await;
     let dir = a.data.join("plugins/fake");
@@ -1282,16 +1300,85 @@ async fn a_worker_machine_says_what_went_wrong_and_gives_back_what_it_cannot_fin
 fn a_worker_machine_keeps_its_folder_where_the_system_keeps_a_users_data() {
     use std::ffi::OsString;
     let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|p| p.0 == k).map(|p| OsString::from(p.1));
-    let home = |pairs| crate::machine::home_in(&env(pairs));
+    let home = |pairs| crate::service::home_in(&env(pairs), false);
     assert_eq!(home(&[("ALCOVA_WORKER_HOME", "/w"), ("HOME", "/h")]).unwrap(), Path::new("/w"));
     assert_eq!(home(&[("XDG_DATA_HOME", "/d"), ("HOME", "/h")]).unwrap(), Path::new("/d/alcova-worker"));
     assert_eq!(home(&[("HOME", "/h")]).unwrap(), Path::new("/h/.local/share/alcova-worker"));
     assert!(home(&[]).is_err());
+    let windows = |pairs| crate::service::home_in(&env(pairs), true);
+    assert_eq!(windows(&[("LOCALAPPDATA", "/l"), ("HOME", "/h")]).unwrap(), Path::new("/l/alcova-worker"));
+    assert!(windows(&[("HOME", "/h")]).is_err());
+}
+
+#[test]
+fn a_plugin_starts_with_what_the_system_knows() {
+    use crate::plugins::{program_in, start_of, venv_programs};
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let put = |n: &str| { std::fs::create_dir_all(d.join(n).parent().unwrap()).unwrap(); std::fs::write(d.join(n), "").unwrap(); };
+    let is = |name: &str, windows: bool| program_in(d, name, windows).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+    // A script of the shell is nothing Windows can start.
+    put("run"); put("setup.sh");
+    assert_eq!((is("run", false).as_deref(), is("run", true), is("setup.sh", false).as_deref(), is("setup.sh", true)), (Some("run"), None, Some("setup.sh"), None));
+    // Beside it, one in Python is, and it alone is enough for every system.
+    put("run.py"); put("setup.py"); put("other.py");
+    assert_eq!((is("run", false).as_deref(), is("run", true).as_deref(), is("setup.sh", true).as_deref()), (Some("run"), Some("run.py"), Some("setup.py")));
+    assert_eq!((is("other", false).as_deref(), is("other", true).as_deref(), is("other.py", false).as_deref(), is("other.py", true).as_deref()), (Some("other.py"), Some("other.py"), Some("other.py"), Some("other.py")));
+    put("run.exe");
+    assert_eq!((is("run", true).as_deref(), is("run", false).as_deref(), is("none", true)), (Some("run.exe"), Some("run"), None));
+    // One in Python starts with the plugin's own.
+    assert_eq!(start_of(&d.join("run"), d).unwrap().1, Vec::<String>::new());
+    let python = venv_programs(d).join(format!("python{}", std::env::consts::EXE_SUFFIX));
+    std::fs::create_dir_all(python.parent().unwrap()).unwrap(); std::fs::write(&python, "").unwrap();
+    let (program, args) = start_of(&d.join("run.py"), d).unwrap();
+    assert!(program == python && args.last().unwrap().ends_with("run.py") && args.contains(&"utf8".into()), "{program:?} {args:?}");
+}
+
+#[test]
+fn a_worker_machine_on_a_mac_starts_when_its_user_logs_in() {
+    use crate::service::launchd;
+    let t = tempfile::tempdir().unwrap();
+    let (home, agents) = (t.path().join("a & b"), t.path().join("agents"));
+    let said = std::sync::Mutex::new(vec![]);
+    let mac = |fails: &'static str| { let said = &said; move |args: &[&str]| { said.lock().unwrap().push(args.join(" ")); !args.contains(&fails) } };
+    // With nobody logged in it can't start now, but will.
+    assert!(!launchd(&home, &agents, 501, &|_: &[&str]| false).unwrap());
+    let file = agents.join("app.alcova.worker.plist");
+    assert!(file.exists());
+    assert!(launchd(&home, &agents, 501, &mac("bootout")).unwrap());
+    assert_eq!(*said.lock().unwrap(), ["launchctl bootout gui/501/app.alcova.worker".to_string(), format!("launchctl bootstrap gui/501 {}", file.display())]);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("a &amp; b/alcova</string><string>worker</string><string>run</string>") && !text.contains("a & b"), "{text}");
+}
+
+#[test]
+fn a_worker_machine_isnt_taken_over_by_another_server() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("worker.json");
+    let is = r#"{"server": "http://one.example:8600", "key": "k", "name": "Upstairs"}"#;
+    std::fs::write(&file, is).unwrap();
+    let e = crate::machine::join(t.path(), "http://127.0.0.1:9", "CODE", true).unwrap_err().to_string();
+    assert!(e.contains("already works for the Alcova at http://one.example:8600") && std::fs::read_to_string(&file).unwrap() == is, "{e}");
+    // It notices when the same computer joined again, and only then.
+    let m = crate::machine::Machine::of(t.path()).unwrap();
+    assert!(!m.joined_again());
+    std::fs::write(&file, is.replace("\"k\"", "\"new\"")).unwrap();
+    assert!(m.joined_again());
+}
+
+#[test]
+fn a_new_program_takes_the_place_of_the_one_before() {
+    let t = tempfile::tempdir().unwrap();
+    for text in ["one", "two"] {
+        std::fs::write(t.path().join("part"), text).unwrap();
+        let p = crate::service::replace(t.path(), &t.path().join("part")).unwrap();
+        assert_eq!((std::fs::read_to_string(&p).unwrap().as_str(), p.file_name().unwrap().to_str()), (text, Some(crate::service::PROGRAM)));
+    }
 }
 
 #[test]
 fn a_worker_machine_runs_as_a_users_service_that_starts_again() {
-    use crate::machine::service_in;
+    use crate::service::systemd as service_in;
     let t = tempfile::tempdir().unwrap();
     let said = std::sync::Mutex::new(vec![]);
     let units = t.path().join("units");
@@ -1306,4 +1393,11 @@ fn a_worker_machine_runs_as_a_users_service_that_starts_again() {
         "systemctl --user restart alcova-worker.service", "loginctl enable-linger someone"]);
     let unit = std::fs::read_to_string(units.join("alcova-worker.service")).unwrap();
     assert!(unit.contains("worker run") && unit.contains("Restart=on-failure"), "{unit}");
+    // Another worker of the same user gets a service of its own, and the first keeps its name.
+    let second = t.path().join("second");
+    said.lock().unwrap().clear();
+    assert!(service_in(&second, &units, "someone", &system("")).unwrap() && service_in(t.path(), &units, "someone", &system("")).unwrap());
+    assert_eq!(std::fs::read_to_string(units.join("alcova-worker.service")).unwrap(), unit);
+    let restarted: Vec<String> = said.lock().unwrap().iter().filter(|s| s.contains("restart")).cloned().collect();
+    assert!(restarted.len() == 2 && restarted[0].contains("alcova-worker-") && restarted[1].ends_with(" alcova-worker.service"), "{restarted:?}");
 }
