@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { again, fresh, groupsOf, inputOf, left, picture, spoken, turned, without, word } from './review'
+import { again, fresh, groupsOf, inputOf, left, picture, spoken, turned, without, word } from './answering'
 test('a word for one time is new each time', () => { expect(word()).toMatch(/^[0-9a-f]{24}$/); expect(word()).not.toBe(word()) })
 test('pressed again, an answer goes round', () => { expect(['yes', 'no', 'unsure', 'lookalike'].map(turned)).toEqual(['no', 'unsure', 'yes', 'yes']); expect([spoken('man-only'), spoken('')]).toEqual(['Man only', '']); expect(without({ a: 'yes', b: 'no' }, 'a')).toEqual({ b: 'no' }) })
 test('choices go by one name, and empty groups are left out', () => expect(groupsOf([{ name: 'Red', choices: [{ class: 'c-1', name: 'Kite' }] }, { name: 'Blue', choices: [] }], 'class')).toEqual([{ name: 'Red', choices: [{ id: 'c-1', name: 'Kite' }] }]))

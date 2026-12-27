@@ -10,7 +10,7 @@
   import type { Saved } from './lib/saved'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
-  import Review from './Review.svelte'
+  import Answering from './Answering.svelte'
   import SceneCard from './SceneCard.svelte'
   import ThingCard from './ThingCard.svelte'
   /** An interactive page of a plugin. It says what the page is for, the server works out what shows, and here it is only drawn. */
@@ -84,7 +84,7 @@
     <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
   {:else if b.block === 'pick'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
-  {:else if b.block === 'review'}<Review {plugin} block={b} />
+  {:else if b.block === 'review'}<Answering {plugin} block={b} />
   {:else}
     {#if b.problem}<p class="wrong" role="alert">{b.problem}</p>{:else if !b.things.length}<Empty text="Nothing fits. Choose something else, or fewer conditions." />{/if}
     <div class="grid" class:mgrid={b.block === 'moments'} class:things={b.block === 'moments'} {@attach steady}>{#each b.things as t (t.scene.id)}{#if b.block === 'scenes' && t.at == null}<SceneCard scene={t.scene} />{:else}<ThingCard {t} actions={b.actions} {busy} press={i => press(b.id, { scene: t.scene.id, at: t.at ?? 0 }, i)} />{/if}{/each}</div>
