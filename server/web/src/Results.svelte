@@ -61,7 +61,7 @@
   function go(e: MouseEvent, i: Item) { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), long = i.scene.duration ?? 0; if (!long || !e.clientX || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); location.hash = `#/scene/${i.scene.id}/${Math.max(1, Math.round(((e.clientX - b.left) / b.width) * long))}` }
   async function walk() { const x = await api.get<Schemas['FoundWaiting']>('/moments/found?limit=0&ids=true'); if (x.ids?.length) { begin(x.ids); location.hash = `#/scene/${x.ids[0]}/found` } }
 </script>
-<div class="head"><h1>{r?.plugin ? `${r.plugin} results` : 'Results'}</h1>{#if r?.scenes.waiting}<button class="do main" onclick={walk}>Go through {num(r.scenes.waiting)}</button>{/if}</div>
+<div class="head"><h1>{r?.plugin ? `${r.plugin} results` : 'Results'}</h1>{#if r?.unsure}<a class="do main" href="#/results/unsure">Review {num(r.unsure)} unsure</a>{/if}{#if r?.scenes.waiting}<button class="do" class:main={!r.unsure} onclick={walk}>Go through {num(r.scenes.waiting)} {r.scenes.waiting === 1 ? 'scene' : 'scenes'}</button>{/if}</div>
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if r && !r.plugin}<p class="mock">No plugin that finds moments is on.</p>
 {:else if r}
