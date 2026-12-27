@@ -2266,6 +2266,13 @@ test('a plugin says what it may do before it is on, and the portraits it makes m
   await expect(page.getByRole('img', { name: 'Painting out the background' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Name' }).fill('Upstairs'); await page.getByRole('button', { name: 'Add worker machine' }).click()
   await expect(page.getByRole('status')).toContainText(/curl -fsSL http:\/\/.+\/api\/v1\/work\/join\/MADEUP1234 \| sh/); await expect(page.locator('.sbody')).toContainText('Waiting for its setup line to run'); await noSideScroll(page)
+  // Each system has its line, and the new ones say that they are.
+  const runs = page.getByRole('group', { name: 'What Upstairs runs' }), told = page.getByRole('status')
+  await runs.getByRole('button', { name: 'Windows (beta)' }).click()
+  await expect(told).toContainText(/irm 'http:\/\/.+\/api\/v1\/work\/join\/MADEUP1234\?on=windows' \| iex/); await expect(told).toContainText('in PowerShell'); await expect(told).toContainText('little tested'); await noSideScroll(page)
+  if (process.env.SHOT) { await told.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/systems-${info.project.name}.png` }) }
+  await runs.getByRole('button', { name: 'Mac (beta)' }).click()
+  await expect(told).toContainText(/curl .+ \| sh/); await expect(told).toContainText('Apple chip')
 
   // One that sleeps doesn't say it is ready, but how waking it goes.
   machines = [{ ...machines[0], joined: true, state: 'Ready', seen_at: 1, asleep: true, wakes: true, waking: "Couldn't wake it: no answer" }]
