@@ -3236,6 +3236,7 @@ test('a plugin’s review page: answer with one tap or a few choices, undo, and 
   await page.getByLabel('Sort by').selectOption({ label: 'Toys' }); await expect(page).toHaveURL(/toys/)
   const at = (n: number) => expect(page.locator('.look > .pic.ready img')).toHaveAttribute('src', new RegExp(`scenes/${n}/frame.*exact=true`)), answer = page.getByRole('group', { name: 'Answer', exact: true }), save = answer.getByRole('button', { name: /^Save/ }), undo = answer.getByRole('button', { name: 'Undo' })
   await at(901); await expect(save).toBeDisabled(); await noSideScroll(page)
+  expect(got.filter(g => g.name === 'choices')).toHaveLength(1)
   // One tap answers and goes on.
   await press(page.getByRole('button', { name: /^No kite/ })); await at(902); await expect.poll(() => [...saved.values()].map(s => [s.scene, s.at, s.says])).toEqual([[901, 10, { kite: 'no' }]])
   // Choices of two groups go together, and changing the group keeps the first. Another picture of the scene is what is judged.

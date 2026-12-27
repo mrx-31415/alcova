@@ -22,7 +22,9 @@
   // First what an earlier visit left unsent, so those pictures aren't asked for again.
   $effect(() => { const s = store; untrack(() => { try { jobs = left(localStorage.getItem(s)) } catch { jobs = [] } if (jobs.length) send() }) })
   // What to look at and what can be said, again when something else is chosen above.
-  $effect(() => { void more; void plugin; untrack(begin) })
+  // By its text: a new address with the same in it is not something else.
+  const about = $derived(`${plugin} ${more}`)
+  $effect(() => { void about; untrack(begin) })
   async function begin() {
     const mine = ++run
     queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; done = []; wrong = ''; ended = loading = unavailable = false
