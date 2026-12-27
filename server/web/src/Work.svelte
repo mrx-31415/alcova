@@ -2,6 +2,7 @@
   import { api, picture, type Schemas } from './lib/api'
   import { ago, bytes, num } from './lib/format'
   import { app } from './lib/state.svelte'
+  import RemakeClips from './RemakeClips.svelte'
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
   const LENGTHS = [6, 10, 15, 20]
@@ -21,7 +22,7 @@
   const HELD: Record<NonNullable<Schemas['Waiting']['held']>, string> = { off: 'The plugin is off, so they wait.', no_machine: 'No machine is chosen to do this, so they wait.', asleep: 'The machine that does this is asleep or off, so they wait.' }
   // How far a plugin is comes without a sign that something changed, so ask while one works.
   $effect(() => { if (!jobs?.running.some(r => r.by)) return; const t = setInterval(() => { if (!document.hidden) app.refreshJobs() }, 2000); return () => clearInterval(t) })
-  const waits = (w: Schemas['Waiting']) => of(w.by) ? `${num(w.count)} ${of(w.by)!.unit[w.count === 1 ? 0 : 1]} ${of(w.by)!.waits}` : w.only === 'leave' ? 'Moving for good from Stash' : w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
+  const waits = (w: Schemas['Waiting']) => of(w.by) ? `${num(w.count)} ${of(w.by)!.unit[w.count === 1 ? 0 : 1]} ${of(w.by)!.waits}` : w.only === 'leave' ? 'Moving for good from Stash' : w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : w.only === 'clips' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make moment clips for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
@@ -69,7 +70,7 @@
   // A running one counts by how far it is, so the bar moves while it works.
   const part = (r: Schemas['Running']) => r.done ?? (r.pictures?.moments_total ? r.pictures.moments_made / r.pictures.moments_total : 0)
   const share = (b: Batch) => total(b) > 1 ? (b.done + b.running.reduce((n, r) => n + part(r), 0)) / total(b) : b.running[0]?.done ?? null
-  const title = (b: Batch) => b.by ? b.running.length || !b.held ? `${b.by.name} ${b.by.doing}` : `${b.by.name} is waiting` : b.only === 'cards' ? 'Making small moment pictures' : b.only === 'leave' ? 'Moving for good from Stash' : b.kind === 'pictures' ? (b.running.length && !b.running.some(r => r.pictures) ? 'Preparing pictures' : 'Making pictures') : DOING[b.kind] ?? b.kind
+  const title = (b: Batch) => b.by ? b.running.length || !b.held ? `${b.by.name} ${b.by.doing}` : `${b.by.name} is waiting` : b.only === 'cards' ? 'Making small moment pictures' : b.only === 'clips' ? 'Making moment clips' : b.only === 'leave' ? 'Moving for good from Stash' : b.kind === 'pictures' ? (b.running.length && !b.running.some(r => r.pictures) ? 'Preparing pictures' : 'Making pictures') : DOING[b.kind] ?? b.kind
   const UNIT: Record<string, [string, string]> = { read: ['file', 'files'], pictures: ['scene', 'scenes'] }
   const counted = (b: Batch) => { const n = total(b), u = b.by?.unit ?? UNIT[b.kind]; return u ? `${num(b.done)} of ${num(n)} ${n === 1 ? u[0] : u[1]}` : `${num(b.done)} of ${num(n)}` }
   const make = () => save(async () => { const n = (await api.post<Schemas['HowMany']>('/scenes/make-pictures', {})).scenes; note = n ? `${num(n)} ${n === 1 ? 'scene gets its' : 'scenes get their'} pictures, after anything new` : 'Every scene has its pictures' })
@@ -113,7 +114,7 @@
   </div>
   {#if jobs.recent.length}<h2>Recently done</h2>
   <div class="sets"><div class="set1 tall"><div class="lines done1">{#each jobs.recent.slice(0, 12) as d, i (i)}<div><span>{#if of(d.by)}<b>{of(d.by)!.name} {d.ok ? of(d.by)!.did : of(d.by)!.failed}</b>{#if d.title ?? d.name}{#if link(d)}<a class="lnk subj" href={link(d)}>{d.title ?? d.name}</a>{:else}<small class="subj">{d.title ?? d.name}</small>{/if}{/if}{#if d.result}<small class="got">{d.result[0].toUpperCase() + d.result.slice(1)}</small>{/if}<small>{d.machine ? `On ${d.machine}` : 'On this server'} · {ago(d.at)}</small>
-      {:else}<b>{d.kind === 'pictures' && !d.ok ? 'Picture work' : d.only === 'leave' ? 'Moving for good from Stash' : DONE[d.kind] ?? d.kind}{#if !d.ok}<em> · didn't work</em>{/if}</b>{#if d.name}<small class="path">{d.name}</small>{/if}{#if d.only === 'leave' && d.result}<small>{d.result}</small>{/if}{/if}{#if d.parts.length}<small>{steps(d)}</small>{/if}</span><time>{length(d.seconds)}</time></div>{/each}</div>
+      {:else}<b>{d.kind === 'pictures' && !d.ok ? 'Picture work' : d.only === 'leave' ? 'Moving for good from Stash' : d.only === 'clips' ? 'Made moment clips' : DONE[d.kind] ?? d.kind}{#if !d.ok}<em> · didn't work</em>{/if}</b>{#if d.name}<small class="path">{d.name}</small>{/if}{#if d.only === 'leave' && d.result}<small>{d.result}</small>{/if}{/if}{#if d.parts.length}<small>{steps(d)}</small>{/if}</span><time>{length(d.seconds)}</time></div>{/each}</div>
     <a class="lnk" href="#/settings/system/log">The whole log</a></div></div>{/if}
   <h2>Pictures</h2>
   <div class="sets">
@@ -121,6 +122,7 @@
     <div class="set1 tall" id="s-moment-length"><div><h3>Length of moment clips</h3><p>For clips made from now on. A second takes about 60 kB. A moment that ends sooner has a shorter clip.</p></div><div class="cliplen"><div class="seg" role="group" aria-label="Length of moment clips">{#each LENGTHS as n (n)}<button aria-pressed={set.moment_seconds === n} onclick={() => change({ moment_seconds: n })}>{n} s</button>{/each}</div>
       <label class="fld">Or<input type="number" inputmode="numeric" min="2" max="300" required aria-label="Seconds, from 2 to 300" value={set.moment_seconds} onchange={e => { const i = e.currentTarget; if (i.reportValidity()) change({ moment_seconds: i.valueAsNumber }) }} />seconds</label></div></div>
     <div class="set1 tall" id="s-whole-moments"><div><h3>Moments that last longer</h3><p>For those with an end time. All of a long one can be many minutes.</p></div><div class="seg" role="group" aria-label="Moments that last longer">{#each [[false, `First ${set.moment_seconds} s`], [true, 'All of it']] as const as [v, t] (v)}<button aria-pressed={set.whole_moments === v} onclick={() => change({ whole_moments: v })}>{t}</button>{/each}</div></div>
+    {#if set.previews}<div class="set1 tall" id="s-remake-clips"><div><h3>Clips made before</h3><p>Those Alcova made with another length can be made again.</p></div>{#key `${set.moment_seconds} ${set.whole_moments}`}<RemakeClips settled={() => app.refreshJobs()} />{/key}</div>{/if}
     {@render flip('sprites', 'Pictures for the timeline', '', set.sprites, v => change({ sprites: v }))}
     <div class="set1" id="s-make"><div><h3>Make what is missing</h3><p>For scenes that were here before.</p></div><button class="do" onclick={make}>Make them</button></div>
     <div class="set1 tall" id="s-power"><div><h3>Use the computer</h3><p>Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="Use the computer">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>

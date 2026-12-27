@@ -413,8 +413,12 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
         .query_row([j.item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))? else { return Ok(()) };
     let hash = hash.filter(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit())).context("the file is too small to be a video")?;
     if j.options["only"] == "cards" { return card_sizes(a, j, &hash); }
+    let only_clips = j.options["only"] == "clips";
     let _writing = a.folders.hold(crate::folders::Kind::Previews)?;
-    let s = a.work.settings();
+    let mut s = a.work.settings();
+    let (phash, cover) = (phash || only_clips, cover || only_clips);
+    let moments = a.db.read(|c| if only_clips { crate::moments::to_remake(a, c, j.item, &hash, duration, j.options["stash"] == json!(true)) } else { crate::moments::lacking(a, c, j.item, &hash) })?;
+    if only_clips { if moments.is_empty() { return Ok(()); } (s.sprites, s.previews) = (false, false); }
     let place = |on: bool, has: Option<PathBuf>, what: &str, end: &str| -> Result<Option<PathBuf>> {
         if !on || has.is_some() { return Ok(None); }
         let p = made_file(a, what, &hash, end);
@@ -425,7 +429,6 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
     let threads = match s.power { _ if playing(a) => cores / 4, Power::Low => cores / 4, Power::Half => cores / 2, Power::All => cores }.max(1);
     let new_cover = a.data.join("cache").join(format!("cover-{}.jpg", j.id));
     std::fs::create_dir_all(a.data.join("cache"))?;
-    let moments = a.db.read(|c| crate::moments::lacking(a, c, j.item, &hash))?;
     for f in moments.iter().flat_map(|m| [&m.picture, &m.clip]).flatten() { if let Some(d) = f.parent() { std::fs::create_dir_all(d)?; } }
     let w = Wanted { moments, path: path.into(), duration: duration.unwrap_or(0.0), threads, phash: !phash, sprites: place(s.sprites, scenes::sprite_file(a, &hash), "sprites", "jpg")?, preview: place(s.previews, scenes::preview_file(a, &hash), "previews", "mp4")?, cover: (!cover).then(|| new_cover.clone()) };
     // What isn't made says why, so the log shows where a preview came from.
@@ -433,9 +436,11 @@ fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
         let why = if !on { "is off" } else if own.as_ref().is_some_and(|p| a.config.stash_generated.as_ref().is_some_and(|g| p.starts_with(g))) { "from Stash" } else if own.is_some() { "made before" } else { return };
         step(a, j.id, name, None, Some(why));
     };
-    had(s.sprites, scenes::sprite_file(a, &hash), "timeline");
-    had(s.previews, scenes::preview_file(a, &hash), "preview");
-    if cover { step(a, j.id, "cover", None, Some("has one")); }
+    if !only_clips {
+        had(s.sprites, scenes::sprite_file(a, &hash), "timeline");
+        had(s.previews, scenes::preview_file(a, &hash), "preview");
+    }
+    if cover && !only_clips { step(a, j.id, "cover", None, Some("has one")); }
     if !w.phash && w.sprites.is_none() && w.preview.is_none() && w.cover.is_none() && w.moments.is_empty() { return card_sizes(a, j, &hash); }
     let (wanted, mut made) = (w.moments.len(), 0);
     if let Some(n) = a.work.now.lock().unwrap().get_mut(&j.id) { n.pictures = Some(PictureProgress { moments_made: made, moments_total: wanted }); }
