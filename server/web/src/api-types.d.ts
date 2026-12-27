@@ -2973,7 +2973,7 @@ export interface components {
             files: number;
             /**
              * Format: int64
-             * @description Bytes the disk with Alcova's data has left
+             * @description Bytes the disk with Alcova's previews has left
              */
             room: number;
         };

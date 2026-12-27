@@ -20,7 +20,7 @@ use utoipa::ToSchema;
 #[derive(Serialize, ToSchema, Debug)]
 pub struct BeforeLeaving {
     /** Previews, timelines and pictures of moments Alcova shows from Stash's folder */ pub files: usize, /** How large they are together */ pub bytes: u64,
-    /** Bytes the disk with Alcova's data has left */ pub room: u64,
+    /** Bytes the disk with Alcova's previews has left */ pub room: u64,
 }
 /// How moving for good goes, or why it stopped.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Default, Debug)]
@@ -70,9 +70,14 @@ fn shown_from_stash(a: &App) -> Result<Vec<(PathBuf, u64, PathBuf)>> {
     }
     Ok(out)
 }
+/// On the disk the copies go to. Their folder may not be there yet.
+fn room(a: &App) -> Result<u64> {
+    let to = work::made_file(a, "previews", "0000", "mp4");
+    disk::free(to.ancestors().find(|d| d.is_dir()).unwrap_or(&a.data))
+}
 pub fn look(a: &App) -> Result<BeforeLeaving> {
     let all = shown_from_stash(a)?;
-    Ok(BeforeLeaving { files: all.len(), bytes: all.iter().map(|x| x.1).sum(), room: disk::free(&a.data)? })
+    Ok(BeforeLeaving { files: all.len(), bytes: all.iter().map(|x| x.1).sum(), room: room(a)? })
 }
 
 /// Starts it, unless it runs already.
@@ -130,8 +135,8 @@ fn copy(a: &App, job: i64) -> Result<(usize, usize)> {
     let all = shown_from_stash(a)?;
     let Some(g) = a.config.stash_generated.as_ref().filter(|_| !all.is_empty()) else { return Ok((0, 0)) };
     let of: u64 = all.iter().map(|x| x.1).sum();
-    let room = disk::free(&a.data)?;
-    ensure!(room >= of + SPARE, "There isn’t enough room: the files take {:.1} GB, and the disk with Alcova’s data has {:.1} GB left", of as f64 / 1e9, room as f64 / 1e9);
+    let room = room(a)?;
+    ensure!(room >= of + SPARE, "There isn’t enough room: the files take {:.1} GB, and the disk with Alcova’s previews has {:.1} GB left", of as f64 / 1e9, room as f64 / 1e9);
     let (mut done, mut copied, mut skipped, mut told) = (0u64, 0, 0, Instant::now() - Duration::from_secs(1));
     let mut on = |n: u64| -> Result<()> {
         ensure!(!crate::plugins::stopped(a, job), "stopped");
