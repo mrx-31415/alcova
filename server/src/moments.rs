@@ -47,13 +47,13 @@ pub fn without_card_sizes(a: &App, c: &Connection, scene: i64, hash: &str) -> Re
 }
 /// What the moments of a scene lack: a picture always, a clip if previews are made.
 pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<MomentWanted>> {
-    let clips = a.work.settings().previews;
+    let work::Settings { previews: clips, moment_seconds, .. } = a.work.settings();
     let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut out = vec![];
     for t in all {
         let (p, k) = files(a, hash, t);
         let place = |end| own_file(a, hash, t, end);
-        let want = MomentWanted { at: t, picture: p.is_none().then(|| place("jpg")), clip: (clips && k.is_none()).then(|| place("mp4")) };
+        let want = MomentWanted { at: t, seconds: moment_seconds.into(), picture: p.is_none().then(|| place("jpg")), clip: (clips && k.is_none()).then(|| place("mp4")) };
         if want.picture.is_some() || want.clip.is_some() { out.push(want); }
     }
     Ok(out)

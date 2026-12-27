@@ -4,6 +4,7 @@
   import { app } from './lib/state.svelte'
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
+  const LENGTHS = [6, 10, 15, 20]
   let set = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
   const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash', plugin: 'Plugin work' }
   // What a plugin does, by its task: while it works, for one that is done, what it is done to, and what waits.
@@ -115,7 +116,8 @@
     <a class="lnk" href="#/settings/system/log">The whole log</a></div></div>{/if}
   <h2>Pictures</h2>
   <div class="sets">
-    {@render flip('previews', 'Previews of scenes', 'Played under the mouse. About 1 MB each.', set.previews, v => change({ previews: v }))}
+    {@render flip('previews', 'Previews of scenes', 'Played under the mouse. A little under 1 MB each.', set.previews, v => change({ previews: v }))}
+    <div class="set1 tall" id="s-moment-length"><div><h3>Length of moment clips</h3><p>For clips made from now on. Longer ones take more room: about 60 KB a second.</p></div><div class="seg" role="group" aria-label="Length of moment clips">{#each LENGTHS.includes(set.moment_seconds) ? LENGTHS : [...LENGTHS, set.moment_seconds].sort((a, b) => a - b) as n (n)}<button aria-pressed={set.moment_seconds === n} onclick={() => change({ moment_seconds: n })}>{n} s</button>{/each}</div></div>
     {@render flip('sprites', 'Pictures for the timeline', '', set.sprites, v => change({ sprites: v }))}
     <div class="set1" id="s-make"><div><h3>Make what is missing</h3><p>For scenes that were here before.</p></div><button class="do" onclick={make}>Make them</button></div>
     <div class="set1 tall" id="s-power"><div><h3>Use the computer</h3><p>Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="Use the computer">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>

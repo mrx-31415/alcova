@@ -17898,6 +17898,14 @@
             "description": "Load the icons of sites that scenes link to. The server asks each site once",
             "default": true
           },
+          "moment_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds a clip of a moment lasts, from 3 to 30. For clips made from now on",
+            "default": 10,
+            "maximum": 30,
+            "minimum": 3
+          },
           "names": {
             "$ref": "#/components/schemas/ByName",
             "description": "What the name of a file may lead to, when the file itself isn't known",

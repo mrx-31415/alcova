@@ -72,6 +72,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
     { id: 'work', name: 'Background work', icon: 'work', about: 'Jobs, pictures, other computers', words: 'jobs queue tasks progress recently done failed', needs: 'administrator', settings: [
       { id: 'pause', name: 'Pause', words: 'stop jobs resume' },
       { id: 'previews', name: 'Previews of scenes', words: 'make generate video clips under the mouse' },
+      { id: 'moment-length', name: 'Length of moment clips', words: 'seconds duration longer shorter preview markers video' },
       { id: 'sprites', name: 'Pictures for the timeline', words: 'sprites thumbnails scrubber generate' },
       { id: 'make', name: 'Make what is missing', words: 'generate pictures previews' },
       { id: 'power', name: 'Use the computer', words: 'cpu power speed gently normally fully performance load threads' },

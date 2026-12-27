@@ -6141,6 +6141,12 @@ export interface components {
              */
             link_icons: boolean;
             /**
+             * Format: int32
+             * @description Seconds a clip of a moment lasts, from 3 to 30. For clips made from now on
+             * @default 10
+             */
+            moment_seconds: number;
+            /**
              * @description What the name of a file may lead to, when the file itself isn't known
              * @default add
              */

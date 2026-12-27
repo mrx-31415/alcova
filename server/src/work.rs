@@ -36,6 +36,8 @@ pub struct Settings {
     #[schema(example = "*.part, sample*")] pub skip: String,
     /// Make previews, which play under the mouse
     pub previews: bool,
+    /// Seconds a clip of a moment lasts, from 3 to 30. For clips made from now on
+    #[schema(minimum = 3, maximum = 30)] pub moment_seconds: u8,
     /// Make the pictures for the timeline
     pub sprites: bool,
     /// How much of the computer making pictures may use. Other programs go first either way
@@ -70,8 +72,14 @@ pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** L
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u8, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
 impl Settings {
+    /// What a type alone can't say, for the file and for Alcova's own pages.
+    pub fn check(&self) -> Result<()> {
+        ensure!(self.skip.len() < 2000, "that is too much to skip");
+        ensure!((3..=30).contains(&self.moment_seconds), "moment_seconds has to be from 3 to 30");
+        Ok(())
+    }
     pub fn load(c: &Connection) -> Result<Self> {
         let known = serde_json::to_value(Self::default())?;
         let mut all = serde_json::Map::new();
@@ -510,7 +518,7 @@ pub fn change_settings(a: &App, change: &serde_json::Map<String, Value>) -> Resu
     let mut all = serde_json::to_value(&*now)?;
     for (k, v) in change { all[k] = v.clone(); }
     let new: Settings = serde_json::from_value(all)?;
-    ensure!(new.skip.len() < 2000, "that is too much to skip");
+    new.check()?;
     crate::config::keep(a, &new)?;
     *now = new.clone();
     drop(now);
