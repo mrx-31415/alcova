@@ -142,7 +142,7 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 | `choices` | | `groups` with a `name` and `choices`, each with an id and a `name`. `sets` with a `name` and `says`, to answer with one tap |
 | `save` | `request`, `scene`, `at`, `says`, and `revision` when the picture had a rating | `receipt` |
 | `skip`, optional | `request`, `scene`, `at` | `receipt` |
-| `undo`, optional | `request`, `receipt`, and nothing of `with` | |
+| `undo`, optional | `request`, `receipt`, and nothing of `with` | `rating` with `says` and `revision`, if the picture had one before |
 
 - `says` is an object with an answer for each choice: `yes`, `no`, `unsure` or a word of the plugin's. What isn't in it
   wasn't judged.

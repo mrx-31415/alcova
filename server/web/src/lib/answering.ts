@@ -25,6 +25,8 @@ export function fresh(got: Item[], had: Iterable<number>): Item[] {
 }
 export const inputOf = (more: Record<string, string>, v: View, says?: Says) =>
   ({ ...more, request: word(), scene: v.scene, at: v.at, ...(says ? { says, ...(v.rating ? { revision: v.rating.revision } : {}) } : {}) })
+/** After undo a picture may have the rating from before, which can have a new revision. */
+export const rated = (i: Item, view: number, rating?: View['rating']): Item => ({ views: i.views.map((v, n) => (n === view && rating ? { ...v, rating } : v)) })
 /** Whether sending it again could help. An answer that says no stays no. */
 export const again = (e: unknown) => { const s = (e as { status?: number }).status; return !s || s >= 500 || s === 429 || s === 401 }
 /** What another page or a reload left unsent. */

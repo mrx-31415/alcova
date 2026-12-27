@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api } from './lib/api'
   import { time } from './lib/format'
-  import { again, fresh, groupsOf, inputOf, left, picture, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says } from './lib/answering'
+  import { again, fresh, groupsOf, inputOf, left, picture, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type View } from './lib/answering'
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
   import Empty from './Empty.svelte'
@@ -54,7 +54,7 @@
 
   const remember = () => { try { if (jobs.length) localStorage.setItem(store, JSON.stringify(jobs)); else localStorage.removeItem(store) } catch { /* Then a reload loses what isn't sent. */ } }
   function on() { queue = queue.slice(1); view = 0; broken = ''; if (!keep) says = {} }
-  function back(j: Job) { queue = [j.item, ...queue.filter(i => i !== j.item)]; view = j.view; says = j.says; broken = '' }
+  function back(j: Job) { queue = [j.item, ...queue.filter(i => i.views[0].scene !== j.item.views[0].scene)]; view = j.view; says = j.says; broken = '' }
   function give(name: string, what?: Says) {
     if (!item || !now) return
     wrong = ''
@@ -80,7 +80,7 @@
     const last = done.at(-1)
     if (!block.ask.undo || !last?.receipt || jobs.length || undoing) return
     undoing = true; wrong = ''
-    try { await ask(block.ask.undo, { request: word(), receipt: last.receipt }); done = done.slice(0, -1); back(last.job) } catch (e) { wrong = (e as Error).message } finally { undoing = false }
+    try { const r = await ask<{ rating?: View['rating'] }>(block.ask.undo, { request: word(), receipt: last.receipt }); done = done.slice(0, -1); back({ ...last.job, item: rated(last.job.item, last.job.view, r.rating) }) } catch (e) { wrong = (e as Error).message } finally { undoing = false }
   }
   const skip = () => { if (block.ask.skip) give(block.ask.skip); else on() }
   /** With something chosen already, a set is added to it. Else it is the whole answer. */
