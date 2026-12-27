@@ -1,6 +1,6 @@
 <script lang="ts">
   import { word } from './lib/answering'
-  import { byTag, leaves, maybe, named, pairs, pathOf, type Item } from './lib/listed'
+  import { byTag, leaves, maybe, named, pairs, pathOf, type Item, type Link } from './lib/listed'
   import { treeOf, type Row } from './lib/tag-tree'
   import { byId, load, said, store } from './lib/tags.svelte'
   import { num } from './lib/format'
@@ -8,14 +8,14 @@
   import Icon from './Icon.svelte'
   /** Chooses from a list of a plugin whose items can stand for tags: by name, or from the tree of either. */
   type Tag = Schemas['TagCard']
-  let { title, items, now, choose, add, link }: { title: string; items?: Item[]; now?: string | null; choose: (id: string) => Promise<void>; add?: (request: string, name: string, tag?: number) => Promise<void>; link?: (all: { request: string; item: string; tag: number | null }[]) => Promise<void> } = $props()
+  let { title, items, now, choose, add, link, alone: may = false }: { title: string; items?: Item[]; now?: string | null; choose: (id: string) => Promise<void>; add?: (request: string, name: string, tag?: number) => Promise<void>; link?: (all: Link[]) => Promise<void>; /** Whether one can be wanted without a tag */ alone?: boolean } = $props()
   let open = $state(false), typed = $state(''), view = $state<'yours' | 'tags'>('yours'), opened = $state<(string | number)[]>([]), busy = $state(false), wrong = $state(''), box = $state<HTMLDialogElement>(), field = $state<HTMLInputElement>()
   /** What is asked before something is linked, the item that is being given a tag, and those with the name of a tag. */
   let sure = $state<{ item: Item; tag: Tag; exact: boolean } | null>(null), giving = $state<Item | null>(null), checking = $state(false), loose = $state(false), not = $state<string[]>([])
   const failed = (e: unknown) => (wrong = (e as Error).message)
   load().catch(failed)
   $effect(() => { if (!open) return; box?.showModal(); if (matchMedia('(pointer: fine)').matches) field?.focus() })
-  const tags = $derived(byId()), all = $derived(named(items ?? [], tags)), linked = $derived(byTag(all)), mine = $derived(leaves(all, tags)), same = $derived(link ? pairs(all, store.all?.tags ?? []) : [])
+  const tags = $derived(byId()), all = $derived(named(items ?? [], tags)), linked = $derived(byTag(all)), mine = $derived(leaves(all, tags)), same = $derived(link ? pairs(all.filter(i => !i.alone), store.all?.tags ?? []) : [])
   const one = $derived(all.find(i => i.id === now)), its = $derived(one?.tag == null ? undefined : tags.get(one.tag))
   const q = $derived(typed.trim().toLowerCase()), byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name), full = (t: Tag) => [pathOf(t.id, tags), t.name].filter(Boolean).join(' › ')
   const how = $derived({ narrowed: !!q, open: opened, order: byName })
@@ -23,7 +23,7 @@
   const MOST = 200
   const theirs = $derived(open && (q || view === 'tags' || giving) ? treeOf<Tag>(tags, new Set((store.all?.tags ?? []).filter(t => said(t, q)).map(t => t.id)), { ...how, bycat: true }) : [])
   // Those that stand for no tag, and have the name of none.
-  const alone = $derived(link ? all.filter(i => i.tag == null && !same.some(p => p.item.id === i.id)).sort(byName) : [])
+  const alone = $derived(link ? all.filter(i => i.tag == null && !i.alone && !same.some(p => p.item.id === i.id)).sort(byName) : [])
   const known = $derived(all.some(i => i.name.toLowerCase() === q))
   const requests = new Map<string, string>()
   /** The same thing again, after no answer came, is not a second one. */
@@ -42,6 +42,7 @@
   /** A tag for one that was only here. From the list of those it goes back there. */
   const makeFor = (item: Item) => run(async () => { await link!([linking(item.id, await tagOf(item.name))]); if (!loose) await choose(item.id); giving = null }, !loose)
   const linking = (item: string, tag: number | null) => ({ request: request(`link ${item} ${tag}`), item, tag })
+  const leave = (item: Item) => run(async () => { await link!([{ ...linking(item.id, null), request: request(`alone ${item.id}`), alone: true }]) }, false)
   const join = (item: Item, tag: Tag) => run(async () => { await link!([linking(item.id, tag.id)]); if (!loose) await choose(item.id); giving = null; typed = '' }, !loose)
   function take(t: Tag) {
     const has = linked.get(t.id)
@@ -67,7 +68,7 @@
 
 <div class="one"><span class="what" id="pl-{title}">{title}</span>
   <button type="button" class="now" aria-haspopup="dialog" aria-label="{title}: {one?.name ?? 'choose'}" disabled={!items} onclick={() => show()}><b>{one?.name ?? 'Choose…'}</b><Icon name="down" /></button>
-  {#if one && link}<p>{#if its}<span>Stands for the tag <a href="#/tag/{its.id}">{full(its)}</a></span><button type="button" class="lnk" disabled={busy} onclick={() => run(() => link!([linking(one!.id, null)]))}>Unlink</button>{:else if one.tag == null}<span>Not linked to a tag</span><button type="button" class="lnk" onclick={() => show(one)}>Link…</button>{:else}<span>Its tag isn’t there any more, or you can’t see it</span>{/if}</p>{/if}
+  {#if one && link}<p>{#if its}<span>Stands for the tag <a href="#/tag/{its.id}">{full(its)}</a></span><button type="button" class="lnk" disabled={busy} onclick={() => run(() => link!([linking(one!.id, null)]))}>Unlink</button>{:else if one.tag == null}<span>{one.alone ? 'Only here, without a tag' : 'Not linked to a tag'}</span><button type="button" class="lnk" onclick={() => show(one)}>Link…</button>{:else}<span>Its tag isn’t there any more, or you can’t see it</span>{/if}</p>{/if}
   {#if wrong && !open}<p class="wrong" role="alert">{wrong}</p>{/if}
 </div>
 {#if open}<dialog id="edit" class="plist" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label={giving ? `A tag for ${giving.name}` : title}>
@@ -82,8 +83,8 @@
       <div class="same">{#each same as p (p.item.id)}<label class="tick"><input type="checkbox" checked={!not.includes(p.item.id)} onchange={() => (not = not.includes(p.item.id) ? not.filter(i => i !== p.item.id) : [...not, p.item.id])} /><span><b>{p.item.name}</b><small>{full(p.tag)}</small></span></label>{/each}</div>
       <div class="acts"><button class="do main" disabled={busy || !chosen.length} onclick={linkAll}>Link {num(chosen.length)}</button><button class="do" onclick={() => (checking = false)}>Back</button></div>
     {:else if loose && !giving}
-      <p class="hint2">These are only here. Link one to a tag, make a tag for it, or leave it as it is.</p>
-      <div class="loose">{#each alone as i (i.id)}<div><b>{i.name}</b><span><button class="do" disabled={busy} aria-label="Link {i.name}" onclick={() => { giving = i; typed = ''; wrong = '' }}>Link…</button>{#if !taken(i.name)}<button class="do" disabled={busy} aria-label="Make the tag {i.name}" onclick={() => makeFor(i)}>Make a tag</button>{/if}</span></div>{:else}<p class="hint2">All of them stand for a tag now.</p>{/each}</div>
+      <p class="hint2">These are only here. Link one to a tag, make a tag for it, or {may ? 'keep it only here' : 'leave it as it is'}.</p>
+      <div class="loose">{#each alone as i (i.id)}<div><b>{i.name}</b><span><button class="do" disabled={busy} aria-label="Link {i.name}" onclick={() => { giving = i; typed = ''; wrong = '' }}>Link…</button>{#if !taken(i.name)}<button class="do" disabled={busy} aria-label="Make the tag {i.name}" onclick={() => makeFor(i)}>Make a tag</button>{/if}{#if may}<button class="do" disabled={busy} aria-label="Keep {i.name} only here" onclick={() => leave(i)}>Only here</button>{/if}</span></div>{:else}<p class="hint2">None are left to go through.</p>{/each}</div>
       <button class="do" onclick={() => (loose = false)}>Back</button>
     {:else}
       <input class="find" type="text" bind:this={field} bind:value={typed} aria-label="Find a tag{giving ? '' : ' or one of the list'}" placeholder="Find by name" autocomplete="off" maxlength="100" />
@@ -114,6 +115,6 @@
   .strip2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 14px; border-radius: calc(12px * var(--rs)); background: var(--up); } .ebody h3 { font-size: 14px; color: var(--dim); font-weight: 600; }
   .trow .tname { flex: 1; align-items: center; min-height: 44px; text-align: left; } .trow .tname small { overflow: hidden; text-overflow: ellipsis; } .trow { padding-left: calc(var(--d) * 18px); padding-right: 8px; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; } .new { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
-  .loose { display: grid; gap: 4px; } .loose > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 52px; } .loose b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .loose span { display: flex; gap: 8px; }
+  .loose { display: grid; gap: 4px; } .loose > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 52px; } .loose b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .loose span { display: flex; flex-wrap: wrap; gap: 8px; }
   .same { display: grid; gap: 2px; } .same label { display: flex; align-items: center; gap: 12px; min-height: 48px; } .same span { display: grid; min-width: 0; } .same small { color: var(--dim); overflow-wrap: anywhere; }
 </style>

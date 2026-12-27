@@ -5914,6 +5914,11 @@ export interface components {
         /** @description Where a list to choose from is: a request of the plugin that needs no input, the list in its answer, and in each its id and name. */
         PluginList: {
             /**
+             * @description Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag
+             * @example alone
+             */
+            alone?: string | null;
+            /**
              * @description The plugin's request, asked with `{}`
              * @example classes
              */

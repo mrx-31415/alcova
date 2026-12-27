@@ -17503,6 +17503,14 @@
           "name"
         ],
         "properties": {
+          "alone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where each says that someone chose it to stand for no tag. `link` takes it too, with null for the tag",
+            "example": "alone"
+          },
           "ask": {
             "type": "string",
             "description": "The plugin's request, asked with `{}`",

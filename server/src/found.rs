@@ -235,8 +235,7 @@ fn take(c: &Connection, who: Option<i64>, plugin: &str, scene: i64, moments: &[i
         let tag = match tag_of(c, plugin, label)? {
             Some(i) => i,
             None => {
-                c.execute("INSERT INTO tags(name,created_at,updated_at) VALUES(?1,?2,?2)", params![label, now()])?;
-                let i = c.last_insert_rowid();
+                let i = crate::tags::insert(c, label)?;
                 lookup::Run { c, id, from: plugin }.note("tag", i, "made", &Value::Null, &json!(label))?;
                 c.execute("UPDATE plugin_labels SET tag_id=?3 WHERE plugin=?1 AND label=?2", params![plugin, label, i])?;
                 t.made = true;
@@ -617,8 +616,7 @@ async fn give_tags(State(a): S, who: Who, Json(b): Json<GiveTags>) -> R<Json<Gav
                     None => match c.prepare_cached("SELECT id FROM tags WHERE name=?1 COLLATE NOCASE")?.query_row([word], |r| r.get(0)).optional()? {
                         Some(t) => t,
                         None => {
-                            c.execute("INSERT INTO tags(name,created_at,updated_at) VALUES(?1,?2,?2)", params![word, now()])?;
-                            let (t, id) = (c.last_insert_rowid(), match run { Some(r) => r, None => *run.insert(lookup::new_run(c, Some(who.id), "Make tags for found moments")?) });
+                            let (t, id) = (crate::tags::insert(c, word)?, match run { Some(r) => r, None => *run.insert(lookup::new_run(c, Some(who.id), "Make tags for found moments")?) });
                             lookup::Run { c, id, from: &plugin }.note("tag", t, "made", &Value::Null, &json!(word))?;
                             t
                         }

@@ -43,6 +43,9 @@
          "type": "string",
          "maxLength": 64
         }
+       },
+       "alone": {
+        "type": "boolean"
        }
       }
      }
@@ -107,6 +110,9 @@
       "integer",
       "null"
      ]
+    },
+    "alone": {
+     "type": "boolean"
     }
    }
   },

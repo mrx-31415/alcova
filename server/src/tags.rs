@@ -72,6 +72,17 @@ fn cards(a: &App, c: &Connection, who: &Who) -> Result<Tags> {
 
 /// The permission of a plugin to ask for the tags, as the person it answers, and the question itself.
 pub const READ: &str = "tags";
+/// A new tag. Its id was never that of another one, also not of one that is gone: plugins keep things by it, and undoing brings a tag back with its own.
+pub fn insert(c: &Connection, name: &str) -> Result<i64> {
+    let id: i64 = c.prepare_cached("SELECT 1+max(ifnull((SELECT max(id) FROM tags),0),ifnull((SELECT max(item) FROM changes WHERE kind='tag' AND field='gone'),0))")?.query_row([], |r| r.get(0))?;
+    c.prepare_cached("INSERT INTO tags(id,name,created_at,updated_at) VALUES(?1,?2,?3,?3)")?.execute(params![id, name, crate::db::now()])?;
+    Ok(id)
+}
+/// What each tag that is gone was merged into. What was undone since doesn't count.
+fn merged(c: &Connection) -> Result<HashMap<i64, i64>> {
+    Ok(c.prepare_cached("SELECT x.item,x.after->>'into' FROM changes x JOIN runs r ON r.id=x.run_id WHERE x.kind='tag' AND x.field='gone' AND r.undone_at IS NULL AND NOT EXISTS(SELECT 1 FROM tags WHERE id=x.item) ORDER BY x.run_id")?
+        .query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().filter_map(|(a, b)| Some((a, b?))).collect())
+}
 pub const TREE: &str = "tags.tree";
 /// The tags this person can see and what each is right under. The mark changes when any of it does.
 pub fn tree(a: &App, who: &Who) -> Result<Value> {
@@ -80,12 +91,20 @@ pub fn tree(a: &App, who: &Who) -> Result<Value> {
         let r = rows(c)?;
         let all = a.index.tags(c, &who.viewer);
         let seen: HashSet<i64> = all.iter().map(|t| t.0).collect();
-        let mut l: Vec<(i64, String, Vec<i64>)> = all.into_iter().map(|t| { let mut p: Vec<i64> = r.parents.get(&t.0).into_iter().flatten().copied().filter(|p| seen.contains(p)).collect(); p.sort_unstable(); (t.0, t.1, p) }).collect();
+        // Merged more than once: under the one that is left.
+        let into = merged(c)?;
+        let mut was: HashMap<i64, Vec<i64>> = HashMap::new();
+        for from in into.keys() {
+            let (mut at, mut steps) = (*from, 0);
+            while let Some(n) = into.get(&at).filter(|_| steps < into.len()) { at = *n; steps += 1; }
+            was.entry(at).or_default().push(*from);
+        }
+        let mut l: Vec<(i64, String, Vec<i64>, Vec<i64>)> = all.into_iter().map(|t| { let mut p: Vec<i64> = r.parents.get(&t.0).into_iter().flatten().copied().filter(|p| seen.contains(p)).collect(); p.sort_unstable(); let mut w = was.remove(&t.0).unwrap_or_default(); w.sort_unstable(); (t.0, t.1, p, w) }).collect();
         l.sort_unstable_by_key(|t| t.0);
         Ok(l)
     })?;
     let mark: String = Sha256::digest(serde_json::to_vec(&tags)?).iter().take(8).map(|b| format!("{b:02x}")).collect();
-    Ok(json!({"mark": mark, "tags": tags.into_iter().map(|(id, name, parents)| json!({"id": id, "name": name, "parents": parents})).collect::<Vec<_>>()}))
+    Ok(json!({"mark": mark, "tags": tags.into_iter().map(|(id, name, parents, was)| { let mut t = json!({"id": id, "name": name, "parents": parents}); if !was.is_empty() { t["was"] = json!(was); } t }).collect::<Vec<_>>()}))
 }
 
 /// Every tag you can see, with how it is used and where it is in the tree. The list is sent whole: a library has a few thousand at most
