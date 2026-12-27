@@ -3,6 +3,7 @@
 //! compare, but only roughly right, so they pick scenes, and then all vectors of those decide. Codes are made from the
 //! vectors, in a file beside each that is full, and may be deleted at any time.
 use crate::App;
+use alcova_compare::code;
 use crate::visual::{self, SetRow};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
@@ -22,20 +23,6 @@ pub fn picked(wanted: usize) -> usize { PICKED.max(wanted * TIMES) }
 
 /// A frame's bits, and after them the number.
 fn words(dims: usize) -> usize { dims.div_ceil(64) + 1 }
-fn code(v: &[u8], mean: &[f32], to: &mut [u64]) {
-    let len = visual::length(v);
-    let (mut square, mut sum) = (0f32, 0f32);
-    let last = to.len() - 1;
-    to.fill(0);
-    for (i, (x, m)) in v.iter().zip(mean).enumerate() {
-        let d = *x as i8 as f32 / len - m;
-        to[i / 64] |= ((d > 0.0) as u64) << (i % 64);
-        square += d * d; sum += d.abs();
-    }
-    // What a step of the bits is worth, so that a frame far from the average isn't taken for one close by.
-    to[last] = (if sum > 0.0 { square / sum } else { 0.0 }).to_bits() as u64;
-}
-
 /// A direction to compare codes with: each of its numbers in 4 bits, one plane for each bit.
 pub struct Asked { planes: [Vec<u64>; 4], total: i32, step: f32, middle: f32 }
 impl Asked {
@@ -133,6 +120,17 @@ fn read(a: &App, profile: i64, n: i64, dims: usize, mean: &[f32], all: &mut Vec<
         for (v, to) in f.vectors.chunks_exact(dims).zip(all[s.first(dims) * w..].chunks_exact_mut(w)) { code(v, mean, to); }
     }
     save(&file, &all.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>())
+}
+
+/// Makes the codes that aren't there yet, so that no search has to wait for them: 64 MB of vectors for each file.
+pub fn prepare(a: &App, profile: i64, dims: usize) -> Result<()> {
+    let mean = average(a, profile, dims)?;
+    let mut all = vec![];
+    for n in visual::full(a, profile) {
+        let there = std::fs::metadata(visual::codes(a, profile, n)).is_ok_and(|m| visual::rows_in(a, profile, n, dims).is_ok_and(|rows| m.len() as usize == rows * words(dims) * 8));
+        if !there { read(a, profile, n, dims, &mean, &mut all)?; }
+    }
+    Ok(())
 }
 
 /// The sets worth comparing whole, by their places in `sets`: the most promising for each query, and all in the file that is

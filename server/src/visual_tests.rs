@@ -748,6 +748,13 @@ async fn the_quick_way_finds_the_same() {
     std::fs::write(&codes, &whole[..9]).unwrap();
     same(&one, json!({})).await;
     assert_eq!(std::fs::read(&codes).unwrap(), whole);
+    // Or before anyone searches, and those that are there are left alone.
+    std::fs::remove_file(&codes).unwrap();
+    crate::visual_fast::prepare(&a, 1, DIMS).unwrap();
+    assert_eq!(std::fs::read(&codes).unwrap(), whole);
+    let at = std::fs::metadata(&codes).unwrap().modified().unwrap();
+    crate::visual_fast::prepare(&a, 1, DIMS).unwrap();
+    assert_eq!(std::fs::metadata(&codes).unwrap().modified().unwrap(), at);
     std::fs::remove_file(a.data.join("visual/1/average")).unwrap();
     same(&one, json!({})).await;
     // Vectors that move take theirs along.
