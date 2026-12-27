@@ -11,11 +11,14 @@
   // What a plugin does, by its task: while it works, for one that is done, what it is done to, and what waits.
   const TASKS: Record<string, { doing: string; did: string; failed: string; unit: [string, string]; waits: string }> = {
     moments: { doing: 'is going through videos', did: 'went through a video', failed: "couldn't go through a video", unit: ['scene', 'scenes'], waits: 'to go through' },
+    'frame-embeddings': { doing: 'is indexing what videos look like', did: 'indexed a video', failed: "couldn't index a video", unit: ['scene', 'scenes'], waits: 'to index' },
     'portrait-clip': { doing: 'is making moving portraits', did: 'made a moving portrait', failed: "couldn't make a moving portrait", unit: ['performer', 'performers'], waits: 'to make a moving portrait for' },
     trial: { doing: 'is trying how fast it is', did: 'tried how fast it is', failed: "couldn't try how fast it is", unit: ['try', 'tries'], waits: 'to do' },
     recommendations: { doing: 'is finding recommendations', did: 'found recommendations', failed: "couldn't find recommendations", unit: ['person', 'people'], waits: 'to find recommendations for' },
   }
-  const of = (by: Schemas['By'] | null | undefined) => by && TASKS[by.task] ? { name: by.name, ...TASKS[by.task] } : null
+  // For a task this page has no words for, it says at least whose it is.
+  const OTHER = { doing: 'is working', did: 'finished a job', failed: "couldn't finish a job", unit: ['job', 'jobs'] as [string, string], waits: 'to do' }
+  const of = (by: Schemas['By'] | null | undefined) => by ? { name: by.name, ...(TASKS[by.task] ?? OTHER) } : null
   const left = (s: number) => s < 60 ? 'under a minute left' : s < 5400 ? `about ${Math.round(s / 60)} min left` : `about ${Math.round(s / 3600)} h left`
   const length = (s: number) => s < 90 ? secs(s) : s < 5400 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${(s / 3600).toFixed(1)} h`
   const link = (x: { scene?: number | null; performer?: number | null }) => x.scene ? '#/scene/' + x.scene : x.performer ? '#/performer/' + x.performer : null

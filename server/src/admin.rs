@@ -246,7 +246,7 @@ struct Running { id: i64, /** `scan`, `read` or `pictures` */ kind: String, /** 
     /** The plugin that does it, and what */ by: Option<By>, /** The scene it is about */ scene: Option<i64>, /** The performer it is about */ performer: Option<i64>, /** The worker machine that does it */ machine: Option<String>, /** About how many seconds are left, once that can be said */ left: Option<i64> }
 /// Whose work it is, when a plugin does it.
 #[derive(Serialize, ToSchema, Clone)]
-pub struct By { pub plugin: String, pub name: String, /** `moments`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */ pub task: String }
+pub struct By { pub plugin: String, pub name: String, /** `moments`, `frame-embeddings`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */ pub task: String }
 #[derive(Serialize, ToSchema)]
 struct Waiting { kind: String, /** As for running work. For a plugin: its id and task */ only: Option<String>, /** Waiting, those running not counted */ count: i64, /** Ended since there was none of it to do */ done: i64, /** The plugin that does it, and what */ #[serde(skip_serializing_if = "Option::is_none")] by: Option<By>, /** Why none of it is done meanwhile */ #[serde(skip_serializing_if = "Option::is_none")] held: Option<Held> }
 #[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq)]
@@ -300,7 +300,7 @@ async fn jobs(State(a): S, who: Who) -> R<Json<Jobs>> {
             }
             // Apply the same library scope before aggregating or limiting rows.
             let libraries = who.viewer.libraries.as_ref().map(serde_json::to_string).transpose()?;
-            let visible = format!("WITH named AS (SELECT *,{} part,CASE WHEN kind='plugin' AND json_extract(options,'$.kind')='moments' THEN 'pictures' ELSE kind END alike FROM jobs), visible AS (SELECT j.*,f.name FROM named j
+            let visible = format!("WITH named AS (SELECT *,{} part,CASE WHEN kind='plugin' AND json_extract(options,'$.kind') IN ('moments','frame-embeddings') THEN 'pictures' ELSE kind END alike FROM jobs), visible AS (SELECT j.*,f.name FROM named j
                 LEFT JOIN files f ON f.id=CASE j.alike WHEN 'read' THEN j.item WHEN 'pictures' THEN (SELECT file_id FROM scenes WHERE id=j.item) END
                 LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id
                 WHERE ?1 IS NULL OR j.alike NOT IN ('read','pictures') OR r.library_id IN (SELECT value FROM json_each(?1)))", work::PART);

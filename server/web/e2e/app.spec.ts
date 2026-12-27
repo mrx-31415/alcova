@@ -1738,6 +1738,21 @@ test('work of a plugin says which one, what it does, to what, how far it is, whe
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/work-${test.info().project.name}.png`, fullPage: true })
 })
 
+test('work of a plugin that indexes videos has words of its own, and any other says whose it is', async ({ page }) => {
+  const work = (task: string, name: string) => ({ kind: 'plugin', only: `${name.toLowerCase()}:${task}`, by: { plugin: name.toLowerCase(), name, task } })
+  const eyes = work('frame-embeddings', 'Eyes'), odd = work('something-new', 'Oddity')
+  const job = { ...eyes, id: 41, name: 'Paper kite.mp4', title: 'Paper kite', cover: null, scene: 4, performer: null, machine: 'Attic', since: 1, done: null, left: null, note: null, glimpse: null, files: null, pictures: null, parts: [] }
+  const ended = { name: 'Blue window.mp4', title: null, scene: 5, performer: null, machine: null, result: null, at: 2, seconds: 1, parts: [] }
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { running: [job], waiting: [{ ...eyes, count: 6, done: 3 }, { ...odd, count: 2, done: 0 }], paused: false, failed_total: 1,
+    failed: [{ ...eyes, id: 40, name: 'Silver road.mp4', title: null, scene: 6, performer: null, error: 'The video ends early' }], recent: [{ ...ended, ...eyes, id: 39, ok: true }, { ...ended, ...odd, id: 38, ok: false }] } }))
+  await page.goto('/#/settings/work'); const active = page.locator('.lines[aria-live]'), did = page.locator('.done1')
+  await expect(active).toContainText('Eyes is indexing what videos look like'); await expect(active).toContainText('3 of 10 scenes')
+  await expect(active).toContainText('Oddity is working'); await expect(active).toContainText('2 jobs to do'); await expect(active).not.toContainText('Plugin work')
+  await expect(did).toContainText('Eyes indexed a video'); await expect(did).toContainText("Oddity couldn't finish a job")
+  await page.getByText('Show which').click(); await expect(page.locator('details .lines')).toContainText("Eyes couldn't index a video"); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/work2-${test.info().project.name}.png` })
+})
+
 test('the log shows what the server did, and can be filtered', async ({ page }) => {
   await page.goto('/#/settings/work'); await expect(page.locator('.sbody h2').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Recently done' })).toBeVisible()
