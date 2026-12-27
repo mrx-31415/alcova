@@ -1,0 +1,17 @@
+# Copies a released image to Docker Hub as it is, so both places hold the same one. A release does this by itself;
+# by hand: gh workflow run dockerhub.yml -f version=0.3.0
+name: dockerhub
+on:
+  workflow_call: { inputs: { version: { type: string, required: true } } }
+  workflow_dispatch: { inputs: { version: { type: string, required: true, description: "A released version, such as 0.3.0" } } }
+permissions: { contents: read }
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    environment: dockerhub
+    env: { FROM: "ghcr.io/${{ github.repository }}", TO: "docker.io/${{ vars.DOCKERHUB_USERNAME }}/alcova", VERSION: "${{ inputs.version }}", HUB_USER: "${{ vars.DOCKERHUB_USERNAME }}", HUB_TOKEN: "${{ secrets.DOCKERHUB_TOKEN }}" }
+    steps:
+      - run: |
+          echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
+          for t in "$VERSION" latest; do docker buildx imagetools create -t "$TO:$t" "$FROM:$t"; done
+          docker buildx imagetools inspect "$TO:$VERSION"
