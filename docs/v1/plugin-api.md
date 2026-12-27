@@ -123,6 +123,9 @@ With `reads = ["vision.answers"]` it may ask `vision.ask` whether something is i
   `unsure`, `waiting` or `failed`. A scene is a `yes` as soon as one picture is, with its time. Ask again, such as every two seconds, while `left` isn't 0.
 - What is asked last is all this person wants from this plugin. Everything else that waits is dropped, and so is all of it a minute after the last
   question. No scenes is how to stop. What someone waits for goes before indexing.
+- With `"scores": true` each scene that was looked at also has `scores`, one for each of its times: how sure the model is, higher for a clearer yes.
+  A plugin with answers of its own can find out above which score the model tends to be right. It is `null` where the model gave none. What a number means
+  differs between models.
 - `moving` is false when nothing was looked at for two minutes, such as when the machine with the model is off. Indexing goes on then.
 - The same is never looked at twice, until the video, the model's plugin or its settings change. What failed is tried again after ten minutes.
 - `no_model` says that no plugin with a model is on.
@@ -160,6 +163,8 @@ setting with `[choices]`, and it runs where the administrator says: here, or on 
 
 - Each picture is a JPEG whose longest side is at most 1,024. It never gets the video, the scene or who asks.
 - It answers about every picture in their order, and stops after the first `yes`. Anything else is refused.
+- With `"scores": true` in its input it goes on after a `yes`, and adds a `score` to each answer: a number that is higher the surer it is of a yes,
+  such as the difference between what it gives for yes and for no.
 - Answers are kept by the hash of the question for 180 days, and go when the plugin is removed. They are no ratings, and Alcova uses them for nothing else.
 
 **What takes long, not built yet.** An answer has ten seconds. For more, such as training or a model on another computer,

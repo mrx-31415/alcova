@@ -76,7 +76,7 @@ impl Asking {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Ask { #[serde(default)] question: String, scenes: Vec<About> }
+struct Ask { #[serde(default)] question: String, scenes: Vec<About>, /** Also how sure it is, of every picture */ #[serde(default)] scores: bool }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct About { scene: i64, at: Vec<f64> }
@@ -89,13 +89,16 @@ fn model(a: &App) -> Result<Option<(String, String)>> {
     let Some(id) = id else { return Ok(None) };
     Ok(plugins::working(a, &id, KIND)?.map(|w| (id, w.1)))
 }
-/// What is known of these pictures together: a yes as soon as one is, and the rest once all were looked at.
-fn known(c: &Connection, plugin: &str, base: &str, question: &str, v: &found::Video, at: &[i64]) -> Result<Option<(&'static str, Option<usize>)>> {
-    let mut q = c.prepare_cached("SELECT says FROM picture_answers WHERE plugin=?1 AND base=?2 AND question=?3 AND file_id=?4 AND size=?5 AND mtime_ns=?6 AND at_us=?7")?;
+/// What is known of these pictures together: a yes as soon as one is, and the rest once all were looked at. Then how sure
+/// it was of each, where it said.
+type Known = (&'static str, Option<usize>, Vec<Option<f64>>);
+fn known(c: &Connection, plugin: &str, base: &str, question: &str, v: &found::Video, at: &[i64]) -> Result<Option<Known>> {
+    let mut q = c.prepare_cached("SELECT says,score FROM picture_answers WHERE plugin=?1 AND base=?2 AND question=?3 AND file_id=?4 AND size=?5 AND mtime_ns=?6 AND at_us=?7")?;
     let mut said = vec![];
-    for t in at { said.push(q.query_row(params![plugin, base, question, v.file, v.bytes() as i64, v.mtime_ns, t], |r| r.get::<_, String>(0)).optional()?); }
-    let is = |w: &str| said.iter().position(|s| s.as_deref() == Some(w));
-    Ok(if let Some(i) = is("yes") { Some(("yes", Some(i))) } else if said.iter().any(Option::is_none) { None } else if is("unsure").is_some() { Some(("unsure", None)) } else { Some(("no", None)) })
+    for t in at { said.push(q.query_row(params![plugin, base, question, v.file, v.bytes() as i64, v.mtime_ns, t], |r| Ok((r.get::<_, String>(0)?, r.get(1)?))).optional()?); }
+    let is = |w: &str| said.iter().position(|s| s.as_ref().is_some_and(|s| s.0 == w));
+    let scores = said.iter().map(|s| s.as_ref().and_then(|s| s.1)).collect();
+    Ok(if let Some(i) = is("yes") { Some(("yes", Some(i), scores)) } else if said.iter().any(Option::is_none) { None } else if is("unsure").is_some() { Some(("unsure", None, scores)) } else { Some(("no", None, scores)) })
 }
 
 /// Answers at once with what is known, and has the rest looked at. Nothing asked is how to stop.
@@ -122,11 +125,17 @@ pub fn asked(a: &App, who: &Who, by: &str, turn: u64, input: Value) -> Result<Va
             let Some(v) = video.filter(|v| s.at.iter().all(|t| *t <= v.length)) else { all.push(json!({"scene": s.scene, "state": "failed"})); continue };
             let at: Vec<i64> = s.at.iter().map(|t| micros(*t)).collect();
             all.push(match known(c, &plugin, &base, &hashed, &v, &at)? {
-                Some((state, None)) => json!({"scene": s.scene, "state": state}),
-                // As it was asked, to the last digit: whoever asked compares.
-                Some((state, Some(i))) => json!({"scene": s.scene, "state": state, "at": s.at[i]}),
+                Some((state, i, scores)) => {
+                    let mut one = json!({"scene": s.scene, "state": state});
+                    // As it was asked, to the last digit: whoever asked compares.
+                    if let Some(i) = i { one["at"] = json!(s.at[i]); }
+                    if q.scores { one["scores"] = json!(scores); }
+                    one
+                }
                 None => {
-                    let job = (s.scene, json!({"plugin": plugin, "kind": KIND, "base": base, "video": v.id, "question": question, "at": at}).to_string());
+                    let mut options = json!({"plugin": plugin, "kind": KIND, "base": base, "video": v.id, "question": question, "at": at});
+                    if q.scores { options["scores"] = json!(true); }
+                    let job = (s.scene, options.to_string());
                     let failed = a.vision.has_failed(&job);
                     if !failed { jobs.insert(job); }
                     json!({"scene": s.scene, "state": if failed { "failed" } else { "waiting" }})
@@ -230,8 +239,9 @@ pub fn job(a: &App, scene: i64, options: &Value) -> Result<Option<Prepared>> {
         files.push(Input { name: format!("picture-{i}"), path, hash: name, bytes: jpeg.len() as u64 });
     }
     let names: Vec<&String> = files.iter().map(|f| &f.name).collect();
-    let fields = json!({"kind": KIND, "question": question, "pictures": names}).as_object().cloned().unwrap_or_default();
-    let ctx = json!({"base": base, "question": hashed, "file": v.file, "size": v.bytes(), "mtime_ns": v.mtime_ns, "at": at, "made": dir});
+    let mut fields = json!({"kind": KIND, "question": question, "pictures": names}).as_object().cloned().unwrap_or_default();
+    if options["scores"] == true { fields.insert("scores".into(), json!(true)); }
+    let ctx = json!({"base": base, "question": hashed, "file": v.file, "size": v.bytes(), "mtime_ns": v.mtime_ns, "at": at, "scores": options["scores"], "made": dir});
     Ok(Some(Prepared { plugin: id, m, fields, files, settings, ctx }))
 }
 fn hash_of(jpeg: &[u8]) -> String { Sha256::digest(jpeg).iter().take(16).map(|b| format!("{b:02x}")).collect() }
@@ -241,7 +251,7 @@ fn hash_of(jpeg: &[u8]) -> String { Sha256::digest(jpeg).iter().take(16).map(|b|
 struct Said { answers: Vec<Answer> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Answer { picture: String, says: Says }
+struct Answer { picture: String, says: Says, #[serde(default)] score: Option<f64> }
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Says { Yes, No, Unsure }
@@ -253,14 +263,15 @@ pub fn result(a: &App, plugin: &str, ctx: &Value, result: &Value) -> Result<()> 
     let n = said.answers.len();
     ensure!(n <= at.len() && said.answers.iter().enumerate().all(|(i, s)| s.picture == format!("picture-{i}")), "Its answers aren't about the pictures it got, in their order");
     let yes = said.answers.iter().position(|s| s.says == Says::Yes);
-    ensure!(yes.map_or(n == at.len(), |i| i + 1 == n), "It has to answer about every picture, up to the first yes");
+    // Asked how sure it is it goes on after a yes. A program from before that was asked stops there, as it always did.
+    ensure!(yes.map_or(n == at.len(), |i| i + 1 == n) || ctx["scores"] == true && n == at.len(), "It has to answer about every picture, up to the first yes");
     a.db.write(|c| {
         // The video may have gone while its pictures were looked at.
         if !c.prepare_cached("SELECT 1 FROM files WHERE id=?1")?.exists([ctx["file"].as_i64()])? { return Ok(()) }
-        let mut put = c.prepare_cached("INSERT OR REPLACE INTO picture_answers(plugin,base,question,file_id,size,mtime_ns,at_us,says,made_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)")?;
+        let mut put = c.prepare_cached("INSERT OR REPLACE INTO picture_answers(plugin,base,question,file_id,size,mtime_ns,at_us,says,score,made_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")?;
         for (s, t) in said.answers.iter().zip(&at) {
             let says = match s.says { Says::Yes => "yes", Says::No => "no", Says::Unsure => "unsure" };
-            put.execute(params![plugin, ctx["base"].as_str(), ctx["question"].as_str(), ctx["file"].as_i64(), ctx["size"].as_i64(), ctx["mtime_ns"].as_i64(), t, says, now()])?;
+            put.execute(params![plugin, ctx["base"].as_str(), ctx["question"].as_str(), ctx["file"].as_i64(), ctx["size"].as_i64(), ctx["mtime_ns"].as_i64(), t, says, s.score, now()])?;
         }
         Ok(())
     })
