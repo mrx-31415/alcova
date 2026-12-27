@@ -88,6 +88,10 @@
     const p = plugin
     try { for (const l of all) await api.post(`/plugins/${p}/api/${from.link}`, { request: l.request, [from.id]: l.item, [from.tag!]: l.tag, ...(from.alone && l.tag == null ? { [from.alone]: !!l.alone } : {}) }) } finally { await list(p, from) }
   }
+  async function mark(from: From, request: string, item: string, field: string, on: boolean) {
+    const p = plugin
+    try { await api.post(`/plugins/${p}/api/${from.mark}`, { request, [from.id]: item, [field]: on }) } finally { await list(p, from) }
+  }
   /** What results are compared with. Where the choices are in a sheet, it shows above them. */
   const compared = $derived(shown?.controls.flatMap(b => (b.block === 'chosen' && b.times.length ? [b] : [])) ?? [])
   const picks = $derived(shown?.controls.reduce((n, b) => n + (b.block === 'chosen' ? b.times.length : b.block === 'filter' && b.now ? 1 : 0), 0) ?? 0)
@@ -107,7 +111,7 @@
   {:else if b.block === 'choice'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now} onchange={e => set(b.value, e.currentTarget.value)}>{#each b.of as o (o)}<option>{o}</option>{/each}</select></label>
   {:else if b.block === 'pick' && b.from.tag}
-    {#key `${plugin} ${b.id}`}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} alone={!!b.from.alone} />{/key}
+    {#key `${plugin} ${b.id}`}<PickListed title={b.title} items={lists[`${plugin} ${b.from.ask}`]} now={b.now} choose={id => set(b.value, id)} add={b.from.new ? (r, n, t) => add(b, r, n, t) : undefined} link={b.from.link ? l => link(b.from, l) : undefined} alone={!!b.from.alone} marks={b.from.marks ?? []} mark={b.from.mark ? (...m) => mark(b.from, ...m) : undefined} />{/key}
   {:else if b.block === 'pick'}
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}

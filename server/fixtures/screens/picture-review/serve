@@ -14,10 +14,16 @@ SETS = {"sort": [("A kite", {"kite": "yes"}), ("No kite", {"kite": "no"}), ("Red
 GROUPS = [{"name": c, "choices": [{"choice": f"{c}-{t}".lower(), "name": f"{c} {t}"} for t in ("kite", "ball")]} for c in ("Red", "Blue")]
 
 
+# What is probably in a picture, the likeliest first. A real plugin compares it with pictures that were answered.
+LIKELY = [{"name": c["name"], "says": {c["choice"]: "yes"}} for g in GROUPS for c in g["choices"]]
+
+
 def following(db, person, kind, count=6, waiting=(), last=False):
     had = {r[0] for r in db.execute("SELECT scene FROM answers WHERE person=? AND kind=?", (person, kind))} | {w["scene"] for w in waiting}
     left = [s for s in (range(40, 0, -1) if last else range(1, 41)) if s not in had][:count]
-    return {"items": [{"views": [{"scene": s, "at": 10.5}, {"scene": s, "at": 20.5}][: 1 if kind == "cuts" else 2]} for s in left]}
+    if kind == "cuts":
+        return {"items": [{"views": [{"scene": s, "at": 10.5}]} for s in left]}
+    return {"items": [{"views": [{"scene": s, "at": at, "likely": LIKELY[s % 4 :] + LIKELY[: s % 4]} for at in (10.5, 20.5)]} for s in left]}
 
 
 def keep(db, person, kind, request, scene, at, says=None, revision=None):
@@ -33,12 +39,15 @@ def undo(db, person, request, receipt):
 
 def answer(db, name, person, q):
     if name == "kinds":
-        return {"kinds": [{"id": i, "name": n, "tag": t, "alone": bool(a)} for i, n, t, a in db.execute("SELECT request, name, tag, alone FROM kinds ORDER BY rowid")]}
+        return {"kinds": [{"id": i, "name": n, "tag": t, "alone": bool(a), "part": bool(p)} for i, n, t, a, p in db.execute("SELECT request, name, tag, alone, part FROM kinds ORDER BY rowid")]}
     if name == "add-kind":
-        db.execute("INSERT OR IGNORE INTO kinds VALUES(?, ?, ?, 0)", (q["request"], q["name"], q.get("tag")))
+        db.execute("INSERT OR IGNORE INTO kinds VALUES(?, ?, ?, 0, 0)", (q["request"], q["name"], q.get("tag")))
         return {}
     if name == "link-kind":
         db.execute("UPDATE kinds SET tag=?, alone=? WHERE request=?", (q["tag"], q["tag"] is None and q.get("alone", False), q["id"]))
+        return {}
+    if name == "mark-kind":
+        db.execute("UPDATE kinds SET part=? WHERE request=?", (q["part"], q["id"]))
         return {}
     if name in ("choices", "cut-choices"):
         kind = "sort" if name == "choices" else "cuts"
@@ -63,8 +72,8 @@ say(type="ready", protocol=1)
 start = json.loads(sys.stdin.readline())
 db = sqlite3.connect(start["store"] + "/answers.sqlite")
 db.execute("CREATE TABLE IF NOT EXISTS answers(request TEXT, person TEXT, kind TEXT, scene INTEGER, at REAL, says TEXT, PRIMARY KEY(person, request))")
-db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER, alone INTEGER)")
-db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL, 0)", [("toys", "Toys"), ("colours", "Colours")])
+db.execute("CREATE TABLE IF NOT EXISTS kinds(request TEXT PRIMARY KEY, name TEXT, tag INTEGER, alone INTEGER, part INTEGER)")
+db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL, 0, 0)", [("toys", "Toys"), ("colours", "Colours")])
 db.commit()
 for line in sys.stdin:
     q = json.loads(line)

@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api } from './lib/api'
   import { time } from './lib/format'
-  import { again, fresh, groupsOf, inputOf, left, picture, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type View } from './lib/answering'
+  import { again, fresh, groupsOf, inputOf, left, lit, picture, pressed, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type View } from './lib/answering'
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
   import { byId, load } from './lib/tags.svelte'
@@ -23,10 +23,16 @@
   const start = $derived(block.start), first = (m: string) => !!start?.first.includes(m), soon = (m: string) => !!start?.soon?.includes(m)
   let how = $state(''), hints = $state.raw<number[]>([]), own = $state.raw<number[] | undefined>(), picking = $state(false), better = $state(false)
   const item = $derived(queue[0]), now = $derived(item?.views[view]), src = $derived(now ? picture(now) : ''), ready = $derived(!!now && seen === src)
+  // They come with the picture, so they stay where they are while it is looked at.
+  const likely = $derived(now?.likely ?? []), on1 = $derived(lit(likely, says))
+  // A long list stays folded where the likely ones are, and is searched by name. It stays open for the next picture.
+  const LONG = 24, count = $derived(groups.reduce((n, g) => n + g.choices.length, 0)), long = $derived(count > LONG)
+  let unfolded = $state(false), typed = $state('')
+  const found = $derived.by(() => { const q = typed.trim().toLowerCase(); return long && q ? groups.flatMap(g => g.choices).filter(c => c.name.toLowerCase().includes(q)) : undefined })
   const names = $derived(new Map(groups.flatMap(g => g.choices.map(c => [c.id, c.name] as const)))), said = $derived(Object.entries(says)), had = $derived(Object.entries(now?.rating?.says ?? {}))
   const from = $derived(item?.how ?? how), under = $derived.by(() => { const all = byId(); return (own ?? hints).flatMap(t => all.get(t) ?? []) })
   $effect(() => { if (start?.tags) load().catch(() => {}) })
-  const nameOf = (id: string) => names.get(id) ?? packs.find(p => Object.keys(p.says).length === 1 && p.says[id] === 'yes')?.name ?? id
+  const nameOf = (id: string) => names.get(id) ?? packs.find(p => Object.keys(p.says).length === 1 && p.says[id] === 'yes')?.name ?? likely.find(p => Object.keys(p.says).length === 1 && id in p.says)?.name ?? id
 
   // First what an earlier visit left unsent, so those pictures aren't asked for again.
   $effect(() => { const s = store; untrack(() => { try { jobs = left(localStorage.getItem(s)) } catch { jobs = [] } if (jobs.length) send() }) })
@@ -110,7 +116,8 @@
   function key(e: KeyboardEvent) {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat || !item || /INPUT|SELECT|TEXTAREA/.test((e.target as Element)?.tagName ?? '') || document.querySelector('dialog[open]')) return
     const p = /^[1-9]$/.test(e.key) ? packs[+e.key - 1] : undefined
-    if (p) pack(p); else if (e.key === 's') skip(); else if (e.key === 'u') undo(); else return
+    const l = /^[1-9]$/.test(e.key) ? +e.key - 1 - packs.length : -1
+    if (p) pack(p); else if (l >= 0 && l < likely.length) says = pressed(likely, says, l); else if (e.key === 's') skip(); else if (e.key === 'u') undo(); else return
     e.preventDefault()
   }
 </script>
@@ -135,9 +142,13 @@
     </section>
     <section class="say" aria-label="Your answer">
       {#if packs.length}<div class="packs" role="group" aria-label={said.length ? 'Add to your answer' : 'Answer with one tap'}>{#each packs as p, i (i)}<button class="do" disabled={!ready} onclick={() => pack(p)}>{#if said.length}<span aria-hidden="true">+&nbsp;</span>{/if}{p.name}{#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}</button>{/each}</div>{/if}
-      {#if groups.length}
-        {#if groups.length > 1}<div class="tabs" role="group" aria-label="Kinds of choices">{#each groups as g, i (i)}{@const n = g.choices.filter(c => says[c.id]).length}<button aria-pressed={group === i} onclick={() => (group = i)}>{g.name || 'Other'}{#if n}<b>{n}</b>{/if}</button>{/each}</div>{/if}
-        <div class="choices" role="group" aria-label={groups[group]?.name || 'Choices'}>{#each groups[group]?.choices ?? [] as c (c.id)}<button class:not={!!says[c.id] && says[c.id] !== 'yes'} aria-pressed={!!says[c.id]} onclick={() => toggle(c.id)}>{c.name}</button>{/each}</div>
+      {#if likely.length}<h3 id="likely1">Probably in this picture</h3>
+        <div class="choices" role="group" aria-labelledby="likely1">{#each likely as p, i (i)}<button aria-pressed={on1[i]} onclick={() => (says = pressed(likely, says, i))}>{p.name}{#if packs.length + i < 9}<kbd aria-hidden="true">{packs.length + i + 1}</kbd>{/if}</button>{/each}</div>
+        {#if long}<button class="fold1" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>All {count} choices<Icon name="down" /></button>{:else if groups.length}<h3>Everything else</h3>{/if}{/if}
+      {#if groups.length && (unfolded || !long || !likely.length)}
+        {#if long}<input class="seek1" type="text" bind:value={typed} aria-label="Find a choice" placeholder="Find by name" autocomplete="off" maxlength="100" />{/if}
+        {#if groups.length > 1 && !found}<div class="tabs" role="group" aria-label="Kinds of choices">{#each groups as g, i (i)}{@const n = g.choices.filter(c => says[c.id]).length}<button aria-pressed={group === i} onclick={() => (group = i)}>{g.name || 'Other'}{#if n}<b>{n}</b>{/if}</button>{/each}</div>{/if}
+        <div class="choices" role="group" aria-label={(!found && groups[group]?.name) || 'Choices'}>{#each found ?? groups[group]?.choices ?? [] as c (c.id)}<button class:not={!!says[c.id] && says[c.id] !== 'yes'} aria-pressed={!!says[c.id]} onclick={() => toggle(c.id)}>{c.name}</button>{:else}<p class="had">Nothing has that name</p>{/each}</div>
       {/if}
       {#if said.length}<div class="mine"><ul aria-label="Your answer so far">{#each said as [k, v] (k)}<li><button class="v" class:dim1={v !== 'yes'} aria-label="{nameOf(k)}: {spoken(v)}. Change" onclick={() => (says = { ...says, [k]: turned(v) })}>{nameOf(k)} <b>{spoken(v)}</b></button><button class="no" aria-label="Take out {nameOf(k)}" onclick={() => (says = without(says, k))}><Icon name="close" /></button></li>{/each}</ul>
         <button class="pin" aria-pressed={keep} onclick={() => (keep = !keep)}>Keep for the next ones</button></div>{/if}
@@ -162,6 +173,9 @@
   .seeds1 { display: flex; flex-wrap: wrap; gap: 8px; } .seeds1 button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 20px; background: var(--up); } .seeds1 :global(svg) { width: 16px; height: 16px; } .seeds1 .adds1 { background: none; box-shadow: inset 0 0 0 1px var(--line); }
   .had { color: var(--dim); font-size: 14px; } .so { margin-top: 14px; }
   .packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; } .packs .do { min-height: 48px; white-space: normal; } kbd { display: none; margin-left: 8px; color: var(--dim); font: inherit; font-size: 13px; }
+  .say h3 { margin-top: 4px; color: var(--dim); font-weight: 600; font-size: 14px; } .choices [aria-pressed=true] kbd { color: inherit; }
+  .fold1 { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; border-radius: calc(12px * var(--rs)); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; } .fold1 :global(svg) { width: 18px; height: 18px; } .fold1[aria-expanded=true] :global(svg) { rotate: 180deg; }
+  .seek1 { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--dim); font-weight: 600; } .tabs [aria-pressed=true] { background: var(--up); color: var(--ink); } .tabs b { margin-left: 6px; color: var(--accent); }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; } .choices button, .pin { min-height: 44px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--up); } .choices [aria-pressed=true], .pin[aria-pressed=true] { background: var(--accent); color: var(--on); font-weight: 600; }
   .choices .not[aria-pressed=true] { background: none; box-shadow: inset 0 0 0 2px var(--accent); color: var(--ink); }

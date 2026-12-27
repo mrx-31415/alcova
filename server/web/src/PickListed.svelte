@@ -8,7 +8,7 @@
   import Icon from './Icon.svelte'
   /** Chooses from a list of a plugin whose items can stand for tags: by name, or from the tree of either. */
   type Tag = Schemas['TagCard']
-  let { title, items, now, choose, add, link, alone: may = false }: { title: string; items?: Item[]; now?: string | null; choose: (id: string) => Promise<void>; add?: (request: string, name: string, tag?: number) => Promise<void>; link?: (all: Link[]) => Promise<void>; /** Whether one can be wanted without a tag */ alone?: boolean } = $props()
+  let { title, items, now, choose, add, link, alone: may = false, marks = [], mark }: { title: string; items?: Item[]; now?: string | null; choose: (id: string) => Promise<void>; add?: (request: string, name: string, tag?: number) => Promise<void>; link?: (all: Link[]) => Promise<void>; /** Whether one can be wanted without a tag */ alone?: boolean; /** What can be said of each with a switch */ marks?: { field: string; name: string }[]; mark?: (request: string, item: string, field: string, on: boolean) => Promise<void> } = $props()
   let open = $state(false), typed = $state(''), view = $state<'yours' | 'tags'>('yours'), opened = $state<(string | number)[]>([]), busy = $state(false), wrong = $state(''), box = $state<HTMLDialogElement>(), field = $state<HTMLInputElement>()
   /** What is asked before something is linked, the item that is being given a tag, and those with the name of a tag. */
   let sure = $state<{ item: Item; tag: Tag; exact: boolean } | null>(null), giving = $state<Item | null>(null), checking = $state(false), loose = $state(false), not = $state<string[]>([])
@@ -69,6 +69,7 @@
 <div class="one"><span class="what" id="pl-{title}">{title}</span>
   <button type="button" class="now" aria-haspopup="dialog" aria-label="{title}: {one?.name ?? 'choose'}" disabled={!items} onclick={() => show()}><b>{one?.name ?? 'Choose…'}</b><Icon name="down" /></button>
   {#if one && link}<p>{#if its}<span>Stands for the tag <a href="#/tag/{its.id}">{full(its)}</a></span><button type="button" class="lnk" disabled={busy} onclick={() => run(() => link!([linking(one!.id, null)]))}>Unlink</button>{:else if one.tag == null}<span>{one.alone ? 'Only here, without a tag' : 'Not linked to a tag'}</span><button type="button" class="lnk" onclick={() => show(one)}>Link…</button>{:else}<span>Its tag isn’t there any more, or you can’t see it</span>{/if}</p>{/if}
+  {#if one && mark}{#each marks as m (m.field)}{@const is = !!one.marks?.includes(m.field)}<label class="tick"><input type="checkbox" checked={is} disabled={busy} onchange={() => run(() => mark!(request(`${m.field} ${one!.id} ${!is}`), one!.id, m.field, !is), false)} /><span>{m.name}</span></label>{/each}{/if}
   {#if wrong && !open}<p class="wrong" role="alert">{wrong}</p>{/if}
 </div>
 {#if open}<dialog id="edit" class="plist" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label={giving ? `A tag for ${giving.name}` : title}>
@@ -109,6 +110,7 @@
 
 <style>
   .one { display: grid; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 520px; } .what { font-weight: 600; font-size: 15px; } .one p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--dim); font-size: 14px; } .one a { color: var(--ink); }
+  .tick { display: flex; align-items: center; gap: 10px; min-height: 40px; }
   .now { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: calc(12px * var(--rs)); background: var(--up); text-align: left; } .now b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 16px; }
   .now :global(svg), .trow :global(svg) { flex: none; width: 18px; height: 18px; }
   .ebody > * + * { margin-top: 12px; } .find { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }

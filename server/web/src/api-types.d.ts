@@ -5939,6 +5939,13 @@ export interface components {
              */
             list: string;
             /**
+             * @description The request that says whether one of `marks` is so, with `request`, the id and the field of the mark
+             * @example mark-class
+             */
+            mark?: string | null;
+            /** @description What can be said of each with a yes or a no, at most 4 */
+            marks?: components["schemas"]["PluginMark"][];
+            /**
              * @description What to show of each
              * @example name
              */
@@ -5958,6 +5965,18 @@ export interface components {
              * @example tag
              */
             tag?: string | null;
+        };
+        PluginMark: {
+            /**
+             * @description Where each says whether it is so
+             * @example detail
+             */
+            field: string;
+            /**
+             * @description The switch's name
+             * @example A detail of something else
+             */
+            name: string;
         };
         /** @description A page of a plugin's */
         PluginPage: {

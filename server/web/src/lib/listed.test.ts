@@ -10,6 +10,7 @@ describe('a list whose items can stand for tags', () => {
     expect(itemOf({ c: 5, n: 'A', t: 3, up: ['x'] }, { id: 'c', name: 'n', tag: 't', parents: 'up' })).toEqual(item('5', 'A', 3, ['x']))
     expect(itemOf({ c: 'a', n: 'A', t: null }, { id: 'c', name: 'n', tag: 't', parents: 'up' })).toEqual(item('a', 'A')); expect(itemOf({ c: 'a', n: 'A', t: 3 }, { id: 'c', name: 'n' })).toEqual(item('a', 'A'))
   })
+  it('knows what was said of each', () => { const at = { id: 'c', name: 'n', marks: [{ field: 'part' }, { field: 'old' }] }; expect(itemOf({ c: 'a', n: 'A', part: true, old: false }, at).marks).toEqual(['part']); expect(itemOf({ c: 'a', n: 'A' }, at)).toEqual(item('a', 'A')) })
   it('knows which are wanted without a tag', () => { const at = { id: 'c', name: 'n', alone: 'a' }; expect(itemOf({ c: 'a', n: 'A', a: true }, at).alone).toBe(true); expect(itemOf({ c: 'a', n: 'A', a: false }, at)).toEqual(item('a', 'A')) })
   it('goes by the name of its tag, while that is there', () => expect(named([item('a', 'Old', 2), item('b', 'Gone', 404), item('c', 'Mine')], m).map(i => i.name)).toEqual(['Hats', 'Gone', 'Mine']))
   it('passes over tags that are gone', () => { const odd = new Map([[1, tag(1, 'A', [404])]]); expect(nearest(1, odd, new Map())).toEqual([]); expect(pathOf(1, odd)).toBe(''); expect(pathOf(404, odd)).toBe('') })
