@@ -30,7 +30,7 @@ impl Outcome {
 struct ScenesBy { all: usize, waiting: usize, added: usize, nothing: usize, failed: usize }
 /// A word of the plugin, and in how many scenes or how often it is.
 #[derive(Serialize, ToSchema)]
-struct WordCount { label: String, /** The tag it stands for */ tag: Option<Ref>, n: usize }
+pub struct WordCount { pub label: String, /** The tag it stands for */ pub tag: Option<Ref>, pub n: usize }
 /// A stretch of a scene's line.
 #[derive(Serialize, ToSchema)]
 struct Stretch { from: f64, to: f64, /** The tag's name, or the plugin's word */ name: String, color: Option<String> }
@@ -43,7 +43,7 @@ struct SceneResult {
     /** The last run that added something here, for `/runs/{id}/undo` */ run: Option<i64>,
 }
 #[derive(Serialize, ToSchema)]
-struct Results { plugin: Option<String>, scenes: ScenesBy, moments: Outcome, tags: Outcome, /** The words there are, those in most scenes first */ words: Vec<WordCount>, /** Scenes that fit what was asked for */ total: usize, items: Vec<SceneResult> }
+struct Results { plugin: Option<String>, scenes: ScenesBy, moments: Outcome, tags: Outcome, /** Moments that wait and that it isn't sure of, for `/moments/found/unsure` */ unsure: usize, /** The words there are, those in most scenes first */ words: Vec<WordCount>, /** Scenes that fit what was asked for */ total: usize, items: Vec<SceneResult> }
 
 #[derive(Default)]
 struct Of { at: Option<i64>, error: Option<String>, moments: Outcome, tags: Outcome, words: BTreeMap<String, usize> }
@@ -58,7 +58,7 @@ impl Of {
 async fn results(State(a): S, who: Who, Query(q): Query<Asked>) -> R<Json<Results>> {
     who.must_edit()?;
     blocking(move || {
-        let mut out = Results { plugin: None, scenes: ScenesBy::default(), moments: Outcome::default(), tags: Outcome::default(), words: vec![], total: 0, items: vec![] };
+        let mut out = Results { plugin: None, scenes: ScenesBy::default(), moments: Outcome::default(), tags: Outcome::default(), unsure: 0, words: vec![], total: 0, items: vec![] };
         let Some((plugin, name, _)) = found::finder(&a)? else { return Ok(Json(out)) };
         out.plugin = Some(name);
         a.db.read(|c| {
@@ -91,6 +91,9 @@ async fn results(State(a): S, who: Who, Query(q): Query<Asked>) -> R<Json<Result
                 for (from, to) in [(&o.moments, &mut out.moments), (&o.tags, &mut out.tags)] { to.open += from.open; to.added += from.added; to.refused += from.refused; }
                 for w in o.words.keys() { *words.entry(w.clone()).or_default() += 1; }
             }
+            let mut rows = c.prepare_cached("SELECT scene_id,count(*) FROM plugin_found WHERE plugin=?1 AND state='open' AND sure<?2 GROUP BY 1")?;
+            let unsure: HashMap<i64, usize> = rows.query_map(rusqlite::params![plugin, found::SURE], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?.collect::<rusqlite::Result<_>>()?;
+            out.unsure = seen.iter().filter_map(|s| unsure.get(s)).sum();
             out.words = ranked(words);
             let fits: Vec<i64> = seen.into_iter().filter(|s| all[s].is(q.show) && q.label.as_ref().is_none_or(|l| all[s].words.contains_key(l))).collect();
             out.total = fits.len();
