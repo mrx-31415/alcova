@@ -92,7 +92,9 @@ test('a new server brings a Stash library along: found, copied while the setup g
     await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await press('Get started')
     await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); await fits()
     await page.getByLabel('Address of Stash').fill('127.0.0.1:8652'); await page.getByLabel('API key').fill('wrong'); await press('Connect'); await expect(page.getByRole('alert')).toContainText('API key')
-    await page.getByLabel('API key').fill('made-up-key'); await press('Connect'); await title('Found your library')
+    await page.getByLabel('API key').fill('made-up-key'); await press('Connect')
+    // Looking for its folders may take a few seconds.
+    await expect(page.getByRole('heading', { level: 1, name: 'Found your library' })).toBeVisible({ timeout: 20_000 })
     // Its folder is called something else here, so it isn't copied before that is known.
     const pictures = page.getByRole('group', { name: 'Covers and photos' }); await expect(pictures).toContainText('it calls /blobs', { timeout: 20_000 }); await fits()
     await press('Continue'); await expect(page.getByRole('alert')).toContainText('Show where /stash is first')
@@ -100,6 +102,7 @@ test('a new server brings a Stash library along: found, copied while the setup g
     await pictures.getByRole('button', { name: 'Choose the folder' }).click(); await pick(join(lib, 'videos')); await expect(pictures.getByRole('alert')).toContainText('aren’t in this folder')
     // The folder it is in will do too.
     await pick(lib); await expect(pictures).toContainText(`Shown straight from Stash's folder, so nothing has to be copied: ${join(lib, 'blobs')}`); await fits()
+    await expect(page.getByText('What Stash skips, Alcova skips too (3)')).toBeVisible(); await expect(page.getByText(/^Stash skips files that fit/)).toBeVisible()
     await press('Continue'); await title('And after that?')
     for (const [way, says] of [['Move over for good', 'Keeps working as before'], ['Sync both ways', 'It goes to Stash too'], ['Keep Alcova up to date', 'Stash isn’t touched']]) { await page.getByRole('radio', { name: way }).click(); await expect(page.getByRole('radiogroup')).toContainText(says) }
     await fits(); await press('Copy my library'); await title('When new videos arrive'); await page.reload(); await title('When new videos arrive')
@@ -110,6 +113,9 @@ test('a new server brings a Stash library along: found, copied while the setup g
     // The covers are there, and none was copied.
     await expect.poll(() => page.locator('#main .card img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
     expect(await ask('/stash')).toMatchObject({ own: { own: false, there: true, waiting: 0 }, sync: { on: true, every_minutes: 60, send: { on: false } } })
+    // Stash's skipping came along, and can be stopped.
+    await page.goto(base + '/#/settings/libraries'); const rules = page.getByRole('group', { name: 'Skipped as Stash does' }); await expect(rules.getByRole('listitem')).toHaveCount(3); await noSideScroll(page)
+    await rules.getByRole('button', { name: /private/ }).first().click(); await expect(rules.getByRole('listitem')).toHaveCount(2); expect((await ask('/settings')).skip_patterns).toHaveLength(2)
     const own = join(at, 'data/pictures'); expect(existsSync(own) ? readdirSync(own, { recursive: true }).filter(f => String(f).length > 30) : []).toEqual([])
     await page.goto(base + '/#/settings/stash'); await expect(page.getByText(/^Covers and photos: shown from /)).toBeVisible(); await noSideScroll(page)
     await press('See what it does'); await expect(page.getByRole('group', { name: 'Before you move' })).toContainText(/covers and photos .*are copied to Alcova first/)

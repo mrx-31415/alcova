@@ -174,6 +174,7 @@ You can close the page in between: the same address goes on where you were.
 4. Choose what happens afterwards: **Keep Alcova up to date**, **Sync both ways** or **Move over for good**. Then press **Copy my library**.
 
 You should see **Copying from Stash** while you go on with the setup. The library comes first. Covers and photos are shown straight from Stash's folder, or come in the background.
+What Stash was told to skip, Alcova skips too.
 Turn on **Keep copies in Alcova** if Stash or its disk is often off.
 
 **Undo:** press **Back** to that step and **Cancel the copy**. Once it is done, undo it under **Changes**. Copying changes nothing in Stash.
@@ -185,7 +186,7 @@ Turn on **Keep copies in Alcova** if Stash or its disk is often off.
 1. Go to Settings → **Folders and files**, and press **Add folder**.
 2. Open the folders until you see the right one, and press **Use this folder**.
 3. Choose how often to **Look for new files**, or press **Look now**.
-4. If some files shouldn't be in Alcova, name them under **Skip files and folders named**.
+4. If some files shouldn't be in Alcova, name them under **Skip files and folders named**. What Stash was told to skip came along with the copy, under **Skipped as Stash does**. Press **Stop** at one to have those files after all.
 
 You should see the number of scenes grow while the files are read. Pictures come a little later; **Background work** in Settings shows how
 far that is.

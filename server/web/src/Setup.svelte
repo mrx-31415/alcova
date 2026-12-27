@@ -200,6 +200,8 @@
               {:else}<span class="under"><button class="link" onclick={() => (pointing = i)}>{wrongs.includes(f) ? 'Show where it is' : 'Another folder'}</button>{#if mine.length > 1}<button class="link" onclick={() => (f.copy = !f.copy)}>{f.copy ? 'Leave it out' : 'Bring it along'}</button>{/if}</span>{/if}</div></li>{/each}</ul>
           <StashPictures bind:folder={blobs} bind:own bind:busy={seeking} known={stash?.pictures} web={!!stash?.address} />
           <p class="note">Ratings, plays, performers, tags, moments and saved filters come along, and every value is compared afterwards.{found.plugin_tags.length ? ` Tags that ${found.plugin_tags.map(p => p.plugin).join(' and ')} made for itself stay in Stash.` : ''}</p>
+          {#if found.skips?.length}<details class="note"><summary>What Stash skips, Alcova skips too ({found.skips.length})</summary><ul>{#each found.skips as p (p)}<li><code>{p}</code></li>{/each}</ul></details>{:else if !found.skips}<p class="note">Was Stash told to skip some files? Its database doesn't say, so name those under Settings, Folders and files.</p>{/if}
+          {#each found.warnings.filter(w => w.startsWith('Stash skips')) as w (w)}<p class="note warn">{w}.</p>{/each}
           {#if found.left_out.length}<details class="note"><summary>What stays in Stash ({found.left_out.length})</summary><ul>{#each found.left_out as l (l)}<li>{l}</li>{/each}</ul></details>{/if}
           {@render problem()}
         </div>

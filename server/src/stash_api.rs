@@ -17,7 +17,7 @@ const ID: &str = "stash_ids{endpoint stash_id updated_at} custom_fields created_
 
 /// What a library has, for the preview. Folders are where Stash looks for videos.
 pub const LOOK: &str = "query AlcovaLook{stats{scene_count performer_count studio_count tag_count image_count gallery_count group_count}
-    findSavedFilters{name mode} configuration{general{stashes{path excludeVideo}}}}";
+    findSavedFilters{name mode} configuration{general{excludes stashes{path excludeVideo}}}}";
 fn scenes() -> String {
     format!("query AlcovaScenes($page:Int!,$per:Int!){{findScenes(filter:{{page:$page,per_page:$per,sort:\"id\",direction:ASC}}){{count scenes{{
     id title code details director urls date production_date rating100 organized resume_time play_duration play_history o_history studio{{id}} tags{{id}} performers{{id}} paths{{screenshot}} {ID}

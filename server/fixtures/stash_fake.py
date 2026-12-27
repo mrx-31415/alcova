@@ -22,6 +22,9 @@ control = {'fault': None, 'n': 0, 'writes': 0, 'failing': False}
 LATE = float(os.environ.get('STASH_FAKE_LATE', '3'))
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
 
+# What it was told to skip, on the paths it knows.
+EXCLUDES = [r'~Orig.(?:mp4|mkv)$', r'^/data/private/', r'^/stash/private/', r'(?!no)thing']
+
 def db():
     c = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
     c.row_factory = sqlite3.Row
@@ -204,7 +207,8 @@ def answer(q, base):
     if 'AlcovaLook' in t:
         roots = [r[0] for r in c.execute('select path from folders where parent_folder_id is null and zip_file_id is null order by path')]
         return {'stats': dict(scene_count=count('scenes'), performer_count=count('performers'), studio_count=count('studios'), tag_count=count('tags'), image_count=0, gallery_count=0, group_count=count('groups')),
-                'findSavedFilters': [dict(name=f['name'], mode=f['mode']) for f in filters(c)], 'configuration': {'general': {'stashes': [dict(path=r, excludeVideo=False) for r in roots]}}}
+                'findSavedFilters': [dict(name=f['name'], mode=f['mode']) for f in filters(c)], 'configuration': {'general': {'excludes': EXCLUDES, 'stashes': [dict(path=r, excludeVideo=False) for r in roots]}}}
+    if 'AlcovaSkips' in t: return {'configuration': {'general': {'excludes': EXCLUDES}}}
     if 'AlcovaPictures' in t: return {'configuration': {'general': dict(blobsStorage='FILESYSTEM' if blobs else 'DATABASE', blobsPath='/blobs')}}
     if 'AlcovaFaces' in t:
         kind, some = next((k, f) for k, f in (('performers', performers), ('studios', studios), ('tags', tags)) if 'find' + k.title() in t)

@@ -323,3 +323,10 @@ its disk is off, so copies can be chosen from the start, and moving for good alw
 Stash answers it doesn't have is cleared on both sides of the comparison, so it is never sent back as a change; a refusal or a lost
 answer clears nothing. A connection from before this keeps its copies. Sending both ways can be chosen before the copy only for an
 empty library: everything in it then came from Stash, so there is nothing for a dry run to show.
+
+## What Stash skips is skipped by the same patterns, on Stash's own paths (2026-12-27)
+A library copied from Stash was looked through right away, and every file Stash had been told to skip showed up as new, such as the
+originals kept beside converted videos. The copy now takes Stash's patterns along before the folders are here. They stay regular
+expressions beside Alcova's own simple list of names: turning them into names would only nearly fit. They are tried on the path as
+Stash knows it, because a pattern may start with a folder that is called something else here. Stash's database file doesn't have
+them, so that way asks to name them by hand.

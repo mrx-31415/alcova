@@ -18850,6 +18850,17 @@
             "default": "",
             "example": "*.part, sample*"
           },
+          "skip_patterns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows",
+            "example": [
+              "-sample\\.mp4$"
+            ],
+            "default": []
+          },
           "sprites": {
             "type": "boolean",
             "description": "Make the pictures for the timeline",
@@ -19491,6 +19502,16 @@
           "route": {
             "type": "string",
             "description": "`file` or `download`, as for the connection"
+          },
+          "skips": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Patterns of files Stash skips. Alcova skips them too from the copy on. None if Stash can't be asked, as with its database file"
           },
           "warnings": {
             "type": "array",

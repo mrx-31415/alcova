@@ -23,9 +23,10 @@ const TOP: &str = "# Alcova's settings. Edit them here or under Settings; a chan
 # Keys for StashDB and other databases are kept apart, in secrets.toml.
 ";
 /// What each setting is, written above it when the file gets it.
-const SAID: [(&str, &str); 14] = [
+const SAID: [(&str, &str); 15] = [
     ("check", "How often to look for new files: \"often\" (every five minutes), \"hourly\", \"nightly\" or \"never\""),
     ("skip", "Names of files and folders to leave out, separated by commas. * stands for anything"),
+    ("skip_patterns", "Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows"),
     ("previews", "Make previews, which play under the mouse"),
     ("moment_seconds", "Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. Clips that are there already stay as they are"),
     ("whole_moments", "The clip of a moment with an end lasts until that end, however long it is"),

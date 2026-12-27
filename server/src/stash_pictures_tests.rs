@@ -166,3 +166,25 @@ async fn a_copy_can_be_stopped_while_stash_makes_its_backup() {
     assert_eq!(count(&a, "SELECT (SELECT count(*) FROM scenes)+(SELECT count(*) FROM jobs)"), 0);
     assert_eq!(files(&a.data.join("archive")), 0, "nothing of it is left");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_stash_skips_is_not_new_here() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    let videos = m.dir.join("videos");
+    for p in ["extra~Orig.MP4", "private/hidden.mp4", "a/private/shown.mp4", "really new.mp4"] { let p = videos.join(p); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, p_bytes()).unwrap(); }
+    start(&one, &m, &f.at, json!({"pictures": m.blobs.display().to_string()})).await;
+    work::finish_kind(&a, "stash");
+    assert_eq!(one.ask("GET", "/stash", None).await.json()["copy"]["state"], "done");
+    let set = one.ask("GET", "/settings", None).await.json();
+    assert_eq!(set["skip_patterns"], json!([r"~Orig.(?:mp4|mkv)$", "^/data/private/", "^/stash/private/"]), "one it can't read is left out");
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"skip_patterns": ["(?!no)thing"]}))).await.status, 400);
+    let o = crate::scan::Options { mode: crate::scan::Mode::Full, path: None, skip: vec![], force: true, settle_s: 0,
+        patterns: crate::scan::Patterns { all: set["skip_patterns"].as_array().unwrap().iter().filter_map(|p| crate::scan::pattern(p.as_str().unwrap())).collect(), named: vec![(videos.display().to_string(), "/data".into())] } };
+    crate::scan::run(&a.db, &o, &|_, _| {}).unwrap();
+    let here = |n: &str| count(&a, &format!("SELECT count(*) FROM files WHERE name='{n}'"));
+    assert_eq!((here("extra~Orig.MP4"), here("hidden.mp4"), here("shown.mp4"), here("really new.mp4")), (0, 0, 1, 1), "by Stash's own names for its folders");
+}
+fn p_bytes() -> &'static [u8] { b"not really a video" }

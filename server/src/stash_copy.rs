@@ -199,6 +199,8 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let staged = read(a, job, &saved, &a.folders.path("archive"), false, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
     let (part, report) = (&staged.part, &staged.report);
     if crate::plugins::stopped(a, job) { staged.done(false); bail!("stopped"); }
+    // Before the folders are here, as they are looked through from then on.
+    if let Err(e) = stash_live::skip_as_stash(a, &saved) { staged.done(false); return Err(e); }
     let took = std::time::Instant::now();
     show(a, |n| n.phase = Some("saving".into()));
     let skip: Vec<String> = saved.folders.iter().filter(|f| !f.copy).map(|f| f.here.clone()).collect();

@@ -36,7 +36,7 @@ impl T {
         fn go(p: &Path, t: SystemTime) { for e in fs::read_dir(p).unwrap().flatten() { if e.file_type().unwrap().is_dir() { go(&e.path(), t) } } let _ = fs::File::open(p).unwrap().set_modified(t); }
         go(&self.lib, SystemTime::now() - Duration::from_secs(secs));
     }
-    fn options(&self, mode: Mode) -> scan::Options { scan::Options { mode, path: None, skip: scan::skips("*~Orig.*, unwanted*"), force: false, settle_s: 30 } }
+    fn options(&self, mode: Mode) -> scan::Options { scan::Options { mode, path: None, skip: scan::skips("*~Orig.*, unwanted*"), patterns: Default::default(), force: false, settle_s: 30 } }
     fn scan(&self, mode: Mode) -> Found { self.with(self.options(mode)).unwrap() }
     fn with(&self, o: scan::Options) -> anyhow::Result<Found> { let (f, s) = scan::run(&self.a.db, &o, &|_, _| {})?; self.a.library_changed(&s)?; Ok(f) }
     fn n(&self, sql: &str) -> i64 { self.a.db.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap() }

@@ -34,6 +34,8 @@ pub struct Settings {
     pub check: Check,
     /// ByName of files and folders to leave out, separated by commas. `*` stands for anything
     #[schema(example = "*.part, sample*")] pub skip: String,
+    /// Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows
+    #[schema(example = json!(["-sample\\.mp4$"]))] pub skip_patterns: Vec<String>,
     /// Make previews, which play under the mouse
     pub previews: bool,
     /// Seconds a clip of a moment lasts, from 2 to 300. A moment that ends sooner has a shorter one. For clips made from now on
@@ -74,11 +76,13 @@ pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** L
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), skip_patterns: vec![], previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
 impl Settings {
     /// What a type alone can't say, for the file and for Alcova's own pages.
     pub fn check(&self) -> Result<()> {
         ensure!(self.skip.len() < 2000, "that is too much to skip");
+        ensure!(self.skip_patterns.iter().map(String::len).sum::<usize>() < 10_000, "that is too much to skip");
+        for p in &self.skip_patterns { ensure!(scan::pattern(p).is_some(), "skip_patterns: {p} isn't a regular expression Alcova can use"); }
         ensure!((2..=300).contains(&self.moment_seconds), "moment_seconds has to be from 2 to 300");
         Ok(())
     }
@@ -342,7 +346,10 @@ fn look_for_files(a: &App) -> Result<()> {
 
 fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
     let s: Scan = serde_json::from_value(j.options.clone())?;
-    let o = scan::Options { mode: s.mode, skip: scan::skips(&a.work.settings().skip), force: s.force, settle_s: if s.path.is_some() { 0 } else { 30 }, path: s.path };
+    let set = a.work.settings();
+    // Stash's folders may be called something else here, and its patterns are about its own names.
+    let named = if set.skip_patterns.is_empty() { vec![] } else { a.db.setting::<crate::stash_live::Saved>("stash")?.map(|s| s.map().into_iter().map(|(stash, here)| (here, stash)).collect()).unwrap_or_default() };
+    let o = scan::Options { mode: s.mode, skip: scan::skips(&set.skip), patterns: scan::Patterns { all: set.skip_patterns.iter().filter_map(|p| scan::pattern(p)).collect(), named }, force: s.force, settle_s: if s.path.is_some() { 0 } else { 30 }, path: s.path };
     let (began, at) = (now(), Instant::now());
     // When the numbers were last brought up to date, and when clients were last told.
     let last = Mutex::new((Instant::now(), Instant::now()));

@@ -32,6 +32,7 @@ pub struct Options {
     /// For `Mode::Path`: the folder as it is on this computer.
     pub path: Option<PathBuf>,
     pub skip: Vec<Regex>,
+    pub patterns: Patterns,
     /// Accept that a large part of the library is gone.
     pub force: bool,
     /// Files changed more recently than this may still be being written.
@@ -52,6 +53,21 @@ pub struct Found {
 /// Names to leave out, separated by commas. `*` stands for anything; capitals don't matter.
 pub fn skips(text: &str) -> Vec<Regex> {
     text.split([',', '\n']).map(str::trim).filter(|p| !p.is_empty()).filter_map(|p| Regex::new(&format!("(?i)^{}$", p.split('*').map(regex::escape).collect::<Vec<_>>().join(".*"))).ok()).collect()
+}
+
+/// One pattern for whole paths, as Stash reads it: capitals don't matter.
+pub fn pattern(p: &str) -> Option<Regex> { if p.trim().is_empty() { return None; } regex::RegexBuilder::new(p).case_insensitive(true).build().ok() }
+/// Whole paths to leave out.
+#[derive(Default, Clone)]
+pub struct Patterns { pub all: Vec<Regex>, /** Folders here, and what they are called where the patterns come from */ pub named: Vec<(String, String)> }
+impl Patterns {
+    /// A folder is tried with a slash behind it, as Stash does: a pattern for files that fits its name doesn't leave it out.
+    fn fits(&self, path: &Path, folder: bool) -> bool {
+        if self.all.is_empty() { return false; }
+        let mut p = crate::stash::here(&self.named, &path.to_string_lossy());
+        if folder { p.push('/'); }
+        self.all.iter().any(|r| r.is_match(&p))
+    }
 }
 
 struct Root { id: i64, path: PathBuf }
@@ -112,7 +128,7 @@ impl Walk<'_> {
             let target = if kind.is_symlink() { fs::metadata(e.path()).ok() } else { None };
             let folder = kind.is_dir() || target.as_ref().is_some_and(|t| t.is_dir()) && fs::canonicalize(e.path()).is_ok_and(|t| !fs::canonicalize(&abs).is_ok_and(|a| a.starts_with(t)));
             if !folder && !(video && (kind.is_file() || target.as_ref().is_some_and(|t| t.is_file()))) { continue; }
-            if self.o.skip.iter().any(|r| r.is_match(&name)) {
+            if self.o.skip.iter().any(|r| r.is_match(&name)) || self.o.patterns.fits(&e.path(), folder) {
                 // What is in the library already stays, also if it is skipped from now on.
                 if !folder { seen.extend(old.map(|o| o.id)); continue; }
                 if !self.folders.contains_key(&join(&rel, &name)) { continue; }

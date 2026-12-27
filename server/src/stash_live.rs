@@ -324,6 +324,7 @@ struct StashPreview {
     /** `file` or `download`, as for the connection */ route: String, counts: Vec<StashCount>, folders: Vec<FolderCheck>,
     /** Tags a plugin says it made, which the copy can leave behind */ plugin_tags: Vec<PluginTags>,
     /** What stays in Stash, in plain words */ left_out: Vec<String>, warnings: Vec<String>,
+    /** Patterns of files Stash skips. Alcova skips them too from the copy on. None if Stash can't be asked, as with its database file */ skips: Option<Vec<String>>,
     /** A copy in place: undo it before copying again */ copied: Option<i64>,
 }
 
@@ -379,12 +380,25 @@ fn from_file(s: &Saved, d: &std::path::Path) -> Result<StashPreview> {
     let mut left_out: Vec<String> = stash::archived(&c)?.into_iter().map(|(t, n)| format!("{n} {}", t.replace('_', " "))).collect();
     left_out.extend(filter_problems(saved_filters_in(&c)?.into_iter()));
     let folders = folders_with(s, l.folders.into_iter().map(|f| (f.in_stash, f.tried, f.found)).collect());
-    Ok(StashPreview { route: "file".into(), counts, folders, plugin_tags: plugin_tags(l.plugin_tags), left_out, warnings: l.warnings.into_iter().filter(|w| !w.contains("--map")).collect(), copied: None })
+    Ok(StashPreview { route: "file".into(), counts, folders, plugin_tags: plugin_tags(l.plugin_tags), left_out, warnings: l.warnings.into_iter().filter(|w| !w.contains("--map")).collect(), skips: None, copied: None })
 }
 fn saved_filters_in(c: &Connection) -> Result<Vec<(String, String, Value, Value)>> {
     let json = |t: Option<String>| t.filter(|t| !t.is_empty()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
     Ok(c.prepare("SELECT name,mode,CAST(find_filter AS TEXT),CAST(object_filter AS TEXT) FROM saved_filters ORDER BY id")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, json(r.get(2)?), json(r.get(3)?))))?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What Stash was told to skip when it looks for videos.
+fn skipped(look: &Value) -> Vec<String> { look["data"]["configuration"]["general"]["excludes"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).filter(|p| !p.trim().is_empty()).map(String::from).collect() }
+/// Leaves out what Stash leaves out. Without this, everything it was told to skip would show up as new.
+pub(crate) fn skip_as_stash(a: &App, s: &Saved) -> Result<()> {
+    if s.readable_database().is_some() || s.address.is_none() { return Ok(()); }
+    let look = connect(a, s)?.ask("query AlcovaSkips{configuration{general{excludes}}}", json!({}))?;
+    let mut all = a.work.settings().skip_patterns;
+    let had = all.len();
+    for p in skipped(&look) { if crate::scan::pattern(&p).is_some() && !all.contains(&p) { all.push(p); } }
+    if all.len() > had { crate::work::change_settings(a, json!({"skip_patterns": all}).as_object().expect("an object"))?; }
+    Ok(())
 }
 
 fn from_api(a: &App, s: &Saved) -> Result<StashPreview> {
@@ -425,8 +439,10 @@ fn from_api(a: &App, s: &Saved) -> Result<StashPreview> {
     for d in tags["data"]["findTags"]["tags"].as_array().into_iter().flatten().filter_map(|t| t["description"].as_str()) {
         if let Some(g) = made.captures(d) { *plugins.entry(g[1].trim().to_string()).or_default() += 1; }
     }
-    let warnings = found.iter().filter(|(_, tried, f)| f * 10 < tried * 9).map(|(r, tried, f)| format!("Only {f} of {tried} files tried are in the folder chosen for {r}")).collect();
-    Ok(StashPreview { route: "download".into(), counts, folders: folders_with(&s, found), plugin_tags: plugin_tags(plugins), left_out, warnings, copied: None })
+    let mut warnings: Vec<String> = found.iter().filter(|(_, tried, f)| f * 10 < tried * 9).map(|(r, tried, f)| format!("Only {f} of {tried} files tried are in the folder chosen for {r}")).collect();
+    let (skips, odd): (Vec<_>, Vec<_>) = skipped(&look).into_iter().partition(|p| crate::scan::pattern(p).is_some());
+    warnings.extend(odd.iter().map(|p| format!("Stash skips files that fit {p}, which Alcova can't read. Name them under Settings, Folders and files")));
+    Ok(StashPreview { route: "download".into(), counts, folders: folders_with(&s, found), plugin_tags: plugin_tags(plugins), left_out, warnings, skips: Some(skips), copied: None })
 }
 
 #[derive(Deserialize, ToSchema)]
