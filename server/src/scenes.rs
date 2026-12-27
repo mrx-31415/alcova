@@ -224,12 +224,12 @@ pub fn oshash(c: &Connection, scene: i64) -> Result<Option<String>> {
 pub fn list_made(a: &App) {
     let Some(g) = &a.config.stash_generated else { return };
     let started = std::time::Instant::now();
-    let (mut all, mut locked) = (std::collections::HashSet::new(), 0);
+    let (mut all, mut locked) = (std::collections::HashMap::new(), 0);
     // A file this program may not read is as good as missing: it is made again instead.
     let mut take = |e: std::fs::DirEntry, wanted: &dyn Fn(&str) -> bool, prefix: &str| {
         let Ok(n) = e.file_name().into_string() else { return };
         if !wanted(&n) { return; }
-        if e.metadata().is_ok_and(|m| crate::system::readable(&m)) { all.insert(format!("{prefix}{n}")); } else { locked += 1; }
+        match e.metadata() { Ok(m) if crate::system::readable(&m) => { all.insert(format!("{prefix}{n}"), m.len()); } _ => locked += 1 }
     };
     for f in ["screenshots", "vtt"] { for e in std::fs::read_dir(g.join(f)).into_iter().flatten().flatten() { take(e, &|n| n.ends_with(".mp4") || n.ends_with("_sprite.jpg"), ""); } }
     // Moments are in a folder for each scene.
@@ -240,6 +240,14 @@ pub fn list_made(a: &App) {
     if locked > 0 { tracing::warn!("Stash's files: {} found, {locked} that this program may not read, which are made again ({took:.1} s)", all.len()); }
     else { tracing::info!("Stash's files: {} found ({took:.1} s)", all.len()); }
     let _ = a.made.set(all);
+}
+/// How large a file Stash made is, from the list made at start if it is in there.
+pub fn made_size(a: &App, p: &std::path::Path) -> u64 {
+    let listed = || {
+        let parts: Vec<&str> = p.strip_prefix(a.config.stash_generated.as_ref()?).ok()?.iter().filter_map(|x| x.to_str()).collect();
+        a.made.get()?.get(&if parts[0] == "markers" { parts.join("/") } else { parts[parts.len() - 1].to_string() }).copied()
+    };
+    listed().unwrap_or_else(|| std::fs::metadata(p).map_or(0, |m| m.len()))
 }
 /// Whether a file Stash made is there, and may be read.
 pub fn usable(p: &std::path::Path) -> bool { std::fs::metadata(p).is_ok_and(|m| m.is_file() && crate::system::readable(&m)) }
@@ -260,7 +268,7 @@ fn from_stash(a: &App, hash: &str, folder: &str, end: &str) -> Option<PathBuf> {
     let name = format!("{hash}{end}");
     let path = a.config.stash_generated.as_ref()?.join(folder).join(&name);
     // Asking a network disk about every card in a list is slow, so what is known to be there isn't asked again.
-    let known = a.made.get().is_some_and(|m| m.contains(&name));
+    let known = a.made.get().is_some_and(|m| m.contains_key(&name));
     (known || usable(&path)).then_some(path)
 }
 fn our_own(a: &App, what: &str, hash: &str, end: &str) -> Option<PathBuf> { if hash.len() < 2 || !hash.is_ascii() { return None; } Some(crate::work::made_file(a, what, hash, end)).filter(|p| p.is_file()) }

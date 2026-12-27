@@ -4,6 +4,7 @@
   import { app } from './lib/state.svelte'
   /** What happens in the background, and how much it may do. */
   const jobs = $derived(app.jobs)
+  const LENGTHS = [6, 10, 15, 20]
   let set = $state<Schemas['Settings'] | null>(null), wrong = $state(''), note = $state('')
   const DOING: Record<string, string> = { scan: 'Looking for files', read: 'Reading', pictures: 'Making pictures', lookup: 'Looking up details', fill: 'Filling in details', link: 'Linking scenes', find: 'Finding details', stash: 'Copying from Stash', folders: 'Moving files', plugin: 'Plugin work' }
   // What a plugin does, by its task: while it works, for one that is done, what it is done to, and what waits.
@@ -20,16 +21,17 @@
   const HELD: Record<NonNullable<Schemas['Waiting']['held']>, string> = { off: 'The plugin is off, so they wait.', no_machine: 'No machine is chosen to do this, so they wait.', asleep: 'The machine that does this is asleep or off, so they wait.' }
   // How far a plugin is comes without a sign that something changed, so ask while one works.
   $effect(() => { if (!jobs?.running.some(r => r.by)) return; const t = setInterval(() => { if (!document.hidden) app.refreshJobs() }, 2000); return () => clearInterval(t) })
-  const waits = (w: Schemas['Waiting']) => of(w.by) ? `${num(w.count)} ${of(w.by)!.unit[w.count === 1 ? 0 : 1]} ${of(w.by)!.waits}` : w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
+  const waits = (w: Schemas['Waiting']) => of(w.by) ? `${num(w.count)} ${of(w.by)!.unit[w.count === 1 ? 0 : 1]} ${of(w.by)!.waits}` : w.only === 'leave' ? 'Moving for good from Stash' : w.only === 'cards' ? `${num(w.count)} ${w.count === 1 ? 'scene' : 'scenes'} to make small moment pictures for` : (['scan', 'lookup', 'fill', 'link', 'find'].includes(w.kind) ? DOING[w.kind] : w.kind === 'read' ? `${num(w.count)} ${w.count === 1 ? 'file' : 'files'} to read` : `${num(w.count)} ${w.count === 1 ? 'scene needs' : 'scenes need'} pictures`)
   async function save(f: () => Promise<unknown>) { wrong = note = ''; try { await f(); app.refreshJobs() } catch (e) { wrong = (e as Error).message } }
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
   // Other computers that take plugins' heavy jobs. A machine joins with a setup line that works once, run on it.
-  let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['Joining'] | null>(null)
-  const line = (j: Schemas['Joining']) => `curl -fsSL ${location.origin}${j.path} | sh`
+  let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['Joining'] | null>(null), on = $state<'linux' | 'macos' | 'windows'>('linux')
+  const SYSTEMS = [['linux', 'Linux'], ['macos', 'Mac (beta)'], ['windows', 'Windows (beta)']] as const
+  const line = (j: Schemas['Joining']) => on === 'windows' ? `irm '${location.origin}${j.path}?on=windows' | iex` : `curl -fsSL ${location.origin}${j.path} | sh`
   // A line with this computer's own name in it would only work here.
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-  const system = (w: Schemas['Worker']) => { const s = w.system as { os?: string; arch?: string; gpu?: string | null }; return s.os ? [s.os[0].toUpperCase() + s.os.slice(1), s.arch, s.gpu ?? 'no graphics card'].join(', ') : '' }
+  const system = (w: Schemas['Worker']) => { const s = w.system as { os?: string; arch?: string; gpu?: string | null }; return s.os ? [s.os === 'macos' ? 'Mac' : s.os[0].toUpperCase() + s.os.slice(1), s.arch, s.gpu ?? 'no graphics card'].join(', ') : '' }
   const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.asleep ? `${w.waking ?? 'Asleep or off'} · seen ${ago(w.seen_at!)}` : `Awake · ${w.job ? 'working on a job' : w.state ?? 'joined'}`
   // How busy this server is, and each machine: they say it every ten seconds, as a mean over the last minute.
   let load = $state<Schemas['MachineLoad'] | null>(null)
@@ -42,7 +44,7 @@
   // One falls asleep without telling, so ask now and then. A failed question leaves what was there.
   $effect(() => { const t = setInterval(() => { if (!document.hidden) readMachines().catch(() => {}) }, 5000); return () => clearInterval(t) })
   const addMachine = () => save(async () => { made = await api.post<Schemas['Joining']>('/workers', { name: machine }); machine = ''; await readMachines() })
-  const again = (w: Schemas['Worker']) => save(async () => { made = await api.post<Schemas['Joining']>(`/workers/${w.id}/join`, {}) })
+  const again = (w: Schemas['Worker']) => save(async () => { on = SYSTEMS.find(s => s[0] === (w.system as { os?: string }).os)?.[0] ?? on; made = await api.post<Schemas['Joining']>(`/workers/${w.id}/join`, {}) })
   const removeMachine = (w: Schemas['Worker']) => save(async () => { await api.delete(`/workers/${w.id}`); if (made?.id === w.id) made = null; await readMachines(); note = `${w.name} was removed` })
   const DONE: Record<string, string> = { scan: 'Looked for files', read: 'Read', pictures: 'Picture work finished', lookup: 'Looked up details', fill: 'Filled in details', link: 'Linked scenes', find: 'Found details', categories: 'Sorted tags', stash: 'Copied from Stash', folders: 'Moved files', plugin: 'Plugin work finished' }
   const secs = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString()) + ' s'
@@ -67,7 +69,7 @@
   // A running one counts by how far it is, so the bar moves while it works.
   const part = (r: Schemas['Running']) => r.done ?? (r.pictures?.moments_total ? r.pictures.moments_made / r.pictures.moments_total : 0)
   const share = (b: Batch) => total(b) > 1 ? (b.done + b.running.reduce((n, r) => n + part(r), 0)) / total(b) : b.running[0]?.done ?? null
-  const title = (b: Batch) => b.by ? b.running.length || !b.held ? `${b.by.name} ${b.by.doing}` : `${b.by.name} is waiting` : b.only === 'cards' ? 'Making small moment pictures' : b.kind === 'pictures' ? (b.running.length && !b.running.some(r => r.pictures) ? 'Preparing pictures' : 'Making pictures') : DOING[b.kind] ?? b.kind
+  const title = (b: Batch) => b.by ? b.running.length || !b.held ? `${b.by.name} ${b.by.doing}` : `${b.by.name} is waiting` : b.only === 'cards' ? 'Making small moment pictures' : b.only === 'leave' ? 'Moving for good from Stash' : b.kind === 'pictures' ? (b.running.length && !b.running.some(r => r.pictures) ? 'Preparing pictures' : 'Making pictures') : DOING[b.kind] ?? b.kind
   const UNIT: Record<string, [string, string]> = { read: ['file', 'files'], pictures: ['scene', 'scenes'] }
   const counted = (b: Batch) => { const n = total(b), u = b.by?.unit ?? UNIT[b.kind]; return u ? `${num(b.done)} of ${num(n)} ${n === 1 ? u[0] : u[1]}` : `${num(b.done)} of ${num(n)}` }
   const make = () => save(async () => { const n = (await api.post<Schemas['HowMany']>('/scenes/make-pictures', {})).scenes; note = n ? `${num(n)} ${n === 1 ? 'scene gets its' : 'scenes get their'} pictures, after anything new` : 'Every scene has its pictures' })
@@ -111,11 +113,14 @@
   </div>
   {#if jobs.recent.length}<h2>Recently done</h2>
   <div class="sets"><div class="set1 tall"><div class="lines done1">{#each jobs.recent.slice(0, 12) as d, i (i)}<div><span>{#if of(d.by)}<b>{of(d.by)!.name} {d.ok ? of(d.by)!.did : of(d.by)!.failed}</b>{#if d.title ?? d.name}{#if link(d)}<a class="lnk subj" href={link(d)}>{d.title ?? d.name}</a>{:else}<small class="subj">{d.title ?? d.name}</small>{/if}{/if}{#if d.result}<small class="got">{d.result[0].toUpperCase() + d.result.slice(1)}</small>{/if}<small>{d.machine ? `On ${d.machine}` : 'On this server'} · {ago(d.at)}</small>
-      {:else}<b>{d.kind === 'pictures' && !d.ok ? 'Picture work' : DONE[d.kind] ?? d.kind}{#if !d.ok}<em> · didn't work</em>{/if}</b>{#if d.name}<small class="path">{d.name}</small>{/if}{/if}{#if d.parts.length}<small>{steps(d)}</small>{/if}</span><time>{length(d.seconds)}</time></div>{/each}</div>
+      {:else}<b>{d.kind === 'pictures' && !d.ok ? 'Picture work' : d.only === 'leave' ? 'Moving for good from Stash' : DONE[d.kind] ?? d.kind}{#if !d.ok}<em> · didn't work</em>{/if}</b>{#if d.name}<small class="path">{d.name}</small>{/if}{#if d.only === 'leave' && d.result}<small>{d.result}</small>{/if}{/if}{#if d.parts.length}<small>{steps(d)}</small>{/if}</span><time>{length(d.seconds)}</time></div>{/each}</div>
     <a class="lnk" href="#/settings/system/log">The whole log</a></div></div>{/if}
   <h2>Pictures</h2>
   <div class="sets">
-    {@render flip('previews', 'Previews of scenes', 'Played under the mouse. About 1 MB each.', set.previews, v => change({ previews: v }))}
+    {@render flip('previews', 'Previews of scenes', 'Played under the mouse. A little under 1 MB each.', set.previews, v => change({ previews: v }))}
+    <div class="set1 tall" id="s-moment-length"><div><h3>Length of moment clips</h3><p>For clips made from now on. A second takes about 60 kB. A moment that ends sooner has a shorter clip.</p></div><div class="cliplen"><div class="seg" role="group" aria-label="Length of moment clips">{#each LENGTHS as n (n)}<button aria-pressed={set.moment_seconds === n} onclick={() => change({ moment_seconds: n })}>{n} s</button>{/each}</div>
+      <label class="fld">Or<input type="number" inputmode="numeric" min="2" max="300" required aria-label="Seconds, from 2 to 300" value={set.moment_seconds} onchange={e => { const i = e.currentTarget; if (i.reportValidity()) change({ moment_seconds: i.valueAsNumber }) }} />seconds</label></div></div>
+    <div class="set1 tall" id="s-whole-moments"><div><h3>Moments that last longer</h3><p>For those with an end time. All of a long one can be many minutes.</p></div><div class="seg" role="group" aria-label="Moments that last longer">{#each [[false, `First ${set.moment_seconds} s`], [true, 'All of it']] as const as [v, t] (v)}<button aria-pressed={set.whole_moments === v} onclick={() => change({ whole_moments: v })}>{t}</button>{/each}</div></div>
     {@render flip('sprites', 'Pictures for the timeline', '', set.sprites, v => change({ sprites: v }))}
     <div class="set1" id="s-make"><div><h3>Make what is missing</h3><p>For scenes that were here before.</p></div><button class="do" onclick={make}>Make them</button></div>
     <div class="set1 tall" id="s-power"><div><h3>Use the computer</h3><p>Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="Use the computer">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>
@@ -127,7 +132,10 @@
     <div class="set1 tall" id="s-machines"><div><h3>Other computers</h3><p>They take plugins' heavy jobs, such as ones for a graphics card. Each plugin picks the machines it uses.</p></div>
       {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div class="wrap1"><span><b>{w.name}</b><small>{status(w)}</small>{#if system(w)}<small>{system(w)}</small>{/if}{#if w.wakes}<small>Alcova wakes it when a job needs it</small>{/if}{#each w.folders as f (f.here)}<small class="path" class:held={f.found === false}>{f.found === false ? `Can't find ${f.there}, so files are copied` : f.found ? `Reads ${f.there} itself` : `Has ${f.there} itself, not checked yet`}</small>{/each}</span><span class="buttons"><button class="do" onclick={() => again(w)}>Set up again</button><button class="do" onclick={() => removeMachine(w)}>Remove</button></span>{#if w.load}{@render busy(w.name, w.load)}{/if}</div>{/each}</div>{/if}
       <form class="mkkey" onsubmit={e => { e.preventDefault(); addMachine() }}><input aria-label="Name" placeholder="Name" required bind:value={machine} /><button class="do">Add worker machine</button></form>
-      {#if made}<div class="mock" role="status"><p>On {made.name}, run this in a terminal within 10 minutes. It works once:</p><code class="key1">{line(made)}</code>{#if local}<p>This page was opened as {location.hostname}, which only works on this computer: open Alcova by its address on the network to get a line for another one.</p>{/if}</div>{/if}
+      {#if made}<div class="mock setup1" role="status"><div class="seg" role="group" aria-label="What {made.name} runs">{#each SYSTEMS as [v, t] (v)}<button aria-pressed={on === v} onclick={() => (on = v)}>{t}</button>{/each}</div><p>On {made.name}, run this in {on === 'windows' ? 'PowerShell' : 'a terminal'} within 10 minutes. It works once:</p><code class="key1">{line(made)}</code>{#if on !== 'linux'}<p>{on === 'macos' ? 'Mac workers are' : 'Windows workers are'} new and little tested. They work while you are logged in{on === 'macos' ? ', and need an Apple chip' : ''}. Not every plugin runs there yet.</p>{/if}{#if local}<p>This page was opened as {location.hostname}, which only works on this computer: open Alcova by its address on the network to get a line for another one.</p>{/if}</div>{/if}
     </div>
   </div>
 {/if}
+<style>
+  .cliplen{display:grid;gap:10px}.cliplen input{width:84px}
+</style>
