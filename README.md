@@ -100,7 +100,7 @@ What you filled in yourself is never replaced, and everything can be undone.
   suggest what to watch, make portraits move, and add pages of its own, drawn with Alcova's own building blocks.
   [Auto Seek](https://github.com/mrx-31415/stash-auto-seek) goes through your videos and shows what happens when.
 - **Worker machines.** Let another computer with a graphics card take the plugins' heavy jobs. It joins with one line. Workers run on
-  **Linux** for now; Windows and Mac are next. Alcova itself runs on all three.
+  **Linux**, or **Windows** and **Mac** (Apple chips), which are in beta. Alcova itself runs on all three.
 
 ## How fast is it?
 
