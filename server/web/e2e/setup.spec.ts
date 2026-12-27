@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { unlinkSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, noSideScroll, test, total } from './base'
 test('a new server is set up with the link it printed, then asks for the password', async ({ page, context }) => {
   await page.goto('/')
@@ -286,6 +288,27 @@ test('how long clips of moments are is chosen or typed, and whether long moments
   await typed.fill('1'); await typed.press('Enter'); await page.reload(); await expect(typed).toHaveValue('12')
   await whole.getByRole('button', { name: 'All of it' }).click(); await expect(whole.getByRole('button', { name: 'All of it' })).toHaveAttribute('aria-pressed', 'true')
   await length.getByRole('button', { name: '10 s' }).click(); await expect(typed).toHaveValue('10'); await whole.getByRole('button', { name: 'First 10 s' }).click(); await noSideScroll(page)
+  await context.close()
+})
+
+test('what Alcova makes is moved to another folder, and back', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
+  const disk = mkdtempSync(join(tmpdir(), 'alcova-disk-'))
+  await page.goto('/#/settings/storage'); await expect(page.locator('main h2:visible').first()).toHaveText('Storage')
+  const all = page.locator('#s-all'), covers = page.locator('#s-pictures'); await expect(covers).toContainText('files'); await noSideScroll(page)
+  const data = (await all.locator('.path').textContent())!; await expect(page.getByRole('button', { name: 'Back to the data folder' })).toHaveCount(0)
+  await all.getByRole('button', { name: 'Choose a folder for everything' }).click(); await expect(all).toContainText('Choose an empty folder')
+  const path = all.getByRole('textbox', { name: 'Folder on the server' }), use = all.getByRole('button', { name: 'Use this folder' }); await expect(use).toBeVisible()
+  await path.fill(data); await all.getByRole('button', { name: 'Open' }).click(); await use.click(); await expect(all.getByRole('alert')).toContainText('data folder')
+  await path.fill(disk); await all.getByRole('button', { name: 'Open' }).click(); await use.click()
+  await expect(all.locator('.path')).toHaveText(disk, { timeout: 30_000 }); await expect(page.getByText('Moving files')).toHaveCount(0); await noSideScroll(page)
+  expect(readdirSync(join(disk, 'pictures')).length).toBeGreaterThan(0)
+  // Pictures come from there now.
+  await page.goto('/#/scenes'); const card = page.locator('.card img').first(); await expect(card).toBeVisible(); await expect.poll(() => card.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+  await page.goto('/#/settings/storage'); await page.getByRole('button', { name: 'Covers and photos back to the data folder' }).click()
+  await expect(covers.locator('.path')).toHaveText(data, { timeout: 30_000 }); await expect(all.locator('.path')).toContainText('More than one folder'); expect(existsSync(join(disk, 'pictures'))).toBe(false)
+  await all.getByRole('button', { name: 'Back to the data folder' }).click(); await expect(all.locator('.path')).toHaveText(data, { timeout: 30_000 })
+  await expect.poll(() => readdirSync(disk)).toEqual([]); rmSync(disk, { recursive: true })
   await context.close()
 })
 

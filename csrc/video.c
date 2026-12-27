@@ -20,6 +20,8 @@ typedef struct Video {
     SwsContext *sws[2];
     int draining;
     int64_t want; // frames before this timestamp are not needed
+    int64_t alone; // a keyframe with this timestamp is all that is needed
+    int64_t first; // the timestamp of the first packet since this was cleared, if that is a keyframe
     int64_t until; // when set, the time after which any frame will do
     AVFrame *upright;
     int quarters; // how often to turn the picture clockwise by 90 degrees
@@ -38,12 +40,13 @@ void video_close(Video *v) {
 }
 
 // Returns 0, or a libav error. *rotated is set if players would turn the picture.
-int video_open(const char *path, Video **out, int *width, int *height, int *rotated) {
+int video_open(const char *path, Video **out, int *width, int *height, int *rotated, int threads) {
     av_log_set_level(AV_LOG_FATAL);
     Video *v = av_mallocz(sizeof *v);
     const AVCodec *codec = NULL;
     int r;
     if (!v) return AVERROR(ENOMEM);
+    v->alone = AV_NOPTS_VALUE;
     if ((r = avformat_open_input(&v->fmt, path, NULL, NULL)) < 0) goto fail;
     if ((r = avformat_find_stream_info(v->fmt, NULL)) < 0) goto fail;
     if ((r = av_find_best_stream(v->fmt, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0)) < 0) goto fail;
@@ -54,7 +57,7 @@ int video_open(const char *path, Video **out, int *width, int *height, int *rota
     if (!(v->dec = avcodec_alloc_context3(codec)) || !(v->pkt = av_packet_alloc()) || !(v->frame = av_frame_alloc())) goto fail;
     if ((r = avcodec_parameters_to_context(v->dec, v->st->codecpar)) < 0) goto fail;
     v->dec->pkt_timebase = v->st->time_base;
-    v->dec->thread_count = 1; // the caller runs one reader per core instead
+    v->dec->thread_count = threads; // 1 where the caller runs one reader per core instead
     if ((r = avcodec_open2(v->dec, codec, NULL)) < 0) goto fail;
     const AVPacketSideData *m = av_packet_side_data_get(v->st->codecpar->coded_side_data, v->st->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
     *rotated = m && av_display_rotation_get((const int32_t *)m->data) != 0;
@@ -121,12 +124,13 @@ int video_next(Video *v, int keyframes_only) {
         // A picture nothing else refers to can be skipped without changing any later picture.
         v->dec->skip_frame = keyframes_only ? AVDISCARD_NONKEY
             : v->pkt->pts != AV_NOPTS_VALUE && v->pkt->pts < v->want ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
-        int key = v->pkt->flags & AV_PKT_FLAG_KEY;
+        int key = v->pkt->flags & AV_PKT_FLAG_KEY, alone = v->alone != AV_NOPTS_VALUE && v->pkt->pts == v->alone;
+        if (v->first == AV_NOPTS_VALUE) v->first = key ? v->pkt->pts : INT64_MAX;
         r = avcodec_send_packet(v->dec, v->pkt);
         av_packet_unref(v->pkt);
         // Decoders hold pictures back until they've seen more video, in case the order changes. We
         // only want this one, so ask for it now instead of reading on to the next keyframe.
-        if (keyframes_only && key && r >= 0) {
+        if ((keyframes_only || alone) && key && r >= 0) {
             v->draining = 1;
             avcodec_send_packet(v->dec, NULL);
         }
@@ -151,6 +155,18 @@ int video_at(Video *v, int64_t us, int keyframes_only) {
 // The picture with exactly this timestamp in this stream, or an error: never one beside it.
 int video_exactly(Video *v, int stream, int64_t num, int64_t den, int64_t pts) {
     if (stream != v->st->index || num != v->st->time_base.num || den != v->st->time_base.den) return AVERROR_STREAM_NOT_FOUND;
+    // From the last keyframe before it, or only that one if it is the one. A picture that shows before the keyframe it is
+    // stored after can need what comes earlier, so that one doesn't count.
+    if (avformat_seek_file(v->fmt, v->st->index, INT64_MIN, pts, pts, 0) >= 0) {
+        avcodec_flush_buffers(v->dec);
+        v->draining = 0;
+        v->want = v->alone = pts;
+        v->first = AV_NOPTS_VALUE;
+        v->until = 0;
+        int r = video_next(v, 0);
+        v->alone = AV_NOPTS_VALUE;
+        if (r >= 0 && v->first != AV_NOPTS_VALUE && v->first <= pts && v->frame->best_effort_timestamp == pts) return 0;
+    }
     // Times in an index can be a little off, and a few files start decoding later than asked.
     for (int back = 0; back < 2; back++) {
         int64_t from = pts - av_rescale_q(back ? 10 * AV_TIME_BASE : 3 * AV_TIME_BASE / 23, AV_TIME_BASE_Q, v->st->time_base);

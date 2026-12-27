@@ -85,6 +85,14 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'updates', name: 'Check for updates', words: 'newer version upgrade', sometimes: true },
       { id: 'sources', name: 'Where they come from', words: 'sources address install another source list more' },
     ] },
+    { id: 'storage', name: 'Storage', icon: 'down', about: 'Where Alcova keeps its files', words: 'disk space folder directory location path nas network move data cache', needs: 'administrator', settings: [
+      { id: 'all', name: 'Keep files in', words: 'folder location path directory nas network disk move everything data' },
+      { id: 'previews', name: 'Previews', words: 'folder location clips moments generated' },
+      { id: 'small', name: 'Small pictures', words: 'folder location thumbnails cache' },
+      { id: 'pictures', name: 'Covers and photos', words: 'folder location images blobs' },
+      { id: 'vectors', name: 'Visual index', words: 'folder location vectors embeddings search by picture' },
+      { id: 'archive', name: 'Copies of Stash', words: 'folder location database archive backup' },
+    ] },
     { id: 'system', name: 'System', icon: 'gear', about: 'Signing in, config file, log', words: 'server', needs: 'administrator', settings: [
       { id: 'ask', name: 'Ask for a password', words: 'signing in require sign in login security everyone' },
       { id: 'config', name: 'Config file', words: 'configuration toml upload download backup listen address port' },

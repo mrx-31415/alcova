@@ -305,6 +305,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where Alcova keeps the files it makes, and how moving them goes */
+        get: operations["show"];
+        /**
+         * Keep files elsewhere. What is there is moved in the background, and used from its old place until all of it is there.
+         *     Leave a folder out for the data folder
+         */
+        put: operations["change"];
+        post?: never;
+        /** Stop moving files. What was moved whole stays in its new place, the rest where it was */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/folders/sizes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How much there is of each kind. It looks at every file, which takes a while on a network disk */
+        get: operations["sizes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/folders/without": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go on without the folders that can't be reached, such as on a disk that broke. Those files are kept in the data
+         *     folder from now on, and made again where that is possible. Nothing in the old folder is changed
+         */
+        post: operations["without"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/folders/{id}": {
         parameters: {
             query?: never;
@@ -815,6 +874,23 @@ export interface paths {
         put?: never;
         /** Give words of the plugin that finds moments a tag. Only words without one: an administrator changes the others */
         post: operations["give_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/found/unsure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Found moments that wait and that the plugin is less than half sure of, all of one word after each other */
+        get: operations["unsure"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2902,6 +2978,8 @@ export interface components {
              * @description Your run from an answer before, to keep several scenes together. One that was undone starts anew
              */
             run?: number | null;
+            /** @description Take back a yes from `run`: these moments go away and are proposed again, also if they were changed since */
+            take_back?: number[];
         };
         Answered: {
             /** @description Moments */
@@ -5633,6 +5711,8 @@ export interface components {
             tags: components["schemas"]["Outcome"];
             /** @description Scenes that fit what was asked for */
             total: number;
+            /** @description Moments that wait and that it isn't sure of, for `/moments/found/unsure` */
+            unsure: number;
             /** @description The words there are, those in most scenes first */
             words: components["schemas"]["WordCount"][];
         };
@@ -6371,6 +6451,66 @@ export interface components {
             signed_in: boolean;
             version: string;
         };
+        Storage: {
+            /** @description The data folder, with the database, keys and plugins */
+            data: string;
+            /** @description What is used */
+            folders: components["schemas"]["StorageFolder"][];
+            moving?: components["schemas"]["StorageMove"] | null;
+            /** @description What config.toml says */
+            set: components["schemas"]["StoragePlaces"];
+        };
+        StorageFolder: {
+            /** @description It isn't in the data folder */
+            chosen: boolean;
+            kind: components["schemas"]["StorageKind"];
+            /** @description The folder it is in now: the data folder or a chosen one */
+            path: string;
+            /** @description Why its files can't be used now */
+            problem?: string | null;
+            /**
+             * Format: int64
+             * @description Bytes its disk has left
+             */
+            room?: number | null;
+        };
+        /** @enum {string} */
+        StorageKind: "previews" | "small" | "pictures" | "vectors" | "archive";
+        /** @description How moving files goes, or why it stopped */
+        StorageMove: {
+            /**
+             * Format: int64
+             * @description Bytes, of all
+             */
+            done: number;
+            error?: string | null;
+            kind?: components["schemas"]["StorageKind"] | null;
+            /** Format: int64 */
+            of: number;
+            /** @description `waiting`, `running` or `failed` */
+            state: string;
+        };
+        /** @description Folders for what Alcova makes, as in config.toml. What isn't set is in the data folder */
+        StoragePlaces: {
+            /** @description For everything below that has no folder of its own */
+            all?: string | null;
+            /** @description Copies of Stash's database */
+            archive?: string | null;
+            /** @description Covers and photos as they came */
+            pictures?: string | null;
+            /** @description Previews, timelines and clips of moments */
+            previews?: string | null;
+            /** @description Pictures in the sizes that lists show */
+            small?: string | null;
+            /** @description What plugins saw in videos, to search by picture */
+            vectors?: string | null;
+        };
+        StorageSize: {
+            /** Format: int64 */
+            bytes: number;
+            files: number;
+            kind: components["schemas"]["StorageKind"];
+        };
         /** @description A stretch of a scene's line. */
         Stretch: {
             color?: string | null;
@@ -6795,6 +6935,19 @@ export interface components {
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
             scenes?: number[] | null;
+        };
+        Unsure: {
+            moments: components["schemas"]["UnsureMoment"][];
+            /** @description The plugin that found them */
+            plugin?: string | null;
+            /** @description How many fit what was asked for */
+            total: number;
+            /** @description All words with some, in the order of the list, whichever word was asked for */
+            words: components["schemas"]["WordCount"][];
+        };
+        UnsureMoment: {
+            moment: components["schemas"]["FoundMoment"];
+            scene: components["schemas"]["Card"];
         };
         /** @description Tags that may need tidying, in groups of the same kind. */
         Untidy: {
@@ -7865,6 +8018,150 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Field"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Storage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoragePlaces"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Storage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Storage"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    sizes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageSize"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    without: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Storage"];
                 };
             };
             /** @description It didn't work. `code` says why */
@@ -9042,6 +9339,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GaveTags"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    unsure: {
+        parameters: {
+            query?: {
+                /** @description Only this word of the plugin */
+                label?: string | null;
+                /** @description Only in this scene */
+                scene?: number | null;
+                offset?: number;
+                /** @description At most 60 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unsure"];
                 };
             };
             /** @description It didn't work. `code` says why */

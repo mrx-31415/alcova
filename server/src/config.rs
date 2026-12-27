@@ -119,6 +119,7 @@ pub fn check(a: &App) -> bool {
     let text = std::fs::read_to_string(&f.path).unwrap_or_default();
     match read(&text) {
         Ok((_, s)) => {
+            if let Err(e) = crate::folders::follow(a) { tracing::warn!("moving files to the folders in {NAME}: {e:#}"); }
             *f.problem.lock().unwrap() = None;
             if *a.work.settings.lock().unwrap() != s { tracing::info!("{NAME} changed: using its settings"); *a.work.settings.lock().unwrap() = s; a.work.changed(); }
         }
@@ -138,6 +139,26 @@ pub fn keep(a: &App, s: &Settings) -> Result<()> {
     *f.seen.lock().unwrap() = modified(&f.path);
     Ok(())
 }
+/// The folders for what Alcova makes, as they were chosen in Alcova.
+pub fn keep_folders(a: &App, p: &crate::folders::Places) -> Result<()> {
+    let f = &a.config_file;
+    let text = std::fs::read_to_string(&f.path).unwrap_or_default();
+    if read(&text).is_err() { anyhow::bail!("{NAME} has a mistake, so this can't be saved there. Correct it under Settings, System, Config file"); }
+    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    if doc.get("folders").is_none() {
+        if *p == Default::default() { return Ok(()); }
+        let mut t = toml_edit::Table::new();
+        t.decor_mut().set_prefix("\n# Where the files Alcova makes are kept, if not in the data folder. Changing this moves them\n");
+        doc.insert("folders", toml_edit::Item::Table(t));
+    }
+    let t = doc["folders"].as_table_like_mut().context("folders has to be a section")?;
+    for (k, v) in serde_json::to_value(p)?.as_object().into_iter().flatten() {
+        match v.as_str().filter(|v| !v.trim().is_empty()) { Some(v) if t.get(k).and_then(|x| x.as_str()) == Some(v) => {} Some(v) => { t.insert(k, toml_edit::value(v)); } None => { t.remove(k); } }
+    }
+    write(&f.path, &doc.to_string())?;
+    *f.seen.lock().unwrap() = modified(&f.path);
+    Ok(())
+}
 
 #[derive(Serialize, ToSchema)]
 pub struct ConfigFile {
@@ -149,7 +170,7 @@ fn shown(a: &App) -> Result<ConfigFile> {
     check(a);
     let f = &a.config_file;
     let text = std::fs::read_to_string(&f.path).unwrap_or_default();
-    let restart = read(&text).is_ok_and(|(c, _)| c != f.started);
+    let restart = read(&text).is_ok_and(|(c, _)| Config { folders: Default::default(), ..c } != Config { folders: Default::default(), ..f.started.clone() });
     Ok(ConfigFile { path: f.path.display().to_string(), problem: f.problem.lock().unwrap().clone(), restart, text })
 }
 /// The settings file, `config.toml`, as it is
@@ -176,6 +197,7 @@ async fn replace(State(a): S, who: Who, body: Bytes) -> R<Json<ConfigFile>> {
         *a.config_file.seen.lock().unwrap() = modified(&a.config_file.path);
         *a.config_file.problem.lock().unwrap() = None;
         *a.work.settings.lock().unwrap() = s;
+        crate::folders::follow(&a)?;
         a.work.changed();
         Ok(Json(shown(&a)?))
     }).await

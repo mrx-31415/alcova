@@ -35,7 +35,7 @@ struct RawClipAbout {
     duration: f64, fps: f64, avcc: [u8; 3],
 }
 unsafe extern "C" {
-    fn video_open(path: *const c_char, out: *mut *mut RawVideo, w: *mut c_int, h: *mut c_int, rotated: *mut c_int) -> c_int;
+    fn video_open(path: *const c_char, out: *mut *mut RawVideo, w: *mut c_int, h: *mut c_int, rotated: *mut c_int, threads: c_int) -> c_int;
     fn video_turn(v: *mut RawVideo, w: *mut c_int, h: *mut c_int) -> c_int;
     fn video_close(v: *mut RawVideo);
     fn video_at(v: *mut RawVideo, us: i64, keyframes_only: c_int) -> c_int;
@@ -70,10 +70,11 @@ fn text(b: &[c_char]) -> Option<String> { Some(unsafe { CStr::from_ptr(b.as_ptr(
 struct Video { raw: *mut RawVideo, width: u32, height: u32, jumps: bool }
 impl Video {
     /// `jumps` is false for files whose index is missing or wrong: those are read from the start.
-    fn open(path: &Path, jumps: bool) -> Result<Self> {
+    fn open(path: &Path, jumps: bool) -> Result<Self> { Self::with(path, jumps, 1) }
+    fn with(path: &Path, jumps: bool, threads: usize) -> Result<Self> {
         let p = system::c_path(path)?;
         let (mut raw, mut w, mut h, mut turned) = (std::ptr::null_mut(), 0, 0, 0);
-        check(unsafe { video_open(p.as_ptr(), &mut raw, &mut w, &mut h, &mut turned) })?;
+        check(unsafe { video_open(p.as_ptr(), &mut raw, &mut w, &mut h, &mut turned, threads as c_int) })?;
         let mut v = Self { raw, width: 0, height: 0, jumps };
         check(unsafe { video_turn(raw, &mut w, &mut h) })?;
         ensure!(w > 0 && h > 0, "the video has no size");
@@ -408,7 +409,8 @@ const KEPT: usize = 60;
 /// A video that is looked around in. Going back means decoding a stretch again, so some pictures of it are kept on the way.
 struct Around { v: Video, kept: VecDeque<(f64, RgbImage)> }
 impl Around {
-    fn open(path: &Path) -> Result<Self> { Ok(Self { v: Video::open(path, true)?, kept: VecDeque::new() }) }
+    /// Someone waits for these pictures, and one between two keyframes can need seconds of video decoded: worth a few cores.
+    fn open(path: &Path) -> Result<Self> { Ok(Self { v: Video::with(path, true, std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4))?, kept: VecDeque::new() }) }
     fn keep(&mut self, w: u32, h: u32) -> Result<f64> {
         let t = self.v.time();
         if !self.kept.iter().any(|k| (k.0 - t).abs() < APART * 0.8) {
@@ -518,6 +520,24 @@ mod tests {
         assert_eq!(image::load_from_memory(&get(7.0, true)).unwrap().to_rgb8().dimensions(), (320, 180));
         assert!(get(7.0, false) == get(5.0, true) && get(7.0, true) != get(5.0, true) && get(7.0, true) == get(7.0, true));
         assert!(frame(&mut None, &t.path().join("none.mp4"), &Frame { at: 1.0, width: 320, ..Frame::default() }).is_err());
+    }
+
+    /// One certain picture is the same however it is come to: a keyframe, one right after it, and one that shows before the
+    /// keyframe it is stored after, which needs the pictures before that.
+    #[test]
+    fn certain_frames_are_the_same_as_reading_on() {
+        let t = tempfile::tempdir().unwrap();
+        for (name, more) in [("closed", "scenecut=0"), ("open", "scenecut=0:open-gop=1")] {
+            let f = t.path().join(format!("{name}.mp4"));
+            ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=10:d=9", "-c:v", "libx264", "-g", "30", "-bf", "3", "-x264-params", more, "-pix_fmt", "yuv420p", "-video_track_timescale", "10240", f.to_str().unwrap()]);
+            let (mut a, mut b) = (Around::open(&f).unwrap(), Video::open(&f, false).unwrap());
+            let all: Vec<RgbImage> = (0..90).map(|i| { b.at(i as f64 / 10.0, false).unwrap(); b.rgb(320, 180).unwrap() }).collect();
+            for i in (0..90).rev().chain([30, 31, 29, 60, 58, 0]) {
+                a.v.exactly(&Exact { stream: 0, time_base: (1, 10240), pts: i as i64 * 1024 }).unwrap_or_else(|e| panic!("{name} {i}: {e:#}"));
+                assert!(a.v.rgb(320, 180).unwrap() == all[i], "{name}, picture {i}");
+            }
+            assert!(a.v.exactly(&Exact { stream: 0, time_base: (1, 10240), pts: 30 * 1024 + 1 }).is_err());
+        }
     }
 
     /// Going on from where it is ends at the same picture as jumping there, in any order. One that stopped halfway goes on.

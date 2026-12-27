@@ -2646,6 +2646,66 @@ test('results show every scene a plugin went through, what came of it, and what 
   await page.goBack(); await expect(rows).toHaveCount(1); await expect(page.getByLabel('Only scenes with')).toHaveValue('walk')
 })
 
+test('what a plugin is unsure of is gone through one at a time, with its times set on the pictures', async ({ page, browserName }) => {
+  test.slow() // Many steps, and exact frames: on a busy machine WebKit needs more than the usual time for all of them.
+  // The made-up library has no plugin, so the server's answers are played here. The videos and their frames are real. The WebKit used here has no H.264, so the video isn't looked at there.
+  const card = async (id: number) => ({ ...(await page.request.get('/api/v1/scenes/' + id).then(r => r.json())), id, duration: 24, title: id === 4 ? 'A scene with quite a long title that has to fit somewhere on a phone' : 'Another', moments: 0 }), first = await card(4), other = await card(6)
+  const leap = { label: 'leap', tag: { id: 4, name: 'Leaping' }, more: [] }, run = { label: 'Run', tag: null, more: [{ label: 'Fast', tag: null }] }
+  const all = [{ scene: first, moment: { ...leap, id: 41, seconds: 8, end: 14, sure: 0.42 } }, { scene: first, moment: { ...leap, id: 42, seconds: 18, end: 21, sure: 0.31 } }, { scene: other, moment: { ...run, id: 61, seconds: 3, end: null, sure: 0.2 } }]
+  let open = [41, 42, 61]; const sent: Record<string, unknown>[] = [], asked: string[] = []
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'moments', plugin: 'finder', name: 'Finder' }] } }) })
+  await page.route('**/api/v1/moments/found/unsure?*', route => {
+    const q = new URL(route.request().url()).searchParams, label = q.get('label'), fits = all.filter(m => open.includes(m.moment.id) && (!label || m.moment.label === label)); asked.push(`${label ?? ''} ${q.get('scene') ?? ''}`.trim())
+    return route.fulfill({ json: { plugin: 'Finder', total: fits.length, words: [{ label: 'leap', tag: leap.tag, n: 2 }, { label: 'Run', tag: null, n: 1 }], moments: fits.slice(+q.get('offset')!) } })
+  })
+  await page.route(/\/api\/v1\/scenes\/(4|6)\/found$/, route => {
+    if (route.request().method() === 'GET') return route.continue()
+    const b = route.request().postDataJSON(); sent.push({ scene: +route.request().url().split('/').at(-2)!, ...b })
+    open = [...open.filter(i => ![...(b.add ?? []), ...(b.refuse ?? [])].includes(i)), ...(b.reopen ?? []), ...(b.take_back ?? [])]
+    return route.fulfill({ json: { run: b.add ? 77 : null, added: b.add?.length ?? 0, tags: 0, found: {} } })
+  })
+  await page.goto('/#/results/unsure')
+  const word = page.getByRole('heading', { level: 1 }), where = page.locator('.rvtop [role=status]'), video = page.locator('.rvstage video.on'), start = page.getByRole('slider', { name: 'Start' }), end = page.getByRole('slider', { name: 'End' }), plays = async (from: number, to: number) => { if (browserName !== 'webkit') await expect.poll(() => video.evaluate((v: HTMLVideoElement, [from, to]) => v.muted && !v.paused && v.currentTime >= from && v.currentTime < to, [from, to])).toBe(true) }, b = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(word).toHaveText('Leaping?'); await expect(where).toHaveText('1 of 3'); await expect(page.locator('.rvsay')).toContainText('42% sure')
+  // All of it plays by itself, silent, from its start, and the pictures are there without a tap.
+  await plays(7.9, 14.2)
+  const cells = page.locator('.rvcells button'), n = await cells.count(); expect(n).toBeGreaterThan(3); await expect(page.locator('.rvcells img')).toHaveCount(n); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/unsure-${test.info().project.name}.png` })
+  for (const name of ['No', 'Later', 'Yes']) await expect(b(name)).toBeInViewport({ ratio: 1 })
+  const row = (await page.locator('.rvtimes').boundingBox())!, act = (await page.locator('.rvact').boundingBox())!; expect(row.y + row.height, 'the buttons cover nothing').toBeLessThanOrEqual(act.y)
+  // The end is a press away, and then it begins again. A picture plays from there, and a pause stays where it is.
+  await page.getByRole('button', { name: 'End 0:14' }).click(); await plays(10.9, 14.2); await plays(7.9, 10.5)
+  await cells.first().click(); await plays(4.1, 7.8)
+  await page.getByRole('button', { name: 'Pause' }).click(); if (browserName !== 'webkit') await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused && !v.seeking && v.currentTime > 4.05)).toBe(true)
+  // A line is moved with the keys, or dragged. Where it is shows above it only meanwhile.
+  await start.focus(); await page.keyboard.press('ArrowRight'); await expect(start).toHaveAttribute('aria-valuenow', '8.5'); await expect(page.getByRole('button', { name: /^Start 0:08/ })).toBeVisible()
+  const e = (await end.boundingBox())!, strip = (await page.locator('.rvstrip').boundingBox())!
+  await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2); await page.mouse.down(); await page.mouse.move(strip.x + strip.width * 0.6, e.y + e.height / 2, { steps: 4 }); await expect(end.locator('em')).toBeVisible(); await page.mouse.up(); await expect(end.locator('em')).toHaveCount(0)
+  const to = +(await end.getAttribute('aria-valuenow'))!; expect(to).toBeGreaterThan(10); expect(to).toBeLessThan(13); await expect(page.locator('.rvsay')).toContainText('Corrected')
+  await b('Yes').click(); await expect(where).toHaveText('2 of 3'); await plays(17.9, 21.2)
+  // The next is in another scene; without an end there is one line.
+  await b('No').click(); await expect(word).toHaveText('Run?'); await expect(end).toHaveCount(0); await plays(2.9, 13.2); await expect(page.locator('.rvsay')).toContainText('Fast'); await noSideScroll(page)
+  // Two fingers on a touchpad go anywhere in the video, also past the pictures, which widen then. It stays still there, and a line can be put there.
+  if (!test.info().project.use.isMobile) {
+    const stage = (await page.locator('.rvstage').boundingBox())!, value = async (l: typeof start) => +(await l.getAttribute('aria-valuenow'))!, last = await cells.last().getAttribute('title')
+    const slide = async (by: number, times: number) => { await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2); for (let k = 0; k < times; k++) await page.mouse.wheel(by, 0); await expect(page.locator('.jhud')).toBeHidden() }
+    await slide(-300, 6); await b('Start here').click(); await expect.poll(() => value(start)).toBeLessThan(2.9); if (browserName !== 'webkit') await plays(0, 5)
+    await slide(400, 14); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/unsure3-${test.info().project.name}.png` })
+    await expect(b('Start here')).toBeEnabled(); await b('End here').click(); expect(await value(end)).toBeGreaterThan(17); expect(await cells.last().getAttribute('title')).not.toBe(last)
+  }
+  // Undo takes back one answer, not everything in the scene.
+  await b('Undo').click(); await expect(where).toHaveText('2 of 3'); await expect(word).toHaveText('Leaping?'); await b('Undo').click(); await expect(where).toHaveText('1 of 3'); await expect(start).toHaveAttribute('aria-valuenow', '8.5')
+  await page.keyboard.press('y'); await expect(where).toHaveText('2 of 3'); await page.keyboard.press('n'); await expect(where).toHaveText('3 of 3'); await page.keyboard.press('l')
+  await expect(page.getByRole('status')).toHaveText('1 added · 1 refused · 1 left for later'); await expect(page.getByRole('list', { name: 'How often it was right' })).toHaveText(/Leaping\s*1 of 2/); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/unsure2-${test.info().project.name}.png` })
+  const yes = { scene: 4, add: [41], change: { 41: { seconds: 8.5, end: to, title: null, tags: [4] } } }, no = { scene: 4, refuse: [42], run: 77 }
+  expect(sent).toEqual([{ ...yes, run: null }, no, { scene: 4, reopen: [42], run: 77 }, { scene: 4, take_back: [41], run: 77 }, { ...yes, run: 77 }, no])
+  // What was left comes again, and only one word or scene can be asked for.
+  await page.getByRole('button', { name: 'Go through it' }).click(); await expect(where).toHaveText('1 of 1'); open = [41, 42, 61]
+  await page.getByLabel('Which word').selectOption({ label: 'Leaping (2)' }); await expect(where).toHaveText('1 of 2'); await expect(word).toHaveText('Leaping?'); expect(asked.at(-1)).toBe('leap')
+  await page.goto('/#/results/unsure/6'); await expect.poll(() => asked.at(-1)).toBe('6'); await page.getByRole('link', { name: 'Back to the scene' }).click(); await expect(page).toHaveURL(/#\/scene\/6\/found$/)
+})
+
 test('a look that is stopped leaves the timeline from before, and only one that is done draws it anew', async ({ page }) => {
   // The made-up library has no plugin, so the server's answers are played here.
   let looking = 'done', upto: number | null = null
