@@ -14,6 +14,7 @@
     moments: { doing: 'is going through videos', did: 'went through a video', failed: "couldn't go through a video", unit: ['scene', 'scenes'], waits: 'to go through' },
     'frame-embeddings': { doing: 'is indexing what videos look like', did: 'indexed a video', failed: "couldn't index a video", unit: ['scene', 'scenes'], waits: 'to index' },
     'portrait-clip': { doing: 'is making moving portraits', did: 'made a moving portrait', failed: "couldn't make a moving portrait", unit: ['performer', 'performers'], waits: 'to make a moving portrait for' },
+    'better-picture': { doing: 'is making pictures sharper', did: 'made a picture sharper', failed: "couldn't make a picture sharper", unit: ['picture', 'pictures'], waits: 'to make sharper' },
     trial: { doing: 'is trying how fast it is', did: 'tried how fast it is', failed: "couldn't try how fast it is", unit: ['try', 'tries'], waits: 'to do' },
     recommendations: { doing: 'is finding recommendations', did: 'found recommendations', failed: "couldn't find recommendations", unit: ['person', 'people'], waits: 'to find recommendations for' },
   }

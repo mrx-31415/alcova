@@ -112,6 +112,20 @@ impl Kept {
     }
     pub fn note(&self, c: &rusqlite::Connection) -> Result<()> { c.execute("INSERT OR IGNORE INTO pictures VALUES(?1,?2,?3,?4)", rusqlite::params![self.hash, self.width, self.height, self.bytes])?; Ok(()) }
 }
+/// Its size as it is shown, from the start of the file only.
+pub fn measure(p: &Path) -> Result<(u32, u32)> {
+    use image::metadata::Orientation::*;
+    let mut d = ImageReader::open(p)?.with_guessed_format()?.into_decoder()?;
+    let (w, h) = d.dimensions();
+    Ok(if matches!(d.orientation()?, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH) { (h, w) } else { (w, h) })
+}
+/// Reads all of a picture someone else made: its size, and its type if a page can show it.
+pub fn look(b: &[u8]) -> Result<(u32, u32, &'static str)> {
+    use image::ImageFormat::*;
+    let kind = match image::guess_format(b)? { WebP => "image/webp", Jpeg => "image/jpeg", Png => "image/png", _ => anyhow::bail!("it isn't WebP, JPEG or PNG") };
+    let im = read(ImageReader::new(std::io::Cursor::new(b)))?;
+    Ok((im.width(), im.height(), kind))
+}
 fn read<T: std::io::BufRead + std::io::Seek>(r: ImageReader<T>) -> Result<DynamicImage> {
     let mut r = r.with_guessed_format()?;
     // A small file can claim to be an enormous picture.

@@ -43,22 +43,41 @@
 :is([data-cards=over],[data-cards=glass]) .person .letter b{translate:0 -18cqh}
 [data-sfw][data-words] .letter b{visibility:hidden}
 
-/* Film grain, for themes that set --grain: a small tile of noise as a mask, so the grain takes the theme's colour. Behind the content, never over pictures. */
-html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--grain);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
-:root{--noise:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.2 0 0 0 -1.35'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* Film grain, for themes that set --grain: specks of one pixel of the screen as a mask (lib/grain.ts), so the grain takes the theme's colour. Faint, as larger or stronger ones look crude. Behind the content, never over pictures. */
+:root{--noise:linear-gradient(#0000,#0000);--speck:256px}
+html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--grain);opacity:.3;-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 
 /* Backdrops (Settings, Look, Backdrop): large soft shapes in the theme's colours, never far from the page's own colour, so what is written on them stays
    readable; quiet text gets a little stronger. They replace the theme's own glow, grid and grain. The chooser draws a piece of the same. */
-:root{--deep:22%}[data-mode=light]{--deep:27%}html[data-theme=monolith][data-mode=dark]{--deep:12%}
+:root{--deep:22%;--night:#000}[data-mode=light]{--deep:27%;--night:color-mix(in oklab,var(--accent) 62%,#fff)}html[data-theme=monolith][data-mode=dark]{--deep:12%}
 html:not([data-bg=theme],[data-bg=grain])::before,html:not([data-bg=theme],[data-bg=grain]) body::before,html:not([data-bg=theme]) body::after{display:none}
-html[data-bg=grain]::before{background:color-mix(in srgb,var(--ink) 20%,transparent)}
+html[data-bg=grain]::before{background:color-mix(in srgb,var(--ink) 34%,transparent)}
 html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]) body{--dim:color-mix(in srgb,var(--quiet) 35%,var(--ink))}
-.behind{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
+/* As high as the screen without the browser's bars: when those slide away nothing is laid out anew, which would make it jump. */
+.behind{position:fixed;inset:0 0 auto;height:100vh;height:100lvh;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
 .behind path{stroke-width:1.2}
 /* The ones with depth (planes.ts): a drawing for each plane, moved by Backdrop.svelte, and a little grain so that the fades show no steps. */
 .behind.deep{--lit:calc(var(--deep) * var(--much,1))}.behind.mirrored{scale:-1 1}
 .behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
-.behind.deep::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
+/* Northern lights, drawn small and stretched. Added up in the canvas, so how strong they are is set here. */
+.behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,calc(var(--lit) * 1.7))}
+/* Over a backdrop, panels are glass: some of it shows through, a little blurred, so that no star lies between the letters. Not the tiles, of which there can be hundreds, nor on a
+   device that is slow with it (.slow, set by Backdrop.svelte).
+   A blurred panel holds what opens from it, so the one in use lies over the next. Text that has no panel gets a small edge in the page's own colour over the lights,
+   which change behind it: only there, as blurred edges on all text halve how fast a page is drawn without a graphics card. The wash of a scene's own picture comes
+   on top of them, so both are fainter together. */
+:root{--pane:var(--bg2)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]){--pane:color-mix(in srgb,var(--bg2) 70%,transparent)}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]):not(.tv,.slow) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox,.tabs,.snav div){-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox):focus-within{position:relative;z-index:2}
+@media(min-width:761px){html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]):not(.tv,.slow) .snav{-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .snav div{-webkit-backdrop-filter:none;backdrop-filter:none}}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox){box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent)}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .tabs{padding:0 4px;border:0;border-radius:calc(14px * var(--rs));background:var(--pane)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) #side .whobox{background:var(--pane)}
+@media(min-width:761px){html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .snav{padding:12px 8px;margin:-12px -8px 0;border-radius:calc(16px * var(--rs));background:var(--pane)}}
+html[data-mode=dark][data-bg=aurora]{:is(main,#side){text-shadow:0 1px 4px var(--bg)}:is(main,#side) button:not([aria-pressed=true],.main,.go){text-shadow:inherit}
+  :is(.card,.person,.tile,.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.tabs,.snav,.whobox,.stars5,.stars5 *){text-shadow:none}}
+html[data-mode=dark][data-bg=aurora]:has(.wash) .behind canvas{opacity:calc(var(--lit) * .95)}html[data-mode=dark][data-bg=aurora] .wash.in{opacity:.2}
+/* On a light page there are no stars. */
+[data-mode=light] .behind[data-kind=aurora] svg:nth-of-type(2){display:none}
+.behind.deep::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 .behind .sunk{filter:drop-shadow(-5px -3px 22px #0000004d)}[data-mode=light] .behind .sunk{filter:drop-shadow(-5px -3px 20px color-mix(in srgb,var(--ink) 10%,transparent))}.behind.small .sunk{filter:none}
 .behind[data-kind=bokeh] svg{filter:blur(7px)}.behind.small[data-kind=bokeh] svg{filter:blur(1.5px)}
 .behind[data-kind=gradient]{background:
@@ -66,11 +85,16 @@ html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]
   radial-gradient(70% 90% at 100% 15%,color-mix(in oklab,var(--accent2) calc(var(--deep) * 1.2),#0000),#0000 72%),
   radial-gradient(80% 75% at 70% 110%,color-mix(in oklab,var(--accent3) calc(var(--deep) * 1.1),#0000),#0000 75%),
   radial-gradient(60% 60% at 15% 105%,color-mix(in oklab,var(--info) var(--deep),#0000),#0000 75%)}
+.behind[data-kind=soft]{background:
+  radial-gradient(70% 80% at 88% -8%,color-mix(in oklab,var(--accent) calc(var(--deep) * .78),#0000),#0000 72%),
+  radial-gradient(60% 70% at -5% 45%,color-mix(in oklab,var(--accent2) calc(var(--deep) * .46),#0000),#0000 72%),
+  radial-gradient(80% 60% at 60% 112%,color-mix(in oklab,var(--accent3) calc(var(--deep) * .5),#0000),#0000 74%)}
+.behind[data-kind=soft]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 5.5%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 /* A little grain keeps a wide gradient from showing steps. */
-.behind[data-kind=gradient]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3.5%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
+.behind[data-kind=gradient]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3.5%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 .behind[data-kind=stars]{background:radial-gradient(90% 80% at 85% 0,color-mix(in oklab,var(--accent2) calc(var(--deep) * .9),#0000),#0000 75%),radial-gradient(80% 80% at 0 100%,color-mix(in oklab,var(--accent) calc(var(--deep) * .8),#0000),#0000 75%)}
 .behind[data-kind=stars] .ray{stroke:color-mix(in srgb,var(--accent) 34%,transparent);stroke-width:1.1}.behind circle{fill:color-mix(in srgb,var(--accent) 60%,transparent)}
 .behind.small{--deep:46%;position:relative;inset:auto;z-index:auto;width:100%;height:52px;border-radius:min(calc(8px * var(--rs)),11px);background-color:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
 .behind.small[data-kind=stars] .ray{stroke:color-mix(in srgb,var(--accent) 80%,transparent);stroke-width:2.4}
 .behind.small[data-kind=theme]{background:linear-gradient(135deg,var(--accent),var(--accent2) 60%,var(--accent3))}
-.behind.small[data-kind=grain]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 50%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
+.behind.small[data-kind=grain]::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 50%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}

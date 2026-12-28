@@ -82,7 +82,7 @@
   const leave = () => save(async () => { await api.delete('/sessions/current'); location.hash = '#/scenes'; await app.enter() })
 
   /** The layout the theme suggests, for Theme's choice; your own theme may name one. */
-  const themeCards = $derived(device.theme === 'custom' && device.custom ? cards('theme', device.custom.base, device.custom.shape.cards) : cards('theme', device.theme === 'custom' ? 'alcova' : device.theme))
+  const themeCards = $derived(device.theme === 'custom' && device.custom ? cards('theme', device.custom.base, device.custom.shape.cards) : cards('theme', device.theme === 'custom' ? 'aurora' : device.theme))
   /** A layout under the mouse or focus is shown in the preview, and on the page, until it leaves; nothing else on this page is a scene grid. */
   let peek = $state<string | null>(null)
   // The mouse counts only when it moves: focus can scroll a layout under one that rests.

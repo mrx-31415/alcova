@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs'
 import { THEMES, backdrop, cards, theme } from './themes'
 
 describe('themes', () => {
-  it('keeps a known theme and falls back to Alcova for anything else', () => {
-    expect(theme('ember')).toBe('ember')
-    expect(theme('no-such-theme')).toBe('alcova')
-    expect(theme(undefined)).toBe('alcova')
-    expect(theme('')).toBe('alcova')
+  it('keeps a known theme and falls back to the first one for anything else', () => {
+    expect(theme('ember')).toBe('ember'); expect(theme('alcova')).toBe('alcova')
+    expect(theme('no-such-theme')).toBe('aurora')
+    expect(theme(undefined)).toBe('aurora')
+    expect(theme('')).toBe('aurora')
     expect(theme('custom', true)).toBe('custom')
-    expect(theme('custom', false)).toBe('alcova')
+    expect(theme('custom', false)).toBe('aurora')
   })
   it('lays out cards as picked, or as the theme suggests', () => {
     expect(cards('list', 'alcova')).toBe('list')
@@ -24,6 +24,8 @@ describe('themes', () => {
     expect(backdrop('stars', 'lapis')).toBe('stars')
     expect(backdrop('theme', 'lapis')).toBe('facets')
     expect(backdrop(undefined, 'neon')).toBe('theme')
+    // No night sky on a white page, unless it is asked for.
+    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['aurora', 'soft', 'aurora', 'facets'])
     expect(backdrop('from-a-newer-version', 'neon', 'layers')).toBe('layers')
   })
   it('has colours for every theme, in dark and in light', () => {

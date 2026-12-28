@@ -14,8 +14,13 @@ packages=(ca-certificates curl git)
 [ "$what" = reach ] || command -v node >/dev/null || packages+=(nodejs npm)
 case "$what" in all|program) packages+=(build-essential libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev) ;; esac
 missing=(); for p in "${packages[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
+# GitHub's package servers sometimes stop in the middle of a download. That is noticed and tried again, also by Playwright below.
+[ -z "${GITHUB_ACTIONS:-}" ] || printf 'Acquire::Retries "5";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | root tee /etc/apt/apt.conf.d/99-patient >/dev/null
+fetched() { for _ in 1 2 3; do ! root timeout -k 10 "$@" || return 0; echo "Trying again: ${*:2}" >&2; done; return 1; }
 if [ ${#missing[@]} != 0 ]; then
-  root apt-get update -q
+  fetched 120 apt-get update -q
+  # Only the download may be cut short, never the installing.
+  fetched 240 apt-get install -qy --download-only --no-install-recommends "${missing[@]}" >/dev/null
   root apt-get install -qy --no-install-recommends "${missing[@]}" >/dev/null
 fi
 if [ "$what" != browsers ]; then

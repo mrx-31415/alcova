@@ -6,6 +6,8 @@ export const RANGES = { draw: [0, 99999], amount: [1, 50], shape: [0, 300], colo
 export type Numbered = keyof typeof RANGES
 type Knob = { name: string; range: Range; ours: number }
 export const KNOBS: Record<string, { amount: Knob; shape: Knob }> = {
+  aurora: { amount: { name: 'Curtains', range: [1, 5], ours: 2 }, shape: { name: 'Rays', range: [0, 100], ours: 10 } },
+  window: { amount: { name: 'Steps', range: [1, 7], ours: 2 }, shape: { name: 'Stars', range: [40, 200], ours: 90 } },
   arches: { amount: { name: 'Arches', range: [3, 14], ours: 8 }, shape: { name: 'Spacing', range: [50, 200], ours: 100 } },
   ridgelines: { amount: { name: 'Ridges', range: [2, 10], ours: 6 }, shape: { name: 'Height', range: [30, 200], ours: 100 } },
   swell: { amount: { name: 'Waves', range: [3, 14], ours: 7 }, shape: { name: 'Wave height', range: [20, 220], ours: 100 } },
@@ -14,7 +16,7 @@ export const KNOBS: Record<string, { amount: Knob; shape: Knob }> = {
   contours: { amount: { name: 'Lines', range: [8, 46], ours: 26 }, shape: { name: 'Size of the land', range: [60, 180], ours: 100 } },
 }
 const within = (x: number, [least, most]: Range) => Math.min(most, Math.max(least, x))
-const ours = (kind: string): Required<Tune> => ({ draw: 0, amount: KNOBS[kind]?.amount.ours ?? 1, shape: 100, colour: 1, strength: 100, movement: 100, mirrored: false })
+const ours = (kind: string): Required<Tune> => ({ draw: 0, amount: KNOBS[kind]?.amount.ours ?? 1, shape: KNOBS[kind]?.shape.ours ?? 100, colour: 1, strength: 100, movement: 100, mirrored: false })
 /** Every setting of this backdrop, each within what suits it. */
 export function full(kind: string, t: Tune = {}): Required<Tune> {
   const all = { ...ours(kind), ...t }, knobs = KNOBS[kind]
