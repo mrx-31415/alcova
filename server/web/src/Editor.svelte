@@ -4,9 +4,10 @@
   import Match from './Match.svelte'
   import Photo from './Photo.svelte'
   import Picture from './Picture.svelte'
+  import Improve from './Improve.svelte'
   /** One scene's details, changed by hand or filled in from a database. Empty fields take what was found; where there is
    *  something already, what was found is only offered beside it. */
-  let { s, ask, done, close }: { s: Schemas['Scene']; ask: boolean; done: (e: Schemas['Edited']) => void; close: () => void } = $props()
+  let { s, better = $bindable(null), changed = async () => {}, ask, done, close }: { s: Schemas['Scene']; /** How its cover's sharper version stands, where a plugin makes one */ better?: Schemas['BetterOne'] | null; changed?: () => Promise<unknown>; ask: boolean; done: (e: Schemas['Edited']) => void; close: () => void } = $props()
   type Pick = Schemas['Pick']
   type Item = { pick: Pick; name: string; picture?: string | null; got?: string; fresh?: boolean }
   type Texts = 'title' | 'date' | 'code' | 'director' | 'details'
@@ -94,7 +95,7 @@
     {#if found}<div class="cands">{#each found.matches as m (m.id)}<Match {m} label="Use this" use={() => take(m)} />{:else}<p class="mock">Nothing found. Try other words, or paste a link to the scene.</p>{/each}</div>{/if}
     {#if offer}<p class="mock got1"><Icon name="check" />Filled in what was empty from {offer.service}. Check it, then save.</p>{/if}
     <div class="epic is-scene"><span class="pic">{#if cover && offer}<img src="/api/v1/matches/{offer.id}/picture" alt="" />{:else if s.cover}<Picture hash={s.cover} sizes="200px" />{/if}</span>
-      <div>{#if cover && offer}<small>From {offer.service}</small><button class="lnk" type="button" onclick={() => (cover = false)}>Keep my own</button>{:else if offer?.has_picture}<button class="lnk" type="button" onclick={() => (cover = true)}>Use the picture from {offer.service}</button>{/if}</div></div>
+      <div>{#if cover && offer}<small>From {offer.service}</small><button class="lnk" type="button" onclick={() => (cover = false)}>Keep my own</button>{:else if offer?.has_picture}<button class="lnk" type="button" onclick={() => (cover = true)}>Use the picture from {offer.service}</button>{/if}{#if better && s.cover && !cover}<Improve bind:one={better} id={s.id} of="scene" place="edit" {changed} began={() => { if (JSON.stringify(v) === JSON.stringify(was)) close() }} />{/if}</div></div>
     {#each TEXTS as [k, name, long] (k)}{@const t = their(k)}
       <div class="ef" class:got={got[k]} class:wrong1={bad === k}><label for="e-{k}">{name}{#if got[k]}<small>From {got[k]}</small>{/if}</label>
         <div>{#if long}<textarea id="e-{k}" rows="4" bind:value={v[k]}></textarea>{:else}<input id="e-{k}" type="text" autocomplete="off" placeholder={k === 'date' ? 'YYYY-MM-DD' : ''} bind:value={v[k]} />{/if}

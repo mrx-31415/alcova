@@ -10,12 +10,19 @@
   import { steady } from './lib/steady'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
+  import Compare from './Compare.svelte'
+  import Improve from './Improve.svelte'
   import SceneCard from './SceneCard.svelte'
   /** One performer: who they are, and their scenes. */
   let { id }: { id: number } = $props()
   let editing = $state(false), saved = $state<number[]>([])
   async function unsave() { for (const r of [...saved].reverse()) await api.post(`/runs/${r}/undo`, {}); saved = []; p = await api.get<Schemas['Performer']>('/performers/' + id) }
   let p = $state<Schemas['Performer'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), end = $state<HTMLElement>(), busy = false
+  // A small photo can be made sharper, where a plugin does that. It is compared in the photo's own place.
+  let better = $state<Schemas['BetterOne'] | null>(null)
+  const makes = $derived(!!app.me?.can_edit && !!app.me.made_by.some(m => m.kind === 'better-picture'))
+  const picture = $derived(p?.picture)
+  $effect(() => { better = null; if (!makes || !picture) return; let off = false; api.get<Schemas['BetterOne']>(`/better-pictures/performer/${id}`).then(r => { if (!off) better = r }, () => {}); return () => { off = true } })
   const land = new Intl.DisplayNames(['en'], { type: 'region' })
   const country = (c: string) => { try { return /^[A-Z]{2}$/.test(c) ? land.of(c) ?? c : c } catch { return c } }
   const query = () => ({ filter: { field: 'performers', op: 'any', value: [id] }, sort: 'date', desc: true })
@@ -37,6 +44,7 @@
     const o = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, { rootMargin: '1200px' })
     o.observe(end); return () => o.disconnect()
   })
+  const again = async () => { p = await api.get<Schemas['Performer']>('/performers/' + id) }
   async function rate(r: number | null) {
     if (!p) return
     const old = p.my.rating
@@ -66,7 +74,9 @@
 {:else if p}
   <Wash hash={p.picture} />
   <div class="hero">
-    <Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />
+    {#if makes}<div>{#if better?.state === 'ready' && better.src && p.picture}<Compare before={`/api/v1/pictures/${p.picture}`} after={better.src} alt={p.name} />{:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
+      <Improve bind:one={better} id={p.id} place="page" changed={again} /></div>
+    {:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
     <div class="id">
       <button class="back" onclick={() => (history.length > 1 ? history.back() : (location.hash = '#/performers'))}><Icon name="back" />Back</button>
       <h1>{p.name}</h1>
@@ -87,4 +97,4 @@
   <div class="grid" {@attach steady}>{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
-{#if editing && p}<PerformerEditor {p} close={() => (editing = false)} done={(runs, now) => { editing = false; p = { ...now, my: p!.my }; saved = runs }} />{/if}
+{#if editing && p}<PerformerEditor {p} bind:better changed={again} close={() => (editing = false)} done={(runs, now) => { editing = false; p = { ...now, my: p!.my }; saved = runs }} />{/if}

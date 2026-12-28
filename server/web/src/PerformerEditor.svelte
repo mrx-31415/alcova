@@ -3,8 +3,9 @@
   import { GENDERS, ONE } from './lib/people'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
+  import Improve from './Improve.svelte'
   /** One performer's details, changed by hand. Saving is one change that can be undone; a new photo is another. */
-  let { p, done, close }: { p: Schemas['Performer']; done: (runs: number[], p: Schemas['Performer']) => void; close: () => void } = $props()
+  let { p, better = $bindable(null), changed, done, close }: { p: Schemas['Performer']; /** How its photo's sharper version stands, where a plugin makes one */ better?: Schemas['BetterOne'] | null; changed: () => Promise<unknown>; done: (runs: number[], p: Schemas['Performer']) => void; close: () => void } = $props()
   type Texts = 'name' | 'disambiguation' | 'birthdate' | 'death_date' | 'career_start' | 'career_end' | 'country' | 'ethnicity' | 'hair_color' | 'eye_color' | 'height_cm' | 'weight_kg' | 'measurements' | 'tattoos' | 'piercings' | 'details'
   const ROWS: [string, [Texts, string, string?][]][] = [
     ['', [['name', 'Name'], ['disambiguation', 'To tell apart', 'Only if someone else has the name']]],
@@ -87,7 +88,7 @@
       <button class="do" type="button" onclick={() => take(m)}>Use this</button></div>{:else}<p class="mock">Nothing found. Try other words, or paste a link to their page.</p>{/each}</div>{/if}
     {#if offer}<p class="mock got1"><Icon name="check" />Filled in what was empty from {offer.service_name}. Check it, then save.</p>{/if}
     <div class="epic"><span class="photo">{#if shown}<img src={shown} alt="" />{:else if fromMatch && offer}<img src="/api/v1/matches/{offer.id}/picture" alt="" />{:else}<Photo name={v.name || p.name} hash={p.picture} sizes="104px" />{/if}</span>
-      <div>{#if fromMatch && offer && !photo}<small>From {offer.service_name}</small><button class="lnk" type="button" onclick={() => (fromMatch = false)}>Keep my own</button>{:else if offer?.has_picture && !photo}<button class="lnk" type="button" onclick={() => (fromMatch = true)}>Use the photo from {offer.service_name}</button>{/if}<label class="do"><input type="file" accept="image/*" hidden onchange={e => (photo = e.currentTarget.files?.[0] ?? null)} />{p.picture || photo ? 'Another photo' : 'Add a photo'}</label>{#if photo}<small>{photo.name}</small><button class="lnk" type="button" onclick={() => (photo = null)}>Keep the old one</button>{/if}</div></div>
+      <div>{#if fromMatch && offer && !photo}<small>From {offer.service_name}</small><button class="lnk" type="button" onclick={() => (fromMatch = false)}>Keep my own</button>{:else if offer?.has_picture && !photo}<button class="lnk" type="button" onclick={() => (fromMatch = true)}>Use the photo from {offer.service_name}</button>{/if}<label class="do"><input type="file" accept="image/*" hidden onchange={e => (photo = e.currentTarget.files?.[0] ?? null)} />{p.picture || photo ? 'Another photo' : 'Add a photo'}</label>{#if photo}<small>{photo.name}</small><button class="lnk" type="button" onclick={() => (photo = null)}>Keep the old one</button>{:else if better && p.picture && !fromMatch}<Improve bind:one={better} id={p.id} place="edit" {changed} began={() => { if (JSON.stringify(v) === JSON.stringify(was)) close() }} />{/if}</div></div>
     {#each ROWS as [group, rows] (group)}{#if group}<h3 class="egroup">{group}</h3>{/if}
       {#each rows as [k, name, hint] (k)}{@render field(k, name, hint)}{/each}
       {#if group === ''}

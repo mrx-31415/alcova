@@ -4,6 +4,110 @@
  */
 
 export interface paths {
+    "/api/v1/better-pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many photos and covers are small, being made sharper, and waiting for an answer */
+        get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sharper pictures that wait to be kept or left out, the first made first */
+        get: operations["waiting"];
+        put?: never;
+        /** Makes sharper pictures. They wait to be kept, and nothing changes until then */
+        post: operations["make"];
+        /** Makes no more of those that wait for their turn. What is made already stays to be judged */
+        delete: operations["stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keeps sharper pictures, or leaves them out */
+        post: operations["answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where one performer's photo or scene's cover stands */
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/{id}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts back the picture a sharper one was made from */
+        post: operations["original"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/better-pictures/{of}/{id}/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A sharper picture that waits for an answer */
+        get: operations["picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collections": {
         parameters: {
             query?: never;
@@ -3336,6 +3440,121 @@ export interface components {
              */
             room: number;
         };
+        BetterAnswer: {
+            /** @description These become the photo or cover */
+            keep?: number[];
+            /** @description These stay as they are, and aren't offered again */
+            leave?: number[];
+        };
+        /**
+         * @description Which to make sharper. Without `ids`, `scenes` and `performers`: all that are small
+         * @example {
+         *       "ids": [
+         *         12
+         *       ]
+         *     }
+         */
+        BetterAsk: {
+            /** @description Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone */
+            again?: boolean;
+            /** @description Only say how many, and make nothing */
+            count?: boolean;
+            /** @description These, of any size. At most 20,000 */
+            ids?: number[] | null;
+            performers?: components["schemas"]["PeopleQuery"] | null;
+            scenes?: components["schemas"]["SceneQuery"] | null;
+            /** @description Only those smaller than 700 pixels */
+            small?: boolean;
+        };
+        BetterCounts: {
+            /**
+             * Format: int64
+             * @description Being made, or waiting for it
+             */
+            making: number;
+            /**
+             * Format: int64
+             * @description Made, and waiting to be kept or left out
+             */
+            ready: number;
+            /**
+             * Format: int64
+             * @description With a small picture, and nothing made from it yet
+             */
+            small: number;
+        };
+        BetterDone: {
+            kept: number;
+            /**
+             * Format: int64
+             * @description To undo it, as with any change. None if nothing changed
+             */
+            run?: number | null;
+        };
+        BetterList: {
+            items: components["schemas"]["BetterPicture"][];
+            total: number;
+        };
+        BetterOne: {
+            /**
+             * @description What the plugin says it is doing
+             * @example Waiting for room on the graphics card
+             */
+            note?: string | null;
+            /** @description The sharper one, when it is ready */
+            src?: string | null;
+            state: components["schemas"]["BetterState"];
+            /**
+             * @description What it waits for, if more than its turn
+             * @example The computer that makes it is setting up the plugin. That takes a while the first time
+             */
+            waits?: string | null;
+        };
+        BetterOverview: {
+            /** @description The plugin that makes them. Without one that is on there is nothing to do */
+            by?: string | null;
+            performers: components["schemas"]["BetterCounts"];
+            scenes: components["schemas"]["BetterCounts"];
+            /**
+             * Format: int64
+             * @description Pictures whose size isn't known yet. Asking again looks at more of them
+             */
+            unknown: number;
+            /** @description What those being made wait for, if more than their turn */
+            waits?: string | null;
+        };
+        /** @description A sharper picture that waits to be kept or left out. */
+        BetterPicture: {
+            /** Format: int64 */
+            height: number;
+            /** Format: int64 */
+            id: number;
+            /** @description The performer's name or the scene's title */
+            name?: string | null;
+            /** @description The picture now, for `/pictures/{hash}` */
+            picture: string;
+            /**
+             * @description The sharper one
+             * @example /api/v1/better-pictures/performer/12/9e107d9d372bb6826bd81d3542a419d6
+             */
+            src: string;
+            /** Format: int64 */
+            width: number;
+        };
+        BetterQueued: {
+            /** @description How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again */
+            before: number;
+            /** @description How many of those were kept */
+            kept: number;
+            /** @description How many are made, or would be */
+            queued: number;
+            /** @description How many of those are smaller than 700 pixels */
+            small: number;
+            /** @description Passed over: they have no picture */
+            without: number;
+        };
+        /** @enum {string} */
+        BetterState: "none" | "small" | "fine" | "making" | "failed" | "ready" | "left" | "kept";
         /** @description From and to, both included. Either can be left out. */
         Between: {
             /** Format: double */
@@ -8125,6 +8344,261 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterOverview"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    waiting: {
+        parameters: {
+            query?: {
+                /** @description At most this many, 1 to 200 */
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterList"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    make: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BetterAsk"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterQueued"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    stop: {
+        parameters: {
+            query?: {
+                /** @description Only this performer's or scene's */
+                id?: number;
+            };
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BetterAnswer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterDone"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterOne"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    original: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetterDone"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                of: "performer" | "scene";
+                id: number;
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture. It never changes, so keep it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list: {
         parameters: {
             query?: never;

@@ -10,6 +10,414 @@
     "version": "0.3.0"
   },
   "paths": {
+    "/api/v1/better-pictures": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "How many photos and covers are small, being made sharper, and waiting for an answer",
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterOverview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "The sharper pictures that wait to be kept or left out, the first made first",
+        "operationId": "waiting",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, 1 to 200",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Makes sharper pictures. They wait to be kept, and nothing changes until then",
+        "operationId": "make",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BetterAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterQueued"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Makes no more of those that wait for their turn. What is made already stays to be judged",
+        "operationId": "stop",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "Only this performer's or scene's",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/answer": {
+      "post": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Keeps sharper pictures, or leaves them out",
+        "operationId": "answer",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BetterAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/{id}": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Where one performer's photo or scene's cover stands",
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterOne"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/{id}/original": {
+      "post": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "Puts back the picture a sharper one was made from",
+        "operationId": "original",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BetterDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/better-pictures/{of}/{id}/{hash}": {
+      "get": {
+        "tags": [
+          "Better pictures"
+        ],
+        "summary": "A sharper picture that waits for an answer",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "of",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Whose picture it is",
+              "enum": [
+                "performer",
+                "scene"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture. It never changes, so keep it",
+            "content": {
+              "image/webp": {}
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/collections": {
       "get": {
         "tags": [
@@ -10044,6 +10452,309 @@
             "minimum": 0
           }
         }
+      },
+      "BetterAnswer": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "These become the photo or cover"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "These stay as they are, and aren't offered again"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BetterAsk": {
+        "type": "object",
+        "description": "Which to make sharper. Without `ids`, `scenes` and `performers`: all that are small",
+        "properties": {
+          "again": {
+            "type": "boolean",
+            "description": "Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone"
+          },
+          "count": {
+            "type": "boolean",
+            "description": "Only say how many, and make nothing"
+          },
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "These, of any size. At most 20,000"
+          },
+          "performers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeopleQuery",
+                "description": "For photos: everyone this lists, as for `/performers/query`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SceneQuery",
+                "description": "For covers: everything this finds, as for `/scenes/query`. `offset` and `limit` don't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "small": {
+            "type": "boolean",
+            "description": "Only those smaller than 700 pixels"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "ids": [
+            12
+          ]
+        }
+      },
+      "BetterCounts": {
+        "type": "object",
+        "required": [
+          "small",
+          "making",
+          "ready"
+        ],
+        "properties": {
+          "making": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Being made, or waiting for it"
+          },
+          "ready": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Made, and waiting to be kept or left out"
+          },
+          "small": {
+            "type": "integer",
+            "format": "int64",
+            "description": "With a small picture, and nothing made from it yet"
+          }
+        }
+      },
+      "BetterDone": {
+        "type": "object",
+        "required": [
+          "kept"
+        ],
+        "properties": {
+          "kept": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "run": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "To undo it, as with any change. None if nothing changed"
+          }
+        }
+      },
+      "BetterList": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BetterPicture"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "BetterOne": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the plugin says it is doing",
+            "example": "Waiting for room on the graphics card"
+          },
+          "src": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sharper one, when it is ready"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BetterState"
+          },
+          "waits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it waits for, if more than its turn",
+            "example": "The computer that makes it is setting up the plugin. That takes a while the first time"
+          }
+        }
+      },
+      "BetterOverview": {
+        "type": "object",
+        "required": [
+          "performers",
+          "scenes",
+          "unknown"
+        ],
+        "properties": {
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin that makes them. Without one that is on there is nothing to do"
+          },
+          "performers": {
+            "$ref": "#/components/schemas/BetterCounts"
+          },
+          "scenes": {
+            "$ref": "#/components/schemas/BetterCounts"
+          },
+          "unknown": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pictures whose size isn't known yet. Asking again looks at more of them"
+          },
+          "waits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What those being made wait for, if more than their turn"
+          }
+        }
+      },
+      "BetterPicture": {
+        "type": "object",
+        "description": "A sharper picture that waits to be kept or left out.",
+        "required": [
+          "id",
+          "picture",
+          "src",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The performer's name or the scene's title"
+          },
+          "picture": {
+            "type": "string",
+            "description": "The picture now, for `/pictures/{hash}`"
+          },
+          "src": {
+            "type": "string",
+            "description": "The sharper one",
+            "example": "/api/v1/better-pictures/performer/12/9e107d9d372bb6826bd81d3542a419d6"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BetterQueued": {
+        "type": "object",
+        "required": [
+          "queued",
+          "small",
+          "before",
+          "kept",
+          "without"
+        ],
+        "properties": {
+          "before": {
+            "type": "integer",
+            "description": "How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again",
+            "minimum": 0
+          },
+          "kept": {
+            "type": "integer",
+            "description": "How many of those were kept",
+            "minimum": 0
+          },
+          "queued": {
+            "type": "integer",
+            "description": "How many are made, or would be",
+            "minimum": 0
+          },
+          "small": {
+            "type": "integer",
+            "description": "How many of those are smaller than 700 pixels",
+            "minimum": 0
+          },
+          "without": {
+            "type": "integer",
+            "description": "Passed over: they have no picture",
+            "minimum": 0
+          }
+        }
+      },
+      "BetterState": {
+        "type": "string",
+        "enum": [
+          "none",
+          "small",
+          "fine",
+          "making",
+          "failed",
+          "ready",
+          "left",
+          "kept"
+        ]
       },
       "Between": {
         "type": "object",

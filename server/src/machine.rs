@@ -23,6 +23,8 @@ const EVERY: Duration = Duration::from_secs(1);
 const HEARTBEAT: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(20) };
 /// Files are fetched in parts of this size, so a large one carries on where it stopped.
 const PART: u64 = 8 << 20;
+/// Why something couldn't be set up, short. A full disk is the commonest reason, and its own words come last in a long line.
+fn plainly(e: &str) -> String { if e.contains("No space left") || e.contains("os error 28") || e.contains("os error 112") { "its disk is full".into() } else { e.chars().take(80).collect() } }
 /// A plugin that couldn't be set up is tried again after this long, or when it changes.
 const RETRY: Duration = Duration::from_secs(600);
 
@@ -319,7 +321,7 @@ impl Machine {
             });
             match made {
                 Ok(dir) => { self.failed.remove(&w.id); self.ready.insert(w.id.clone(), Ready { hash: w.hash.clone(), dir, supervisor: None }); }
-                Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), format!("{e:#}").chars().take(80).collect())); }
+                Err(e) => { eprintln!("{} couldn't be set up: {e:#}", w.id); self.failed.insert(w.id.clone(), (w.hash.clone(), Instant::now(), plainly(&format!("{e:#}")))); }
             }
         }
         Ok(())
