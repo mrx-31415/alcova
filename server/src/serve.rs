@@ -25,8 +25,10 @@ pub struct Config {
     pub stash_generated: Option<PathBuf>,
     /// Where the files Alcova makes are kept, if not in the data folder.
     pub folders: crate::folders::Places,
+    /// Keep where the time of each request goes: see timing.rs.
+    pub timings: bool,
 }
-impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default() } } }
+impl Default for Config { fn default() -> Self { Self { listen: ([127, 0, 0, 1], 8600).into(), hosts: vec![], stash_generated: None, folders: Default::default(), timings: false } } }
 
 /// Lets a player have one file, without the player knowing who it is for.
 pub struct Ticket { pub path: PathBuf, pub plan: play::Plan, pub session: Option<Vec<u8>>, pub until: Instant }
@@ -80,6 +82,8 @@ pub struct App {
     pub programs: crate::programs::Programs,
     /// How busy this server is.
     pub load: Mutex<Option<crate::load::MachineLoad>>,
+    /// Where the time of requests went, if that is kept.
+    pub timings: crate::timing::Timings,
 }
 impl App {
     pub fn open(data: &Path, config: Config, set_up_again: bool) -> Result<Arc<Self>> {
@@ -89,7 +93,8 @@ impl App {
             std::fs::create_dir_all(data).with_context(|| format!("making {}", data.display()))?;
             crate::system::only_for_me(data)?;
         }
-        let db = db::Db::open(&path)?;
+        let mut db = db::Db::open(&path)?;
+        if config.timings { db.time()?; }
         let work = work::Work::new(&db)?;
         let (config_file, settings) = crate::config::open(data, &db)?;
         *work.settings.lock().unwrap() = settings;
@@ -101,7 +106,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() });
+            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() });
         crate::stash_pictures::changed(&app)?;
         Ok(app)
     }
@@ -131,14 +136,16 @@ pub fn description() -> String { serde_json::to_string_pretty(&api::routes().1).
 pub fn router(app: Arc<App>) -> Router {
     let (api, description) = api::routes();
     let text: Arc<str> = serde_json::to_string(&description).unwrap().into();
-    api.route("/api/v1/openapi.json", axum::routing::get(move || async move { ([(header::CONTENT_TYPE, "application/json")], text.to_string()) }))
+    let r = api.route("/api/v1/openapi.json", axum::routing::get(move || async move { ([(header::CONTENT_TYPE, "application/json")], text.to_string()) }))
         .fallback_service(Router::new().fallback(web).layer(tower_http::compression::CompressionLayer::new()))
         .layer(axum::middleware::from_fn_with_state(app.clone(), auth::gate))
         .layer(axum::middleware::map_response(|mut r: Response| async move {
             for (k, v) in [(header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "no-referrer"), (header::X_FRAME_OPTIONS, "DENY"), (HeaderName::from_static("cross-origin-resource-policy"), "same-origin")] { r.headers_mut().insert(k, HeaderValue::from_static(v)); }
             r
-        }))
-        .with_state(app)
+        }));
+    // Around everything else, so waiting to be let in counts too.
+    let r = if app.config.timings { r.layer(axum::middleware::from_fn_with_state(app.clone(), crate::timing::follow)) } else { r };
+    r.with_state(app)
 }
 
 #[derive(rust_embed::RustEmbed)]
@@ -163,11 +170,13 @@ async fn listen_at(at: SocketAddr) -> Result<TapIo<tokio::net::TcpListener, fn(&
     let l = tokio::net::TcpListener::bind(at).await.with_context(|| format!("listening on {at}"))?;
     Ok(l.tap_io(at_once as fn(&mut tokio::net::TcpStream)))
 }
-pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool) -> Result<()> {
+pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings: bool) -> Result<()> {
     crate::log::init();
     let file = data.join("config.toml");
     let mut config: Config = match std::fs::read_to_string(&file) { Ok(t) => crate::config::read(&t).with_context(|| format!("reading {}", file.display()))?.0, Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(), Err(e) => return Err(e.into()) };
     if let Some(l) = listen { config.listen = l; }
+    config.timings |= timings;
+    if config.timings { tracing::info!("Keeping where the time of each request goes: see Settings, System, Log"); }
     let t = Instant::now();
     let app = App::open(data, config, set_up_again)?;
     crate::sources::tidy(&app);

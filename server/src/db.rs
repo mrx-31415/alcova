@@ -14,7 +14,7 @@ pub fn now() -> i64 {
 
 /// One connection that writes, so writes queue here instead of fighting over the file, and a few that only read and
 /// never wait for it.
-pub struct Db { path: PathBuf, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>> }
+pub struct Db { path: PathBuf, writer: Mutex<Connection>, readers: Mutex<Vec<Connection>>, timed: bool }
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
@@ -23,14 +23,17 @@ impl Db {
         upgrade(&mut c, Some(path))?;
         // Going through many things field by field takes more than the usual 16 at once, and then none would ever be ready.
         c.set_prepared_statement_cache_capacity(128);
-        Ok(Self { path: path.into(), writer: Mutex::new(c), readers: Mutex::default() })
+        Ok(Self { path: path.into(), writer: Mutex::new(c), readers: Mutex::default(), timed: false })
     }
+    /// Tells `timing` how long every question takes.
+    pub fn time(&mut self) -> Result<()> { self.timed = true; self.readers.get_mut().unwrap().clear(); Ok(crate::timing::listen(self.writer.get_mut().unwrap())?) }
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let ready = self.readers.lock().unwrap().pop();
         let c = match ready {
             Some(c) => c,
             None => {
-                let c = read_only(&self.path)?;
+                let mut c = read_only(&self.path)?;
+                if self.timed { crate::timing::listen(&mut c)?; }
                 c.execute_batch("PRAGMA busy_timeout=5000; PRAGMA cache_size=-32000; PRAGMA mmap_size=268435456;")?;
                 c.set_prepared_statement_cache_capacity(64);
                 c

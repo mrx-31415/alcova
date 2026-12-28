@@ -60,6 +60,7 @@ mod system;
 mod studios;
 mod tags;
 mod themes;
+mod timing;
 mod trash;
 mod trial;
 mod work;
@@ -126,6 +127,9 @@ enum Command {
         /// Makes a new link for setting the administrator's name and password, if it was forgotten
         #[arg(long)]
         set_up_again: bool,
+        /// Keeps where the time of each request goes, for finding what is slow. Also timings = true in config.toml
+        #[arg(long)]
+        timings: bool,
     },
     /// Prints the description of the API (OpenAPI)
     Openapi,
@@ -189,7 +193,7 @@ fn work_here(home: &std::path::Path) -> Result<()> { if cfg!(windows) { service:
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
-        Command::Serve { listen, set_up_again } => return serve::run(&args.data, listen, set_up_again),
+        Command::Serve { listen, set_up_again, timings } => return serve::run(&args.data, listen, set_up_again, timings),
         Command::Openapi => println!("{}", serve::description()),
         Command::Worker { what: WorkerCommand::Join { server, code } } => {
             let home = service::home()?;

@@ -30,6 +30,7 @@ dependencies = [
  "clap",
  "flate2",
  "futures-util",
+ "http-body",
  "image",
  "libc",
  "md-5",

@@ -189,10 +189,14 @@ They go in `config.toml` in Alcova's own folder, and none are required:
 listen = "0.0.0.0:8600"                  # who can reach it; only this computer if left out
 hosts = ["alcova.example.org"]           # names it is reached by, besides addresses
 stash_generated = '/path/to/generated'   # uses the previews Stash made, where Alcova has none of its own
+timings = true                           # keeps how long requests take, to find what is slow; see below
 
 [folders]                                 # where the files Alcova makes are kept, if not in its own folder
 all = '/path/to/another/disk'             # or one for each: previews, small, pictures, vectors, archive
 ```
+
+With `timings`, Settings, System, Log has **Save timings**: a file with how long each kind of request and page took. It has no
+names, titles, search words or addresses in it, so it can go with a report that something is slow.
 
 Everything else is in the app, under Settings. On Windows, write folders in single quotes: `'D:\Videos'`.
 </details>
