@@ -4,7 +4,7 @@ import { SCENES } from './planes'
 it('has settings for every backdrop with depth, starting at ours', () => {
   expect(Object.keys(KNOBS).sort()).toEqual(Object.keys(SCENES).sort())
   for (const [kind, { amount, shape }] of Object.entries(KNOBS)) {
-    expect(full(kind), kind).toEqual({ draw: 0, amount: amount.ours, shape: 100, colour: 1, strength: 100, movement: 100, mirrored: false })
+    expect(full(kind), kind).toEqual({ draw: 0, amount: amount.ours, shape: shape.ours, colour: 1, strength: 100, movement: 100, mirrored: false })
     for (const k of [amount, shape]) { expect(k.ours).toBeGreaterThanOrEqual(k.range[0]); expect(k.ours).toBeLessThanOrEqual(k.range[1]) }
     expect(slim(kind, full(kind)), kind).toEqual({})
   }

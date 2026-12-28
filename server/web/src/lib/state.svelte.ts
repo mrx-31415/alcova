@@ -14,7 +14,7 @@ import { unpack, withFile } from './own'
 const light = matchMedia('(prefers-color-scheme:light)'), root = document.documentElement
 class Device {
   /** A ready-made theme; dark or light is mode, a choice of its own. */
-  theme = $state<Choice>('alcova')
+  theme = $state<Choice>('aurora')
   /** Your own themes, from files kept on this device; one that no longer passes is left out. */
   own = $state.raw<{ id: string; text: string; from?: string; theme: Custom }[]>([])
   /** The one of them that was last used, and its place; null when there is none. */
@@ -83,7 +83,7 @@ class Device {
   forget(id: string) {
     const s = localStorage
     s.ownThemes = JSON.stringify(unpack(s.ownThemes).filter(x => x.id !== id))
-    if (s.ownTheme === id) { s.removeItem('ownTheme'); s.removeItem('customCss'); if (s.theme === 'custom') s.theme = 'alcova' }
+    if (s.ownTheme === id) { s.removeItem('ownTheme'); s.removeItem('customCss'); if (s.theme === 'custom') s.theme = 'aurora' }
     this.read()
   }
   set(k: string, v: string | boolean) { localStorage[k] = v === true ? 'on' : v === false ? 'off' : v; this.read() }

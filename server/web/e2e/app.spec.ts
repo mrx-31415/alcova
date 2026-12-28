@@ -1022,7 +1022,7 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   await page.goto('/#/settings/look')
   const root = page.locator('html'), bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   const before = await bg()
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
   await page.getByRole('button', { name: /^Ember/ }).click()
   await expect(root).toHaveAttribute('data-theme', 'ember')
   await expect.poll(bg).not.toBe(before)
@@ -1030,12 +1030,12 @@ test('a theme applies at once, is kept, and an unknown one falls back', async ({
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'ember')
   await expect(page.getByRole('button', { name: /^Ember/ })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await expect.poll(bg).toBe(before)
 
   await page.evaluate(() => { localStorage.theme = 'from-a-newer-version' })
   await page.reload()
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
   await page.evaluate(() => { localStorage.removeItem('theme') })
 })
 
@@ -1079,7 +1079,7 @@ test('your own theme is made, kept, refused when broken, and removed', async ({ 
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(accent).toBe('#ff8a3d')
   await page.getByRole('button', { name: 'Remove' }).click()
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
 })
 
 test('a card lifts and says what it holds, and a scene page takes a wash from its cover, except in SFW mode', async ({ page }) => {
@@ -1224,21 +1224,21 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   await open(page)
   await page.goto('/#/settings/look')
   const root = page.locator('html'), group = page.getByRole('group', { name: 'Backdrop' }), behind = page.locator('.behind:not(.small)')
-  await expect(behind).toHaveAttribute('data-kind', 'arches')
+  await expect(behind).toHaveAttribute('data-kind', 'aurora')
   await page.getByRole('button', { name: /^Midnight/ }).click()
   await expect(root).toHaveAttribute('data-bg', 'theme')
   await expect(behind).toHaveCount(0)
   await page.getByRole('button', { name: /^Lapis/ }).click()
   await expect(behind).toHaveAttribute('data-kind', 'facets')
   await group.getByRole('button', { name: 'Layers' }).click()
-  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await page.reload()
   await expect(behind).toHaveAttribute('data-kind', 'layers')
   await noSideScroll(page)
   await group.getByRole('button', { name: 'Plain' }).click()
   await expect(behind).toHaveCount(0)
   await group.getByRole('button', { name: "Theme's choice" }).click()
-  await expect(behind).toHaveAttribute('data-kind', 'arches')
+  await expect(behind).toHaveAttribute('data-kind', 'aurora')
 })
 
 test('a backdrop with depth shifts as the page scrolls, except on a TV or when asked for less motion', async ({ page }, info) => {
@@ -1253,10 +1253,31 @@ test('a backdrop with depth shifts as the page scrolls, except on a TV or when a
   await expect.poll(moved).toBe('')
 })
 
+test('the northern lights move, but not on a TV, when asked for less motion, or while a video plays', async ({ page }, info) => {
+  await open(page)
+  const sky = page.locator('.behind:not(.small) canvas'), look = () => sky.evaluate(c => (c as HTMLCanvasElement).toDataURL())
+  const moves = async () => { const a = await look(); await page.waitForTimeout(400); return a !== await look() }
+  await expect(sky).toBeAttached()
+  // Something is drawn, also where it stands still.
+  await expect.poll(() => sky.evaluate(c => (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, (c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height).data.some(x => x > 60))).toBe(true)
+  if (info.project.name === 'tv') { expect(await moves()).toBe(false); return }
+  await expect.poll(moves).toBe(true)
+  // Not every browser here can play the videos, so this one only says that it does.
+  await page.evaluate(() => { const v = document.createElement('video'); v.id = 'made-up'; v.hidden = true; document.body.append(v); v.dispatchEvent(new Event('play')) })
+  await expect.poll(moves).toBe(false)
+  await page.evaluate(() => document.querySelector('#made-up')!.dispatchEvent(new Event('pause')))
+  await expect.poll(moves).toBe(true)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(moves).toBe(false)
+})
+
 test('a backdrop is adjusted, and kept', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')
   const behind = page.locator('.behind:not(.small)'), drawn = () => behind.locator('path').last().getAttribute('d'), panel = page.getByRole('group', { name: 'Adjust the backdrop' })
+  // A theme picked before keeps its look.
+  await page.getByRole('button', { name: /^Petrol and lilac/ }).click()
+  await expect(behind).toHaveAttribute('data-kind', 'arches')
   const ours = await drawn()
   await page.getByRole('button', { name: 'Adjust', exact: true }).click()
   await panel.getByRole('button', { name: 'Drawing 2' }).click()
@@ -1324,7 +1345,7 @@ test('several themes of your own are kept, and a file from a newer version still
   await expect(root).toHaveAttribute('data-theme', 'custom')
   await page.getByRole('button', { name: 'Remove' }).click()
   await expect(before).toHaveCount(0)
-  await expect(root).toHaveAttribute('data-theme', 'alcova')
+  await expect(root).toHaveAttribute('data-theme', 'aurora')
   await harbour.click()
   await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByLabel('Name', { exact: true }).fill('Harbour at night')

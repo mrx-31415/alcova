@@ -1,6 +1,8 @@
 /* Ready-made themes. Each sets the colours of app.css for dark and light, and may change the look a little:
    corners (--r), how see-through the bar is (--glass, --blur), heading width and glow, a backdrop glow or grid.
    A theme never moves things around: card layouts are a setting of their own. */
+/* Aurora: Alcova's own look. Night blue, with green and violet from the northern lights */
+[data-theme=aurora]{--bg:#0b1222;--bg2:#131d33;--up:#1e2c4a;--ink:#e2ebfc;--dim:#97a9cb;--line:#c0d4f516;--accent:#82b1ff;--accent2:#5fe6b0;--accent3:#c79bff;--on:#081123;--glass:#131d33d9;--glow:#82b1ff24;--good:#8fdc8a;--warn:#f0bd6e;--bad:#ff7d92;--info:#7dcfff;--r:10px;--rs:0.833;--tight:80%}[data-theme=aurora][data-mode=light]{--bg:#e7edf6;--bg2:#fff;--up:#d3deee;--ink:#13203c;--dim:#48597a;--line:#13203c1c;--accent:#1f55b5;--accent2:#0b7453;--accent3:#7238b8;--on:#fff;--glass:#ffffffe6;--glow:#1f55b514;--good:#1f7a4a;--warn:#8a5a12;--bad:#a8324a;--info:#006c86}
 /* Midnight: pure black for OLED screens */
 [data-theme=midnight]{--bg:#000;--bg2:#0b0b0d;--up:#1a1a1e;--ink:#f2f2f2;--dim:#9a9aa2;--line:#ffffff12;--accent:#cdb8ff;--on:#1d1233;--glass:#000000b8;--good:#7fd6a0;--warn:#f5b971;--bad:#ff7b80;--info:#7cc4ff;--accent2:#7ee0cf;--accent3:#f5c76b}[data-theme=midnight][data-mode=light]{--bg:#f4f4f5;--bg2:#fff;--up:#e4e4e7;--ink:#111113;--dim:#5b5b63;--line:#1111131c;--accent:#6240b5;--on:#fff;--glass:#ffffffd9;--good:#2f7d32;--warn:#a35a00;--bad:#c0262d;--info:#1d63b8;--accent2:#0e7466;--accent3:#8a5a00}
 /* Ember: black and orange */

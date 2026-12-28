@@ -1,6 +1,7 @@
 /** Backdrops with depth: planes behind each other, lit from one side, that shift a little as the page scrolls. Drawn on the field of backdrop.ts, from
  *  fixed seeds, in the theme's colours. Opposite colours turn grey where they mix, so a shape has one of them, and fades to nothing or the page's own. */
 import { FIELD, dice, mix, round } from './backdrop'
+import { curtain, type Light } from './lights'
 import { full, type Tune } from './tune'
 /** Where along the fade, the colour, and how much of it shows as a share of --lit, which is --deep at the strength set; without the last it is solid. */
 export type Stop = [at: number, colour: string, see?: number]
@@ -8,7 +9,7 @@ export type Stop = [at: number, colour: string, see?: number]
 export type Fade = { stops: Stop[]; line?: [number, number, number, number]; own?: boolean; round?: [number, number, number] }
 export type Piece = { d: string; fill?: string | Fade; stroke?: string | Fade; width?: number; sunk?: boolean }
 /** How far it goes over a long scroll: up and sideways in pixels, or turning in degrees about a point of the field. */
-export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; pieces: Piece[] }
+export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; pieces: Piece[]; light?: Light & { colours: string[] } }
 /** `focus` is the part a narrow screen shows: how far from the left. */
 export type Scene = { focus: number; planes: Plane[] }
 
@@ -65,6 +66,46 @@ export function arches(t: Set): Scene {
       fill: { own: true, line: [0, 0.1, 1, 0.5], stops: [[0, solid(c, 0.04 + s * 0.2)], [0.55, solid(c, 0.18 + s * 0.3)], [1, solid(c, 0.34 + s * 0.44)]] },
       stroke: { own: true, line: [0, 0.3, 1, 0.1], stops: [[0, c, 0], [0.5, c, 0.48], [1, c, 1.2 + s * 0.4]] } }] }
   }) }
+}
+const arch = (x: number, half: number, top: number) => `M${x - half} 1500V${top + half}A${half} ${half} 0 0 1 ${x + half} ${top + half}V1500z`
+type Night = { x: number; half: number; top: number; steps: number; stars: number; bright: number; dusk: number; edge: [string, string, string] }
+/** From inside the alcove, looking out at the stars. The sky is darkest at the top, with what is left of the day low down. */
+function outside(t: Set, { x, half, top, steps, stars, bright, dusk, edge }: Night) {
+  const [A, B, C] = colours(t), r = dice(23 + t.draw * 1009), many = Math.sqrt(stars / 100), cols = Math.round(13 * many), rows = Math.round(8 * many), reach = 150 / many
+  const seen = (p: { x: number; y: number }) => Math.abs(p.x - x) < half - 9 && (p.y > top + half || Math.hypot(p.x - x, p.y - top - half) < half - 9)
+  const dots = Array.from({ length: cols * rows }, (_, i) => ({ x: Math.round(((i % cols) + r()) * (W / cols)), y: Math.round((Math.floor(i / cols) + r()) * (H / rows)), r: +(1.2 + r() * r() * 3).toFixed(1) })).filter(seen)
+  // The lines between near ones, in four paths by how near.
+  const lines = ['', '', '', '']
+  dots.forEach((a, i) => dots.slice(i + 1).forEach(b => { const far = Math.hypot(a.x - b.x, a.y - b.y); if (far < reach) lines[Math.min(3, Math.floor((1 - far / reach) * 4))] += `M${a.x} ${a.y}L${b.x} ${b.y}` }))
+  const dust = Array.from({ length: Math.round(1.7 * stars) }, () => ({ x: r() * W, y: r() ** 1.3 * H, r: +(0.5 + r() * 0.9).toFixed(1) })).filter(seen)
+  const all = (l: typeof dots) => l.map(p => round(p.x, p.y, p.r)).join('') || 'M0 0', air = (c: string, much: number) => mix(c, Math.min(100, Math.round(much * bright)), 'transparent')
+  const rim = (m: number): Fade => ({ own: true, line: [0, 0.3, 1, 0.1], stops: [[0, edge[0], m * 0.55], [0.5, edge[1], m], [1, edge[2], m * 1.25]] })
+  const wall: Plane[] = [{ up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, 0, W, 500], stops: [[0, solid(B, 0.28)], [1, solid(B, 0.55)]] } }] }]
+  for (let i = 0; i < steps; i++) {
+    const out = (steps - i) * Math.min(80, 420 / steps), s = i / steps
+    wall.push({ up: 5 + i * 3, pieces: [{ d: arch(x, half + out, Math.round(top - out * 0.92)), sunk: true, width: 1.4, stroke: rim(0.7 + s * 1.1), fill: { own: true, line: [0, 0.1, 1, 0.4], stops: [[0, solid(B, 0.3 - s * 0.2)], [1, solid(B, 0.5 - s * 0.24)]] } }] })
+  }
+  wall.push({ up: 28, pieces: [{ d: arch(x, half, top), sunk: true, width: 2, stroke: rim(3), fill: { line: [0, top, 0, 1030], stops: [
+    [0, 'color-mix(in oklab,var(--bg) 78%,var(--night))'], [0.45, 'color-mix(in oklab,var(--bg) 92%,var(--night))'], [0.72, solid(A, 0.15 + dusk * 0.35)], [0.9, solid(B, 0.2 + dusk * 0.6)], [1, solid(C, 0.12 + dusk * 0.85)]] } }] })
+  // Further away than the arch, so they move less with the page.
+  const sky: Plane = { up: 12, pieces: [{ d: all(dust), fill: air('var(--ink)', 30) }, ...lines.map((d, i) => ({ d: d || 'M0 0', stroke: air(A, 11 + i * 9), width: 1.1 })),
+    { d: all(dots.filter(p => p.r > 2.6).map(p => ({ ...p, r: +(p.r * 3.2).toFixed(1) }))), fill: air(A, 9) }, { d: all(dots), fill: air(mix(A, 70, 'var(--ink)'), 62) }] }
+  return { focus: x, wall, sky }
+}
+export function window(t: Set): Scene {
+  const [, B, C] = colours(t), v0 = vary(t, 1)
+  const { focus, wall, sky } = outside(t, { x: Math.round(v0(960, 760, 1240)), half: Math.round(v0(640, 440, 680)), top: Math.round(v0(90, 70, 150)), steps: t.amount, stars: t.shape, bright: 1.3, dusk: 1.7 * v0(1, 0.3, 1.1), edge: [B, B, C] })
+  return { focus, planes: [...wall, sky] }
+}
+/** Northern lights in that sky: the second colour at their foot, then the main one, then the third, which also fall on the edge of the arch. */
+export function aurora(t: Set): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1), x = Math.round(v0(960, 840, 1160)), half = Math.round(v0(640, 540, 680)), top = Math.round(v0(90, 70, 130)), high = v0(450, 520, 390), fold = +v0(1, 0.7, 1.25).toFixed(2), n = t.amount
+  const { focus, wall, sky } = outside(t, { x, half, top, steps: 2, stars: 90, bright: 1.2, dusk: 0.6, edge: [C, A, B] })
+  const curtains = Array.from({ length: n }, (_, k) => {
+    const near = n > 1 ? k / (n - 1) : 1, r = dice(594 + t.draw * 1009 + k * 13)
+    return curtain(700 + t.draw * 1009 + k * 17, { foot: Math.round(high + (near - 0.5) * 250 * Math.min(1, (n - 1) / 2)), tall: 330 + 170 * near, tilt: Math.round((r() - 0.5) * 200), fold, much: +((0.34 + 0.2 * near) * Math.min(1, Math.sqrt(3 / n))).toFixed(3) })
+  })
+  return { focus, planes: [...wall, { up: 28, pieces: [], light: { inside: [x, half - 1, top + 1, Math.max(top + half, ...curtains.map(c => c.foot + 260))], rays: t.shape / 100, curtains, colours: [B, A, C] } }, sky] }
 }
 /** Panes of glass. They overlap, so they are mostly the page's own raised colour with a tint, and the pure colour is only on their edges. */
 export function prism(t: Set): Scene {
@@ -141,7 +182,7 @@ export function contours(t: Set): Scene {
   }
   return { focus: 1250, planes: [{ up: 0, pieces: [glow(gx, 150, 900, [[0, B, 0.8], [1, B, 0]]), glow(t.draw ? W - gx : 150, 900, 800, [[0, A, 0.8], [1, A, 0]])] }, { up: 60, pieces: thin }, { up: 85, pieces: thick }] }
 }
-export const SCENES: Record<string, (t: Set) => Scene> = { ridgelines, swell, arches, prism, spiral, contours }
+export const SCENES: Record<string, (t: Set) => Scene> = { aurora, window, ridgelines, swell, arches, prism, spiral, contours }
 const drawn = new Map<string, Scene>()
 /** The last ones drawn are kept, as the page and the chooser show the same, and a slider goes back and forth. Strength and movement don't change the drawing. */
 export function scene(kind: string, tune?: Tune): Scene | null {

@@ -1,8 +1,9 @@
 @font-face{font-family:Archivo;src:url(/fonts/archivo.woff2);font-weight:100 900;font-stretch:62% 125%}
-/* Deep petrol and one lilac accent. Covers and photos bring the rest of the colour. */
+/* Alcova's own look is Aurora, in themes.css. Covers and photos bring the rest of the colour. */
 /* What a theme may change besides colours. Every element with data-theme starts from these, so a theme's preview card
    shows that theme alone. Second colour: moments. Third: ratings. Neither is ever a background behind text. */
 :root,[data-theme]{--r:12px;--rs:1;--tight:74%;--font:Archivo,system-ui,sans-serif;--blur:22px;--glow:transparent;--grid:transparent;--grain:transparent;--edge:transparent;--hglow:none;--hgrad:none;--hfill:currentColor;--case:none;--track:0em}
+/* Petrol and lilac: what a theme leaves out comes from here. */
 :root,[data-theme=alcova]{--bg:#0d181b;--bg2:#14242a;--up:#1e333a;--ink:#eaf4f4;--dim:#94adb1;--line:#ffffff14;--accent:#cdb8ff;--accent2:#7ee0cf;--accent3:#f5c76b;--on:#1d1233;--glass:#172a31d9;--glow:#cdb8ff1c;--good:#7fd6a0;--warn:#f5b971;--bad:#ff7b80;--info:#7cc4ff}
 [data-mode=light],[data-theme=alcova][data-mode=light]{--bg:#e9f0f0;--bg2:#fff;--up:#dde8e9;--ink:#10262b;--dim:#51696e;--line:#10262b1c;--accent:#6240b5;--accent2:#0e7466;--accent3:#8a5a00;--on:#fff;--glass:#ffffffe0;--glow:#6240b514;--good:#2f7d32;--warn:#a35a00;--bad:#c0262d;--info:#1d63b8}
 

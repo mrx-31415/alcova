@@ -191,7 +191,7 @@
   const keep = async (all?: string) => { storage = await api.put<Schemas['Storage']>('/folders', all ? { all } : {}); choosing = false }
   const POWER = { low: ['Uses at most a quarter of the processor.', 'Quiet, but takes the longest. For a server that does a lot else.'], half: ['Uses at most half of the processor.', 'A middle way, if the fans get loud with Fully.'], all: ['Uses the whole processor while nothing else needs it.', 'Done soonest. You may hear the fans until it is.'] }
 
-  const SHOWN = ['alcova', 'midnight', 'nightfall', 'lapis', 'sprout', 'ember', 'blossom', 'outrun'], themes = THEMES.filter(t => SHOWN.includes(t.id))
+  const SHOWN = ['aurora', 'midnight', 'nightfall', 'lapis', 'sprout', 'ember', 'blossom', 'outrun'], themes = THEMES.filter(t => SHOWN.includes(t.id))
   const list = $derived<[string, number][]>([
     [coming ? copy?.state === 'failed' ? 'The copy from Stash didn’t finish' : `${videos ? num(videos) : 'Your'} videos from Stash. ${chosen.short}` : videos ? `${num(videos)} ${videos === 1 ? 'video' : 'videos'} in ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : folders.length ? 'No videos found yet' : 'No videos yet. Add a folder whenever you like', 1],
     [set ? { often: 'New videos are looked for every 5 minutes', hourly: 'New videos are looked for every hour', nightly: 'New videos are looked for every night', never: 'New videos are only looked for when you ask' }[set.check] : '', 2],

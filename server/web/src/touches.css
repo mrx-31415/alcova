@@ -49,7 +49,7 @@ html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 
 /* Backdrops (Settings, Look, Backdrop): large soft shapes in the theme's colours, never far from the page's own colour, so what is written on them stays
    readable; quiet text gets a little stronger. They replace the theme's own glow, grid and grain. The chooser draws a piece of the same. */
-:root{--deep:22%}[data-mode=light]{--deep:27%}html[data-theme=monolith][data-mode=dark]{--deep:12%}
+:root{--deep:22%;--night:#000}[data-mode=light]{--deep:27%;--night:color-mix(in oklab,var(--accent) 62%,#fff)}html[data-theme=monolith][data-mode=dark]{--deep:12%}
 html:not([data-bg=theme],[data-bg=grain])::before,html:not([data-bg=theme],[data-bg=grain]) body::before,html:not([data-bg=theme]) body::after{display:none}
 html[data-bg=grain]::before{background:color-mix(in srgb,var(--ink) 20%,transparent)}
 html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]) body{--dim:color-mix(in srgb,var(--quiet) 35%,var(--ink))}
@@ -58,6 +58,8 @@ html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]
 /* The ones with depth (planes.ts): a drawing for each plane, moved by Backdrop.svelte, and a little grain so that the fades show no steps. */
 .behind.deep{--lit:calc(var(--deep) * var(--much,1))}.behind.mirrored{scale:-1 1}
 .behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
+/* Northern lights, drawn small and stretched. Added up in the canvas, so how strong they are is set here. */
+.lights{position:absolute;overflow:hidden}.behind canvas{display:block;width:100%;height:100%;opacity:min(1,calc(var(--lit) * 2.9))}
 .behind.deep::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
 .behind .sunk{filter:drop-shadow(-5px -3px 22px #0000004d)}[data-mode=light] .behind .sunk{filter:drop-shadow(-5px -3px 20px color-mix(in srgb,var(--ink) 10%,transparent))}.behind.small .sunk{filter:none}
 .behind[data-kind=bokeh] svg{filter:blur(7px)}.behind.small[data-kind=bokeh] svg{filter:blur(1.5px)}
