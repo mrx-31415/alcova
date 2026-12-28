@@ -155,6 +155,19 @@ A plugin that reads `tags.examples` may ask for the pictures that show what a ta
   Both are null for a picture someone gave: it has no vector yet.
 - A tag this person can't see is left out. At most 200 tags at once.
 
+### Scenes from the same studios
+
+A plugin that learns from pictures has to check itself on studios it didn't learn from, or it only learns how a studio's videos look.
+With `reads = ["scene.groups"]` it may ask `scene.groups`, with `{}`:
+
+```json
+{"groups": [{"group": 4, "scenes": [77, 812]}, {"group": 9, "scenes": [5]}], "without": [31]}
+```
+
+- A studio and all that is under it are one group. The number says nothing else, and names aren't told.
+- `without` has the scenes without a studio. They may be from any.
+- Only scenes this person can see. A scene gets another group when its studio changes, so keep what you decided about a scene.
+
 ### A vision model
 
 A plugin with `adds = ["picture-answers"]` and `reads = ["scene.pictures"]` holds a model and answers. One is on at a time. Which model it uses is a

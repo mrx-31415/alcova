@@ -59,6 +59,7 @@ mod system;
 mod studios;
 mod tags;
 mod examples;
+mod groups;
 mod themes;
 mod trash;
 mod trial;

@@ -25,7 +25,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 8] = [crate::examples::READ, vision::PICTURES, vision::READ, "performer.photo", found::VIDEO, recommend::LIBRARY, crate::visual_api::READ, crate::tags::READ];
+const READS: [&str; 9] = [crate::groups::READ, crate::examples::READ, vision::PICTURES, vision::READ, "performer.photo", found::VIDEO, recommend::LIBRARY, crate::visual_api::READ, crate::tags::READ];
 pub const PORTRAIT: &str = "portrait-clip";
 const ADDS: [&str; 8] = [PORTRAIT, vision::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND, screens::KIND, plugin_api::KIND];
 /// What needs no jobs, and so no command.
@@ -158,7 +158,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     if m.trial && (m.choices.is_empty() || !permissions.reads.iter().any(|r| r == found::VIDEO)) { return Err(format!("To try its speed it needs choices, and has to ask to read {}", found::VIDEO)) }
     if m.profile.is_some() != permissions.adds.iter().any(|k| k == visual::KIND) { return Err(format!("A plugin that adds {} has to say with which profile, and no other has one", visual::KIND)) }
     if let Some(p) = &m.profile { p.check()?; }
-    if let Some(r) = permissions.reads.iter().find(|r| [crate::visual_api::READ, crate::tags::READ, crate::examples::READ].contains(&r.as_str())).filter(|_| !permissions.adds.iter().any(|k| k == plugin_api::KIND)) { return Err(format!("Only a plugin that adds an api can read {r}")) }
+    if let Some(r) = permissions.reads.iter().find(|r| [crate::visual_api::READ, crate::tags::READ, crate::examples::READ, crate::groups::READ].contains(&r.as_str())).filter(|_| !permissions.adds.iter().any(|k| k == plugin_api::KIND)) { return Err(format!("Only a plugin that adds an api can read {r}")) }
     screens::named(&m.screens, permissions.adds.iter().any(|k| k == screens::KIND))?;
     plugin_api::named(m.api.as_deref(), m.serve.as_deref(), permissions.adds.iter().any(|k| k == plugin_api::KIND))?;
     Ok(Manifest { api: m.api, serve: m.serve, screens: m.screens, profile: m.profile, trial: m.trial, ahead: m.ahead, points: m.points, id: m.id, name: m.name, version: m.version, command: m.command, permissions, settings, help, choices: m.choices, runtime: m.runtime, setup: m.setup })
