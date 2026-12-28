@@ -54,7 +54,10 @@ async fn on(c: &Client<'_>, change: Value) { let r = c.ask("PUT", "/plugins/mode
 fn ask(a: &App, person: i64, question: &str, scenes: &[i64]) -> Value { asks(a, person, json!({"question": question, "scenes": scenes.iter().map(|s| json!({"scene": s, "at": [5.0, 15.0, 25.0]})).collect::<Vec<_>>()})).unwrap() }
 fn asks(a: &App, person: i64, input: Value) -> Result<Value, String> {
     let who = a.db.read(|c| crate::auth::person(c, person, crate::auth::Scope::Read, None)).unwrap().unwrap();
-    vision::asked(a, &who, "played", a.vision.turn(), input).map_err(|e| e.downcast_ref::<crate::problem::Problem>().map_or(e.to_string(), |p| p.code.to_string()))
+    let mut r = vision::asked(a, &who, "played", a.vision.turn(), input);
+    // Which model it was is looked at in a test of its own.
+    if let Ok(v) = &mut r && let Some(o) = v.as_object_mut() { o.remove("model"); }
+    r.map_err(|e| e.downcast_ref::<crate::problem::Problem>().map_or(e.to_string(), |p| p.code.to_string()))
 }
 fn jobs(a: &App) -> Vec<(i64, String)> { a.db.read(|c| Ok(c.prepare("SELECT item,json_extract(options,'$.question') FROM jobs WHERE kind='plugin' ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)).unwrap() }
 fn states(v: &Value) -> Vec<&str> { v["scenes"].as_array().unwrap().iter().map(|s| s["state"].as_str().unwrap()).collect() }
@@ -146,10 +149,17 @@ async fn how_sure_it_is_comes_along_when_that_is_asked() {
     assert_eq!(sure("red"), json!({"scene": 1, "state": "yes", "at": 5.0, "scores": [3.5, -2.0, -2.0]}));
     sure("yellow"); run(&a);
     assert_eq!(sure("yellow"), json!({"scene": 1, "state": "no", "scores": [-2.0, -2.0, -2.0]}));
+    // Which model said so: the same for every question, and another one with other settings.
+    let model = |question: &str| { let who = a.db.read(|c| crate::auth::person(c, 1, crate::auth::Scope::Read, None)).unwrap().unwrap(); vision::asked(&a, &who, "played", a.vision.turn(), json!({"question": question, "scenes": [{"scene": 1, "at": [5]}]})).unwrap()["model"].as_str().unwrap().to_string() };
+    let before = model("red");
+    assert!(before.len() == 16 && before == model("blue"));
+    asks(&a, 1, json!({"scenes": []})).unwrap();
     // Without asking for it nothing is different.
     assert_eq!(ask(&a, 1, "red", &[1])["scenes"][0], json!({"scene": 1, "state": "yes", "at": 5.0}));
     // One that knows nothing of it stops at the first yes, and that is an answer too.
     on(&one, json!({"settings": {"mode": "old"}})).await;
+    assert_ne!(model("red"), before);
+    asks(&a, 1, json!({"scenes": []})).unwrap();
     sure("lime"); run(&a);
     assert_eq!(sure("lime"), json!({"scene": 1, "state": "yes", "at": 15.0, "scores": [null, null, null]}));
 }

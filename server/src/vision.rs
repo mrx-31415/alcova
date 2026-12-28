@@ -182,7 +182,8 @@ pub fn asked(a: &App, who: &Who, by: &str, turn: u64, input: Value) -> Result<Va
         }
     }
     let moving = want(a, me, turn, jobs)?;
-    Ok(json!({"scenes": all, "left": left, "moving": moving}))
+    // Scores of another model mean something else. This tells them apart, and nothing more.
+    Ok(json!({"scenes": all, "left": left, "moving": moving, "model": &hash(&format!("{plugin} {base}"))[..16]}))
 }
 /// In their order, with at most this many pictures in each, or one scene.
 fn split(parts: &[(Part, Option<usize>)], most: usize) -> Vec<&[(Part, Option<usize>)]> {
