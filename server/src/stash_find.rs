@@ -32,7 +32,6 @@ struct StashFound { /** For `PUT /stash` */ address: String, /** It wants an API
 #[utoipa::path(post, path = "/stash/find", tag = "Server", request_body = FindStash, responses((status = 200, body = Vec<StashFound>)))]
 async fn find(who: Who, Asking(client): Asking, Json(b): Json<FindStash>) -> R<Json<Vec<StashFound>>> {
     who.must_administer()?;
-    let own = own_addresses();
     let mut names = BTreeMap::new();
     for n in NAMES {
         if let Ok(Ok(l)) = tokio::time::timeout(Duration::from_secs(1), tokio::net::lookup_host((n, PORT))).await {
@@ -41,6 +40,8 @@ async fn find(who: Who, Asking(client): Asking, Json(b): Json<FindStash>) -> R<J
     }
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
     let mut known: BTreeSet<Ipv4Addr> = gateways(&read("/proc/net/route")).into_iter().chain(neighbours(&read("/proc/net/arp"))).chain(near(client)).collect();
+    // The first is one of the addresses kept for examples: the way to anywhere else.
+    let own: BTreeSet<Ipv4Addr> = std::iter::once(Ipv4Addr::new(192, 0, 2, 1)).chain(known.iter().copied()).filter_map(own_towards).collect();
     if b.network { known = around(known.iter().chain(&own)); }
     known.retain(|ip| !own.contains(ip) && !names.contains_key(ip));
     let mut all = vec![("127.0.0.1".to_string(), true)];
@@ -88,24 +89,11 @@ fn gateways(routes: &str) -> Vec<Ipv4Addr> {
 fn neighbours(arp: &str) -> Vec<Ipv4Addr> {
     arp.lines().skip(1).filter_map(|l| { let mut w = l.split_whitespace(); let ip = w.next()?; (w.nth(2)? != "00:00:00:00:00:00").then(|| ip.parse().ok()).flatten() }).filter_map(|i: Ipv4Addr| near(i.into())).collect()
 }
-/// This computer's own, on networks that are up.
-fn own_addresses() -> Vec<Ipv4Addr> {
-    let mut out = vec![];
-    let mut all: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: the list getifaddrs makes is only read, before it is freed.
-    unsafe {
-        if libc::getifaddrs(&mut all) != 0 { return out; }
-        let mut at = all;
-        while let Some(i) = at.as_ref() {
-            if i.ifa_flags & libc::IFF_RUNNING as u32 != 0 && i.ifa_addr.as_ref().is_some_and(|a| i32::from(a.sa_family) == libc::AF_INET) {
-                let ip = Ipv4Addr::from(std::ptr::read_unaligned(i.ifa_addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr.to_ne_bytes());
-                out.extend(near(ip.into()));
-            }
-            at = i.ifa_next;
-        }
-        libc::freeifaddrs(all);
-    }
-    out
+/// This computer's own address on the way to another. Nothing is sent: the system only picks it.
+fn own_towards(to: Ipv4Addr) -> Option<Ipv4Addr> {
+    let s = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    s.connect((to, PORT)).ok()?;
+    near(s.local_addr().ok()?.ip())
 }
 
 #[cfg(test)]
