@@ -509,7 +509,9 @@ async fn choose_then(State(a): S, who: Who, Json(b): Json<ChooseThen>) -> R<Json
         if b.every_minutes.is_some_and(|m| !(5..=7 * 24 * 60).contains(&m)) { return Err(Problem::field("every_minutes", "Every 5 minutes to once a week").into()); }
         if b.then == Then::Both {
             if s.address.is_none() { return Err(Problem::field("then", "Sending needs Stash's address and API key").into()); }
-            if !s.send.on && !s.fresh && has_scenes(&a)? { return Err(Problem::field("then", "There were scenes here before the copy. Turn on sending under Settings, where you can see what would change").into()); }
+            // A copy that was called off says nothing about what is here now.
+            let all_from_stash = s.fresh && stash_copy::state(&a)?.is_some_and(|c| c.state != "failed");
+            if !s.send.on && !all_from_stash && has_scenes(&a)? { return Err(Problem::field("then", "There were scenes here before the copy. Turn on sending under Settings, where you can see what would change").into()); }
         }
         stash_copy::choose_then(&a, b.then, b.every_minutes)?;
         Ok(Json(current(&a)?))

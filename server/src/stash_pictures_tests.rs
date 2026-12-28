@@ -323,3 +323,30 @@ async fn a_choice_made_before_the_copy_is_done_is_kept_and_a_server_that_stopped
     let s = one.ask("GET", "/stash", None).await.json();
     assert_eq!((&s["copy"]["state"], &s["sync"]["send"]["on"]), (&json!("done"), &json!(true)), "{s}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_ahead_that_fails_leaves_it_to_the_copy_to_say_so() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    assert_eq!(one.ask("PUT", "/stash", Some(json!({"address": f.at, "key": "made-up-key"}))).await.status, 200);
+    let b = json!({"folders": [{"stash": "/data", "here": m.dir.join("videos").display().to_string()}]});
+    crate::services::set_stash_key(&a, Some("another")).unwrap();
+    assert_eq!(one.ask("POST", "/stash/read", Some(b.clone())).await.status, 204);
+    work::finish_kind(&a, "stash");
+    assert_eq!((&one.ask("GET", "/stash", None).await.json()["copy"], count(&a, "SELECT count(*) FROM jobs WHERE kind='stash'")), (&Value::Null, 0));
+    // While it is read for a copy that was asked for, the copy says how far that is; calling it off ends both.
+    crate::services::set_stash_key(&a, Some("made-up-key")).unwrap();
+    assert_eq!(one.ask("POST", "/stash/read", Some(b.clone())).await.status, 204);
+    let mut c = b;
+    c["library"] = json!("Stash");
+    assert_eq!(one.ask("POST", "/stash/copy", Some(c)).await.json()["copy"]["state"], "waiting");
+    assert_eq!(one.ask("DELETE", "/stash/copy", None).await.status, 204);
+    work::finish_kind(&a, "stash");
+    assert_eq!((count(&a, "SELECT count(*) FROM scenes"), files(&a.folders.path("archive"))), (0, 0));
+    for (b, why) in [(json!({"then": "both", "every_minutes": 1}), "too often")] { assert_ne!(one.ask("PUT", "/stash/then", Some(b)).await.status, 200, "{why}"); }
+    // With scenes that didn't come from Stash, sending needs its dry run first.
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO scenes(title,created_at,updated_at) VALUES('Mine',1,1)")?)).unwrap();
+    assert_ne!(one.ask("PUT", "/stash/then", Some(json!({"then": "both"}))).await.status, 200);
+}

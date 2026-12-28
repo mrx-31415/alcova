@@ -135,4 +135,17 @@ mod tests {
         }
         assert_eq!(look(one(), 1).await, []);
     }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_administrator_can_look_and_gets_addresses_that_can_be_connected() {
+        let t = tempfile::tempdir().unwrap();
+        let a = crate::stash_copy_tests::fresh(t.path());
+        let one = crate::tests::Client::signed_in(&a, "One").await;
+        // The computer this runs on may have a Stash nearby or not.
+        for network in [false, true] {
+            let r = one.ask("POST", "/stash/find", Some(serde_json::json!({"network": network}))).await;
+            assert_eq!(r.status, 200);
+            assert!(r.json().as_array().unwrap().iter().all(|s| s["address"].as_str().is_some_and(|x| x.ends_with(":9999")) && s["needs_key"].is_boolean()));
+        }
+        assert_eq!(own_towards(Ipv4Addr::LOCALHOST), None, "only addresses others can reach");
+    }
 }
