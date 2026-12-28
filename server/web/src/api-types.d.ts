@@ -855,6 +855,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moments/filter-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start of the lists to filter moments by, with how many moments each thing in them is on */
+        post: operations["filter_lists"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moments/folders": {
         parameters: {
             query?: never;
@@ -1569,6 +1586,26 @@ export interface paths {
         put?: never;
         /** Count tags, performers, studios and collections within a filter */
         post: operations["count_scenes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/filter-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start of the lists to filter by, with how many scenes each thing in them is on, within a filter
+         * @description `/scenes/facets` and `/scenes/folders` answer with whole lists. This one is for showing a few of each, and finding others by name.
+         */
+        post: operations["filter_lists"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3927,6 +3964,15 @@ export interface components {
             /** Format: int64 */
             width?: number | null;
         };
+        FilterList: {
+            /** @description How many there are whatever they are called */
+            all: number;
+            /** @description How many fit `find`; all of them without it */
+            fits: number;
+            /** @description Most scenes or moments first */
+            items: components["schemas"]["ListItem"][];
+            kept: components["schemas"]["ListItem"][];
+        };
         /**
          * @example {
          *       "scenes": [
@@ -4744,6 +4790,20 @@ export interface components {
             /** @description Also take the name it has there; its own becomes an other name */
             names?: boolean;
         };
+        /** @description A folder is known by the number of its library's folder and the path in it, all else by a number. */
+        ListId: number | string;
+        ListItem: {
+            /** Format: int64 */
+            count: number;
+            id: components["schemas"]["ListId"];
+            /** @description Of a folder whose name others have too, also where it is */
+            name: string;
+        };
+        /**
+         * @description One of the lists of the filter panel. `scene.tags` are the tags of the scenes moments are in.
+         * @enum {string}
+         */
+        ListKind: "tags" | "scene.tags" | "performers" | "performers.tags" | "studio" | "collections" | "folder";
         ListPlace: {
             /** @description Its first scene, counted from 0 */
             first: number;
@@ -4752,6 +4812,28 @@ export interface components {
              * @example 2021-03
              */
             name: string;
+        };
+        ListQuery: {
+            /** @description As for `/scenes/query`, or `/moments/query` for moments */
+            filter?: Record<string, never> | null;
+            /** @description At most 20 */
+            lists: components["schemas"]["ListWant"][];
+            /** @description Words, as there */
+            q?: string;
+        };
+        ListWant: {
+            /** @description After those, also the others */
+            fill?: boolean;
+            /** @description Only names with this in them, capitals or not */
+            find?: string;
+            /** @description Answered apart, in `kept`, and not counted: those that are chosen already */
+            keep?: components["schemas"]["ListId"][];
+            /**
+             * @description At most this many, up to 100
+             * @example 7
+             */
+            limit: number;
+            list: components["schemas"]["ListKind"];
         };
         /** @description A service's list of tags, as read. */
         Listed: {
@@ -9692,6 +9774,39 @@ export interface operations {
             };
         };
     };
+    filter_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListQuery"];
+            };
+        };
+        responses: {
+            /** @description One for each list asked for, in that order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilterList"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     folders: {
         parameters: {
             query?: never;
@@ -11376,6 +11491,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Facets"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    filter_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "lists": [
+                 *         {
+                 *           "limit": 7,
+                 *           "list": "tags"
+                 *         },
+                 *         {
+                 *           "find": "north",
+                 *           "limit": 20,
+                 *           "list": "studio"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["ListQuery"];
+            };
+        };
+        responses: {
+            /** @description One for each list asked for, in that order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilterList"][];
                 };
             };
             /** @description It didn't work. `code` says why */

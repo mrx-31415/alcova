@@ -2693,6 +2693,50 @@
         }
       }
     },
+    "/api/v1/moments/filter-lists": {
+      "post": {
+        "tags": [
+          "Moments"
+        ],
+        "summary": "Start of the lists to filter moments by, with how many moments each thing in them is on",
+        "operationId": "filter_lists",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One for each list asked for, in that order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilterList"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/moments/folders": {
       "post": {
         "tags": [
@@ -4991,6 +5035,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Facets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/filter-lists": {
+      "post": {
+        "tags": [
+          "Scenes"
+        ],
+        "summary": "Start of the lists to filter by, with how many scenes each thing in them is on, within a filter",
+        "description": "`/scenes/facets` and `/scenes/folders` answer with whole lists. This one is for showing a few of each, and finding others by name.",
+        "operationId": "filter_lists",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListQuery"
+              },
+              "example": {
+                "lists": [
+                  {
+                    "limit": 7,
+                    "list": "tags"
+                  },
+                  {
+                    "find": "north",
+                    "limit": 20,
+                    "list": "studio"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One for each list asked for, in that order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilterList"
+                  }
                 }
               }
             }
@@ -11694,6 +11796,40 @@
           }
         }
       },
+      "FilterList": {
+        "type": "object",
+        "required": [
+          "items",
+          "kept",
+          "fits",
+          "all"
+        ],
+        "properties": {
+          "all": {
+            "type": "integer",
+            "description": "How many there are whatever they are called",
+            "minimum": 0
+          },
+          "fits": {
+            "type": "integer",
+            "description": "How many fit `find`; all of them without it",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListItem"
+            },
+            "description": "Most scenes or moments first"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListItem"
+            }
+          }
+        }
+      },
       "FindDetails": {
         "type": "object",
         "properties": {
@@ -13704,6 +13840,53 @@
           "names": true
         }
       },
+      "ListId": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "A folder is known by the number of its library's folder and the path in it, all else by a number."
+      },
+      "ListItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/ListId"
+          },
+          "name": {
+            "type": "string",
+            "description": "Of a folder whose name others have too, also where it is"
+          }
+        }
+      },
+      "ListKind": {
+        "type": "string",
+        "description": "One of the lists of the filter panel. `scene.tags` are the tags of the scenes moments are in.",
+        "enum": [
+          "tags",
+          "scene.tags",
+          "performers",
+          "performers.tags",
+          "studio",
+          "collections",
+          "folder"
+        ]
+      },
       "ListPlace": {
         "type": "object",
         "required": [
@@ -13722,6 +13905,67 @@
             "example": "2021-03"
           }
         }
+      },
+      "ListQuery": {
+        "type": "object",
+        "required": [
+          "lists"
+        ],
+        "properties": {
+          "filter": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "As for `/scenes/query`, or `/moments/query` for moments"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListWant"
+            },
+            "description": "At most 20"
+          },
+          "q": {
+            "type": "string",
+            "description": "Words, as there"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ListWant": {
+        "type": "object",
+        "required": [
+          "list",
+          "limit"
+        ],
+        "properties": {
+          "fill": {
+            "type": "boolean",
+            "description": "After those, also the others"
+          },
+          "find": {
+            "type": "string",
+            "description": "Only names with this in them, capitals or not"
+          },
+          "keep": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListId"
+            },
+            "description": "Answered apart, in `kept`, and not counted: those that are chosen already"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many, up to 100",
+            "example": 7,
+            "minimum": 0
+          },
+          "list": {
+            "$ref": "#/components/schemas/ListKind"
+          }
+        },
+        "additionalProperties": false
       },
       "Listed": {
         "type": "object",

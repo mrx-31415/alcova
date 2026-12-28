@@ -161,6 +161,19 @@ pub fn facets(a: &App, who: &Who, q: &SceneQuery) -> Result<Facets> {
     })
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListQuery {
+    /** As for `/scenes/query`, or `/moments/query` for moments */ #[serde(default)] #[schema(value_type = Option<Object>)] pub filter: Option<Value>,
+    /** Words, as there */ #[serde(default)] pub q: String,
+    /** At most 20 */ pub lists: Vec<index::ListWant>,
+}
+pub fn lists(a: &App, who: &Who, q: &ListQuery, moments: bool) -> Result<Vec<index::FilterList>> {
+    if q.lists.len() > 20 { return Err(crate::problem::Problem::field("lists", "At most 20 at once").into()); }
+    let said = if moments { q.q.clone() } else { words(&q.q).to_string() };
+    a.db.read(|c| a.index.lists(c, &who.viewer, q.filter.as_ref(), &said, moments, &q.lists))
+}
+
 pub fn folders(a: &App, who: &Who, q: &SceneQuery, moments: bool) -> Result<Vec<index::FolderCount>> {
     let said = if moments { q.q.clone() } else { words(&q.q).to_string() };
     a.db.read(|c| a.index.folders(c, &who.viewer, q.filter.as_ref(), &said, moments, q.limit.unwrap_or(60).min(10_000)))
