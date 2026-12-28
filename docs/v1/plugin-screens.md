@@ -271,10 +271,11 @@ that have nothing in common.
 | `next` | `round` | `done`, `total` and the next `items`, each with `item`, `scene` and `at` |
 | `answer` | `request`, `round`, `item`, `answer`: `yes`, `no` or `unsure` | The round. Answers come in order, one at a time |
 | `undo` | `request`, `round`, `done` as the page shows it | The round |
-| `result` | `round` | `verdict`: `pass`, `fail` or `unknown`. `judged`, `low`, `high`, and `bands` with `band`, `yes`, `no` and `unsure`. The band `sure` is where the plugin would say yes. Optional: `precision` and `recall`. All parts are from 0 to 1 |
+| `result` | `round` | `verdict`: `pass`, `fail` or `unknown`. `judged`, `low`, `high`, and `bands` with `band`, `yes`, `no` and `unsure`. The band `sure` is where the plugin would say yes. Optional: `precision` and `recall`, `sure` for how many scenes it would say yes to, and `excluded` for how many couldn't be looked at. All parts are from 0 to 1 |
 
 - A run has `run`, `state`, `done`, `total` and `note`. The states are `sample`, `measure`, `label`, `fit`, `check`, `ready`, `blocked` and `cancelled`. The note says why it waits or stopped:
   `ok`, `waiting`, `answers`, `vectors`, `studios`, `model`, `labels`, `limit` or `changed`. With `answers`, optional, it says how many it has: `yes`, `no`, `minimum`, and which are `short`.
+  Optional `hybrid` is `few-checks` when there were too few answers to let the vision model check what is found. The page then says so.
 - A round has `round`, `run`, `state`, `done` and `total`. The states are `drawing`, `open`, `done` and `short`, when too few pictures are left.
 - **People judge without knowing what the plugin thinks.** The plugin gives nothing about it before the round is done, and `next` has no place for it.
 - Pictures of an exam shouldn't be ones the plugin learned from. Whole studios kept apart are better, since videos of one studio look alike.

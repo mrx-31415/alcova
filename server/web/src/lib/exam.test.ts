@@ -21,5 +21,7 @@ test('a result says what was right, how certain that is and how much it finds', 
   expect(told(result())).toEqual(['Where it was sure, it was right in 21 of 24 pictures.', 'Over all your videos that is about 80%, likely between 68% and 92%. It passes from 80%.', 'It finds about 4% of what is there.'])
   expect(told(result({ recall: 0.001 }))[2]).toBe('It finds less than 1% of what is there.')
   expect(told(result({ verdict: 'unknown', precision: undefined, recall: undefined }))[1]).toContain('Another exam')
+  expect(told(result({ sure: 1312, excluded: 1 })).slice(3)).toEqual(['It is sure about 1,312 of the videos set aside for exams.', '1 video was left out, because the vision model couldn’t look at it.'])
+  expect(told(result({ excluded: 2 }))[3]).toContain('2 videos were left out')
   expect(told(result({ verdict: 'unknown', bands: [] }))).toEqual(['There was no picture where it was sure.'])
 })

@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte'
   import { api } from './lib/api'
   import { again, picture, word } from './lib/answering'
-  import { ENDED, last, learns, pause, STEPS, told, VERDICTS, why, type Result, type Round, type Run, type Shot } from './lib/exam'
+  import { ENDED, FEW, last, learns, pause, STEPS, told, VERDICTS, why, type Result, type Round, type Run, type Shot } from './lib/exam'
   import { num, time } from './lib/format'
   import type { Block } from './lib/screens'
   import Empty from './Empty.svelte'
@@ -107,7 +107,7 @@
     {:else if round?.state === 'drawing' && run}<section class="box1"><h2>Choosing pictures for the exam</h2><p role="status">This can take some minutes when the vision model helps, and longer when your machine is busy. Keep this page open.</p></section>
     {:else if run?.state === 'ready' && !(round?.state === 'done')}
       <section class="box1"><h2>{round?.state === 'short' ? 'There aren’t enough pictures left' : 'Ready for the exam'}</h2>
-        <p>{round?.state === 'short' ? 'Every exam needs pictures you didn’t judge before. There are too few of them.' : 'You get pictures from studios it never learned from, and say whether each shows it. You only hear afterwards what it thought.'}</p>
+        <p>{round?.state === 'short' ? 'Every exam needs pictures you didn’t judge before. There are too few of them.' : 'You get pictures from studios it never learned from, and say whether each shows it. You only hear afterwards what it thought.'}</p>{#if run.hybrid === 'few-checks'}<p class="dim2">{FEW}</p>{/if}
         <div class="row1">{#if round?.state !== 'short'}<button class="do main" disabled={busy} onclick={draw}>Start the exam</button>{/if}<button class="do" disabled={busy} onclick={learn}>Learn again</button></div></section>
     {:else if !(round?.state === 'done')}
       <section class="box1"><h2>{run?.state === 'blocked' ? 'It can’t learn this yet' : `Teach it ${name}`}</h2>

@@ -3602,7 +3602,7 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
       return give(round())
     }
     if (name === 'undo') { expect(b.done).toBe(said.length); said.pop(); return give(round()) }
-    return give({ verdict: 'pass', judged: 24, precision: 0.875, low: 0.7, high: 0.95, recall: 0.1, bands: [{ band: 'sure', yes: 21, no: 3, unsure: 1 }] })
+    return give({ verdict: 'pass', judged: 24, precision: 0.875, low: 0.7, high: 0.95, recall: 0.1, sure: 312, excluded: 1, bands: [{ band: 'sure', yes: 21, no: 3, unsure: 1 }] })
   })
   const main = page.getByRole('main'), says = page.getByRole('group', { name: 'Answer' }), yes = says.getByRole('button', { name: 'Yes' }), undo = says.getByRole('button', { name: 'Undo' }), where = page.getByRole('region', { name: 'Exam' }).getByRole('status')
   await page.goto('/#/screen/sorter/exam'); await page.reload(); await expect(main.getByText('Choose something above to begin.')).toBeVisible()
@@ -3618,7 +3618,7 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
   // An answer whose reply was lost is sent again, and counts once.
   lost = true; await page.waitForTimeout(400); await press(says.getByRole('button', { name: 'No' })); await expect(page.getByRole('alert')).toContainText('Trying again'); await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 10000 })
   for (const n of [2, 3, 4]) { await expect(where).toHaveText(`${n} of 4`); await expect(yes).toBeEnabled(); await page.waitForTimeout(400); if (n === 3) await page.keyboard.press('u'); else await press(yes) }
-  const result = page.getByRole('region', { name: 'Result' }); await expect(result.getByRole('heading')).toHaveText('Passed'); await expect(result).toContainText('right in 21 of 24 pictures'); await expect(result).toContainText('between 70% and 95%'); expect(sent).toEqual(['yes', 'no', 'yes', 'unsure', 'yes']); await shot('exam-result')
+  const result = page.getByRole('region', { name: 'Result' }); await expect(result.getByRole('heading')).toHaveText('Passed'); await expect(result).toContainText('right in 21 of 24 pictures'); await expect(result).toContainText('between 70% and 95%'); await expect(result).toContainText('sure about 312 of the videos'); expect(sent).toEqual(['yes', 'no', 'yes', 'unsure', 'yes']); await shot('exam-result')
 })
 
 test('a plugin’s list: look through it, and change one', async ({ page }, info) => {
