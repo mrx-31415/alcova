@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
   import SetupArch from './SetupArch.svelte'
+  import SetupMatch from './SetupMatch.svelte'
   import SetupKeys from './SetupKeys.svelte'
   import StashPictures from './StashPictures.svelte'
   import { PHASES, WAYS, far, reach, type Then } from './lib/stash'
@@ -171,16 +172,16 @@
   const LOOK = { often: 'A new video is here within 5 minutes.', hourly: 'A new video is here within the hour.', nightly: 'New videos are here in the morning.', never: 'Only when you press Look now, in Settings.' }
 
   // Details: which databases are asked, and what happens with what they say.
-  let services = $state.raw<Schemas['Known'][]>([]), waiting = $state(0)
+  let services = $state.raw<Schemas['Known'][]>([]), waiting = $state(0), tags = $state(0), film = $state(0), said = $state<'' | 'yes' | 'no'>('')
   const keyed = $derived(services.filter(s => s.has_key)), asked1 = $derived(keyed.map(s => s.name).join(keyed.length === 2 ? ' and ' : ', '))
-  const readKeys = async () => { try { services = await api.get<Schemas['Known'][]>('/services'); const n = await api.get<Schemas['NewScenes']>('/new-scenes'); waiting = n.scenes.length + n.more } catch (e) { wrong = (e as Error).message } }
+  const readKeys = async () => { try { services = await api.get<Schemas['Known'][]>('/services'); const n = await api.get<Schemas['NewScenes']>('/new-scenes'); waiting = n.scenes.length + n.more; tags = (await api.get<Schemas['Tags']>('/tags')).tags.length } catch (e) { wrong = (e as Error).message } }
   $effect(() => { if (step === 'details' || step === 'ready') untrack(readKeys) })
   const FILLS = [['auto', 'check', 'Fill in what is certain', 'That is when the file itself is recognised, or its name and length both fit. The rest waits for you.'], ['ask', 'people', 'Ask me first', 'Alcova looks the details up, and they wait until you say yes.'], ['no', 'minus', 'Do nothing', 'New videos are only listed. You look them up when you like.']] as const
 
-  // Whoever adds a key wants it used, so that is chosen at first. Nobody is asked anything before the next step.
+  // Whoever adds a key wants it used, so that is chosen at first. So are its tags in a library without any: otherwise no video would get one. Nobody is asked anything before the next step.
   let decided = false
   const toFill = () => doing(async () => {
-    if (!decided && set?.new_files === 'no' && place(app.me?.setup) <= at) set = await api.change<Schemas['Settings']>('/settings', { new_files: 'auto' })
+    if (!decided && set?.new_files === 'no' && place(app.me?.setup) <= at) set = await api.change<Schemas['Settings']>('/settings', { new_files: 'auto', ...(!tags && !inStash && !stash?.address && { new_tags: true }) })
     decided = true; await go(at, 'fill')
   })
 
@@ -198,7 +199,7 @@
     [keyed.length && set ? `Details from ${asked1}. ${{ auto: 'What is certain is filled in', ask: 'Nothing is filled in before you say so', no: 'Only when you ask' }[set.new_files]}` : 'No databases for details yet', 3],
     [(set?.previews && set.sprites ? 'Previews and timeline pictures' : set?.previews ? 'Previews' : set?.sprites ? 'Timeline pictures' : 'No previews') + (home?.chosen || storage?.set.all ? `, kept in ${storage?.set.all ?? home?.path}` : ''), 4],
   ])
-  const back = () => { if (step === 'library' && page in BEFORE) go(at, BEFORE[page]); else if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : STEPS[at - 1][0] === 'details' && keyed.length ? 'fill' : '') }
+  const back = () => { if (step === 'library' && page in BEFORE) go(at, BEFORE[page]); else if (page === 'match') go(at, 'fill'); else if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : STEPS[at - 1][0] === 'details' && keyed.length ? set?.new_files === 'no' ? 'fill' : 'match' : '') }
   // The account is made once, and a library's folders are where it began.
   const first = $derived(at === 1 && !(page && (!folders.length || page in BEFORE)))
 </script>
@@ -302,14 +303,22 @@
           {@render problem()}
         </div>
         {@render nav(keyed.length ? 'Continue' : 'Skip for now', () => keyed.length ? toFill() : on())}
+      {:else if step === 'details' && set && page === 'match'}
+        <h1 tabindex="-1">When Alcova isn't sure</h1><p class="lead">Then it asks you, with the best match first. Compare the picture, the length and the name. Try it with this example.</p>
+        <div class="body"><SetupMatch bind:shown={film} bind:said />
+          <p class="note">If none is right, you can search with other words or paste a link. Those that wait for you are under Library, <b>New scenes</b>.</p>
+          {@render problem()}
+        </div>
+        {@render nav(said === 'yes' ? 'Continue' : 'Skip the practice', on)}
       {:else if step === 'details' && set}
         <h1 tabindex="-1">When a new video is found</h1><p class="lead">Alcova asks {asked1} about it. What should happen with the answer?</p>
         <div class="body"><div class="fills" role="radiogroup" aria-label="When a new video is found">{#each FILLS as [v, icon, title, says] (v)}<div class="sort1" class:on={set.new_files === v}><button class="opt" role="radio" aria-checked={set.new_files === v} onclick={() => change({ new_files: v })}><Icon name={icon} /><span><b>{title}</b><span>{says}</span></span></button></div>{/each}</div>
-          {#if waiting}<p class="note">{num(waiting)} {waiting === 1 ? 'video was' : 'videos were'} found already that {waiting === 1 ? 'has' : 'have'} no details yet. {set.new_files === 'no' ? 'They wait' : 'Alcova starts with them when you continue'}{set.new_files === 'no' ? ' under Library, New scenes.' : '.'}</p>{/if}
+          {#if waiting}<p class="note">{num(waiting)} {waiting === 1 ? 'video was' : 'videos were'} found already that {waiting === 1 ? 'has' : 'have'} no details yet. {set.new_files === 'no' ? 'They wait' : 'Alcova starts with them after this step'}{set.new_files === 'no' ? ' under Library, New scenes.' : '.'}</p>{/if}
+          {#if set.new_files !== 'no'}<div class="sets">{@render flip("Add tags you don't have yet", set.new_tags ? 'Tags come along with the videos that have them.' : tags ? `You have ${num(tags)} ${tags === 1 ? 'tag' : 'tags'}. Videos only get those.` : inStash || stash?.address ? 'Videos only get the tags you had in Stash.' : "You have no tags yet, so videos won't get any.", set.new_tags, () => change({ new_tags: !set!.new_tags }))}</div>{/if}
           <p class="note">What you filled in yourself is never replaced, and everything Alcova fills in can be undone.</p>
           {@render problem()}
         </div>
-        {@render nav('Continue', on)}
+        {@render nav('Continue', () => { if (set!.new_files === 'no') return on(); film = 0; said = ''; go(at, 'match') })}
       {:else if step === 'files' && set && !page}
         <h1 tabindex="-1">What Alcova makes</h1><p class="lead">Small files that make browsing nice. These choices suit most libraries, so you can just continue.{stash?.generated ? ' What Stash made already is used, so only the rest is made.' : ''}</p>
         <div class="body">
@@ -353,7 +362,7 @@
     </div>{/key}</main>
   </div>
   <div class="right">
-    <div bind:this={arch}><SetupArch facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} shows={step === 'details' ? 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
+    <div bind:this={arch}><SetupArch facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} match={{ shown: film ? 'surfer' : 'train', yes: said === 'yes' }} shows={step === 'details' ? page === 'match' ? 'match' : 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
       big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && files1 ? num(Math.round(count.current)) : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && files1 ? tried && swept === 1 ? `videos in ${num(tried.folders)} ${tried.folders === 1 ? 'folder' : 'folders'} checked` : 'videos checked' : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
     {#if at > 1 && copy && (copying || copy.state === 'failed' && !copied)}<div class="doing">{#if copying}<b>Copying from Stash</b><small>{far(copy) == null ? '' : `${Math.round(far(copy)! * 100)}%`}</small><span class="phase">{[PHASES[copy.phase ?? ''] ?? 'Waiting to start', reach(copy, now)].filter(Boolean).join(', ')}</span>{@render meter(copy)}{:else}<b role="alert">The copy didn't finish</b><button class="link" onclick={() => go(1, 'coming')}>See why</button>{/if}</div>
     {:else if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}

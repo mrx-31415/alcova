@@ -260,6 +260,16 @@ impl Run<'_> {
         self.known_as("studio", i, &n.id)?;
         Ok(i)
     }
+    /// The tag here that a service means, or a new one. None if several here go by that name.
+    pub(crate) fn tag(&self, n: &Named) -> Result<Option<i64>> {
+        if let Some(i) = same(self.c, "tag", self.from, n)? { return Ok(Some(i)); }
+        if n.name.trim().is_empty() || self.c.prepare_cached("SELECT 1 FROM aliases WHERE kind='tag' AND alias=?1")?.exists([&n.name])? { return Ok(None); }
+        self.c.execute("INSERT INTO tags(name,created_at,updated_at) VALUES(?1,?2,?2)", params![n.name, now()])?;
+        let i = self.c.last_insert_rowid();
+        self.note("tag", i, "made", &Value::Null, &json!(n.name))?;
+        self.known_as("tag", i, &n.id)?;
+        Ok(Some(i))
+    }
     /// Somebody new, with everything the service knows.
     pub(crate) fn person(&self, p: &PersonFound, picture: Option<&Kept>) -> Result<i64> {
         let m = p.measurements.as_deref().and_then(measure::read).unwrap_or_default();
@@ -329,7 +339,11 @@ fn every() -> Vec<String> { FIELDS.map(String::from).to_vec() }
 impl Default for Want { fn default() -> Self { Want { fields: every(), people: NewPeople::Full } } }
 impl Want { fn has(&self, f: &str) -> bool { self.fields.iter().any(|x| x == f) } }
 
-fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pics: &Loaded, leave: &[Gender], said: &Answers, want: &Want) -> Result<()> {
+/// What the settings say about who and what is added.
+struct Adds { /** Genders that aren't */ leave: Vec<Gender>, /** Whether tags are that aren't here yet */ tags: bool }
+fn adds(a: &App) -> Adds { let s = a.work.settings(); Adds { leave: s.leave_out, tags: s.new_tags } }
+#[allow(clippy::too_many_arguments)]
+fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pics: &Loaded, adds: &Adds, said: &Answers, want: &Want) -> Result<()> {
     let r = Run { c, id: run, from: service };
     let fill = |field: &str, v: Option<Value>| -> Result<()> {
         let Some(v) = v.filter(|v| !empty(v)) else { return Ok(()) };
@@ -345,7 +359,7 @@ fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pi
     let none = empty(&get(c, "scene", scene, "performers")?);
     let mut all = vec![];
     for p in s.performers.iter().filter(|_| want.has("performers")) {
-        match decide(c, service, p, leave, said)? {
+        match decide(c, service, p, &adds.leave, said)? {
             Whom::Here(i) => {
                 ensure!(c.prepare_cached("SELECT 1 FROM performers WHERE id=?1")?.exists([i])?, "there is no such performer");
                 r.known_as("performer", i, &p.id)?;
@@ -358,8 +372,8 @@ fn apply(c: &Connection, run: i64, service: &str, scene: i64, s: &SceneFound, pi
         }
     }
     if none && want.has("performers") { r.more("scene", scene, "performers", all)?; }
-    // The tags are the library's own words, so those it doesn't have aren't added.
-    if want.has("tags") && empty(&get(c, "scene", scene, "tags")?) { let all = s.tags.iter().filter_map(|t| same(c, "tag", service, t).transpose()).collect::<Result<BTreeSet<_>>>()?; r.more("scene", scene, "tags", all.into_iter().map(|i| json!(i)).collect())?; }
+    // The tags are the library's own words, so those it doesn't have are only added if that was chosen.
+    if want.has("tags") && empty(&get(c, "scene", scene, "tags")?) { let all = s.tags.iter().filter_map(|t| if adds.tags { r.tag(t) } else { same(c, "tag", service, t) }.transpose()).collect::<Result<BTreeSet<_>>>()?; r.more("scene", scene, "tags", all.into_iter().map(|i| json!(i)).collect())?; }
     if want.has("links") { r.more("scene", scene, "links", s.links.iter().map(|l| json!(l)).collect())?; }
     r.known_as("scene", scene, &s.id)?;
     scenes::words_changed(c, scene)
@@ -585,8 +599,8 @@ fn add_one(a: &App, clients: &[Client], run: &mut Option<i64>, who: Option<i64>,
     all.sort_by_key(|m| (rank(m), m.0));
     let m = match x.r#match { Some(i) => all.iter().find(|m| m.0 == i), None => all.iter().find(|m| m.4).or_else(|| all.first().filter(|_| first)) }.context("choose which one it is")?;
     let (id, service, s, why, sure) = m;
-    let men = a.work.settings().leave_out;
-    let unclear = a.db.read(|c| s.performers.iter().filter_map(|p| match decide(c, service, p, &men, &x.people) { Ok(Whom::Unclear(_)) => Some(Ok(p.name.as_str())), Ok(_) => None, Err(e) => Some(Err(e)) }).collect::<Result<Vec<_>>>())?;
+    let adds = adds(a);
+    let unclear = a.db.read(|c| s.performers.iter().filter_map(|p| match decide(c, service, p, &adds.leave, &x.people) { Ok(Whom::Unclear(_)) => Some(Ok(p.name.as_str())), Ok(_) => None, Err(e) => Some(Err(e)) }).collect::<Result<Vec<_>>>())?;
     if !unclear.is_empty() { a.db.write(|c| Ok(c.execute("UPDATE new_scenes SET state='looked',note=?2 WHERE scene_id=?1 AND state<>'done'", params![x.scene, format!("Say who {} is", unclear.join(" and "))])?))?; return Ok(()); }
     let client = |s: &str| clients.iter().find(|c| c.endpoint == s);
     let pics = load(a, client(service), service, s, &x.people, true)?;
@@ -601,8 +615,8 @@ fn add_one(a: &App, clients: &[Client], run: &mut Option<i64>, who: Option<i64>,
     }
     a.db.write(|c| {
         let r = match *run { Some(r) => r, None => new_run(c, who, what)? };
-        apply(c, r, service, x.scene, s, &pics, &men, &x.people, &Want::default())?;
-        for (o, p) in &more { apply(c, r, &o.1, x.scene, &o.2, p, &men, &Answers::new(), &Want::default())?; c.execute("UPDATE matches SET state='applied' WHERE id=?1", [o.0])?; }
+        apply(c, r, service, x.scene, s, &pics, &adds, &x.people, &Want::default())?;
+        for (o, p) in &more { apply(c, r, &o.1, x.scene, &o.2, p, &adds, &Answers::new(), &Want::default())?; c.execute("UPDATE matches SET state='applied' WHERE id=?1", [o.0])?; }
         c.execute("UPDATE matches SET state='applied' WHERE id=?1", [id])?;
         let mut how = if who.is_some() { "Chosen by you".to_string() } else { format!("{}: {why}", services::name(service)) };
         if !more.is_empty() { how += &format!(", more from {}", more.iter().map(|(o, _)| services::name(&o.1)).collect::<Vec<_>>().join(" and ")); }
@@ -783,7 +797,7 @@ fn read_tags(a: &App, client: &services::Client) -> Result<()> {
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct Candidate {
     pub id: i64, #[schema(example = "StashDB")] pub service: String, /** The scene there */ pub page: Option<String>, /** Why it was found */ pub why: String, pub sure: bool, pub title: Option<String>, pub studio: Option<String>, pub date: Option<String>, pub duration: Option<f64>, /** See `/matches/{id}/picture` */ pub has_picture: bool,
-    pub performers: Vec<Somebody>, /** Tags this library has too */ pub tags: Vec<String>, /** How many it doesn't have. Those aren't added */ pub other_tags: usize,
+    pub performers: Vec<Somebody>, /** Tags this library has too */ pub tags: Vec<String>, /** How many it doesn't have */ pub other_tags: usize, /** Those of them that are added when this match is used */ pub new_tags: Vec<String>,
     /// Everything else it knows, for the editor
     pub more: More,
 }
@@ -799,7 +813,7 @@ pub struct Somebody {
     pub has_picture: bool, pub birthdate: Option<String>, pub country: Option<String>, pub height_cm: Option<i64>, pub measurements: Option<String>, pub breast_type: Option<String>,
 }
 pub fn candidates(a: &App, c: &Connection, who: &Viewer, scene: i64) -> Result<Vec<Candidate>> {
-    let men = a.work.settings().leave_out;
+    let Adds { leave: men, tags: grow } = adds(a);
     let rows: Vec<(i64, String, String, String, bool)> = c.prepare_cached("SELECT id,service,data,why,sure FROM matches WHERE kind='scene' AND item=?1 AND state='open' ORDER BY id")?.query_map([scene], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
     rows.into_iter().map(|(id, service, data, why, sure)| {
         let s: SceneFound = serde_json::from_str(&data)?;
@@ -812,7 +826,7 @@ pub fn candidates(a: &App, c: &Connection, who: &Viewer, scene: i64) -> Result<V
         let known = |kind: &str, list: &str, n: &crate::services::Named| -> Result<Theirs> { Ok(Theirs { id: n.id.clone(), name: n.name.clone(), here: same(c, kind, &service, n)?.and_then(|i| Some(Ref { id: i, name: a.index.name(c, who, list, i)? })) }) };
         let more = More { code: s.code.clone(), director: s.director.clone(), details: s.details.clone(), links: s.links.clone(), studio: s.studio.as_ref().map(|n| known("studio", "studio", n)).transpose()?, tags: s.tags.iter().map(|n| known("tag", "tags", n)).collect::<Result<_>>()? };
         let tags: Vec<String> = more.tags.iter().filter_map(|t| t.here.as_ref().map(|h| h.name.clone())).collect();
-        Ok(Candidate { id, page: services::page(&service, &s.id), service: services::name(&service), why, sure, title: s.title, studio: s.studio.map(|t| t.name), date: s.date, duration: s.duration, has_picture: s.cover.is_some(), performers, other_tags: s.tags.len() - tags.len(), tags, more })
+        Ok(Candidate { id, page: services::page(&service, &s.id), service: services::name(&service), why, sure, title: s.title, studio: s.studio.map(|t| t.name), date: s.date, duration: s.duration, has_picture: s.cover.is_some(), performers, other_tags: s.tags.len() - tags.len(), new_tags: if grow { more.tags.iter().filter(|t| t.here.is_none()).map(|t| t.name.clone()).collect() } else { vec![] }, tags, more })
     }).collect()
 }
 /// A picture of a match, or of someone in it, made small and kept for a while.
@@ -905,7 +919,7 @@ pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
     progress(0);
     let done = (|| -> Result<()> {
         let mut run = None;
-        let leave = a.work.settings().leave_out;
+        let adds = adds(a);
         for (n, batch) in all.chunks(BATCH).enumerate() {
             let ours: Vec<Ours> = a.db.read(|c| batch.iter().map(|i| ours(c, *i)).collect())?;
             let prints: Vec<Vec<(String, String)>> = ours.iter().map(|o| o.oshash.iter().map(|h| ("OSHASH".into(), h.clone())).chain(o.phash.iter().map(|h| ("PHASH".into(), h.clone()))).collect()).collect();
@@ -919,7 +933,7 @@ pub fn link(a: &Arc<App>, options: Value) -> Result<()> {
                 a.db.write(|c| {
                     let r = match run { Some(r) => r, None => new_run(c, Some(who.person), &format!("Link {}", client.endpoint))? };
                     run = Some(r);
-                    apply(c, r, &client.endpoint, *scene, &m.scene, &pics, &leave, &Answers::new(), &Want::default())
+                    apply(c, r, &client.endpoint, *scene, &m.scene, &pics, &adds, &Answers::new(), &Want::default())
                 })?;
             }
             progress(((n + 1) * BATCH).min(all.len()) as i64);
@@ -983,7 +997,7 @@ pub fn find(a: &Arc<App>, options: Value) -> Result<()> {
 }
 fn find_these(a: &Arc<App>, o: &Find, run: i64, state: &mut Finding) -> Result<()> {
     let clients = services::clients(a)?;
-    let leave = a.work.settings().leave_out;
+    let adds = adds(a);
     for (n, batch) in o.scenes.chunks(BATCH).enumerate() {
         if STOP.load(std::sync::atomic::Ordering::Relaxed) { break; }
         let (ours, known): (Vec<Ours>, Vec<Vec<(String, String)>>) = a.db.read(|c| batch.iter().map(|i| Ok((ours(c, *i)?, tied(c, *i)?))).collect::<Result<Vec<_>>>())?.into_iter().unzip();
@@ -1020,7 +1034,7 @@ fn find_these(a: &Arc<App>, o: &Find, run: i64, state: &mut Finding) -> Result<(
                 let r = run;
                 // In the order the services were put in: the first fills in most, the next what is still empty.
                 for (j, p) in sure.iter().zip(&pics) {
-                    apply(c, r, &j.service, *scene, &j.scene, p, &leave, &Answers::new(), &o.want)?;
+                    apply(c, r, &j.service, *scene, &j.scene, p, &adds, &Answers::new(), &o.want)?;
                     c.execute("UPDATE matches SET state='applied' WHERE kind='scene' AND item=?1 AND service=?2 AND external_id=?3", params![scene, j.service, j.scene.id])?;
                 }
                 outcome(c, "filled")

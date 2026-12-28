@@ -1,12 +1,13 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import { covers as all } from './lib/covers'
   import { bytes } from './lib/format'
   import type { Schemas } from './lib/api'
   import type { Then } from './lib/stash'
   /** The arch beside the guided setup: what the choices on the left do. Nothing in it has to be read or pressed. */
-  let { shows, big = '', small = '', room = null, sweep, facts = { on: false } }: { shows: 'wall' | 'facts' | 'room' | 'library' | 'link' | Then; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null; /** How much of the wall was gone through, from 0 to 1. Null if nobody knows how much there is */ sweep?: number | null; /** What a database fills in, and what happens with it */ facts?: { on: boolean; then?: Schemas['NewFiles'] } } = $props()
+  let { shows, big = '', small = '', room = null, sweep, facts = { on: false }, match = { shown: '', yes: false } }: { shows: 'wall' | 'facts' | 'match' | 'room' | 'library' | 'link' | Then; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null; /** How much of the wall was gone through, from 0 to 1. Null if nobody knows how much there is */ sweep?: number | null; /** What a database fills in, and what happens with it */ facts?: { on: boolean; then?: Schemas['NewFiles'] }; /** The cover that is compared with one's own, and whether it was taken */ match?: { shown: string; yes: boolean } } = $props()
   const FACTS = [['Title', 'Harbour light'], ['Studio', 'Tidewater'], ['With', 'Ada Moss, Kit Rowe'], ['Tags', 'Sea, Storm, Night']]
-  const covers = Object.entries(import.meta.glob<string>('./covers/*.webp', { eager: true, query: '?url', import: 'default' })).filter(([f]) => !f.includes('concert')).map(([, url]) => url)
+  const covers = Object.entries(all).filter(([name]) => name !== 'concert').map(([, url]) => url)
   // Spread out by name, so those that look alike aren't together. Each column goes round, so it holds everything twice.
   const spread = covers.map((_, i) => covers[(i * 11) % covers.length])
   const narrow = matchMedia('(max-width:900px)').matches, columns = narrow ? 4 : 3, each = Math.floor(covers.length / columns)
@@ -20,8 +21,10 @@
     <div class="wall">{#each wall as column, c (c)}<div>{#each column as url, i (i)}<i style="background-image:url({url})"></i>{/each}</div>{/each}</div>{#if sweep !== undefined}<div class="unseen" class:loops={sweep === null} class:over={sweep === 1} style="--p:{(sweep ?? 0) * 100}%"></div>{/if}<div class="veil"></div>
     {#if big || small}<div class="cap">{#if big}<b>{big}</b>{/if}{small}</div>{/if}
   {:else if shows === 'facts'}{@const known = facts.on && facts.then !== 'no'}
-    <div class="facts1" class:waits={facts.then === 'ask'}><i style="background-image:url({covers.find(f => /harbo|light/.test(f)) ?? spread[0]})"></i>{#key known}{#each FACTS as [a, b], i (a)}<p class:in={known} style="--d:{i * .18 + .2}s"><span>{a}</span><b>{known ? b : ''}</b></p>{/each}{/key}
+    <div class="facts1" class:waits={facts.then === 'ask'}><i style="background-image:url({all.lighthouse})"></i>{#key known}{#each FACTS as [a, b], i (a)}<p class:in={known} style="--d:{i * .18 + .2}s"><span>{a}</span><b>{known ? b : ''}</b></p>{/each}{/key}
       {#if facts.then}<em>{#if facts.then === 'auto'}<Icon name="check" />Filled in{:else if facts.then === 'ask'}Ready, waits for your yes{:else}New, no details yet{/if}</em>{/if}</div>
+  {:else if shows === 'match'}
+    <div class="vs" class:yes={match.yes}><div><i style="background-image:url({all.train})"></i>Your file</div><em>{#if match.yes}<Icon name="check" />{:else}?{/if}</em>{#key match.shown}<div class="theirs"><i style="background-image:url({all[match.shown]})"></i>The match</div>{/key}</div>
   {:else if shows === 'room' && room}
     <div class="fill" style="height:{used}%"></div><div class="fill own" style="bottom:{used}%;height:{added}%"></div>
     <div class="says"><span>About</span><b>{bytes(room.made)}</b><span>of {bytes(room.free)} free</span></div>
@@ -49,6 +52,9 @@
   .facts1 p { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 10px; min-height: 40px; margin: 0; border-top: 1px solid var(--line); font-size: 15px; } .facts1 p:first-of-type { border: 0; } .facts1 p span { color: var(--dim); }
   .facts1 b { height: 10px; border-radius: 5px; background: var(--up); width: 70%; } .facts1 .in b { height: auto; width: auto; background: none; animation: comes .5s var(--d) both; } .facts1.waits b { color: var(--dim); } @keyframes comes { from { opacity: 0; transform: translateX(-8px); } }
   .facts1 em { justify-self: center; display: flex; align-items: center; gap: 6px; margin-top: 12px; padding: 5px 13px; border-radius: 15px; background: var(--up); color: var(--ink); font-style: normal; font-weight: 620; font-size: 14px; } .facts1 em :global(svg) { width: 15px; height: 15px; color: var(--good); }
+  .vs { position: absolute; inset: 0; padding: 21% 19% 0; display: grid; align-content: start; justify-items: stretch; background: var(--bg); } .vs > div { display: grid; gap: 6px; text-align: center; color: var(--dim); font-size: 14px; } .vs i { aspect-ratio: 16/9; border-radius: var(--r); background: var(--up) center/cover; transition: box-shadow .3s; } .vs .theirs { animation: comes .4s both; }
+  .vs em { justify-self: center; z-index: 1; width: 46px; height: 46px; margin: 8px 0 10px; border-radius: 50%; display: grid; place-items: center; background: var(--up); color: var(--ink); font-size: 22px; font-weight: 700; transition: background .3s; } .vs em :global(svg) { width: 24px; height: 24px; }
+  .vs.yes em { background: var(--accent); color: var(--on); } .vs.yes i { box-shadow: 0 0 0 3px var(--accent); }
   .veil { position: absolute; inset: 0; background: linear-gradient(#0002 30%, color-mix(in srgb, var(--bg2) 92%, transparent)); }
   .cap { position: absolute; inset: auto 0 0; padding: 0 34px 30px; text-align: center; font-weight: 600; text-wrap: balance; }
   .cap b, .says b { display: block; font-stretch: var(--tight); font-weight: 800; font-size: 34px; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -82,7 +88,8 @@
     .lane, .lane.left1, .lane.back1 { left: 41%; top: auto; bottom: 92px; width: 18%; height: 2px; } .lane.left1 { bottom: 104px; } .lane.back1 { bottom: 74px; } .lane i { top: -9px; left: auto; width: 28px; height: 18px; animation-name: right; } .lane.back1 i { animation-name: left; }
     @keyframes right { 0% { left: 0; opacity: 0; } 20%, 80% { opacity: 1; } 100% { left: calc(100% - 28px); opacity: 0; } } @keyframes left { 0% { left: calc(100% - 28px); opacity: 0; } 20%, 80% { opacity: 1; } 100% { left: 0; opacity: 0; } }
     .facts1 { grid-template-columns: 38% 1fr; column-gap: 16px; padding: 26px 13% 0; align-content: center; } .facts1 > i { grid-row: 1/5; align-self: center; margin: 0; } .facts1 p { min-height: 28px; font-size: 13px; grid-template-columns: 44px 1fr; gap: 6px; } .facts1 p b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .facts1 em { grid-column: 1/-1; margin-top: 8px; font-size: 13px; }
+    .vs { grid-template-columns: 1fr auto 1fr; gap: 10px; padding: 0 12% 0; align-content: center; align-items: center; font-size: 13px; } .vs em { width: 34px; height: 34px; margin: 0 0 22px; font-size: 18px; }
     .mini { padding: 26px 24% 0; } .cards { gap: 8px; }
   }
-  @media (prefers-reduced-motion: reduce) { .wall > div, .lane i, .facts1 .in b, .unseen.loops { animation: none; } .lane i:not(:first-child) { display: none; } .lane i { top: 40%; } .fill { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .wall > div, .lane i, .facts1 .in b, .vs .theirs, .unseen.loops { animation: none; } .lane i:not(:first-child) { display: none; } .lane i { top: 40%; } .fill { transition: none; } }
 </style>

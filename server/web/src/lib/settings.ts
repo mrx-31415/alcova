@@ -56,6 +56,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'new-files', name: 'When a scan finds new files', words: 'fill in ask me do nothing automatic look up details' },
       { id: 'file-names', name: 'If only the name of the file fits', words: 'filename suggest search match' },
       { id: 'add-performers', name: 'Add performers who are', words: 'gender women men trans intersex non-binary leave out' },
+      { id: 'new-tags', name: "Add tags you don't have yet", words: 'new missing create stashdb labels' },
       { id: 'lookups', name: 'Look up scenes', words: 'library details automatic', sometimes: true },
       { id: 'icons', name: 'Show the icons of linked sites', words: 'links favicon privacy' },
     ] },

@@ -157,7 +157,7 @@ An undo can't be undone itself.
 1. Type a name and password, and press **Get started**.
 2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to [bring your library along](#start-with-your-stash-library). **Add videos later** skips this.
 3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos.
-4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. Or press **Skip for now**.
+4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. **Add tags you don't have yet** lets the videos bring their tags along. Then try choosing a match with an example, or press **Skip the practice**. Without a key, press **Skip for now**.
 5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
 6. Pick a look for this device, and press **Open my library**.
 
@@ -213,7 +213,7 @@ Small pictures are what lists show, so they are quickest on a disk in the comput
 *Needs an administrator. This asks other sites:* they get fingerprints of your new files, and words from a file's name if the file isn't known.
 
 1. Go to Settings → **Metadata**. Beside a database press **Add key**, paste the key from your account page there, and press **Save key**.
-2. Under **When a scan finds new files**, choose what happens: **Fill in** what is certain, **Ask me** first, or **Do nothing**.
+2. Under **When a scan finds new files**, choose what happens: **Fill in** what is certain, **Ask me** first, or **Do nothing**. Scenes only get tags your library has already, unless you turn on **Add tags you don't have yet**.
 3. For scenes you have already, go to **Scenes**, press **Select several**, choose some, and press **Find details**, then **Start**.
 
 You should see how far it is above the list, and then what was found.
