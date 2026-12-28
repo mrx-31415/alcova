@@ -5,19 +5,14 @@
   import { innerHeight, innerWidth } from 'svelte/reactivity/window'
   import { DRAWN, FIELD, stars } from './lib/backdrop'
   import { full, type Tune } from './lib/tune'
-  import { pace, paint, strip, type Light } from './lib/lights'
+  import { pace, paint, strip, } from './lib/lights'
   import { scene, shift, view, type Fade } from './lib/planes'
   let { kind, tune, small = false }: { kind: string; tune?: Tune; small?: boolean } = $props()
   const id = $props.id(), less = new MediaQuery('prefers-reduced-motion:reduce')
   const shapes = $derived(DRAWN[kind]?.() ?? []), dots = $derived(kind === 'stars' ? stars() : null), deep = $derived(scene(kind, tune)), set = $derived(full(kind, tune)), far = $derived(set.movement / 100)
   const seen = $derived(small || !deep ? { x: 0, y: 0, ...FIELD } : view(deep.focus, innerWidth.current ?? FIELD.w, innerHeight.current ?? FIELD.h))
   const moves = $derived(!small && !!deep && far > 0 && !less.current && !document.documentElement.classList.contains('tv'))
-  let drawings = $state<(HTMLElement | SVGSVGElement)[]>([]), wide = $state(0), high = $state(0), held = $state(false)
-  /** The box of the lights: only as large as they need, as all of it is new in every picture. Its round top is the arch. */
-  const opening = ({ inside: [x, half, top, low] }: Light) => {
-    const w = wide || (innerWidth.current ?? FIELD.w), h = high || (innerHeight.current ?? FIELD.h), k = Math.max(w / seen.w, h / seen.h), r = half * k
-    return `left:${((w - seen.w * k) / 2 + (x - half - seen.x) * k).toFixed(1)}px;top:${((h - seen.h * k) / 2 + (top - seen.y) * k).toFixed(1)}px;width:${(2 * r).toFixed(1)}px;height:${((low - top) * k).toFixed(1)}px;border-radius:${r.toFixed(1)}px ${r.toFixed(1)}px 0 0`
-  }
+  let drawings = $state<(HTMLElement | SVGSVGElement)[]>([]), held = $state(false)
   const light = $derived(deep?.planes.find(p => p.light)?.light), lit = $derived(moves && !!light)
   let sky = $state<HTMLCanvasElement>(), clock = 8, painted = $state(0)
   // The canvas has the colours of the theme, which can change under it.
@@ -35,7 +30,7 @@
   $effect(() => {
     const g = sky?.getContext('2d'), l = light, brush = look
     if (!sky || !g || !l || !brush) return
-    const [x, half, top, low] = l.inside, s = { x: x - half, y: top, w: 2 * half, h: low - top }, w = Math.round(s.w * (small ? 0.12 : 0.2)), h = Math.round(s.h * (small ? 0.12 : 0.2))
+    const s = seen, w = Math.round(s.w * (small ? 0.12 : 0.2)), h = Math.round(s.h * (small ? 0.12 : 0.2))
     if (sky.width !== w) sky.width = w
     if (sky.height !== h) sky.height = h
     paint(g, l, brush, s, clock)
@@ -78,8 +73,8 @@
   {#if f.round}<radialGradient id={name} gradientUnits="userSpaceOnUse" cx={f.round[0]} cy={f.round[1]} r={f.round[2]}>{@render stops()}</radialGradient>
   {:else if f.line}<linearGradient id={name} gradientUnits={f.own ? 'objectBoundingBox' : 'userSpaceOnUse'} x1={f.line[0]} y1={f.line[1]} x2={f.line[2]} y2={f.line[3]}>{@render stops()}</linearGradient>{/if}
 {/if}{/snippet}
-<div class="behind" class:small class:deep class:moves class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true" bind:clientWidth={wide} bind:clientHeight={high}>
-  {#if deep}{#each deep.planes as p, i (`${kind} ${i}`)}{#if p.light}<div class="plane" bind:this={drawings[i]}><div class="lights" style={opening(p.light)}><canvas bind:this={sky}></canvas></div></div>{:else}<svg class="plane" bind:this={drawings[i]} viewBox={`${seen.x} ${seen.y} ${seen.w} ${seen.h}`} preserveAspectRatio="xMidYMid slice" style:transform-origin={p.about && `${((p.about[0] - seen.x) / seen.w) * 100}% ${((p.about[1] - seen.y) / seen.h) * 100}%`}>
+<div class="behind" class:small class:deep class:moves class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true">
+  {#if deep}{#each deep.planes as p, i (`${kind} ${i}`)}{#if p.light}<div class="plane" bind:this={drawings[i]}><canvas bind:this={sky}></canvas></div>{:else}<svg class="plane" bind:this={drawings[i]} viewBox={`${seen.x} ${seen.y} ${seen.w} ${seen.h}`} preserveAspectRatio="xMidYMid slice" style:transform-origin={p.about && `${((p.about[0] - seen.x) / seen.w) * 100}% ${((p.about[1] - seen.y) / seen.h) * 100}%`}>
     {#each p.pieces as s, j (j)}{@const name = `${id}-${i}-${j}`}{@const paint = (f: string | Fade | undefined, end: string) => (!f ? 'none' : typeof f === 'string' ? f : `url(#${name}${end})`)}
       <defs>{@render fade(s.fill, name + 'f')}{@render fade(s.stroke, name + 's')}</defs>
       <path class:sunk={s.sunk} d={s.d} style:fill={paint(s.fill, 'f')} style:stroke={paint(s.stroke, 's')} style:stroke-width={s.width} />{/each}

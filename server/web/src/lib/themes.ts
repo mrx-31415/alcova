@@ -12,7 +12,7 @@ export const THEMES = [
   { id: 'forest', name: 'Forest', hint: 'Deep woodland green and moss', cards: 'below', backdrop: 'ridgelines' },
   { id: 'copper', name: 'Copper', hint: 'Warm brown, copper and patina', cards: 'below', backdrop: 'contours' },
   { id: 'ember', name: 'Ember', hint: 'Near black with glowing orange', cards: 'below' },
-  { id: 'hearth', name: 'Hearth', hint: 'Earthy and warm, after Gruvbox', cards: 'below' },
+  { id: 'hearth', name: 'Hearth', hint: 'Earthy and warm, after Gruvbox', cards: 'below', backdrop: 'soft' },
   { id: 'amber', name: 'Amber', hint: 'Slate blue with golden light, after Ayu', cards: 'below' },
   { id: 'garnet', name: 'Garnet', hint: 'Dark wine and ruby red', cards: 'over', backdrop: 'prism' },
   { id: 'blossom', name: 'Blossom', hint: 'Dusky plum and cherry pink', cards: 'glass', backdrop: 'bokeh' },
@@ -20,8 +20,8 @@ export const THEMES = [
   { id: 'neon', name: 'Night drive', hint: 'City lights in pink and cyan', cards: 'glass' },
   { id: 'outrun', name: 'Outrun', hint: 'A purple sunset from the 80s', cards: 'glass' },
   { id: 'ultraviolet', name: 'Ultraviolet', hint: 'Rich purple and bright yellow', cards: 'glass' },
-  { id: 'monolith', name: 'Monolith', hint: 'Olive grey and hot pink, after Monokai', cards: 'list' },
-  { id: 'inkwash', name: 'Ink wash', hint: 'Black, white and a hint of paper', cards: 'list' },
+  { id: 'monolith', name: 'Monolith', hint: 'Olive grey and hot pink, after Monokai', cards: 'list', backdrop: 'soft' },
+  { id: 'inkwash', name: 'Ink wash', hint: 'Black, white and a hint of paper', cards: 'list', backdrop: 'soft' },
   { id: 'contrast', name: 'High contrast', hint: 'The strongest colours, easiest to read', cards: 'below' },
 ] as const
 
@@ -42,7 +42,7 @@ export function cards(stored: string | null | undefined, theme: Theme, own?: Exc
 export const BACKDROPS = [
   { id: 'theme', name: "Theme's choice" }, { id: 'plain', name: 'Plain' },
   { id: 'aurora', name: 'Aurora' }, { id: 'window', name: 'Window' }, { id: 'arches', name: 'Arches' }, { id: 'ridgelines', name: 'Ridgelines' }, { id: 'swell', name: 'Swell' }, { id: 'prism', name: 'Prism' }, { id: 'spiral', name: 'Spiral' }, { id: 'contours', name: 'Contours' },
-  { id: 'gradient', name: 'Gradient' }, { id: 'facets', name: 'Facets' },
+  { id: 'soft', name: 'Soft light' }, { id: 'gradient', name: 'Gradient' }, { id: 'facets', name: 'Facets' },
   { id: 'layers', name: 'Layers' }, { id: 'rings', name: 'Rings' }, { id: 'beams', name: 'Beams' }, { id: 'silk', name: 'Silk' }, { id: 'bokeh', name: 'Bokeh' },
   { id: 'halftone', name: 'Halftone' }, { id: 'stars', name: 'Constellation' }, { id: 'grain', name: 'Film grain' },
 ] as const

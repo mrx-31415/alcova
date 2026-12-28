@@ -1,8 +1,8 @@
 /** Northern lights that move: each curtain is a line seen from below that waves, folds over itself and curls, with light standing up from it. Where it folds
  *  more of it lies in one place, so it is brighter there, as in the sky. Drawn small and stretched, which is cheap and makes it soft. */
 import { FIELD, dice } from './backdrop'
-/** Seen only inside an arch: its middle, half its width, its top, and how far down light can come. `rays` from 0, an even glow, to 1. */
-export type Light = { inside: [x: number, half: number, top: number, low: number]; rays: number; curtains: Curtain[] }
+/** `rays` from 0, an even glow, to 1. */
+export type Light = { rays: number; curtains: Curtain[] }
 export type Curtain = { foot: number; tall: number; tilt: number; fold: number; much: number; phases: number[]; grain: number[] }
 export type Strip = { x: number; y: number; tall: number; see: number }
 const TAU = Math.PI * 2, MANY = 130, WIDE = 96, STEP = (FIELD.w + 240) / (MANY - 1), NEAR = WIDE / 2
@@ -12,22 +12,22 @@ export function curtain(seed: number, set: Omit<Curtain, 'phases' | 'grain'>): C
 }
 /** Smooth noise from a ring of numbers. */
 const noise = (ring: number[], at: number) => { const n = ring.length, i = Math.floor(at), f = at - i, s = f * f * (3 - 2 * f), g = (k: number) => ring[((k % n) + n) % n]; return g(i) * (1 - s) + g(i + 1) * s }
-/** The curtain at a time in seconds: strips from one end to the other, in units of the field. */
-export function strips(c: Curtain, rays: number, time: number): Strip[] {
-  const p = c.phases, t = time
+/** The curtain at a time in seconds: strips from one end to the other, in units of the field. A narrow screen gets all of it, closer together, and not only a piece from its middle. */
+export function strips(c: Curtain, rays: number, time: number, seen: { x: number; w: number } = { x: 0, w: FIELD.w }): Strip[] {
+  const p = c.phases, t = time, wide = seen.w / FIELD.w, flat = Math.sqrt(wide)
   const all = Array.from({ length: MANY }, (_, i) => {
     const u = i / (MANY - 1)
     // How much it curls here and now: folds grow, travel along it and go away.
     const curl = c.fold * (0.35 + 0.95 * (0.5 + 0.5 * Math.sin(u * 5.2 - t * 0.11 + p[0])) * (0.6 + 0.4 * Math.sin(t * 0.17 + p[1])))
     const a = u * TAU * 2.7 - t * 0.34 + p[2], b = u * TAU * 5.3 + t * 0.47 + p[3]
-    const x = -80 + u * (FIELD.w + 240) + curl * (118 * Math.sin(a) + 34 * Math.sin(b)) + 40 * Math.sin(t * 0.13 + p[4])
-    const y = c.foot + (u - 0.5) * c.tilt + curl * (46 * Math.cos(a) + 15 * Math.cos(b)) + c.fold * (58 * Math.sin(u * 5.4 - t * 0.29 + p[5]) + 22 * Math.sin(u * 12.5 + t * 0.43 + p[6]))
+    const x = seen.x + wide * (-80 + u * (FIELD.w + 240) + curl * (118 * Math.sin(a) + 34 * Math.sin(b)) + 40 * Math.sin(t * 0.13 + p[4]))
+    const y = c.foot + (u - 0.5) * c.tilt + flat * curl * (46 * Math.cos(a) + 15 * Math.cos(b)) + c.fold * (58 * Math.sin(u * 5.4 - t * 0.29 + p[5]) + 22 * Math.sin(u * 12.5 + t * 0.43 + p[6]))
     const glow = 0.5 + 0.5 * Math.sin(u * 8.3 - t * 0.37 + p[7]) * Math.sin(u * 3.1 + t * 0.21 + p[8]), ray = noise(c.grain, u * 64 + t * 0.55) * (0.55 + 0.9 * noise(c.grain, u * 23 - t * 0.35 + 31))
     const light = (1 - rays) * (0.34 + 0.5 * glow) + rays * ray ** 1.4 * (0.45 + 0.55 * glow), ends = Math.sin(Math.PI * u) ** 0.5
-    return { x, y, tall: c.tall * (0.55 + 0.6 * light + 0.16 * Math.sin(u * 6.7 + t * 0.31 + p[9])), see: Math.min(0.8, Math.max(0, c.much * light * ends)) }
+    return { x, y, tall: c.tall * (0.55 + 0.6 * light + 0.16 * Math.sin(u * 6.7 + t * 0.31 + p[9])), see: Math.min(0.8, Math.max(0, c.much * wide * light * ends)) }
   })
   // Close together there are more of them, so each is fainter.
-  const even = all.map((s, i) => { const gap = Math.abs(all[Math.min(MANY - 1, i + 1)].x - all[Math.max(0, i - 1)].x) / (2 * STEP); return { ...s, see: s.see * Math.min(1.25, Math.max(0.01, gap)) } })
+  const even = all.map((s, i) => { const gap = Math.abs(all[Math.min(MANY - 1, i + 1)].x - all[Math.max(0, i - 1)].x) / (2 * STEP * wide); return { ...s, see: s.see * Math.min(1.25, Math.max(0.01, gap)) } })
   // At a fold it lies there three times, and would burn out: no place gets more than a bright part of the curtain has.
   const most = c.much * (0.8 + 0.5 * rays) * (NEAR / STEP)
   return even.map(s => { let here = 0; for (const o of even) { const far = Math.abs(o.x - s.x); if (far < NEAR) here += o.see * (1 - far / NEAR) } return here > most ? { ...s, see: (s.see * most) / here } : s })
@@ -55,5 +55,5 @@ export function paint(g: CanvasRenderingContext2D, l: Light, look: CanvasImageSo
   const k = g.canvas.width / seen.w
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height); g.setTransform(k, 0, 0, k, -seen.x * k, -seen.y * k)
   g.globalCompositeOperation = 'lighter'
-  for (const c of l.curtains) for (const s of strips(c, l.rays, time)) { g.globalAlpha = s.see; g.drawImage(look, s.x - WIDE / 2, s.y - s.tall * 0.86, WIDE, s.tall) }
+  for (const c of l.curtains) for (const s of strips(c, l.rays, time, seen)) { g.globalAlpha = s.see; g.drawImage(look, s.x - WIDE / 2, s.y - s.tall * 0.86, WIDE, s.tall) }
 }

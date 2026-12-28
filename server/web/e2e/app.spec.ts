@@ -1213,10 +1213,11 @@ test('someone without a photo gets initials that fit their tile, hidden with nam
   await page.keyboard.press('Alt+s')
   await expect(letters).toBeHidden()
   await page.keyboard.press('Alt+s')
-  // Grain is drawn only by the themes that have it.
+  // Grain is only drawn when picked, or by a theme that has it, with one speck for each pixel of the screen.
   const grain = () => page.evaluate(() => getComputedStyle(document.documentElement, '::before').backgroundColor)
   expect(await grain()).toBe('rgba(0, 0, 0, 0)')
-  await page.evaluate(() => { localStorage.theme = 'hearth'; dispatchEvent(new StorageEvent('storage')) })
+  await page.evaluate(() => { localStorage.backdrop = 'grain'; dispatchEvent(new StorageEvent('storage')) })
+  expect(await page.evaluate(() => [getComputedStyle(document.documentElement, '::before').maskImage.slice(0, 15), Math.round(parseFloat(document.documentElement.style.getPropertyValue('--speck')) * devicePixelRatio)])).toEqual(['url("data:image', 256])
   await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
 })
 

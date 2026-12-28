@@ -68,44 +68,42 @@ export function arches(t: Set): Scene {
   }) }
 }
 const arch = (x: number, half: number, top: number) => `M${x - half} 1500V${top + half}A${half} ${half} 0 0 1 ${x + half} ${top + half}V1500z`
-type Night = { x: number; half: number; top: number; steps: number; stars: number; bright: number; dusk: number; edge: [string, string, string] }
-/** From inside the alcove, looking out at the stars. The sky is darkest at the top, with what is left of the day low down. */
-function outside(t: Set, { x, half, top, steps, stars, bright, dusk, edge }: Night) {
-  const [A, B, C] = colours(t), r = dice(23 + t.draw * 1009), many = Math.sqrt(stars / 100), cols = Math.round(13 * many), rows = Math.round(8 * many), reach = 150 / many
-  const seen = (p: { x: number; y: number }) => Math.abs(p.x - x) < half - 9 && (p.y > top + half || Math.hypot(p.x - x, p.y - top - half) < half - 9)
+/** Small and large stars where they can be seen, with lines between near ones if asked for. */
+function starry(t: Set, stars: number, lines: boolean, seen: (p: { x: number; y: number }) => boolean = () => true): Plane {
+  const [A] = colours(t), r = dice(23 + t.draw * 1009), many = Math.sqrt(stars / 100), cols = Math.round(13 * many), rows = Math.round(8 * many), reach = 150 / many
   const dots = Array.from({ length: cols * rows }, (_, i) => ({ x: Math.round(((i % cols) + r()) * (W / cols)), y: Math.round((Math.floor(i / cols) + r()) * (H / rows)), r: +(1.2 + r() * r() * 3).toFixed(1) })).filter(seen)
-  // The lines between near ones, in four paths by how near.
-  const lines = ['', '', '', '']
-  dots.forEach((a, i) => dots.slice(i + 1).forEach(b => { const far = Math.hypot(a.x - b.x, a.y - b.y); if (far < reach) lines[Math.min(3, Math.floor((1 - far / reach) * 4))] += `M${a.x} ${a.y}L${b.x} ${b.y}` }))
+  // In four paths by how near.
+  const near = ['', '', '', '']
+  if (lines) dots.forEach((a, i) => dots.slice(i + 1).forEach(b => { const far = Math.hypot(a.x - b.x, a.y - b.y); if (far < reach) near[Math.min(3, Math.floor((1 - far / reach) * 4))] += `M${a.x} ${a.y}L${b.x} ${b.y}` }))
   const dust = Array.from({ length: Math.round(1.7 * stars) }, () => ({ x: r() * W, y: r() ** 1.3 * H, r: +(0.5 + r() * 0.9).toFixed(1) })).filter(seen)
-  const all = (l: typeof dots) => l.map(p => round(p.x, p.y, p.r)).join('') || 'M0 0', air = (c: string, much: number) => mix(c, Math.min(100, Math.round(much * bright)), 'transparent')
-  const rim = (m: number): Fade => ({ own: true, line: [0, 0.3, 1, 0.1], stops: [[0, edge[0], m * 0.55], [0.5, edge[1], m], [1, edge[2], m * 1.25]] })
+  const all = (l: typeof dots) => l.map(p => round(p.x, p.y, p.r)).join('') || 'M0 0', air = (c: string, much: number) => mix(c, Math.min(100, Math.round(much * 1.3)), 'transparent')
+  return { up: 12, pieces: [{ d: all(dust), fill: air('var(--ink)', 30) }, ...near.flatMap((d, i) => (d ? [{ d, stroke: air(A, 11 + i * 9), width: 1.1 }] : [])),
+    { d: all(dots.filter(p => p.r > 2.6).map(p => ({ ...p, r: +(p.r * 3.2).toFixed(1) }))), fill: air(A, 9) }, { d: all(dots), fill: air(mix(A, 70, 'var(--ink)'), 62) }] }
+}
+const night = (share: number) => `color-mix(in oklab,var(--bg) ${share}%,var(--night))`
+/** From inside the alcove, looking out at the stars. The sky is darkest at the top, with what is left of the day low down. */
+export function window(t: Set): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1), x = Math.round(v0(960, 760, 1240)), half = Math.round(v0(640, 440, 680)), top = Math.round(v0(90, 70, 150)), steps = t.amount, dusk = 1.7 * v0(1, 0.3, 1.1)
+  const rim = (m: number): Fade => ({ own: true, line: [0, 0.3, 1, 0.1], stops: [[0, B, m * 0.55], [0.5, B, m], [1, C, m * 1.25]] })
   const wall: Plane[] = [{ up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, 0, W, 500], stops: [[0, solid(B, 0.28)], [1, solid(B, 0.55)]] } }] }]
   for (let i = 0; i < steps; i++) {
     const out = (steps - i) * Math.min(80, 420 / steps), s = i / steps
     wall.push({ up: 5 + i * 3, pieces: [{ d: arch(x, half + out, Math.round(top - out * 0.92)), sunk: true, width: 1.4, stroke: rim(0.7 + s * 1.1), fill: { own: true, line: [0, 0.1, 1, 0.4], stops: [[0, solid(B, 0.3 - s * 0.2)], [1, solid(B, 0.5 - s * 0.24)]] } }] })
   }
   wall.push({ up: 28, pieces: [{ d: arch(x, half, top), sunk: true, width: 2, stroke: rim(3), fill: { line: [0, top, 0, 1030], stops: [
-    [0, 'color-mix(in oklab,var(--bg) 78%,var(--night))'], [0.45, 'color-mix(in oklab,var(--bg) 92%,var(--night))'], [0.72, solid(A, 0.15 + dusk * 0.35)], [0.9, solid(B, 0.2 + dusk * 0.6)], [1, solid(C, 0.12 + dusk * 0.85)]] } }] })
-  // Further away than the arch, so they move less with the page.
-  const sky: Plane = { up: 12, pieces: [{ d: all(dust), fill: air('var(--ink)', 30) }, ...lines.map((d, i) => ({ d: d || 'M0 0', stroke: air(A, 11 + i * 9), width: 1.1 })),
-    { d: all(dots.filter(p => p.r > 2.6).map(p => ({ ...p, r: +(p.r * 3.2).toFixed(1) }))), fill: air(A, 9) }, { d: all(dots), fill: air(mix(A, 70, 'var(--ink)'), 62) }] }
-  return { focus: x, wall, sky }
+    [0, night(78)], [0.45, night(92)], [0.72, solid(A, 0.15 + dusk * 0.35)], [0.9, solid(B, 0.2 + dusk * 0.6)], [1, solid(C, 0.12 + dusk * 0.85)]] } }] })
+  // The stars are further away than the arch, so they move less with the page.
+  return { focus: x, planes: [...wall, starry(t, t.shape, true, p => Math.abs(p.x - x) < half - 9 && (p.y > top + half || Math.hypot(p.x - x, p.y - top - half) < half - 9))] }
 }
-export function window(t: Set): Scene {
-  const [, B, C] = colours(t), v0 = vary(t, 1)
-  const { focus, wall, sky } = outside(t, { x: Math.round(v0(960, 760, 1240)), half: Math.round(v0(640, 440, 680)), top: Math.round(v0(90, 70, 150)), steps: t.amount, stars: t.shape, bright: 1.3, dusk: 1.7 * v0(1, 0.3, 1.1), edge: [B, B, C] })
-  return { focus, planes: [...wall, sky] }
-}
-/** Northern lights in that sky: the second colour at their foot, then the main one, then the third, which also fall on the edge of the arch. */
+/** Northern lights over the whole sky, with nothing in front: the second colour at their foot, then the main one, then the third. */
 export function aurora(t: Set): Scene {
-  const [A, B, C] = colours(t), v0 = vary(t, 1), x = Math.round(v0(960, 840, 1160)), half = Math.round(v0(640, 540, 680)), top = Math.round(v0(90, 70, 130)), high = v0(450, 520, 390), fold = +v0(1, 0.7, 1.25).toFixed(2), n = t.amount
-  const { focus, wall, sky } = outside(t, { x, half, top, steps: 2, stars: 90, bright: 1.2, dusk: 0.6, edge: [C, A, B] })
+  const [A, B, C] = colours(t), v0 = vary(t, 1), high = v0(490, 550, 430), fold = +v0(1, 0.7, 1.25).toFixed(2), n = t.amount
   const curtains = Array.from({ length: n }, (_, k) => {
-    const near = n > 1 ? k / (n - 1) : 1, r = dice(594 + t.draw * 1009 + k * 13)
-    return curtain(700 + t.draw * 1009 + k * 17, { foot: Math.round(high + (near - 0.5) * 250 * Math.min(1, (n - 1) / 2)), tall: 330 + 170 * near, tilt: Math.round((r() - 0.5) * 200), fold, much: +((0.17 + 0.1 * near) * Math.min(1, Math.sqrt(3 / n))).toFixed(3) })
+    const near = n > 1 ? k / (n - 1) : 1, seed = 703 + t.draw * 1009 + k * 17
+    return curtain(seed, { foot: Math.round(high + (near - 0.5) * 240 * Math.min(1, (n - 1) / 2)), tall: 360 + 90 * near, tilt: t.draw || k > 1 ? Math.round((dice(seed + 1)() - 0.5) * 200) : [60, -70][k], fold, much: +((0.18 + 0.05 * near) * Math.min(1, Math.sqrt(3 / n))).toFixed(3) })
   })
-  return { focus, planes: [...wall, { up: 28, pieces: [], light: { inside: [x, half - 1, top + 1, Math.max(top + half, ...curtains.map(c => c.foot + 260))], rays: t.shape / 100, curtains, colours: [B, A, C] } }, sky] }
+  return { focus: 860, planes: [{ up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, 0, 0, H], stops: [[0, night(78)], [0.45, 'var(--bg)'], [1, solid(B, 0.4)]] } }] },
+    starry(t, 90, false), { up: 28, pieces: [], light: { rays: t.shape / 100, curtains, colours: [B, A, C] } }] }
 }
 /** Panes of glass. They overlap, so they are mostly the page's own raised colour with a tint, and the pure colour is only on their edges. */
 export function prism(t: Set): Scene {
