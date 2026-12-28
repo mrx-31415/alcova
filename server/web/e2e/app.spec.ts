@@ -509,6 +509,21 @@ test('the search for filters gives the same controls as the parts, knows the par
   await expect(find).toHaveValue(''); await expect(tags).toHaveAttribute('open'); await expect(tags.locator('summary')).toBeFocused(); await expect(tags.getByText(/^\d+ more\. Type above to find them\.$/)).toBeVisible()
 })
 
+test('the filter panel only gets what it shows, and finds the rest by name', async ({ page }) => {
+  const sizes: number[] = [], whole: string[] = []
+  page.on('response', async r => { const at = new URL(r.url()).pathname; if (at.endsWith('/scenes/filter-lists')) sizes.push(...((await r.json()) as { items: unknown[] }[]).map(l => l.items.length)); else if (/scenes\/(facets|folders)$/.test(at)) whole.push(at) })
+  await open(page); await filters(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
+  const { tags } = (await (await page.request.post('/api/v1/scenes/facets', { headers, data: { limit: 5000 } })).json()) as { tags: { name: string; count: number }[] }
+  const part = side.locator('details').filter({ has: page.locator('summary', { hasText: /^\s*Tags(?! of)/ }) }), rows = part.locator('li .yes'), find = part.getByLabel('Find tags'), last = tags.at(-1)!
+  if (!(await part.getAttribute('open').then(o => o !== null))) await part.locator('summary').click()
+  expect(tags.length).toBeGreaterThan(12); await expect(rows).toHaveCount(7); await expect(part.getByText(`${tags.length - 7} more. Type above to find them.`)).toBeVisible()
+  // One that isn't among the first is found, chosen, and stays there with its number.
+  await find.fill(last.name.toUpperCase()); await expect(rows.filter({ hasText: last.name }).first()).toBeVisible(); await rows.filter({ hasText: last.name }).first().click()
+  await expect(side.locator('.picked .chip')).toHaveCount(1); await find.fill(''); await expect(rows.first()).toHaveText(new RegExp(`${last.name}\\s*${last.count}`)); await expect(rows.first()).toHaveAttribute('aria-pressed', 'true')
+  await find.fill('nothing like it'); await expect(part.getByText('Nothing found')).toBeVisible(); await noSideScroll(page)
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(20); expect(whole).toEqual([])
+})
+
 test('Enter in the search for filters adds what was named, and nothing that only stands first', async ({ page }) => {
   await open(page); await filters(page); const side = page.locator('#side'), find = side.getByLabel('Find a filter'), first = side.locator('.finds li .yes').first(), chip = side.locator('.picked .chip')
   await find.fill('studios'); await expect(first).toBeVisible(); await find.press('Enter'); await expect(first).toBeFocused(); await expect(chip).toHaveCount(0)
