@@ -228,7 +228,7 @@
   }) })
   const code = local ? null : qr(location.origin)
 
-  const SHOWN = ['alcova', 'midnight', 'nightfall', 'lapis', 'sprout', 'ember', 'blossom', 'outrun'], themes = THEMES.filter(t => SHOWN.includes(t.id))
+  const SHOWN = ['aurora', 'midnight', 'nightfall', 'lapis', 'sprout', 'ember', 'blossom', 'outrun'], themes = THEMES.filter(t => SHOWN.includes(t.id))
   const list = $derived<[string, number][]>([
     [coming ? copy?.state === 'failed' ? 'The copy from Stash didn’t finish' : `${videos ? num(videos) : 'Your'} videos from Stash. ${chosen.short}` : videos ? `${num(videos)} ${videos === 1 ? 'video' : 'videos'} in ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : folders.length ? 'No videos found yet' : 'No videos yet. Add a folder whenever you like', 1],
     [set ? { often: 'New videos are looked for every 5 minutes', hourly: 'New videos are looked for every hour', nightly: 'New videos are looked for every night', never: 'New videos are only looked for when you ask' }[set.check] : '', 2],

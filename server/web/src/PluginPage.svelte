@@ -103,10 +103,10 @@
 
 <style>
   .page2 { display: grid; gap: 14px; } @media (min-width: 1000px) { .page2 { grid-template-columns: 1fr 1fr; align-items: start; } .wide { grid-column: 1 / -1; } }
-  section { display: grid; gap: 14px; padding: 16px; border-radius: calc(16px * var(--rs)); background: var(--bg2); } h2 { margin: 0; font-size: 18px; } h3 { margin: 0; color: var(--dim); font-size: 13px; font-weight: 500; }
+  section { display: grid; gap: 14px; padding: 16px; border-radius: calc(16px * var(--rs)); background: var(--pane); } h2 { margin: 0; font-size: 18px; } h3 { margin: 0; color: var(--dim); font-size: 13px; font-weight: 500; }
   .bare { padding: 4px 0; background: none; } .lines2 { border-radius: calc(6px * var(--rs)); outline-offset: 6px; }
   .about2, .note, .made2 { color: var(--dim); font-size: 13px; } .about2 { margin-top: -10px; } .made2 { margin-top: 20px; } .note { margin-top: 4px; } .said { white-space: pre-line; } .hint2 { margin-bottom: 14px; }
-  .tabs2 { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .tabs2 a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--bg2); } .tabs2 a[aria-current] { color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+  .tabs2 { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .tabs2 a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: calc(12px * var(--rs)); background: var(--pane); } .tabs2 a[aria-current] { color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
   .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 0; } .nums dt { color: var(--dim); font-size: 13px; } .nums dd { margin: 0; font-size: 24px; font-weight: 600; }
   ul { display: grid; gap: 4px; } small { color: var(--dim); font-size: 12px; } li > b, .bar > b { font-weight: 500; font-variant-numeric: tabular-nums; }
   .pgn { display: flex; align-items: baseline; gap: 8px; } .pgn > :global(.ptn) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pgn small { flex: none; } a.ptn:hover { color: var(--accent); }

@@ -126,7 +126,7 @@
 </div>
 
 <style>
-  .saved{font-size:14px;margin:4px 0 10px;border:1px solid var(--line);border-radius:calc(14px * var(--rs));background:var(--bg2)}
+  .saved{font-size:14px;margin:4px 0 10px;border:1px solid var(--line);border-radius:calc(14px * var(--rs));background:var(--pane)}
   .savedRow,.actions,button{display:flex;align-items:center}
   button{gap:6px;min-height:42px;padding:0 10px;font-weight:550;border-radius:calc(11px * var(--rs))}
   button:hover,.manage[aria-expanded=true]{background:var(--up)}

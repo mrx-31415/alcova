@@ -429,7 +429,7 @@
   small,.copyHelp{color:var(--dim);font-weight:400}
   .copyHelp{margin:5px 0 14px}
   .counts{display:flex;gap:12px;margin:8px 0 24px;color:var(--dim);font-size:14px}
-  .counts>div{flex:1;background:var(--bg2);border-radius:calc(14px * var(--rs));padding:14px;min-width:0}
+  .counts>div{flex:1;background:var(--pane);border-radius:calc(14px * var(--rs));padding:14px;min-width:0}
   .counts b{display:block;color:var(--ink);font-size:24px;overflow-wrap:anywhere}
   .tally{display:grid;gap:4px;width:100%;font-size:14px}
   .tally>div{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
