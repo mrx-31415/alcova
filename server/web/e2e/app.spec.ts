@@ -451,6 +451,8 @@ test('the parts of the filter panel are one line each until they are opened, and
   await part('Video').locator('summary').click(); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(part('Video').getByLabel('2 chosen')).toBeVisible()
   await side.locator('.chip').getByRole('button', { name: /^Length/ }).click(); await expect(side.getByLabel('Length from', { exact: true })).toBeFocused()
   await part('Studios').locator('summary').click(); await expect(part('Studios').locator('li').first()).toBeVisible()
+  // The browser tells the page a moment after a part opened, and only then it is remembered.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage['alcova-open']).length)).toBe(2)
   await page.reload(); await expect(page.locator('#main .card').first()).toBeVisible(); await filters(page); await expect(side.locator('details[open]')).toHaveCount(2); await expect(part('Studios')).toHaveAttribute('open')
 })
 

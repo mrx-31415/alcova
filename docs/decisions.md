@@ -363,3 +363,10 @@ Stash gives its keys for StashDB and others to whoever may administer it, so Alc
 this server and to the database they are for, never to the browser, and one that doesn't work isn't kept. A key Alcova has already
 stays. Stash's database file doesn't hold them, so without a connection they are typed in. Before the setup asked what happens
 with new videos, no database is asked about any. What was found by then goes by that choice.
+
+## Tags a library lacks come with the scenes that have them, if one wants that (2026-12-28)
+Tags are a library's own words, so by default a lookup only uses those it has. In a library without any, no scene would ever get
+one, so there the setup turns on adding them. They come one by one with the scenes that have them, each tied to its database.
+A database's whole list would put thousands of tags in the filters that no scene has. If two tags here go by the same other name,
+nothing is added, as nobody knows which is meant. Undoing the details takes tags away again that nothing else uses. A library from
+Stash has its tags, so there it stays off.

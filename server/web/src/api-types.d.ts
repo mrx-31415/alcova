@@ -3413,7 +3413,9 @@ export interface components {
             id: number;
             /** @description Everything else it knows, for the editor */
             more: components["schemas"]["More"];
-            /** @description How many it doesn't have. Those aren't added */
+            /** @description Those of them that are added when this match is used */
+            new_tags: string[];
+            /** @description How many it doesn't have */
             other_tags: number;
             /** @description The scene there */
             page?: string | null;
@@ -6835,6 +6837,11 @@ export interface components {
              * @default no
              */
             new_files: components["schemas"]["NewFiles"];
+            /**
+             * @description Tags of a scene that aren't in the library yet are added when its details are filled in
+             * @default false
+             */
+            new_tags: boolean;
             /**
              * @description Make pictures only between 1 and 7 at night
              * @default false
