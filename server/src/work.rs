@@ -156,13 +156,13 @@ pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { wake: (Mutex<u64>, Condvar), /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
+pub struct Work { wake: (Mutex<u64>, Condvar), /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
-        Ok(Self { wake: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
+        Ok(Self { wake: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -183,7 +183,7 @@ pub const FOR_WORKERS: &str = "kind='plugin' AND json_extract(jobs.options,'$.he
 const YIELDS: &str = "?3 AND kind='plugin' AND json_extract(options,'$.kind')='frame-embeddings'";
 fn claim(a: &App, kind: &'static str) -> Result<Option<Job>> {
     let s = a.work.settings();
-    if s.paused || kind == "pictures" && !a.folders.can_make() { return Ok(None); }
+    if s.paused || kind == "pictures" && (!a.folders.can_make() || a.work.choosing.load(Relaxed)) { return Ok(None); }
     let busy = playing(a);
     // Asking first with a reader: mostly there is nothing to do, and that shouldn't wait for someone who writes.
     let some = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT 1 FROM jobs WHERE state='waiting' AND kind=?1 AND run_after<=?2 AND NOT ({FOR_WORKERS}) AND NOT ({YIELDS})"))?.exists(params![kind, now(), busy])? && !(kind == "pictures" && s.night_only && !(1..7).contains(&hour(c)?))))?;
@@ -544,7 +544,7 @@ fn covers_to_make(a: &App) -> Result<(Vec<String>, usize)> {
 /// Whether a long piece of work on pictures should stop for now.
 fn gives_way(a: &App, j: &Job) -> Result<bool> {
     let s = a.work.settings();
-    if s.paused || !a.folders.can_make() || a.work.stops.lock().unwrap().contains(&j.id) { return Ok(true); }
+    if s.paused || !a.folders.can_make() || a.work.choosing.load(Relaxed) || a.work.stops.lock().unwrap().contains(&j.id) { return Ok(true); }
     a.db.read(|c| Ok(s.night_only && !(1..7).contains(&hour(c)?) || c.prepare_cached("SELECT 1 FROM jobs WHERE state='waiting' AND kind='pictures' AND run_after<=?1 AND id<>?2")?.exists([now(), j.id])?))
 }
 /// Has covers and photos made small ahead, if any lack it.

@@ -539,7 +539,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("put", "/stash/sync", "", r#"{"on":true,"every_minutes":60}"#), ("post", "/stash/sync", "", ""), ("get", "/stash/choices", "", ""),
     ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/leave", "", ""), ("post", "/stash/leave", "", r#"{"files":false}"#), ("delete", "/stash/leave", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
-    ("get", "/server/folders", "", ""), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
+    ("get", "/server/folders", "", ""), ("put", "/server/setup", "", r#"{"step":null}"#), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
@@ -1019,6 +1019,61 @@ async fn setting_up_with_and_without_a_password() {
     assert!(r.cookie.is_some());
     assert_eq!(Client::new(&a).ask("GET", "/me", None).await.status, 401);
     assert_eq!(Client { cookie: r.cookie, ..Client::new(&a) }.ask("GET", "/me", None).await.status, 200);
+}
+
+#[tokio::test]
+async fn a_guided_setup_goes_on_where_it_was_and_pictures_wait_for_it() {
+    let t = tempfile::tempdir().unwrap();
+    let open = |reset| App::open(&t.path().join("data"), Default::default(), reset).unwrap();
+    let start = async |a: &Arc<App>| {
+        let code = a.setup.lock().unwrap().clone().unwrap();
+        assert_eq!(Client::new(a).ask("POST", "/setup", Some(json!({"code": code, "name": "Me", "guided": true}))).await.status, 204);
+    };
+    let step = async |a: &Arc<App>| Client::new(a).ask("GET", "/me", None).await.json()["setup"].clone();
+    let go = async |a: &Arc<App>, s: Value| Client::new(a).ask("PUT", "/server/setup", Some(json!({"step": s}))).await.status;
+    let holds = |a: &App| a.work.choosing.load(std::sync::atomic::Ordering::Relaxed);
+    let a = open(false);
+    start(&a).await;
+    assert_eq!((step(&a).await, holds(&a)), (json!("library"), true));
+    // A picture that could be made waits, and so it does after a restart.
+    std::fs::create_dir(t.path().join("videos")).unwrap();
+    let id = Client::new(&a).ask("POST", "/libraries", Some(json!({"name": "Videos"}))).await.json()["id"].clone();
+    assert_eq!(Client::new(&a).ask("POST", &format!("/libraries/{id}/folders"), Some(json!({"path": t.path().join("videos")}))).await.status, 201);
+    a.db.write(|c| { c.execute("INSERT INTO scenes(created_at,updated_at) VALUES(0,0)", [])?; crate::work::add(c, &crate::work::pictures(1, 1)) }).unwrap();
+    crate::work::finish(&a);
+    let waits = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT group_concat(kind) FROM jobs WHERE state='waiting'", [], |r| r.get::<_, Option<String>>(0))?)).unwrap();
+    assert_eq!(waits(&a).as_deref(), Some("pictures"), "the folder was looked at, and no picture was made");
+    assert_eq!(go(&a, json!("files")).await, 204);
+    assert_eq!(go(&a, json!("arrivals")).await, 204);
+    drop(a);
+    let a = open(false);
+    assert_eq!((step(&a).await, holds(&a)), (json!("files"), true), "it never goes back");
+    go(&a, json!("look")).await;
+    assert_eq!((step(&a).await, holds(&a)), (json!("look"), false));
+    go(&a, Value::Null).await;
+    go(&a, json!("ready")).await;
+    assert_eq!(step(&a).await, Value::Null, "once done it stays done");
+    crate::work::finish(&a);
+    assert_eq!(waits(&a), None);
+    // Someone who only forgot their password isn't taken through it again.
+    drop(a);
+    let a = open(true);
+    start(&a).await;
+    assert_eq!((step(&a).await, holds(&a)), (Value::Null, false));
+}
+
+#[tokio::test]
+async fn a_new_server_with_a_library_is_not_asked_for_folders() {
+    let t = tempfile::tempdir().unwrap();
+    drop(library(t.path(), 10));
+    let db = Connection::open(t.path().join("alcova.db")).unwrap();
+    db.execute_batch("DELETE FROM server_settings; DELETE FROM people WHERE id=2").unwrap();
+    drop(db);
+    let a = App::open(t.path(), Default::default(), false).unwrap();
+    let code = a.setup.lock().unwrap().clone().unwrap();
+    let me = Client::new(&a);
+    me.ask("POST", "/setup", Some(json!({"code": code, "name": "Me", "guided": true}))).await;
+    assert_eq!(me.ask("GET", "/me", None).await.json()["setup"], "arrivals");
 }
 
 #[tokio::test]

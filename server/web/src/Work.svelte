@@ -128,7 +128,7 @@
     {#if set.previews}<div class="set1 tall" id="s-remake-clips"><div><h3>Clips made before</h3><p>Those Alcova made with another length can be made again.</p></div>{#key `${set.moment_seconds} ${set.whole_moments}`}<RemakeClips settled={() => app.refreshJobs()} />{/key}</div>{/if}
     {@render flip('sprites', 'Pictures for the timeline', '', set.sprites, v => change({ sprites: v }))}
     <div class="set1" id="s-make"><div><h3>Make what is missing</h3><p>For scenes that were here before.</p></div><button class="do" onclick={make}>Make them</button></div>
-    <div class="set1 tall" id="s-power"><div><h3>Use the computer</h3><p>Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="Use the computer">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>
+    <div class="set1 tall" id="s-power"><div><h3>How hard may the server work?</h3><p>For previews, clips and timeline pictures. {{ low: 'At most a quarter of the processor: quiet, but it takes the longest', half: 'At most half of the processor', all: 'The whole processor while nothing else needs it' }[set.power]}. Playing a video and other programs always come first.</p></div><div class="seg" role="group" aria-label="How hard may the server work?">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div></div>
     {@render flip('night', 'Only at night', 'Makes pictures between 1 and 7 o’clock.', set.night_only, v => change({ night_only: v }))}
   </div>
   <h2>Machines</h2>

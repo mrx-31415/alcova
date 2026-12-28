@@ -109,6 +109,8 @@ class Shown {
   panel = $state(false); finding = $state(false)
   status = $state<Schemas['Status'] | null>(null); me = $state<Schemas['Me'] | null>(null)
   trouble = $state('')
+  /** The account was just made, and the rest of the setup follows. */
+  setting_up = $state(false)
   /** Go up when the library, or the work in the background, has something new to show. */
   revision = $state(0); work = $state(0)
   /** New scenes that wait for someone. */

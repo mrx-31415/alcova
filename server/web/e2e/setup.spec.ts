@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { existsSync, mkdtempSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, noSideScroll, test, total } from './base'
@@ -9,11 +9,14 @@ test('a new server is set up with the link it printed, then asks for the passwor
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Almost there' })).toBeVisible()
   await page.goto('/#/setup/wrong')
-  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Start' }).click()
+  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Get started' }).click()
   await expect(page.getByRole('alert')).toContainText('no longer works')
   await page.goto('/' + readFileSync('test-library/log', 'utf8').match(/#\/setup\/\S+/)![0])
   await page.reload()
-  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Start' }).click()
+  await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Get started' }).click()
+  // Its library came from Stash, so it isn't asked for folders. Every step can be passed as it is.
+  await expect(page.getByRole('heading', { name: 'When new videos arrive' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
+  for (const next of ['Continue', 'Continue', 'Start making my library', 'Continue', 'Open my library']) await page.getByRole('button', { name: next, exact: true }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
@@ -22,6 +25,51 @@ test('a new server is set up with the link it printed, then asks for the passwor
   await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await context.storageState({ path: 'test-results/signed-in.json' })
+})
+
+// A server of its own, with nothing in it.
+test('an empty server is set up with a folder, goes on where it was after a reload, and opens its library', async ({ browser }) => {
+  test.slow()
+  const at = mkdtempSync(join(tmpdir(), 'alcova-new-')), videos = join(at, 'videos'), base = 'http://127.0.0.1:8653'
+  mkdirSync(join(at, 'data')); mkdirSync(videos)
+  // Files with the same content are one video, so each has something of its own at its end.
+  const one = readFileSync(join('test-library/videos', readdirSync('test-library/videos', { recursive: true }).map(String).find(f => f.endsWith('.mp4'))!))
+  for (const n of [1, 2, 3]) writeFileSync(join(videos, `evening ${n}.mp4`), Buffer.concat([one, Buffer.from([0, 0, 0, 8 + n, 0x66, 0x72, 0x65, 0x65, ...Array(n).fill(n)])]))
+  let said = ''
+  const server = spawn(process.env.ALCOVA!, ['--data', join(at, 'data'), 'serve', '--listen', '127.0.0.1:8653']); server.stdout.on('data', d => { said += d })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage()
+  try {
+    await expect.poll(() => said).toMatch(/#\/setup\/\S+/)
+    const wrong: string[] = []; page.on('pageerror', e => wrong.push(e.message)); page.on('request', r => { if (/^https?:/.test(r.url()) && !r.url().startsWith(base)) wrong.push(r.url()) })
+    const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible(), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+    const fits = async () => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page) } await page.setViewportSize({ width: 390, height: 844 }) }
+    const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
+    await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
+    await title('Welcome to Alcova'); await fits()
+    await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await expect(page.getByLabel('Password')).toHaveCount(0); await press('Get started')
+    await title('Where are your videos?'); await expect(page.getByRole('button', { name: 'Add videos later' })).toBeVisible(); await fits()
+    await page.getByRole('button', { name: 'In folders' }).click(); await title('Add your folders')
+    await page.getByLabel('Folder on the server').fill(videos); await press('Open'); await expect(page.locator('.folders')).toContainText('3 videos directly in here'); await press('Use this folder')
+    await expect(page.getByText('3 videos', { exact: true })).toBeVisible({ timeout: 20_000 }); await fits()
+    // The videos are read, but no pictures are made before that was chosen.
+    await expect.poll(async () => (await ask('/jobs')).waiting.find((w: { kind: string }) => w.kind === 'pictures')?.count).toBe(3)
+    await press('Continue'); await title('When new videos arrive')
+    await expect(page.getByRole('heading', { name: /^Looking took \d/ })).toBeVisible({ timeout: 30_000 }); await press('Hourly'); await fits()
+    await page.reload(); await title('When new videos arrive'); await expect(page.getByRole('button', { name: 'Hourly' })).toHaveAttribute('aria-pressed', 'true')
+    await press('Continue'); await title('What Alcova makes'); await page.getByRole('switch', { name: 'Timeline pictures' }).click(); await press('5 s'); await fits()
+    expect((await ask('/libraries'))[0].folders).toHaveLength(1)
+    await press('Continue'); await title('Making those files'); await press('Gently'); await expect(page.getByText('at most a quarter')).toBeVisible(); await fits()
+    // Somewhere else, and then not after all.
+    await press('Choose another folder'); await expect(page.getByRole('button', { name: 'Start making my library' })).toHaveCount(0); await press('Cancel')
+    await press('Back'); await title('What Alcova makes'); await press('Continue')
+    await press('Start making my library'); await title('Make it yours'); await page.getByRole('button', { name: /^Midnight/ }).click(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight'); await fits()
+    await press('Continue'); await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('3 videos in 1 folder'); await expect(page.locator('.step')).toContainText('every hour'); await fits()
+    await page.getByRole('button', { name: /^Change: 3 videos/ }).click(); await title('Add your folders')
+    for (const next of ['Continue', 'Continue', 'Continue', 'Start making my library', 'Continue', 'Open my library']) await press(next)
+    await expect(page.locator('#main .card')).toHaveCount(3); await page.reload(); await expect(page.locator('#main .card')).toHaveCount(3)
+    expect(await ask('/settings')).toMatchObject({ check: 'hourly', sprites: false, moment_seconds: 5, power: 'low' })
+    expect((await ask('/me')).setup).toBeNull(); expect(wrong).toEqual([])
+  } finally { await context.close(); server.kill(); await new Promise(r => server.once('exit', r)); rmSync(at, { recursive: true, force: true }) }
 })
 
 // What the others count on from the next test, without trying it all: a key for the made-up database, and one look at the files.

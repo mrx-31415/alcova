@@ -1,0 +1,263 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte'
+  import { api, type Schemas } from './lib/api'
+  import { bytes, num, took } from './lib/format'
+  import { app, device } from './lib/state.svelte'
+  import { THEMES } from './lib/themes'
+  import concert from './covers/concert.webp'
+  import Folders from './Folders.svelte'
+  import Icon from './Icon.svelte'
+  import Logo from './Logo.svelte'
+  import SetupArch from './SetupArch.svelte'
+  /** The first minutes on a new server, a step at a time. The server keeps how far it is, so this can be left and opened again. */
+  type Step = Schemas['SetupStep']
+  const STEPS: [Step | 'account', string][] = [['account', 'Account'], ['library', 'Library'], ['arrivals', 'New videos'], ['files', 'Files'], ['look', 'Look'], ['ready', 'Ready']]
+  const place = (s: Step | null | undefined) => Math.max(0, STEPS.findIndex(x => x[0] === s))
+  let at = $state(untrack(() => place(app.me?.setup))), wrong = $state(''), busy = $state(false), box = $state<HTMLElement>(), arch = $state<HTMLElement>()
+  const step = $derived(STEPS[at][0])
+  // Pages of a step. Coming back starts at its first one, which asks nothing twice.
+  let page = $state('')
+
+  // The account
+  let name = $state(''), password = $state(''), open = $state(false)
+  async function begin(e: Event) {
+    e.preventDefault()
+    await doing(async () => {
+      await api.post('/setup', { code: app.path[1], name, password: open ? null : password, guided: true })
+      password = ''; app.setting_up = true
+      try { await app.enter(); history.replaceState(null, '', '#/scenes'); app.read() } finally { app.setting_up = false }
+      if (app.me?.setup) { await read(); go(place(app.me.setup)) }
+    })
+  }
+
+  // What the server has now
+  let set = $state<Schemas['Settings'] | null>(null), libraries = $state<Schemas['Library'][]>([]), storage = $state<Schemas['Storage'] | null>(null), moments = $state(0)
+  const folders = $derived(libraries.flatMap(l => l.folders)), there = $derived(libraries.reduce((n, l) => n + l.scenes, 0))
+  const scan = $derived(app.jobs?.running.find(r => r.kind === 'scan')), scans = $derived(!!scan || !!app.jobs?.waiting.some(w => w.kind === 'scan' && w.count))
+  const reads = $derived(app.jobs?.waiting.find(w => w.kind === 'read')), left = $derived((reads?.count ?? 0) + (app.jobs?.running.filter(r => r.kind === 'read').length ?? 0))
+  const videos = $derived(there + left)
+  async function read() {
+    try { [set, libraries, storage] = await Promise.all([api.get<Schemas['Settings']>('/settings'), api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Storage']>('/folders')]) } catch (e) { wrong = (e as Error).message }
+    if (there) moments = (await api.post<Schemas['MomentPage']>('/moments/query', { limit: 1 }).catch(() => null))?.total ?? 0
+  }
+  const again = async () => { try { [libraries, storage] = await Promise.all([api.get<Schemas['Library'][]>('/libraries'), api.get<Schemas['Storage']>('/folders')]) } catch { /* the next change asks again */ } }
+  $effect(() => { if (app.me) untrack(read) })
+  // Work reports many times a second, and what is shown of it needs no more than one look a second.
+  let soon = 0
+  $effect(() => { void app.work; void app.revision; if (app.me) soon ||= window.setTimeout(() => { soon = 0; again() }, 900) })
+  $effect(() => () => clearTimeout(soon))
+
+  async function doing(f: () => Promise<unknown>) { busy = true; wrong = ''; try { await f() } catch (e) { wrong = (e as Error).message } busy = false }
+  const change = (c: Partial<Schemas['Settings']>) => doing(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
+  async function go(to: number, sub = '') { at = to; page = sub; wrong = ''; removing = 0; await tick(); scrollTo(0, 0); box?.querySelector('h1')?.focus({ preventScroll: true }) }
+  /** The next step. The server is told only of steps nobody was at before. */
+  const on = () => doing(async () => {
+    const to = STEPS[at + 1][0] as Step
+    if (at + 1 > place(app.me?.setup)) { await api.put('/server/setup', { step: to }); if (app.me) app.me.setup = to }
+    await go(at + 1)
+  })
+  /** Ends it, and the arch opens into the library. */
+  async function done(to = '#/scenes') {
+    await doing(async () => {
+      await api.put('/server/setup', { step: null })
+      const show = async () => {
+        location.hash = to; if (app.me) app.me.setup = null
+        await tick()
+        for (const end = performance.now() + 600; performance.now() < end && !document.querySelector('#main .card img, #main .empty');) await new Promise(r => setTimeout(r, 30))
+      }
+      const r = arch?.getBoundingClientRect(), root = document.documentElement
+      if (!r || to !== '#/scenes' || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return show()
+      root.style.setProperty('--arch', `${Math.max(0, r.top)}px ${Math.max(0, innerWidth - r.right)}px ${Math.max(0, innerHeight - r.bottom)}px ${Math.max(0, r.left)}px`)
+      root.classList.add('arch-opens')
+      const t = document.startViewTransition(show)
+      t.finished.finally(() => { root.classList.remove('arch-opens'); root.style.removeProperty('--arch') })
+      await t.updateCallbackDone
+    })
+  }
+
+  // Folders
+  let adding = $state(false), removing = $state(0)
+  const picks = $derived(step === 'library' && (page === 'folders' || !!folders.length))
+  async function add(path: string) {
+    const id = libraries[0]?.id ?? (await api.post<Schemas['MadeId']>('/libraries', { name: 'Videos' })).id
+    await api.post(`/libraries/${id}/folders`, { path }); adding = false; timed = null; await again(); app.refreshJobs()
+  }
+  const remove = (f: Schemas['Folder']) => { if (f.scenes && removing !== f.id) { removing = f.id; return } removing = 0; doing(async () => { await api.delete('/folders/' + f.id); timed = null; await again() }) }
+
+  // How long looking for new files takes here: tried once the first look is over, so it finds nothing new.
+  let timed = $state<number | null>(null), trying = false
+  async function time() {
+    if (trying) return
+    trying = true; timed = null
+    try {
+      const last = async () => api.get<Schemas['PastScan'][]>('/scans')
+      const before = (await last())[0]?.id ?? 0
+      await api.post('/scans', { quick: true })
+      for (const end = performance.now() + 20_000; performance.now() < end && timed == null;) {
+        await new Promise(r => setTimeout(r, 120))
+        timed = (await last()).find(s => s.id > before && s.mode === 'quick' && !s.error)?.took_ms ?? null
+      }
+    } catch { /* it is only good to know */ }
+    trying = false
+  }
+  $effect(() => { if (step === 'arrivals' && folders.length && app.jobs && !scans && timed == null) untrack(time) })
+  const LOOK = { often: 'A new video is here within 5 minutes.', hourly: 'A new video is here within the hour.', nightly: 'New videos are here in the morning.', never: 'Only when you press Look now, in Settings.' }
+
+  // The files Alcova makes. What one takes was measured on a large library: a preview, the timeline and the small pictures.
+  const made = $derived(set ? videos * ((set.previews ? 940_000 : 0) + (set.sprites ? 340_000 : 0) + 200_000) + (set.previews ? moments * set.moment_seconds * 60_000 : 0) : 0)
+  const home = $derived(storage?.folders.find(f => f.kind === 'previews')), tight = $derived(home?.room != null && made > home.room)
+  let choosing = $state(false)
+  const keep = async (all?: string) => { storage = await api.put<Schemas['Storage']>('/folders', all ? { all } : {}); choosing = false }
+  const POWER = { low: ['Uses at most a quarter of the processor.', 'Quiet, but takes the longest. For a server that does a lot else.'], half: ['Uses at most half of the processor.', 'A middle way, if the fans get loud with Fully.'], all: ['Uses the whole processor while nothing else needs it.', 'Done soonest. You may hear the fans until it is.'] }
+
+  const SHOWN = ['alcova', 'midnight', 'nightfall', 'lapis', 'sprout', 'ember', 'blossom', 'outrun'], themes = THEMES.filter(t => SHOWN.includes(t.id))
+  const list = $derived<[string, number][]>([
+    [videos ? `${num(videos)} ${videos === 1 ? 'video' : 'videos'} in ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : folders.length ? 'No videos found yet' : 'No videos yet. Add a folder whenever you like', 1],
+    [set ? { often: 'New videos are looked for every 5 minutes', hourly: 'New videos are looked for every hour', nightly: 'New videos are looked for every night', never: 'New videos are only looked for when you ask' }[set.check] : '', 2],
+    [(set?.previews && set.sprites ? 'Previews and timeline pictures' : set?.previews ? 'Previews' : set?.sprites ? 'Timeline pictures' : 'No previews') + (home?.chosen || storage?.set.all ? `, kept in ${storage?.set.all ?? home?.path}` : ''), 3],
+  ])
+  const back = () => { if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : '') }
+  // The account is made once, and a library's folders are where it began.
+  const first = $derived(at === 1 && !(page && !folders.length))
+</script>
+{#snippet nav(next: string, press: () => unknown, skip?: [string, () => unknown])}
+  <div class="nav"><button class="go" disabled={busy} onclick={press}>{next}</button>{#if skip}<button class="quiet" disabled={busy} onclick={skip[1]}>{skip[0]}</button>{/if}{#if at && !first}<button class="quiet" disabled={busy} onclick={back}>Back</button>{/if}</div>
+{/snippet}
+{#snippet choice(icon: string, title: string, says: string, press: () => unknown)}<button class="opt" onclick={press}><Icon name={icon} /><span><b>{title}</b><span>{says}</span></span></button>{/snippet}
+{#snippet flip(label: string, help: string, now: boolean, press: () => unknown)}<div class="set1"><div><h3>{label}</h3><p>{help}</p></div><button class="flip" type="button" role="switch" aria-checked={now} aria-label={label} onclick={press}><i></i></button></div>{/snippet}
+<div class="setup" class:choosing={adding || choosing}>
+  <div class="left">
+    <div class="where1"><span class="logo"><Logo /></span><ol class="way" aria-label="Step {at + 1} of {STEPS.length}: {STEPS[at][1]}">{#each STEPS as [id], i (id)}<li class:was={i < at} class:now={i === at}></li>{/each}</ol></div>
+    <main class="step" bind:this={box}>{#key step + page + picks}<div class="in">
+      {#if step === 'account'}
+        <h1 tabindex="-1">Welcome to Alcova</h1><p class="lead">A fast, private home for your video library. Setting it up takes a few minutes, and you can change everything later.</p>
+        <form onsubmit={begin}>
+          <label>Name<input type="text" bind:value={name} autocomplete="username" autocapitalize="off" required maxlength="60" /></label>
+          {#if !open}<label>Password<input type="password" bind:value={password} autocomplete="new-password" placeholder="At least 8 characters" required minlength="8" /></label>{/if}
+          <div class="sets">{@render flip("Don't ask me to sign in", open ? 'Everyone who can reach this server can then use it as you.' : 'Only for a server nobody else can reach.', open, () => (open = !open))}</div>
+          {@render problem()}
+          <div class="nav"><button class="go" disabled={busy}>Get started</button></div>
+        </form>
+      {:else if step === 'library' && !picks}
+        <h1 tabindex="-1">Where are your videos?</h1><p class="lead">Alcova can start from your folders, or bring over everything you built up in Stash.</p>
+        <div class="body">
+          {@render choice('library', 'In folders', 'Pick them, and Alcova finds the videos in them.', () => { adding = true; go(at, 'folders') })}
+          {@render choice('new', 'In Stash', 'Bring your library along, with performers, tags, ratings and history. You can keep using Stash.', () => done('#/settings/stash'))}
+          {@render problem()}
+        </div>
+        <div class="nav"><button class="quiet" disabled={busy} onclick={on}>Add videos later</button></div>
+      {:else if step === 'library'}
+        <h1 tabindex="-1">Add your folders</h1><p class="lead">Folders inside them are included. Alcova only reads your videos: it never changes, renames or moves one.</p>
+        <div class="body">
+          {#if folders.length}<ul class="sets list">{#each folders as f (f.id)}<li><Icon name="library" /><div><b class="path">{f.path}</b><small>{f.connected ? `${num(f.scenes)} ${f.scenes === 1 ? 'video' : 'videos'}${scans || left ? ' so far' : ''}` : "Can't be reached. Is its disk connected?"}</small></div><button class="link" disabled={busy} aria-label="Take {f.path} out" onclick={() => remove(f)}>{removing === f.id ? 'Take it out?' : 'Take out'}</button></li>{/each}</ul>{/if}
+          {#if adding || !folders.length}<Folders choose={add} cancel={() => { adding = false; if (!folders.length) go(at) }} /><p class="note">These are the folders on the server, not on the device you hold.</p>
+          {:else}<div><button class="do more" onclick={() => (adding = true)}><Icon name="plus" />Add another folder</button></div>{/if}
+          {@render problem()}
+        </div>
+        {#if folders.length && !adding}{@render nav('Continue', on)}{/if}
+      {:else if step === 'arrivals' && set}
+        <h1 tabindex="-1">When new videos arrive</h1><p class="lead">Put a video in one of your folders, and Alcova finds it by itself. How often should it look?</p>
+        <div class="body">
+          {#if folders.length}<div class="sets" class:lit={timed != null} role="status">{#if timed != null}<div class="set1"><div><h3>Looking took {took(timed)}</h3><p>Just tried with your {num(videos)} {videos === 1 ? 'video' : 'videos'}. That is how long it takes when nothing is new, so looking often costs next to nothing.</p></div><button class="do" onclick={time}>Try again</button></div>
+            {:else}<p class="trying"><i></i>{scans ? `Finding your videos${scan?.files ? `, ${num(scan.files)} so far` : ''}. You can go on meanwhile` : 'Trying how long looking takes with your videos'}</p>{/if}</div>{/if}
+          <div class="sets"><div class="set1 tall"><div><h3>Look for new files</h3><p>{LOOK[set.check]}</p></div><div class="seg" role="group" aria-label="Look for new files">{#each [['often', '5 min'], ['hourly', 'Hourly'], ['nightly', 'Nightly'], ['never', 'Never']] as const as [v, t] (v)}<button aria-pressed={set.check === v} onclick={() => change({ check: v })}>{t}</button>{/each}</div></div></div>
+          {@render problem()}
+        </div>
+        {@render nav('Continue', on)}
+      {:else if step === 'files' && set && !page}
+        <h1 tabindex="-1">What Alcova makes</h1><p class="lead">Small files that make browsing nice. These choices suit most libraries, so you can just continue.</p>
+        <div class="body">
+          <div class="sets">{@render flip('Previews', 'Short clips that play when you point at a video.', set.previews, () => change({ previews: !set!.previews }))}{@render flip('Timeline pictures', 'Show where you are when you drag through a video.', set.sprites, () => change({ sprites: !set!.sprites }))}</div>
+          {#if set.previews}<div class="sets"><div class="set1 tall"><div><h3>Clips of moments</h3><p>A moment is a place in a video that you mark and name, like the solo below. Later you can jump right to it, or see all solos together.</p></div>
+            <div class="moments" role="img" aria-label="An example: a video with a song at 3:05, a solo at 18:40 and applause at 28:30"><div class="film">{#each [0, 0, 1, 1, 2, 2, 1, 1, 1, 2, 2, 3] as p, i (i)}<i style="background-image:url({concert});background-position:{p % 2 * 100}% {p > 1 ? 100 : 0}%"></i>{/each}</div><em style="width:{2 + Math.min(60, set.moment_seconds) * .55}%"></em>{#each [['Song', 9, '3:05'], ['Solo', 55, '18:40'], ['Applause', 84, '28:30']] as const as [t, l, when] (t)}<span class:on={t === 'Solo'} style="left:{l}%"><b>{t}</b><small>{when}</small></span>{/each}</div>
+            <p>{moments ? `Your library has ${num(moments)} of them.` : 'You have none yet: you add them while you watch, or a plugin suggests them.'} Each gets a short clip, so you see what it is.</p></div>
+            <div class="set1 wraps"><div><h3>Length of each clip</h3></div><div class="seg" role="group" aria-label="Length of each clip">{#each [5, 10, 20] as n (n)}<button aria-pressed={set.moment_seconds === n} onclick={() => change({ moment_seconds: n })}>{n} s</button>{/each}</div></div></div>{/if}
+          {@render problem()}
+        </div>
+        {@render nav('Continue', () => go(at, 'making'))}
+      {:else if step === 'files' && set}
+        <h1 tabindex="-1">Making those files</h1><p class="lead">It takes the server a while to go through a whole library, often hours. After that, only new videos need it.</p>
+        <div class="body">
+          <div class="sets"><div class="set1 tall"><div><h3>How hard may the server work on it?</h3><p>Playing a video and other programs always come first, whatever you choose.</p></div>
+            <div class="seg" role="group" aria-label="How hard may the server work on it?">{#each [['low', 'Gently'], ['half', 'Normally'], ['all', 'Fully']] as const as [v, t] (v)}<button aria-pressed={set.power === v} onclick={() => change({ power: v })}>{t}</button>{/each}</div>
+            <div class="cores" aria-hidden="true">{#each Array(8) as _, i (i)}<i class:on={i < { low: 2, half: 4, all: 8 }[set.power]} style="--d:{i * .13}s"></i>{/each}</div>
+            <p role="status"><b>{POWER[set.power][0]}</b> {POWER[set.power][1]}</p></div></div>
+          <div class="sets"><div class="set1 tall"><div><h3>Keep the files in</h3><p class="path">{storage?.set.all ?? home?.path}</p>{#if home?.room != null}<p>{bytes(home.room)} free</p>{/if}{#if storage?.moving?.error}<p role="alert">{storage.moving.error}</p>{/if}</div>
+            {#if choosing}<Folders say="Choose an empty folder. It can be on another disk or a network disk." choose={keep} cancel={() => (choosing = false)} />
+            {:else}<div class="buttons"><button class="do" onclick={() => (choosing = true)}>Choose another folder</button>{#if storage?.set.all}<button class="do" disabled={busy} onclick={() => doing(() => keep())}>Back to Alcova's own folder</button>{/if}</div>{/if}</div></div>
+          {#if tight}<p class="note warn" role="status">This may not fit there. Choose a folder with more room, or go back and turn previews off.</p>{/if}
+          <p class="note">You can use Alcova all the while. Videos play before their preview is made.</p>
+          {@render problem()}
+        </div>
+        {#if !choosing}{@render nav(videos ? 'Start making my library' : 'Continue', on)}{/if}
+      {:else if step === 'look'}
+        <h1 tabindex="-1">Make it yours</h1><p class="lead">Pick a look for this device. Your phone or TV can have another one.</p>
+        <div class="body">
+          <div class="seg" role="group" aria-label="Colours">{#each [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Like the device']] as [v, t] (v)}<button aria-pressed={device.mode === v} onclick={() => device.set('mode', v)}>{t}</button>{/each}</div>
+          <div class="themes" role="group" aria-label="Theme">{#each themes as t (t.id)}<button class="theme1" data-theme={t.id} data-mode={device.dark ? 'dark' : 'light'} aria-pressed={device.theme === t.id} onclick={() => device.set('theme', t.id)}><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><b>{t.name}</b><small>{t.hint}</small></button>{/each}</div>
+          <div class="sets">{@render flip('Start in SFW mode', 'For a shared room. Pictures and names are covered until you turn it off with the eye at the top, or in the menu on a phone.', device.sfwStart, () => device.set('sfwStart', !device.sfwStart))}</div>
+          <p class="note">There are more themes, and you can make your own, in Settings.</p>
+        </div>
+        {@render nav('Continue', on)}
+      {:else if step === 'ready'}
+        <h1 tabindex="-1">Ready, {app.me?.name}</h1><p class="lead">{videos ? 'Your library fills up while you look around. You can close this page: the server carries on.' : 'Your library is empty for now. Everything here can be changed in Settings.'}</p>
+        <div class="body"><ul class="sets list">{#each list as [t, to] (to)}<li><span class="ok"><Icon name="check" /></span><div>{t}</div><button class="link" aria-label="Change: {t}" onclick={() => go(to)}>Change</button></li>{/each}</ul>{@render problem()}</div>
+        {@render nav('Open my library', () => done())}
+      {/if}
+    </div>{/key}</main>
+  </div>
+  <div class="right">
+    <div bind:this={arch}><SetupArch shows={step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : at > 3 ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
+      big={step === 'arrivals' && timed != null ? took(timed) : at > 0 && at < 3 && videos ? num(videos) : ''} small={step === 'arrivals' && timed != null ? `to look for new files among ${num(videos)}` : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
+    {#if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}
+  </div>
+</div>
+{#snippet problem()}{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{/snippet}
+
+<style>
+  .setup { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: radial-gradient(900px 620px at 78% 40%, var(--glow), transparent 70%); font-size: 16px; line-height: 1.5; }
+  .left { display: flex; flex-direction: column; min-height: 100dvh; padding: 30px clamp(24px, 6vw, 96px) 40px; }
+  .where1 { display: flex; align-items: center; justify-content: space-between; }
+  .way { display: flex; gap: 7px; margin: 0; padding: 0; list-style: none; }
+  .way li { width: 13px; height: 17px; border-radius: 7px 7px 3px 3px; background: var(--up); transition: background .4s; } .way .was { background: color-mix(in srgb, var(--accent) 45%, var(--up)); } .way .now { background: var(--accent); }
+  .step { flex: 1; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 540px; margin: 0 auto; padding: 36px 0; }
+  .in > :global(*) { animation: in .5s cubic-bezier(.2, .8, .2, 1) both; } .in > :global(:nth-child(2)) { animation-delay: .05s; } .in > :global(:nth-child(n + 3)) { animation-delay: .1s; }
+  @keyframes in { from { opacity: 0; transform: translateY(12px); } }
+  h1 { font-stretch: var(--tight); font-weight: 800; font-size: clamp(38px, 4.4vw, 58px); line-height: .98; text-wrap: balance; overflow-wrap: anywhere; outline: 0; }
+  .lead { margin-top: 14px; color: var(--dim); font-size: 17px; max-width: 48ch; text-wrap: pretty; }
+  .body, form { margin-top: 28px; display: grid; gap: 12px; } form { gap: 16px; }
+  .body > :global(*), form > * { min-width: 0; }
+  label { display: grid; gap: 6px; font-weight: 600; }
+  input { width: 100%; height: 50px; padding: 0 15px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); font-size: 16px; }
+  .sets { box-shadow: inset 0 0 0 1px var(--line); } .sets.lit { box-shadow: inset 0 0 0 2px var(--accent); }
+  .nav { display: flex; align-items: center; gap: 10px; margin-top: 30px; } form .nav { margin-top: 12px; }
+  .go { min-height: 50px; padding: 0 26px; border-radius: calc(25px * var(--rs)); background: var(--accent); color: var(--on); font-weight: 700; text-align: center; } .go:hover { filter: brightness(1.07); } .go:disabled { opacity: .6; }
+  .quiet { min-height: 50px; padding: 0 16px; border-radius: calc(25px * var(--rs)); color: var(--dim); font-weight: 600; } .quiet:hover { color: var(--ink); background: var(--up); } .nav .quiet:first-child { margin-left: -16px; }
+  .opt { display: flex; gap: 15px; align-items: flex-start; width: 100%; padding: 17px 18px; border-radius: calc(16px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); text-align: left; } .opt:hover { background: var(--up); }
+  .opt :global(svg) { flex: none; margin-top: 1px; color: var(--accent); } .opt b { display: block; font-weight: 680; font-size: 17px; line-height: 1.3; } .opt span span { display: block; margin-top: 2px; color: var(--dim); font-size: 15px; }
+  .list { margin: 0; list-style: none; } .list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; } .list li + li { border-top: 1px solid var(--line); } .list li > div { flex: 1; min-width: 0; } .list li > :global(svg) { flex: none; color: var(--accent); } .list small { display: block; color: var(--dim); }
+  .ok { display: flex; color: var(--good); } .link { flex: none; min-height: 44px; padding: 0 4px; color: var(--accent); font-weight: 600; } .link:hover { text-decoration: underline; } .path { font-weight: 600; overflow-wrap: anywhere; }
+  .more { display: inline-flex; align-items: center; gap: 8px; }
+  .note { color: var(--dim); font-size: 14.5px; } .warn { color: var(--warn); }
+  .trying { display: flex; align-items: center; gap: 10px; min-height: 84px; color: var(--dim); } .trying i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s infinite alternate; } @keyframes pulse { to { opacity: .2; } }
+  .set1 p b { color: var(--ink); } .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .moments { position: relative; padding-bottom: 46px; } .film { display: flex; height: 46px; border-radius: calc(9px * var(--rs)); overflow: hidden; } .film i { flex: 1; background-size: 340% 200%; }
+  .moments span { position: absolute; top: 0; padding: 50px 0 0 7px; border-left: 2px solid var(--ink); font-size: 14px; line-height: 1.25; white-space: nowrap; } .moments span :is(b, small) { display: block; } .moments small { color: var(--dim); } .moments .on { border-color: var(--accent); } .moments .on b { color: var(--accent); }
+  .moments em { position: absolute; top: 0; left: 55%; height: 46px; border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: inset 0 0 0 2px var(--accent); transition: width .3s; }
+  .cores { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; } .cores i { position: relative; height: 26px; border-radius: 7px; background: var(--up); overflow: hidden; } .cores .on::after { content: ''; position: absolute; inset: 0; background: var(--accent); animation: core 1.5s var(--d) infinite alternate ease-in-out both; } @keyframes core { from { transform: translateY(38%); } to { transform: translateY(4%); } }
+  .right { position: sticky; top: 0; height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 22px; padding: 36px 48px; } .right > div:first-child { width: 470px; max-width: 42vw; display: grid; justify-items: center; }
+  .doing { display: grid; grid-template-columns: auto auto; gap: 6px 14px; align-items: baseline; padding: 12px 18px; border-radius: calc(18px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); font-size: 14.5px; } .doing small { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; } .doing progress { grid-column: 1/-1; width: 100%; }
+  :global(.arch-opens::view-transition-old(root)) { animation: none; }
+  :global(.arch-opens::view-transition-new(root)) { animation: arch-opens 1.1s cubic-bezier(.7, 0, .2, 1) both; mix-blend-mode: normal; }
+  @keyframes -global-arch-opens { from { clip-path: inset(var(--arch) round 300px 300px 26px 26px); } to { clip-path: inset(0 round 0); } }
+  @media (max-width: 900px) {
+    .setup { display: flex; flex-direction: column; } .left { display: contents; } .where1 { order: 0; padding: 20px 24px 14px; }
+    .right { order: 1; position: static; height: auto; padding: 0 24px; display: block; } .right > div:first-child { width: 100%; max-width: none; justify-self: auto; } .doing { margin: 10px auto 0; max-width: 560px; }
+    .step { order: 2; flex: none; justify-content: flex-start; max-width: 600px; padding: 26px 24px 120px; }
+    .in > :global(*) { animation-name: fade; } @keyframes fade { from { opacity: 0; } }
+    .nav { position: fixed; z-index: 5; inset: auto 0 0; margin: 0 !important; padding: 12px 24px calc(12px + env(safe-area-inset-bottom)); background: var(--glass); backdrop-filter: blur(20px); } .go { flex: 1; } .nav .quiet:first-child { margin: 0; flex: 1; text-align: center; }
+    .choosing .right { display: none; }
+  }
+  @media (max-width: 520px) { .wraps { display: grid; justify-content: stretch; } .way li { width: 10px; height: 14px; } .setup .seg button { padding: 0 8px; } }
+  @media (prefers-reduced-motion: reduce) { .in > :global(*), .trying i, .cores .on::after { animation: none; } }
+</style>

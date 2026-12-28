@@ -9,7 +9,7 @@ You can also type what you're after in **Search everything**, also the name of a
 - [Before you start](#before-you-start): who may do what, and what leaves your computer
 - For everyone: [browse](#browse), [filter](#filter), [save a filter](#save-a-filter), [play](#play)
 - For people who may edit: [add a moment](#add-a-moment), [fix a match](#fix-a-match), [tidy up tags](#tidy-up-tags), [undo a change](#undo-a-change)
-- For the administrator: [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
+- For the administrator: [set up a new server](#set-up-a-new-server), [add videos and look for new ones](#add-videos-and-look-for-new-ones), [let Alcova look up details](#let-alcova-look-up-details), [move for good from Stash](#move-for-good-from-stash)
 
 ## Before you start
 
@@ -149,6 +149,22 @@ from Stash. It doesn't bring back a library folder that was removed.
 You should see **Undone** where it said **Changed**. What someone changed again since then stays.
 
 An undo can't be undone itself.
+
+## Set up a new server
+
+*For whoever opens the link the server printed when it started.*
+
+1. Type a name and password, and press **Get started**.
+2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to go to connecting it. **Add videos later** skips this.
+3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos.
+4. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
+5. Pick a look for this device, and press **Open my library**.
+
+You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
+
+You can close the page in between: the same address goes on where you were.
+
+**Undo:** press **Back**, or change it later in Settings. A folder you take out leaves the files where they are.
 
 ## Add videos and look for new ones
 

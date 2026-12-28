@@ -106,7 +106,7 @@ try {
   for (let i = 0; ; i++) { if (await fetch(base + '/api/v1/status').then(r => r.ok, () => false)) break; if (i > 200 || server.exitCode != null) throw new Error('the server didn’t start:\n' + readFileSync(log, 'utf8')); await new Promise(ok => setTimeout(ok, 50)) }
   browser = await chromium.launch(); const options = { viewport: { width: 1440, height: 900 }, baseURL: base, /** For the measuring itself, which runs text as code */ bypassCSP: true }
   const first = await browser.newContext(options), p = await first.newPage()
-  await p.goto('/' + readFileSync(log, 'utf8').match(/#\/setup\/\S+/)[0]); await p.getByLabel('Name').fill('Robin'); await p.getByLabel('Password').fill('made-up password'); await p.getByRole('button', { name: 'Start' }).click(); await p.locator('#main .card').first().waitFor()
+  await p.goto('/' + readFileSync(log, 'utf8').match(/#\/setup\/\S+/)[0]); await p.getByLabel('Name').fill('Robin'); await p.getByLabel('Password').fill('made-up password'); await p.getByRole('button', { name: 'Get started' }).click(); for (const next of ['Continue', 'Continue', 'Start making my library', 'Continue', 'Open my library']) await p.getByRole('button', { name: next, exact: true }).click(); await p.locator('#main .card').first().waitFor()
   const signedIn = await first.storageState(); await first.close(); signedIn.origins = []
   console.log(`${execFileSync(program, ['--version']).toString().trim()}, Chromium ${browser.version()}, ${rounds} rounds, load ${loadavg()[0].toFixed(1)} at the start`)
   for (let n = 0; n < rounds; n++) {

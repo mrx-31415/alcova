@@ -164,7 +164,8 @@ async fn moving_for_good_needs_room() {
     let t = tempfile::tempdir().unwrap();
     let o = stash_with_everything(t.path());
     let (a, g) = connected(t.path(), json!({"database": o.database, "pictures": o.pictures})).await;
-    std::fs::File::options().write(true).open(g.join(format!("screenshots/{HASH}.mp4"))).unwrap().set_len(crate::disk::free(t.path()).unwrap() + 1_000_000).unwrap();
+    // Far more than there is, as other programs may make room meanwhile. The file itself takes none.
+    std::fs::File::options().write(true).open(g.join(format!("screenshots/{HASH}.mp4"))).unwrap().set_len(crate::disk::free(t.path()).unwrap() + (1 << 40)).unwrap();
     let one = Client::signed_in(&a, "One").await;
     let s = leave(&a, &one, true).await;
     assert!(s["left"].is_null() && s["leaving"]["error"].as_str().unwrap().starts_with("There isn’t enough room"), "{s}");
