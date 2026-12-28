@@ -104,7 +104,7 @@
         <ol>{#each STEPS as [s, text], i (s)}<li class:on1={i === step} class:off1={i > step} aria-current={i === step ? 'step' : undefined}>{text}{#if i === step && run.total > 1}<small>{num(run.done)} of {num(run.total)}</small><i class="meter" aria-hidden="true"><i style:width="{(run.done / run.total) * 100}%"></i></i>{:else if i < step}<small>Done</small>{/if}</li>{/each}</ol>
         <p class="dim2" role="status">{run.note === 'waiting' ? 'Your machine is busy with other work, such as indexing. This goes on after it.' : 'This takes some minutes.'} Keep this page open. If you leave, it goes on when you come back.</p>
         <button class="do" disabled={busy} onclick={stop}>Stop</button></section>
-    {:else if round?.state === 'drawing' && run}<section class="box1"><h2>Choosing pictures for the exam</h2><p role="status">This takes a moment.</p></section>
+    {:else if round?.state === 'drawing' && run}<section class="box1"><h2>Choosing pictures for the exam</h2><p role="status">This can take some minutes when the vision model helps, and longer when your machine is busy. Keep this page open.</p></section>
     {:else if run?.state === 'ready' && !(round?.state === 'done')}
       <section class="box1"><h2>{round?.state === 'short' ? 'There aren’t enough pictures left' : 'Ready for the exam'}</h2>
         <p>{round?.state === 'short' ? 'Every exam needs pictures you didn’t judge before. There are too few of them.' : 'You get pictures from studios it never learned from, and say whether each shows it. You only hear afterwards what it thought.'}</p>
