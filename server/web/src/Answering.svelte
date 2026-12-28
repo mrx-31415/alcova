@@ -59,12 +59,12 @@
   let wheel = $state.raw<{ id: string; x: number; y: number; by?: number } | undefined>()
   const middle = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }
   function hold(node: HTMLElement, id: string | undefined) {
-    let of = id, wait: ReturnType<typeof setTimeout> | undefined, from = { x: 0, y: 0 }, held = false
+    let of = id, wait: ReturnType<typeof setTimeout> | undefined, over: ReturnType<typeof setTimeout> | undefined, from = { x: 0, y: 0 }, held = false
     const off = () => { clearTimeout(wait); wait = undefined }
     const on = {
-      pointerdown: (e: PointerEvent) => { held = false; off(); if (e.button || !of || !kids.has(of) || wheel) return; const id = of; from = { x: e.clientX, y: e.clientY }; wait = setTimeout(() => { wait = undefined; held = true; navigator.vibrate?.(8); wheel = { id, ...from, by: e.pointerId } }, 280) },
+      pointerdown: (e: PointerEvent) => { held = false; clearTimeout(over); off(); if (e.button || !of || !kids.has(of) || wheel) return; const id = of; from = { x: e.clientX, y: e.clientY }; wait = setTimeout(() => { wait = undefined; held = true; navigator.vibrate?.(8); wheel = { id, ...from, by: e.pointerId } }, 280) },
       pointermove: (e: PointerEvent) => { if (wait && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) off() },
-      pointerup: () => { off(); setTimeout(() => (held = false), 350) }, pointercancel: off,
+      pointerup: () => { off(); over = setTimeout(() => (held = false), 350) }, pointercancel: off,
       // Holding was the answer, so the click after it isn't another. It would also open a menu on a phone, and move the page.
       click: (e: Event) => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation() } },
       contextmenu: (e: Event) => { if (wait || held) e.preventDefault() },

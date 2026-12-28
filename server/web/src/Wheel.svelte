@@ -12,7 +12,7 @@
   // svelte-ignore state_referenced_locally
   let path = $state.raw([{ id: root, x, y, page: 0 }]), held = $state(by != null), over = $state<number | undefined>(-1)
   // svelte-ignore state_referenced_locally
-  let from = { x, y }, last = from, moved = false, freed = 0, rest: ReturnType<typeof setTimeout> | undefined
+  let from = { x, y }, last = from, moved = false, freed = -Infinity, rest: ReturnType<typeof setTimeout> | undefined
   const now = $derived(path[path.length - 1]), part = $derived(paged(kids.get(now.id) ?? [], now.page)), n = $derived(part.shown.length + (part.more ? 1 : 0)), at = $derived(ring(n, now, wide, high))
   const nameOf = (id: string) => all.get(id)?.name ?? id
   const told = $derived(over == null ? 'Let go to close' : over < 0 ? nameOf(now.id) : over < part.shown.length ? nameOf(part.shown[over]) : 'More')
