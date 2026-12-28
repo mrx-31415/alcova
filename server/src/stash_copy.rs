@@ -110,6 +110,7 @@ fn show(a: &App, f: impl FnOnce(&mut Copying)) {
 pub fn work(a: &Arc<App>, job: i64, options: Value) -> Result<()> {
     if crate::stash_leave::is_leave(&options) { return crate::stash_leave::work(a, job, options["files"] == serde_json::json!(true), options["clips"] == "make"); }
     if crate::stash_pictures::is_pictures(&options) { return crate::stash_pictures::work(a, job); }
+    if let Some(run) = options["plan"].as_i64() { return plan(a, job, run); }
     if crate::stash_sync::is_sync(&options) { return crate::stash_sync::work(a, job); }
     let o: Job = serde_json::from_value(options)?;
     NOW.lock().unwrap().insert(a.data.clone(), Copying { state: "running".into(), phase: Some("reading".into()), at: db::now(), since: db::now(), ..Default::default() });
@@ -153,8 +154,8 @@ pub(crate) fn read(a: &Arc<App>, job: i64, saved: &Saved, dir: &Path, sync: bool
     let mut unpacked = None;
     let _writing = a.folders.hold(crate::folders::Kind::Pictures)?;
     let ours = a.folders.path("pictures");
-    let keep = if sync && saved.own_pictures { Keep::Copy } else if saved.pictures_place().is_some_and(|p| p.is_dir()) { Keep::There } else if saved.address.is_some() { Keep::Later } else { Keep::Copy };
-    ensure!(keep == Keep::Copy || keep == Keep::There || saved.pictures.is_none(), "The folder with Stash’s pictures can’t be read. Is its disk on?");
+    let keep = if sync && saved.own_pictures { Keep::Copy } else if saved.pictures_place().is_some_and(|p| p.is_dir()) { if sync { Keep::There } else { Keep::Trust } } else if saved.address.is_some() { Keep::Later } else { Keep::Copy };
+    ensure!(matches!(keep, Keep::Copy | Keep::There | Keep::Trust) || saved.pictures.is_none(), "The folder with Stash’s pictures can’t be read. Is its disk on?");
     let how = match &file {
         // Work from a complete copy, so a running Stash can't change things halfway.
         Some(d) => { route("file"); db::copy(&db::read_only(d)?, &snapshot)?; "file" }
@@ -165,7 +166,7 @@ pub(crate) fn read(a: &Arc<App>, job: i64, saved: &Saved, dir: &Path, sync: bool
             let backup = crate::stash_api::backup(&s, dir, &format!("stash-{at}"), (keep == Keep::Copy).then_some(ours.as_path()), say)?;
             let fits = |b: &crate::stash_api::Backup| db::read_only(&b.database).and_then(|c| Ok(c.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get::<_, i64>(0))?)).is_ok_and(|v| v >= stash::STASH_TABLES);
             match backup {
-                Some(b) if fits(&b) => { unpacked = b.pictures.clone(); pictures = if keep == Keep::There { saved.pictures_folder() } else { b.pictures }; "download" }
+                Some(b) if fits(&b) => { unpacked = b.pictures.clone(); pictures = if matches!(keep, Keep::There | Keep::Trust) { saved.pictures_folder() } else { b.pictures }; "download" }
                 b => {
                     if let Some(b) = b { let _ = std::fs::remove_file(&b.database); if let Some(p) = b.pictures { let _ = std::fs::remove_dir_all(p); } }
                     route("api");
@@ -215,15 +216,10 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     show(a, |n| { n.run = Some(run); n.counts = Some(counts); n.left_out = left_out; n.phase = Some("finishing".into()); });
     let took = std::time::Instant::now();
     a.names_changed()?;
-    // Only the new scenes can lack pictures: looking through the whole library for them takes long in a large one.
-    let made = a.db.read(|c| {
-        let new: Vec<i64> = c.prepare("SELECT item FROM stash_links WHERE run_id=?1 AND kind='scene' AND made ORDER BY item DESC")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(new)
-    })?;
-    // What Stash made already isn't made again, so first it has to be known what that is.
-    crate::scenes::list_made(a);
-    let made = work::make_for(a, &made.into_iter().collect())?;
-    work::step(a, job, "finishing", Some(took.elapsed().as_secs_f64()), Some(&format!("pictures to make for {made} scenes")));
+    // Moving over looks at everything Stash made itself, and starts right after this.
+    if saved.then == Some(stash_live::Then::Move) { plan(a, job, run)?; }
+    else { a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: serde_json::json!({"plan": run, "only": "plan", "sync": false}), priority: 40, delay_s: 0 }).map(drop))?; }
+    work::step(a, job, "finishing", Some(took.elapsed().as_secs_f64()), None);
     match saved.then {
         Some(stash_live::Then::Move) => {
             use crate::stash_leave::Clips;
@@ -242,6 +238,18 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     crate::stash_pictures::schedule(a)?;
     if saved.sync.on { crate::stash_sync::schedule(a, saved.sync.every_minutes.max(5) * 60)?; }
     a.work.changed();
+    Ok(())
+}
+
+/// Queues what the scenes of a copy lack. What Stash made already isn't made again, so first it has to be known what that
+/// is, which can take a minute or two on a network disk. The library is in use meanwhile.
+fn plan(a: &App, job: i64, run: i64) -> Result<()> {
+    let took = std::time::Instant::now();
+    crate::scenes::list_made(a);
+    // Only the new scenes can lack pictures: looking through the whole library for them takes long in a large one.
+    let new = a.db.read(|c| Ok(c.prepare("SELECT item FROM stash_links WHERE run_id=?1 AND kind='scene' AND made")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    let lack = work::make_for(a, &new)?;
+    work::step(a, job, "what Stash made", Some(took.elapsed().as_secs_f64()), Some(&format!("pictures to make for {lack} scenes")));
     Ok(())
 }
 

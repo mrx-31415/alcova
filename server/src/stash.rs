@@ -31,7 +31,7 @@ pub struct Options {
 
 /// What happens to pictures that Stash keeps in a folder. Those in its database are always copied.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum Keep { #[default] Copy, /** They stay in Stash's folder and are shown from there */ There, /** They come later, from Stash's web address */ Later }
+pub enum Keep { #[default] Copy, /** They stay in Stash's folder and are shown from there */ There, /** The same, but only a few are looked for now. The rest have no size yet, and get one from `stash_pictures::bring` */ Trust, /** They come later, from Stash's web address */ Later }
 
 #[derive(Serialize, Debug, Default)]
 pub struct Look {
@@ -355,6 +355,12 @@ fn pictures(o: &Options, c: &Connection, to: &Path, say: &(dyn Fn(String) + Sync
     let inside: HashSet<String> = list(c, "SELECT checksum FROM s.blobs WHERE blob IS NOT NULL")?.into_iter().collect();
     for a in 0..256 { std::fs::create_dir_all(to.join(format!("{a:02x}")))?; }
     let (next, bytes, done) = (AtomicUsize::new(0), AtomicU64::new(0), AtomicUsize::new(0));
+    if o.keep == Keep::Trust && let Some(p) = &o.pictures {
+        // Asking a network disk about every one can take a minute. A few say whether this is the right folder.
+        let some: Vec<&String> = hashes.iter().filter(|h| !inside.contains(*h)).step_by((hashes.len() / 64).max(1)).collect();
+        let there = some.iter().filter(|h| crate::stash_pictures::in_blobs(p, h).is_file()).count();
+        ensure!(there * 2 >= some.len() || hashes.len() < 20, "{} of {} pictures tried aren't there: is it the right folder?", some.len() - there, some.len());
+    }
     let put = |h: &str, b: &[u8]| -> Result<()> {
         let sum: String = Md5::digest(b).iter().map(|x| format!("{x:02x}")).collect();
         ensure!(sum == h, "the picture {h} is damaged");
@@ -378,13 +384,14 @@ fn pictures(o: &Options, c: &Connection, to: &Path, say: &(dyn Fn(String) + Sync
             let size = match std::fs::metadata(&file) {
                 Ok(m) => Some(m.len()),
                 Err(_) if o.keep == Keep::There => o.pictures.as_ref().and_then(|p| std::fs::metadata(crate::stash_pictures::in_blobs(p, h)).ok()).map(|m| m.len()),
+                Err(_) if o.keep == Keep::Trust => None,
                 Err(_) => match o.pictures.as_ref().map(|p| std::fs::read(p.join(&h[..2]).join(&h[2..4]).join(h))) {
                     Some(Ok(b)) => { put(h, &b)?; Some(b.len() as u64) }
                     Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("reading the picture {h}")),
                     _ => None,
                 },
             };
-            match size { Some(n) => { bytes.fetch_add(n, Relaxed); have.push((h.clone(), Some(n as i64))); } None if o.keep == Keep::Later => have.push((h.clone(), None)), None => lost.push(h.clone()) }
+            match size { Some(n) => { bytes.fetch_add(n, Relaxed); have.push((h.clone(), Some(n as i64))); } None if matches!(o.keep, Keep::Later | Keep::Trust) => have.push((h.clone(), None)), None => lost.push(h.clone()) }
             let n = done.fetch_add(1, Relaxed) + 1;
             if n % 5000 == 0 { say(format!("Copying pictures: {n} of {}, {} MB", hashes.len(), bytes.load(Relaxed) >> 20)); }
         }

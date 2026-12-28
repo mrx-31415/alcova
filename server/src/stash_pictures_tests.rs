@@ -179,13 +179,28 @@ async fn what_stash_skips_is_not_new_here() {
     work::finish_kind(&a, "stash");
     assert_eq!(one.ask("GET", "/stash", None).await.json()["copy"]["state"], "done");
     let set = one.ask("GET", "/settings", None).await.json();
-    assert_eq!(set["skip_patterns"], json!([r"~Orig.(?:mp4|mkv)$", "^/data/private/", "^/stash/private/"]), "one it can't read is left out");
+    assert_eq!((&set["skip"], &set["skip_patterns"]), (&json!("*~Orig.mp4, *~Orig.mkv"), &json!(["^/data/private/", "^/stash/private/"])), "names where they say the same; one it can't read is left out");
     assert_eq!(one.ask("PATCH", "/settings", Some(json!({"skip_patterns": ["(?!no)thing"]}))).await.status, 400);
-    let o = crate::scan::Options { mode: crate::scan::Mode::Full, path: None, skip: vec![], force: true, settle_s: 0,
+    let o = crate::scan::Options { mode: crate::scan::Mode::Full, path: None, skip: crate::scan::skips(set["skip"].as_str().unwrap()), force: true, settle_s: 0,
         patterns: crate::scan::Patterns { all: set["skip_patterns"].as_array().unwrap().iter().filter_map(|p| crate::scan::pattern(p.as_str().unwrap())).collect(), named: vec![(videos.display().to_string(), "/data".into())] } };
     crate::scan::run(&a.db, &o, &|_, _| {}).unwrap();
     let here = |n: &str| count(&a, &format!("SELECT count(*) FROM files WHERE name='{n}'"));
     assert_eq!((here("extra~Orig.MP4"), here("hidden.mp4"), here("shown.mp4"), here("really new.mp4")), (0, 0, 1, 1), "by Stash's own names for its folders");
+}
+#[test]
+fn a_pattern_becomes_names_only_if_they_say_the_same() {
+    let names = |p: &str| crate::scan::as_names(p).map(|n| n.join(", "));
+    for (p, n) in [(r"~Orig.(?:mp4|avi)$", "*~Orig.mp4, *~Orig.avi"), (".part$", "*.part"), (r"-sample\.mp4$", "*-sample.mp4"), (r"^.*\.(ts|m2ts)$", "*.ts, *.m2ts"), ("sample", "*sample*"), ("/private/", "private"), (r"/\.trash", ".trash*"), (r"/Thumbs\.db$", "Thumbs.db"), (".*trailer.*", "*trailer*")] {
+        assert_eq!(names(p).as_deref(), Some(n), "{p}");
+    }
+    for p in ["^/data/private/", "a/b", "a.b", "a+", r"\d+", "[ab]", "a|b", "$", "", ".*", "/", "(a|b)?c", "a,b", r"a\*b", "((a)b)", "a{2}", "x $", "foo.*bar", r"\bsample\b", "(a|b", "(?i)a", "/$"] {
+        assert_eq!(names(p), None, "{p}");
+    }
+    // Whatever it says, the names leave out what the pattern does.
+    let left = |p: &str, name: &str| crate::scan::skips(&names(p).unwrap()).iter().any(|r| r.is_match(name));
+    for (p, name) in [(r"~Orig.(?:mp4|avi)$", "One~ORIG.avi"), (r"~Orig.(?:mp4|avi)$", "One.avi"), ("sample", "A Sample.mp4"), (".part$", "one.mp4.part"), (".part$", "party.mp4")] {
+        assert_eq!(left(p, name), crate::scan::pattern(p).unwrap().is_match(&format!("/data/{name}")), "{p} {name}");
+    }
 }
 fn p_bytes() -> &'static [u8] { b"not really a video" }
 
@@ -219,6 +234,16 @@ async fn what_stash_made_is_used_and_only_the_rest_is_made() {
     let queued = |i: i64| count(&a, &format!("SELECT count(*) FROM jobs WHERE kind='pictures' AND item={i}"));
     assert_eq!((queued(scene(hash)), queued(scene("fedcba9876543210"))), (0, 1), "only what is missing is made");
     assert!(crate::scenes::sprite_file(&a, hash).unwrap().starts_with(&g));
+    // Stash names what it makes of a moment by the whole second. It counts for one that starts in between if it came from Stash and is alone there.
+    std::fs::create_dir_all(g.join("markers").join(hash)).unwrap();
+    for f in ["12.jpg", "12.mp4", "20.jpg", "20.mp4", "30.jpg", "30.mp4"] { std::fs::write(g.join("markers").join(hash).join(f), "x").unwrap(); }
+    let s1 = scene(hash);
+    a.db.write(|c| Ok(c.execute_batch(&format!("INSERT INTO markers(id,scene_id,seconds,created_at) VALUES(801,{s1},12.4,1),(802,{s1},20.4,1),(803,{s1},30.2,1),(804,{s1},30.7,1);
+        INSERT INTO stash_links(stash,kind,stash_id,item) SELECT DISTINCT stash,'moment',m.id,m.id FROM stash_links, markers m WHERE m.id IN (801,803,804)"))?)).unwrap();
+    let lacks: Vec<f64> = a.db.read(|c| crate::moments::lacking(&a, c, s1, hash)).unwrap().iter().filter(|m| m.picture.is_some() && m.clip.is_some()).map(|m| m.at).collect();
+    assert_eq!(lacks, [20.4, 30.2, 30.7], "one made here, and two in the same second, get their own");
+    let picture = |i: i64| crate::moments::files_of(&a, &rusqlite::Connection::open(a.data.join("alcova.db")).unwrap(), s1, hash, [12.4, 20.4][i as usize]).0;
+    assert!(picture(0).is_some_and(|p| p.ends_with("12.jpg")) && picture(1).is_none());
     // The same after a restart, when nothing was listed yet.
     drop(one);
     let dir = a.data.clone();

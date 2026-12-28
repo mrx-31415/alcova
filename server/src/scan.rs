@@ -57,6 +57,40 @@ pub fn skips(text: &str) -> Vec<Regex> {
 
 /// One pattern for whole paths, as Stash reads it: capitals don't matter.
 pub fn pattern(p: &str) -> Option<Regex> { if p.trim().is_empty() { return None; } regex::RegexBuilder::new(p).case_insensitive(true).build().ok() }
+/// The same as names for `skips`, if a pattern for whole paths can be written that way: `-sample\.(mp4|mkv)$` is
+/// `*-sample.mp4` and `*-sample.mkv`. None if it says more than names can, such as which folder something is in.
+pub fn as_names(p: &str) -> Option<Vec<String>> {
+    let (p, ends) = match p.strip_suffix('$') { Some(x) if !x.ends_with('\\') => (x, true), _ => (p, false) };
+    let p = p.strip_prefix("^.*").or_else(|| p.strip_prefix(".*")).unwrap_or(p);
+    let (p, ends) = match p.strip_suffix(".*") { Some(x) if !x.ends_with('\\') => (x, false), _ => (p, ends) };
+    let plain = |c: char| !r"\.*+?()[]{}|^$,".contains(c) && !c.is_control();
+    let mut all = vec![String::new()];
+    let mut rest = p.chars();
+    while let Some(c) = rest.next() {
+        let one = match c {
+            '\\' => vec![rest.next().filter(|c| c.is_ascii_punctuation() && !"*,".contains(*c))?.to_string()],
+            // A dot stands for any character. Before the ending of a file's name only a dot is meant.
+            '.' if ends && !rest.as_str().is_empty() && rest.as_str().chars().all(|c| c.is_ascii_alphanumeric() || "(?:|)".contains(c)) => vec![".".into()],
+            '(' => {
+                let (inside, after) = rest.as_str().split_once(')')?;
+                let of: Vec<String> = inside.strip_prefix("?:").unwrap_or(inside).split('|').map(String::from).collect();
+                if of.iter().any(|x| !x.chars().all(plain)) { return None; }
+                rest = after.chars();
+                of
+            }
+            c if plain(c) => vec![c.to_string()],
+            _ => return None,
+        };
+        if matches!(rest.as_str().chars().next(), Some('*' | '+' | '?' | '{')) || all.len() * one.len() > 20 { return None; }
+        all = all.iter().flat_map(|a| one.iter().map(move |o| format!("{a}{o}"))).collect();
+    }
+    all.into_iter().map(|n| {
+        let (n, front) = match n.strip_prefix('/') { Some(x) => (x, ""), None => (n.as_str(), "*") };
+        let (n, back) = match n.strip_suffix('/') { Some(x) if !ends => (x, ""), _ => (n, if ends { "" } else { "*" }) };
+        let name = format!("{front}{n}{back}");
+        (!n.is_empty() && !n.contains('/') && name.trim() == name).then_some(name)
+    }).collect()
+}
 /// Whole paths to leave out.
 #[derive(Default, Clone)]
 pub struct Patterns { pub all: Vec<Regex>, /** Folders here, and what they are called where the patterns come from */ pub named: Vec<(String, String)> }

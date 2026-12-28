@@ -324,16 +324,22 @@ Stash answers it doesn't have is cleared on both sides of the comparison, so it 
 answer clears nothing. A connection from before this keeps its copies. Sending both ways can be chosen before the copy only for an
 empty library: everything in it then came from Stash, so there is nothing for a dry run to show.
 
-## What Stash skips is skipped by the same patterns, on Stash's own paths (2026-12-27)
+## What Stash skips is skipped here too, as names where that says the same (2026-12-28)
 A library copied from Stash was looked through right away, and every file Stash had been told to skip showed up as new, such as the
-originals kept beside converted videos. The copy now takes Stash's patterns along before the folders are here. They stay regular
-expressions beside Alcova's own simple list of names: turning them into names would only nearly fit. They are tried on the path as
-Stash knows it, because a pattern may start with a folder that is called something else here. Stash's database file doesn't have
-them, so that way asks to name them by hand.
+originals kept beside converted videos. The copy now takes Stash's patterns along before the folders are here. Most only look at the
+end of a name, so they become names in Alcova's own list, which people can read and change. A pattern is turned into names only if
+they leave out the same files: what looks at the whole path stays a regular expression, in a setting of its own shown below the
+list. Those are tried on the path as Stash knows it, because a pattern may start with a folder that is called something else here.
+Names also fit folders, where a pattern for the end of a file's name doesn't; a folder named like that holds the same kind of files.
+Stash's database file doesn't have the patterns, so that way asks to name them by hand.
 
 ## What Stash made is found and used from the start (2026-12-27)
 Stash's `generated` folder could only be named in `config.toml`, so a library set up in the browser queued every scene to be made
-again, though Stash had nearly all of it. The folder is now looked for beside Stash's pictures and under the name Stash gives it, and
-told by a few scenes' files being in it: one is enough, as Stash doesn't make them for each. The copy lists it once, many files at a
-time, and queues only the scenes that lack something. `config.toml` still goes first. The folder keeps being used after moving for
-good without copying, as the one in `config.toml` was.
+again, though Stash had nearly all of it. The folder is now looked for beside Stash's pictures and under the name Stash gives it,
+and told by a few scenes' files being in it: one is enough, as Stash doesn't make them for each. After the copy it is listed once,
+many files at a time, and only the scenes that lack something are queued. That, and asking for the size of each cover, can take
+minutes on a network disk that has other things to do, so both are work of their own while the library is in use; the copy itself
+tries a few covers. Stash names what it makes of a moment by the whole second. For a moment from Stash that starts in between,
+those files count too, if it is the only one in that second. Any other gets its own, so two moments never show the same picture.
+`config.toml` still goes first. The folder keeps being used after moving for good without copying, as the one in `config.toml`
+was.

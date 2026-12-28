@@ -32,18 +32,26 @@ pub(crate) fn own_file(a: &App, hash: &str, seconds: f64, end: &str) -> PathBuf 
     work::made_file(a, "moments", &format!("{hash}-{:016x}", seconds.to_bits()), end)
 }
 /// A moment's picture and clip, Alcova's own or else Stash's.
-pub fn files(a: &App, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<PathBuf>) {
+#[cfg(test)]
+pub fn files(a: &App, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<PathBuf>) { files_at(a, hash, seconds, || false) }
+/// The same for a moment of this scene. Stash's name says the whole second only, so for a start in between, its files are
+/// used if the moment came from Stash and no other starts within that second: then they were made for this one.
+pub fn files_of(a: &App, c: &Connection, scene: i64, hash: &str, seconds: f64) -> (Option<PathBuf>, Option<PathBuf>) {
+    files_at(a, hash, seconds, || c.prepare_cached("SELECT count(DISTINCT m.seconds)=1 AND max(m.seconds=?3 AND EXISTS(SELECT 1 FROM stash_links l WHERE l.kind='moment' AND l.item=m.id)) FROM markers m WHERE m.scene_id=?1 AND m.seconds>=?2 AND m.seconds<?2+1")
+        .and_then(|mut q| q.query_row(rusqlite::params![scene, seconds.floor(), seconds], |r| r.get(0))).unwrap_or(false))
+}
+fn files_at(a: &App, hash: &str, seconds: f64, for_this: impl Fn() -> bool) -> (Option<PathBuf>, Option<PathBuf>) {
     if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return (None, None); }
     let find = |end| {
         let p = own_file(a, hash, seconds, end);
-        if p.is_file() { Some(p) } else if seconds.fract() == 0.0 { stash_file(a, hash, seconds as i64, end) } else { None }
+        if p.is_file() { Some(p) } else if seconds.fract() == 0.0 || for_this() { stash_file(a, hash, seconds as i64, end) } else { None }
     };
     (find("jpg"), find("mp4"))
 }
 /// The pictures of a scene's moments that still lack the widths cards ask for.
 pub fn without_card_sizes(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<PathBuf>> {
     let all: Vec<f64> = c.prepare_cached("SELECT DISTINCT seconds FROM markers WHERE scene_id=?1 ORDER BY seconds")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    Ok(all.into_iter().filter_map(|t| files(a, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
+    Ok(all.into_iter().filter_map(|t| files_of(a, c, scene, hash, t).0).filter(|p| crate::pictures::lacks_card_sizes(a, p)).collect())
 }
 /// Where a scene's moments start, and how long the clip there is. Moments that start together share the longest.
 fn clips(c: &Connection, s: &work::Settings, scene: i64) -> Result<Vec<(f64, f64)>> {
@@ -62,7 +70,7 @@ pub fn lacking(a: &App, c: &Connection, scene: i64, hash: &str) -> Result<Vec<Mo
     let s = a.work.settings();
     let mut out = vec![];
     for (t, seconds) in clips(c, &s, scene)? {
-        let (p, k) = files(a, hash, t);
+        let (p, k) = files_of(a, c, scene, hash, t);
         let place = |end| own_file(a, hash, t, end);
         let want = MomentWanted { at: t, seconds, picture: p.is_none().then(|| place("jpg")), clip: (s.previews && k.is_none()).then(|| place("mp4")) };
         if want.picture.is_some() || want.clip.is_some() { out.push(want); }
@@ -87,7 +95,7 @@ pub fn to_remake(a: &App, c: &Connection, scene: i64, hash: &str, duration: Opti
     if !a.work.settings().previews { return Ok(vec![]); }
     Ok(lengths(a, c, scene, duration)?.into_iter().filter_map(|(at, seconds)| {
         let own = own_file(a, hash, at, "mp4");
-        let wanted = if own.is_file() { wrong_length(&own, seconds).is_some() } else { stash && files(a, hash, at).1.is_some() };
+        let wanted = if own.is_file() { wrong_length(&own, seconds).is_some() } else { stash && files_of(a, c, scene, hash, at).1.is_some() };
         wanted.then_some(MomentWanted { at, seconds, picture: None, clip: Some(own) })
     }).collect())
 }
@@ -269,9 +277,11 @@ async fn folders(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Vec
 
 fn file_of(a: &App, who: &Who, id: i64, clip: bool) -> Result<PathBuf> {
     let scene = a.index.moment_scene(&who.viewer, id).ok_or_else(Problem::not_found)?;
-    let (hash, seconds) = a.db.read(|c| Ok((scenes::oshash(c, scene)?, c.query_row("SELECT seconds FROM markers WHERE id=?1", [id], |r| r.get::<_, f64>(0)).optional()?)))?;
-    let (Some(hash), Some(seconds)) = (hash, seconds) else { return Err(Problem::not_found().into()) };
-    let (p, k) = files(a, &hash, seconds);
+    let found = a.db.read(|c| {
+        let (hash, seconds) = (scenes::oshash(c, scene)?, c.query_row("SELECT seconds FROM markers WHERE id=?1", [id], |r| r.get::<_, f64>(0)).optional()?);
+        Ok(hash.zip(seconds).map(|(h, t)| files_of(a, c, scene, &h, t)))
+    })?;
+    let Some((p, k)) = found else { return Err(Problem::not_found().into()) };
     Ok(if clip { k } else { p }.ok_or_else(Problem::not_found)?)
 }
 /// A picture of the moment, if one was made

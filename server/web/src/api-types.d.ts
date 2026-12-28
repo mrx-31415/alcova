@@ -6761,7 +6761,7 @@ export interface components {
             plugin_tags: components["schemas"]["PluginTags"][];
             /** @description `file` or `download`, as for the connection */
             route: string;
-            /** @description Patterns of files Stash skips. Alcova skips them too from the copy on. None if Stash can't be asked, as with its database file */
+            /** @description What Stash skips, as names where that says the same and as patterns otherwise. Alcova skips it too from the copy on. None if Stash can't be asked, as with its database file */
             skips?: string[] | null;
             warnings: string[];
         };

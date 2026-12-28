@@ -48,9 +48,12 @@ pub struct StashPictures {
     /** While they are copied or fetched: how many are done */ pub done: usize, /** Of how many. 0 while nothing is copied or fetched */ pub of: usize,
 }
 static NOW: Mutex<BTreeMap<PathBuf, (usize, usize)>> = Mutex::new(BTreeMap::new());
+/// Pictures not looked at or got yet.
+fn unseen(a: &App) -> Result<i64> { a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM pictures WHERE bytes IS NULL AND length(hash)=32", [], |r| r.get(0))?)) }
 pub fn state(a: &App, s: &Saved) -> Result<StashPictures> {
     let folder = s.pictures_place();
-    let waiting = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM pictures WHERE bytes IS NULL AND length(hash)=32", [], |r| r.get(0))?))?;
+    // Those in Stash's folder are shown already, also while their sizes are being looked up.
+    let waiting = if folder.is_some() && !s.own_pictures { 0 } else { unseen(a)? };
     let (done, of) = NOW.lock().unwrap().get(&a.data).copied().unwrap_or_default();
     Ok(StashPictures { there: folder.as_ref().is_some_and(|f| f.is_dir()), folder: folder.map(|f| f.display().to_string()), own: s.own_pictures, waiting, done, of })
 }
@@ -60,7 +63,7 @@ pub fn is_pictures(options: &Value) -> bool { options["pictures"] == json!(true)
 /// Gets what is lacking in the background, if anything is.
 pub fn schedule(a: &App) -> Result<()> {
     let Some(s) = a.db.setting::<Saved>("stash")?.filter(|s| s.left.is_none()) else { return Ok(()) };
-    if !s.own_pictures && s.pictures_place().is_some() && state(a, &s)?.waiting == 0 { return Ok(()); }
+    if !s.own_pictures && s.pictures_place().is_some() && unseen(a)? == 0 { return Ok(()); }
     a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: JOB(), priority: 30, delay_s: 0 }).map(drop))?;
     a.work.changed();
     Ok(())
@@ -93,6 +96,12 @@ fn lacking(a: &App, s: &Saved) -> Result<Vec<(String, Option<String>, u64)>> {
 /// How many pictures moving for good would copy, and how large they are together.
 pub fn borrowed(a: &App, s: &Saved) -> Result<(usize, u64)> { let l = lacking(a, s)?; Ok((l.len(), l.iter().map(|x| x.2).sum())) }
 
+/// How large those are that Stash's folder has. On a network disk this is mostly waiting, so many at once.
+fn sizes_in(folder: &Path, want: &[(String, Option<String>, u64)]) -> std::collections::HashMap<String, u64> {
+    let next = AtomicUsize::new(0);
+    let some = || { let mut have = vec![]; while let Some((h, ..)) = want.get(next.fetch_add(1, Relaxed)) { if let Some(m) = std::fs::metadata(in_blobs(folder, h)).ok().filter(|m| m.is_file()) { have.push((h.clone(), m.len())); } } have };
+    std::thread::scope(|s| (0..32).map(|_| s.spawn(some)).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap_or_default()).collect())
+}
 /// Makes files of Alcova's own: of every picture, or only of those that can't be shown from Stash's folder. Answers how
 /// many came and how many Stash doesn't have. `say` hears how many are done, of how many, and the bytes that came.
 pub fn bring(a: &Arc<App>, job: i64, s: &Saved, all: bool, say: &(dyn Fn(usize, usize, u64) + Sync)) -> Result<(usize, usize)> {
@@ -100,8 +109,9 @@ pub fn bring(a: &Arc<App>, job: i64, s: &Saved, all: bool, say: &(dyn Fn(usize, 
     ensure!(folder.is_some() || s.pictures.is_none(), "The folder with Stash’s pictures can’t be read. Is its disk on?");
     let mut want = lacking(a, s)?;
     if !all && let Some(f) = &folder {
-        let ready: HashSet<String> = want.iter().filter(|(h, ..)| in_blobs(f, h).is_file()).map(|w| w.0.clone()).collect();
-        want.retain(|w| !ready.contains(&w.0));
+        let ready = sizes_in(f, &want);
+        a.db.write(|c| { let mut q = c.prepare("UPDATE pictures SET bytes=?2 WHERE hash=?1 AND bytes IS NULL")?; for (h, n) in &ready { q.execute(rusqlite::params![h, *n as i64])?; } Ok(()) })?;
+        want.retain(|w| !ready.contains_key(&w.0));
     }
     if want.is_empty() { return Ok((0, 0)); }
     let from = match &s.address { Some(_) => Some(connect(a, s)?.stopping(a, job)), None => None };
@@ -128,7 +138,12 @@ pub fn bring(a: &Arc<App>, job: i64, s: &Saved, all: bool, say: &(dyn Fn(usize, 
             }
             ensure!(f.is_dir(), "The folder with Stash’s pictures can’t be read any more. Is its disk on?");
         }
-        let (Some(s), Some(at)) = (&from, at) else { sizes.lock().unwrap().push((hash.clone(), 0)); return Ok(None) };
+        let (Some(s), Some(at)) = (&from, at) else {
+            // Stash's folder was read, and it isn't in there.
+            if folder.is_some() { none.lock().unwrap().push(hash.clone()); }
+            sizes.lock().unwrap().push((hash.clone(), 0));
+            return Ok(None)
+        };
         let b = s.picture(at)?;
         if b.is_none() { none.lock().unwrap().push(hash.clone()); sizes.lock().unwrap().push((hash.clone(), 0)); }
         Ok(b.filter(|b| md5(b) == *hash))
@@ -180,6 +195,7 @@ fn without(a: &App, s: &Saved, hashes: &[String]) -> Result<()> {
         for h in hashes {
             for (kind, table, column) in [("scene", "scenes", "cover"), ("performer", "performers", "picture"), ("studio", "studios", "picture"), ("tag", "tags", "picture")] {
                 c.prepare_cached(&format!("UPDATE stash_agreed SET value='null' WHERE stash=?1 AND kind='{kind}' AND field='{column}' AND value=?2"))?.execute(rusqlite::params![s.id, json!(h).to_string()])?;
+                c.prepare_cached(&format!("DELETE FROM sources WHERE kind='{kind}' AND field='{column}' AND source='stash' AND item IN (SELECT id FROM {table} WHERE {column}=?1)"))?.execute([h])?;
                 c.prepare_cached(&format!("UPDATE {table} SET {column}=NULL WHERE {column}=?1"))?.execute([h])?;
             }
         }

@@ -68,8 +68,8 @@ fn shown_from_stash(a: &App) -> Result<Vec<Shown>> {
         if h.len() != 16 || !h.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
         take(scene, scenes::preview_file(a, &h), work::made_file(a, "previews", &h, "mp4"), None);
         take(scene, scenes::sprite_file(a, &h), work::made_file(a, "sprites", &h, "jpg"), None);
-        for (t, seconds) in a.db.read(|c| crate::moments::lengths(a, c, scene, long))? {
-            let (picture, clip) = crate::moments::files(a, &h, t);
+        let moments = a.db.read(|c| Ok(crate::moments::lengths(a, c, scene, long)?.into_iter().map(|(t, s)| (t, s, crate::moments::files_of(a, c, scene, &h, t))).collect::<Vec<_>>()))?;
+        for (t, seconds, (picture, clip)) in moments {
             take(scene, picture, crate::moments::own_file(a, &h, t, "jpg"), None);
             take(scene, clip, crate::moments::own_file(a, &h, t, "mp4"), Some(seconds));
         }

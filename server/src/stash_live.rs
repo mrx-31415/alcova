@@ -327,7 +327,7 @@ struct StashPreview {
     /** `file` or `download`, as for the connection */ route: String, counts: Vec<StashCount>, folders: Vec<FolderCheck>,
     /** Tags a plugin says it made, which the copy can leave behind */ plugin_tags: Vec<PluginTags>,
     /** What stays in Stash, in plain words */ left_out: Vec<String>, warnings: Vec<String>,
-    /** Patterns of files Stash skips. Alcova skips them too from the copy on. None if Stash can't be asked, as with its database file */ skips: Option<Vec<String>>,
+    /** What Stash skips, as names where that says the same and as patterns otherwise. Alcova skips it too from the copy on. None if Stash can't be asked, as with its database file */ skips: Option<Vec<String>>,
     /** A copy in place: undo it before copying again */ copied: Option<i64>,
 }
 
@@ -397,10 +397,18 @@ fn skipped(look: &Value) -> Vec<String> { look["data"]["configuration"]["general
 pub(crate) fn skip_as_stash(a: &App, s: &Saved) -> Result<()> {
     if s.readable_database().is_some() || s.address.is_none() { return Ok(()); }
     let look = connect(a, s)?.ask("query AlcovaSkips{configuration{general{excludes}}}", json!({}))?;
-    let mut all = a.work.settings().skip_patterns;
-    let had = all.len();
-    for p in skipped(&look) { if crate::scan::pattern(&p).is_some() && !all.contains(&p) { all.push(p); } }
-    if all.len() > had { crate::work::change_settings(a, json!({"skip_patterns": all}).as_object().expect("an object"))?; }
+    let was = a.work.settings();
+    let (mut skip, mut patterns) = (was.skip.clone(), was.skip_patterns.clone());
+    for p in skipped(&look).into_iter().filter(|p| crate::scan::pattern(p).is_some()) {
+        let mut with = skip.clone();
+        for n in crate::scan::as_names(&p).unwrap_or_default() {
+            if with.split([',', '\n']).any(|x| x.trim().eq_ignore_ascii_case(&n)) { continue; }
+            if !with.trim().is_empty() { with.push_str(", "); }
+            with.push_str(&n);
+        }
+        if crate::scan::as_names(&p).is_some() && with.len() < 2000 { skip = with; } else if !patterns.contains(&p) { patterns.push(p); }
+    }
+    if skip != was.skip || patterns != was.skip_patterns { crate::work::change_settings(a, json!({"skip": skip, "skip_patterns": patterns}).as_object().expect("an object"))?; }
     Ok(())
 }
 
@@ -444,6 +452,7 @@ fn from_api(a: &App, s: &Saved) -> Result<StashPreview> {
     }
     let mut warnings: Vec<String> = found.iter().filter(|(_, tried, f)| f * 10 < tried * 9).map(|(r, tried, f)| format!("Only {f} of {tried} files tried are in the folder chosen for {r}")).collect();
     let (skips, odd): (Vec<_>, Vec<_>) = skipped(&look).into_iter().partition(|p| crate::scan::pattern(p).is_some());
+    let skips = skips.into_iter().flat_map(|p| crate::scan::as_names(&p).unwrap_or(vec![p])).collect();
     warnings.extend(odd.iter().map(|p| format!("Stash skips files that fit {p}, which Alcova can't read. Name them under Settings, Folders and files")));
     Ok(StashPreview { route: "download".into(), counts, folders: folders_with(&s, found), plugin_tags: plugin_tags(plugins), left_out, warnings, skips: Some(skips), copied: None })
 }

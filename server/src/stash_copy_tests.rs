@@ -39,7 +39,7 @@ fn contents(path: &Path) -> Vec<(String, Vec<String>)> {
     let qs = ["SELECT id,title,date,production_date,code,director,details,studio_id,organized,cover,file_id,created_at,updated_at FROM scenes", "SELECT * FROM performers", "SELECT * FROM studios",
         "SELECT id,name,sort_name,details,picture,created_at,updated_at FROM tags", "SELECT * FROM tag_parents", "SELECT * FROM scene_tags", "SELECT * FROM scene_performers", "SELECT * FROM performer_tags",
         "SELECT * FROM markers", "SELECT * FROM marker_tags", "SELECT * FROM aliases", "SELECT * FROM links", "SELECT * FROM external_ids", "SELECT kind,item,field,value,typeof(value) FROM custom_fields",
-        "SELECT hash,bytes FROM pictures", "SELECT * FROM fingerprints", "SELECT * FROM scene_files",
+        "SELECT hash,bytes FROM pictures WHERE bytes>0", "SELECT * FROM fingerprints", "SELECT * FROM scene_files",
         "SELECT f.id,r.path||'/'||iif(d.path='','',d.path||'/')||f.name,f.size,f.mtime_ns,f.added_at,f.duration,f.container,f.video_codec,f.audio_codec,f.width,f.height,f.frame_rate,f.bit_rate FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id",
         "SELECT scene_id,what,at FROM history", "SELECT scene_id,resume_at,watched,updated_at FROM progress", "SELECT kind,item,rating FROM ratings", "SELECT kind,item FROM favorites",
         "SELECT page,name,query FROM saved_filters", "SELECT kind,item,field,source FROM sources", "SELECT rowid,title,performers,studio,path,details FROM scenes_fts"];

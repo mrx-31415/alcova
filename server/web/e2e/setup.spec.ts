@@ -108,7 +108,7 @@ test('a new server brings a Stash library along: found, copied while the setup g
     await pick(lib); await expect(pictures).toContainText(`Shown straight from Stash's folder, so nothing has to be copied: ${join(lib, 'blobs')}`); await fits()
     const made = page.getByRole('group', { name: 'Previews and timelines' }); await expect(made).toContainText('Stash made them already for 1 of '); await expect(made).toContainText(join(lib, 'generated'))
     await made.getByRole('button', { name: 'Another folder for these' }).click(); await pick(join(lib, 'videos')); await expect(made.getByRole('alert')).toContainText('Nothing Stash made'); await made.getByRole('button', { name: 'Cancel' }).click()
-    await expect(page.getByText('What Stash skips, Alcova skips too (3)')).toBeVisible(); await expect(page.getByText(/^Stash skips files that fit/)).toBeVisible()
+    await expect(page.getByText('What Stash skips, Alcova skips too (4)')).toBeVisible(); await expect(page.getByText(/^Stash skips files that fit/)).toBeVisible()
     await press('Continue'); await title('And after that?')
     for (const [way, says] of [['Move over for good', 'Keeps working as before'], ['Sync both ways', 'It goes to Stash too'], ['Keep Alcova up to date', 'Stash isn’t touched']]) { await page.getByRole('radio', { name: way }).click(); await expect(page.getByRole('radiogroup')).toContainText(says) }
     await fits(); await press('Copy my library'); await title('When new videos arrive'); await page.reload(); await title('When new videos arrive')
@@ -120,8 +120,8 @@ test('a new server brings a Stash library along: found, copied while the setup g
     await expect.poll(() => page.locator('#main .card img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
     expect(await ask('/stash')).toMatchObject({ generated: join(lib, 'generated'), own: { own: false, there: true, waiting: 0 }, sync: { on: true, every_minutes: 60, send: { on: false } } })
     // Stash's skipping came along, and can be stopped.
-    await page.goto(base + '/#/settings/libraries'); const rules = page.getByRole('group', { name: 'Skipped as Stash does' }); await expect(rules.getByRole('listitem')).toHaveCount(3); await noSideScroll(page)
-    await rules.getByRole('button', { name: /private/ }).first().click(); await expect(rules.getByRole('listitem')).toHaveCount(2); expect((await ask('/settings')).skip_patterns).toHaveLength(2)
+    await page.goto(base + '/#/settings/libraries'); const rules = page.getByRole('group', { name: 'Skipped by where they are' }); await expect(rules.getByRole('listitem')).toHaveCount(2); await expect(page.getByRole('textbox', { name: 'Skip files and folders named' })).toHaveValue('*~Orig.mp4, *~Orig.mkv'); await noSideScroll(page)
+    await rules.getByRole('button', { name: /private/ }).first().click(); await expect(rules.getByRole('listitem')).toHaveCount(1); expect((await ask('/settings')).skip_patterns).toHaveLength(1)
     const own = join(at, 'data/pictures'); expect(existsSync(own) ? readdirSync(own, { recursive: true }).filter(f => String(f).length > 30) : []).toEqual([])
     await page.goto(base + '/#/settings/stash'); await expect(page.getByText(/^Covers and photos: shown from /)).toBeVisible(); await noSideScroll(page)
     await press('See what it does'); await expect(page.getByRole('group', { name: 'Before you move' })).toContainText(/covers and photos .*are copied to Alcova first/)
