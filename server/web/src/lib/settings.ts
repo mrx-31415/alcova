@@ -10,7 +10,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'theme', name: 'Theme', words: 'colours colors shape skin palette' },
       { id: 'own-theme', name: 'Make your own', words: 'theme custom edit colours colors accent font corners headings open a file toml download share' },
       { id: 'themes', name: 'More themes', words: 'shared community browse find a theme' },
-      { id: 'backdrop', name: 'Backdrop', words: 'background behind the page pattern grain wallpaper' },
+      { id: 'backdrop', name: 'Backdrop', words: 'background behind the page pattern grain wallpaper adjust shuffle strength movement parallax mirrored' },
       { id: 'cards', name: 'Cards', words: 'layout how scenes are laid out in lists grid' },
       { id: 'size', name: 'Size', words: 'small medium large bigger smaller cards zoom columns' },
     ] },

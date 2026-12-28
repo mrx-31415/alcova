@@ -56,6 +56,7 @@ html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]
 .behind{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
 .behind path{stroke-width:1.2}
 /* The ones with depth (planes.ts): a drawing for each plane, moved by Backdrop.svelte, and a little grain so that the fades show no steps. */
+.behind.deep{--lit:calc(var(--deep) * var(--much,1))}.behind.mirrored{scale:-1 1}
 .behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
 .behind.deep::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3%,transparent);-webkit-mask:var(--noise) 0 0/180px 180px;mask:var(--noise) 0 0/180px 180px}
 .behind .sunk{filter:drop-shadow(-5px -3px 22px #0000004d)}[data-mode=light] .behind .sunk{filter:drop-shadow(-5px -3px 20px color-mix(in srgb,var(--ink) 10%,transparent))}.behind.small .sunk{filter:none}

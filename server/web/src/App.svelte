@@ -120,12 +120,13 @@
     const r = b.getBoundingClientRect(), w = parseFloat(getComputedStyle(m).width) || 230
     m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px'; m.style.top = r.bottom + 8 + 'px'
   }
+  const behind = $derived(device.trying ?? device)
 </script>
 <svelte:window onkeydowncapture={keys} />
 {#snippet workLink(label: boolean)}
   <a class="work-link" href="#/settings/work" aria-label="Background work is running" title="Background work is running" aria-current={app.page === 'settings' && app.path[1] === 'work' ? 'page' : undefined}><Icon name="work" />{#if label}Work{/if}</a>
 {/snippet}
-{#if !['theme', 'plain', 'grain'].includes(device.behind)}<Backdrop kind={device.behind} />{/if}
+{#if !['theme', 'plain', 'grain'].includes(behind.behind)}<Backdrop kind={behind.behind} tune={behind.tune} />{/if}
 {#if guided}<Setup />
 {:else if !inside}{#if app.status || app.trouble}<Door />{/if}
 {:else}
