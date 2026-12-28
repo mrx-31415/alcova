@@ -1,11 +1,12 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import ScanTree from './ScanTree.svelte'
   import { covers as all } from './lib/covers'
   import { bytes } from './lib/format'
   import type { Schemas } from './lib/api'
   import type { Then } from './lib/stash'
   /** The arch beside the guided setup: what the choices on the left do. Nothing in it has to be read or pressed. */
-  let { shows, big = '', small = '', room = null, sweep, facts = { on: false }, match = { shown: '', yes: false }, plug = { on: false, there: '', state: 'no', part: 0, time: '', with: '' } }: { shows: 'wall' | 'facts' | 'match' | 'room' | 'library' | 'link' | 'plug' | 'where' | 'test' | Then; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null; /** How much of the wall was gone through, from 0 to 1. Null if nobody knows how much there is */ sweep?: number | null; /** What a database fills in, and what happens with it */ facts?: { on: boolean; then?: Schemas['NewFiles'] }; /** The cover that is compared with one's own, and whether it was taken */ match?: { shown: string; yes: boolean }; /** The plugin that finds moments: wanted or not, the other computer it runs on, and how its speed test goes */ plug?: { on: boolean; there: string; state: 'no' | 'run' | 'done'; part: number; time: string; with: string } } = $props()
+  let { shows, trees = [], reads = '', big = '', small = '', room = null, sweep, facts = { on: false }, match = { shown: '', yes: false }, plug = { on: false, there: '', state: 'no', part: 0, time: '', with: '' } }: { shows: 'wall' | 'facts' | 'match' | 'room' | 'library' | 'link' | 'plug' | 'where' | 'test' | Then; /** The folders that are gone through, instead of the wall */ trees?: Schemas['ScanTree'][]; /** The one that is being read */ reads?: string; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null; /** How much of the wall was gone through, from 0 to 1. Null if nobody knows how much there is */ sweep?: number | null; /** What a database fills in, and what happens with it */ facts?: { on: boolean; then?: Schemas['NewFiles'] }; /** The cover that is compared with one's own, and whether it was taken */ match?: { shown: string; yes: boolean }; /** The plugin that finds moments: wanted or not, the other computer it runs on, and how its speed test goes */ plug?: { on: boolean; there: string; state: 'no' | 'run' | 'done'; part: number; time: string; with: string } } = $props()
   const FACTS = [['Title', 'Harbour light'], ['Studio', 'Tidewater'], ['With', 'Ada Moss, Kit Rowe'], ['Tags', 'Sea, Storm, Night']]
   // As it looks on a scene's page: the film, what there is most of below it, and where each is.
   const ACTS = [['Intro', 0, 7, '#94adb1'], ['Song', 7, 19, '#cdb8ff'], ['Dance', 26, 14, '#7ee0cf'], ['Song', 40, 17, '#cdb8ff'], ['Solo', 57, 11, '#f5c76b'], ['Dance', 68, 17, '#7ee0cf'], ['Applause', 85, 15, '#ff9fb0']] as const, LANES = ['Song', 'Dance', 'Solo', 'Applause'].map(n => [n, ACTS.filter(a => a[0] === n)] as const)
@@ -19,7 +20,10 @@
   const used = $derived(room ? (1 - room.free / room.size) * HIGH : 0), added = $derived(room ? Math.min(HIGH - used, Math.max(room.made ? 1.2 : 0, (room.made / room.size) * HIGH)) : 0)
 </script>
 <div class="arch" aria-hidden="true">
-  {#if shows === 'wall'}
+  {#if shows === 'wall' && trees.length}
+    <ScanTree {trees} below={narrow ? 66 : 122} />
+    <div class="cap grown1"><b>{big || '0'}</b>{small || 'videos checked'}<small>{reads}</small></div>
+  {:else if shows === 'wall'}
     <div class="wall">{#each wall as column, c (c)}<div>{#each column as url, i (i)}<i style="background-image:url({url})"></i>{/each}</div>{/each}</div>{#if sweep !== undefined}<div class="unseen" class:loops={sweep === null} class:over={sweep === 1} style="--p:{(sweep ?? 0) * 100}%"></div>{/if}<div class="veil"></div>
     {#if big || small}<div class="cap">{#if big}<b>{big}</b>{/if}{small}</div>{/if}
   {:else if shows === 'facts'}{@const known = facts.on && facts.then !== 'no'}
@@ -77,6 +81,7 @@
   .tests { z-index: 1; } .tests span { display: block; padding: 0 30px; text-wrap: balance; } .own1.alone { top: 46%; } .lane.falls { top: 20%; height: 24%; background: none; } .found1 { left: 55%; } .found1 i { height: 12px; width: 26px; left: -12px; }
   .veil { position: absolute; inset: 0; background: linear-gradient(#0002 30%, color-mix(in srgb, var(--bg2) 92%, transparent)); }
   .cap { position: absolute; inset: auto 0 0; padding: 0 34px 30px; text-align: center; font-weight: 600; text-wrap: balance; }
+  .grown1 { padding-bottom: 22px; } .grown1 small { display: block; height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; unicode-bidi: plaintext; font-size: 13px; font-weight: 500; color: var(--dim); } :global([data-sfw][data-words]) .grown1 small { filter: blur(.5em); }
   .cap b, .says b { display: block; font-stretch: var(--tight); font-weight: 800; font-size: 34px; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .fill { position: absolute; inset: auto 0 0; background: color-mix(in srgb, var(--accent) 30%, var(--bg2)); transition: height .7s cubic-bezier(.2, .8, .2, 1); }
   .fill.own, .means .own { background: var(--accent); }
@@ -102,7 +107,7 @@
   @media (max-width: 900px) {
     .arch { width: 100%; max-width: 560px; height: 212px; aspect-ratio: auto; margin: auto; border-radius: 212px 212px 20px 20px; box-shadow: none; }
     .wall { inset: -30% -5%; grid-template-columns: repeat(4, 1fr); }
-    .cap { padding-bottom: 14px; } .cap b { font-size: 26px; }
+    .cap { padding-bottom: 14px; } .grown1 { padding-bottom: 8px; } .grown1 small { display: none; } .cap b { font-size: 26px; }
     .says { top: 20%; } .says b { font-size: 42px; } .means { bottom: 12px; grid-auto-flow: column; gap: 6px; font-size: 13px; } .means span { padding: 3px 8px; }
     .side1.stash1, .side1.own1 { top: auto; bottom: 22px; font-size: 14px; } .stash1 { left: 30%; } .own1 { left: 70%; } .side1 span { width: 64px; height: 64px; border-radius: 16px; } .own1 span { border-radius: 32px 32px 12px 12px; } .side1 span :global(svg) { width: 28px; height: 28px; }
     .lane, .lane.left1, .lane.back1 { left: 41%; top: auto; bottom: 92px; width: 18%; height: 2px; } .lane.left1 { bottom: 104px; } .lane.back1 { bottom: 74px; } .lane i { top: -9px; left: auto; width: 28px; height: 18px; animation-name: right; } .lane.back1 i { animation-name: left; }

@@ -56,7 +56,7 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     // The videos are read, but no pictures are made before that was chosen.
     await expect.poll(async () => (await ask('/jobs')).waiting.find((w: { kind: string }) => w.kind === 'pictures')?.count).toBe(3)
     await press('Continue'); await title('When new videos arrive')
-    await expect(page.getByRole('heading', { name: /^Going through all your videos takes / })).toBeVisible({ timeout: 30_000 }); await press('Hourly'); await fits()
+    await expect(page.getByRole('heading', { name: /^Going through all your videos takes / })).toBeVisible({ timeout: 30_000 }); await expect(page.locator('.arch .tree4 path').first()).toBeAttached(); await expect(page.locator('.arch .wall')).toHaveCount(0); await press('Hourly'); await fits()
     await page.reload(); await title('When new videos arrive'); await expect(page.getByRole('button', { name: 'Hourly' })).toHaveAttribute('aria-pressed', 'true')
     // A key by hand: one that doesn't work isn't kept. Nobody is asked about the videos before it was chosen what happens then.
     await press('Continue'); await title('Fill in the details'); await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible(); await fits()

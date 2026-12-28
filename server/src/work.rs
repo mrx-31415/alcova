@@ -162,13 +162,13 @@ pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { wake: (Mutex<u64>, Condvar), /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, /** Nor what to do with details for new files */ pub asks_nobody: AtomicBool, pub events: broadcast::Sender<Event> }
+pub struct Work { /** Where the last looks found the videos */ pub trees: crate::tree::Trees, wake: (Mutex<u64>, Condvar), /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, /** Nor what to do with details for new files */ pub asks_nobody: AtomicBool, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
-        Ok(Self { wake: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), asks_nobody: AtomicBool::new(db.read(crate::guide::asks_nobody)?), events: broadcast::channel(64).0 })
+        Ok(Self { trees: Default::default(), wake: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), asks_nobody: AtomicBool::new(db.read(crate::guide::asks_nobody)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -361,7 +361,7 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
     let last = Mutex::new((Instant::now(), Instant::now()));
     let known: i64 = a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM folders", [], |r| r.get(0))?))?;
     let checked = std::sync::atomic::AtomicUsize::new(0);
-    let found = scan::run(&a.db, &o, &|n, files| {
+    let found = scan::run_shown(&a.db, &o, &|n, files| {
         checked.fetch_max(files, std::sync::atomic::Ordering::Relaxed);
         let Ok(mut l) = last.try_lock() else { return };
         if l.0.elapsed() < Duration::from_millis(40) { return; }
@@ -370,7 +370,7 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
         if l.1.elapsed() < Duration::from_millis(500) { return; }
         l.1 = Instant::now();
         let _ = a.work.events.send(Event::Work);
-    });
+    }, Some(&a.work.trees));
     a.db.write(|c| {
         c.execute("INSERT INTO scans(mode,started_at,took_ms,found,error) VALUES(?1,?2,?3,?4,?5)", params![serde_json::to_value(o.mode)?.as_str(), began, at.elapsed().as_millis() as i64, serde_json::to_string(&found.as_ref().map(|f| f.0.clone()).unwrap_or_default())?, found.as_ref().err().map(|e| format!("{e:#}"))])?;
         c.execute("DELETE FROM scans WHERE id<=(SELECT max(id) FROM scans)-500 AND id NOT IN (SELECT max(id) FROM scans GROUP BY mode)", [])?;

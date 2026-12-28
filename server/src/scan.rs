@@ -9,6 +9,7 @@
 //! Files are only ever read. One that is gone is marked, and keeps everything that is known about it.
 use crate::db::{Db, now};
 use crate::media::{VIDEO, oshash};
+use crate::tree::{self, Spot, Trees};
 use crate::{captions, scenes, system, work};
 use anyhow::{Context, Result, bail, ensure};
 use rayon::prelude::*;
@@ -134,7 +135,8 @@ impl Walk<'_> {
         tracing::warn!("can't read the folder {}: {e}", at(&self.root.path, rel).display());
         self.out.lock().unwrap().bad.push(rel.into());
     }
-    fn visit<'s>(&'s self, s: &rayon::Scope<'s>, rel: String, recurse: bool) {
+    fn visit<'s>(&'s self, s: &rayon::Scope<'s>, rel: String, recurse: bool, spot: Option<Spot>) {
+        if let Some(x) = &spot { x.begin(); }
         (self.tick)(self.checked.fetch_add(1, Relaxed) + 1, self.files_checked.load(Relaxed));
         let abs = at(&self.root.path, &rel);
         // The folder's time is taken before listing it, so a change made meanwhile is seen next time.
@@ -142,12 +144,12 @@ impl Walk<'_> {
             Ok(m) if m.is_dir() => system::changed_at(&m),
             Ok(_) => { self.out.lock().unwrap().gone.insert(rel); return; }
             Err(e) if e.kind() == ErrorKind::NotFound => { self.out.lock().unwrap().gone.insert(rel); return; }
-            Err(e) => return self.bad(&rel, &e),
+            Err(e) => { if let Some(x) = &spot { x.unreadable(); } return self.bad(&rel, &e) }
         };
         let known = self.folders.get(&rel);
         // A folder that was last listed before captions were looked for is listed once more.
         if self.o.mode == Mode::Quick && known.is_some_and(|k| k.1 == time && !self.files.get(&k.0).is_some_and(|f| f.values().any(|f| !f.missing && f.captions.is_none()))) { return; }
-        let entries = match fs::read_dir(&abs).and_then(|d| d.collect::<std::io::Result<Vec<_>>>()) { Ok(e) => e, Err(e) => return self.bad(&rel, &e) };
+        let entries = match fs::read_dir(&abs).and_then(|d| d.collect::<std::io::Result<Vec<_>>>()) { Ok(e) => e, Err(e) => { if let Some(x) = &spot { x.unreadable(); } return self.bad(&rel, &e) } };
         let captioned = captions::captioned(entries.iter().filter_map(|e| e.file_name().into_string().ok()).collect::<Vec<_>>().iter().map(String::as_str));
         let files = known.and_then(|k| self.files.get(&k.0));
         let (mut found, mut seen, mut waiting) = (vec![], vec![], 0);
@@ -169,10 +171,11 @@ impl Walk<'_> {
             }
             if folder {
                 let child = join(&rel, &name);
-                if recurse || !self.folders.contains_key(&child) { s.spawn(move |s| self.visit(s, child, recurse)); }
+                if recurse || !self.folders.contains_key(&child) { let next = spot.as_ref().map(|x| x.enter(&name)); s.spawn(move |s| self.visit(s, child, recurse, next)); }
                 continue;
             }
             self.files_checked.fetch_add(1, Relaxed);
+            if let Some(x) = &spot { x.video(); }
             seen.extend(old.map(|o| o.id));
             // Gone or unreadable since the folder was listed: decide next time, and don't call it missing.
             let Some(m) = target.or_else(|| e.metadata().ok()) else { waiting += 1; continue };
@@ -210,28 +213,35 @@ fn asked(p: &Path) -> bool { p.is_file() }
 #[derive(Default)]
 pub struct Seen { pub videos: AtomicUsize, pub folders: AtomicUsize }
 /// Goes through these folders as a full look does, and changes nothing. Whether it got to the end in the time it may take.
-pub fn try_out(folders: &[PathBuf], skip: &[Regex], most: std::time::Duration, seen: &Seen) -> Result<bool> {
+pub fn try_out(folders: &[PathBuf], skip: &[Regex], most: std::time::Duration, seen: &Seen, trees: &Trees) -> Result<bool> {
     let until = std::time::Instant::now() + most;
-    fn visit<'s>(s: &rayon::Scope<'s>, dir: PathBuf, skip: &'s [Regex], seen: &'s Seen, until: std::time::Instant) {
+    fn visit<'s>(s: &rayon::Scope<'s>, dir: PathBuf, spot: Spot, skip: &'s [Regex], seen: &'s Seen, until: std::time::Instant) {
         if std::time::Instant::now() > until { return; }
+        spot.begin();
         seen.folders.fetch_add(1, Relaxed);
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let entries = fs::read_dir(&dir);
+        if entries.is_err() { spot.unreadable(); }
+        for e in entries.into_iter().flatten().flatten() {
             let Ok(name) = e.file_name().into_string() else { continue };
             if name.starts_with(['.', '@', '#', '$']) || skip.iter().any(|r| r.is_match(&name)) { continue; }
             // Links to folders aren't followed: one could lead back to where it is.
-            if e.file_type().is_ok_and(|k| k.is_dir()) { s.spawn(move |s| visit(s, e.path(), skip, seen, until)); continue; }
-            if name.rsplit_once('.').is_some_and(|x| VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) && asked(&e.path()) { seen.videos.fetch_add(1, Relaxed); }
+            if e.file_type().is_ok_and(|k| k.is_dir()) { let next = spot.enter(&name); s.spawn(move |s| visit(s, e.path(), next, skip, seen, until)); continue; }
+            if name.rsplit_once('.').is_some_and(|x| VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) && asked(&e.path()) { seen.videos.fetch_add(1, Relaxed); spot.video(); }
         }
     }
     let pool = rayon::ThreadPoolBuilder::new().num_threads(32).build()?;
-    pool.scope(|s| for f in folders { s.spawn(move |s| visit(s, f.clone(), skip, seen, until)); });
+    let all: Vec<_> = folders.iter().map(|f| (f, tree::plant(trees, f))).collect();
+    pool.scope(|s| for (f, t) in &all { let spot = t.top(); s.spawn(move |s| visit(s, f.to_path_buf(), spot, skip, seen, until)); });
+    for (_, t) in &all { t.finish(); }
     Ok(std::time::Instant::now() <= until)
 }
 
 fn has_captions(some: &HashSet<String>, name: &str) -> bool { !some.is_empty() && name.rsplit_once('.').is_some_and(|n| some.contains(&n.0.to_lowercase())) }
 
-/// What was found, and the scenes that look different because of it.
-pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result<(Found, Vec<i64>)> {
+#[cfg(test)]
+pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result<(Found, Vec<i64>)> { run_shown(db, o, tick, None) }
+/// What was found, and the scenes that look different because of it. The folders that are looked through as a whole are drawn in `trees`.
+pub fn run_shown(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync), trees: Option<&Trees>) -> Result<(Found, Vec<i64>)> {
     let (roots, mut folders, files) = db.read(|c| {
         let roots: Vec<Root> = c.prepare("SELECT id,path FROM roots ORDER BY id")?.query_map([], |r| Ok(Root { id: r.get(0)?, path: r.get::<_, String>(1)?.into() }))?.collect::<rusqlite::Result<_>>()?;
         let mut folders: HashMap<i64, HashMap<String, (i64, i64)>> = HashMap::new();
@@ -268,7 +278,11 @@ pub fn run(db: &Db, o: &Options, tick: &(dyn Fn(usize, usize) + Sync)) -> Result
         };
         let recurse = o.mode != Mode::Quick || folders.is_empty();
         let w = Walk { o, root, folders, files: &files, out: Mutex::default(), checked: &checked, files_checked: &files_checked, tick };
-        pool.scope(|s| for f in start { let w = &w; s.spawn(move |s| w.visit(s, f, recurse)); });
+        // A look at all of it: every folder is reached from the top, also when no videos are known yet.
+        let whole = start.len() == 1 && start[0].is_empty() && (recurse || total == 0);
+        let tree = trees.filter(|_| whole).map(|t| tree::plant(t, &root.path));
+        pool.scope(|s| for f in start { let w = &w; let spot = tree.as_ref().map(|t| t.top()); s.spawn(move |s| w.visit(s, f, recurse, spot)); });
+        if let Some(t) = &tree { t.finish(); }
         let mut out = w.out.into_inner().unwrap();
         if out.bad.iter().any(|b| b.is_empty()) { f.offline += 1; continue; }
         // Known folders that looking everywhere never reached no longer exist, unless something above them can't be read.
