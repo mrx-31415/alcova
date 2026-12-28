@@ -11,6 +11,12 @@ it('stands still at one time, and waves, folds and shines within bounds at any o
   }
   expect(folded).toBeGreaterThan(12)
 })
+it('never burns out where it folds', () => {
+  for (let time = 0; time < 2000; time += 50) {
+    const all = strips(c, 0.1, time), at = Array.from({ length: 80 }, (_, i) => all.reduce((sum, s) => sum + s.see * Math.max(0, 1 - Math.abs(s.x - i * 20) / 48), 0))
+    expect(Math.max(...at)).toBeLessThan(2.4)
+  }
+})
 it('moves far enough to be seen within seconds, and without jumps', () => {
   const far = (a: number, b: number) => { const p = strips(c, 0.1, a), q = strips(c, 0.1, b); return Math.max(...p.map((s, i) => Math.hypot(s.x - q[i].x, s.y - q[i].y))) }
   for (let t = 0; t < 200; t += 10) { expect(far(t, t + 3)).toBeGreaterThan(30); expect(far(t, t + 1 / 24)).toBeLessThan(5) }

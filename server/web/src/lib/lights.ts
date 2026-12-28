@@ -5,7 +5,7 @@ import { FIELD, dice } from './backdrop'
 export type Light = { inside: [x: number, half: number, top: number, low: number]; rays: number; curtains: Curtain[] }
 export type Curtain = { foot: number; tall: number; tilt: number; fold: number; much: number; phases: number[]; grain: number[] }
 export type Strip = { x: number; y: number; tall: number; see: number }
-const TAU = Math.PI * 2, MANY = 130, WIDE = 96, STEP = (FIELD.w + 240) / (MANY - 1)
+const TAU = Math.PI * 2, MANY = 130, WIDE = 96, STEP = (FIELD.w + 240) / (MANY - 1), NEAR = WIDE / 2
 export function curtain(seed: number, set: Omit<Curtain, 'phases' | 'grain'>): Curtain {
   const r = dice(seed)
   return { ...set, phases: Array.from({ length: 10 }, () => +(r() * TAU).toFixed(3)), grain: Array.from({ length: 64 }, () => +r().toFixed(3)) }
@@ -26,8 +26,11 @@ export function strips(c: Curtain, rays: number, time: number): Strip[] {
     const light = (1 - rays) * (0.34 + 0.5 * glow) + rays * ray ** 1.4 * (0.45 + 0.55 * glow), ends = Math.sin(Math.PI * u) ** 0.5
     return { x, y, tall: c.tall * (0.55 + 0.6 * light + 0.16 * Math.sin(u * 6.7 + t * 0.31 + p[9])), see: Math.min(0.8, Math.max(0, c.much * light * ends)) }
   })
-  // At a fold it lies there three times, and would burn out to white: a little brighter is enough, so the part that goes back is faint.
-  return all.map((s, i) => { const gap = (all[Math.min(MANY - 1, i + 1)].x - all[Math.max(0, i - 1)].x) / (2 * STEP); return { ...s, see: s.see * Math.min(1.25, Math.max(0.01, Math.abs(gap) ** (Math.abs(gap) < 1 ? 1.4 : 0.95))) * (gap < 0 ? 0.3 : 1) } })
+  // Close together there are more of them, so each is fainter.
+  const even = all.map((s, i) => { const gap = Math.abs(all[Math.min(MANY - 1, i + 1)].x - all[Math.max(0, i - 1)].x) / (2 * STEP); return { ...s, see: s.see * Math.min(1.25, Math.max(0.01, gap)) } })
+  // At a fold it lies there three times, and would burn out: no place gets more than a bright part of the curtain has.
+  const most = c.much * (0.8 + 0.5 * rays) * (NEAR / STEP)
+  return even.map(s => { let here = 0; for (const o of even) { const far = Math.abs(o.x - s.x); if (far < NEAR) here += o.see * (1 - far / NEAR) } return here > most ? { ...s, see: (s.see * most) / here } : s })
 }
 /** A theme's colour, #rgb or #rrggbb, with some of it seen. */
 export function clear(colour: string, see: number): string {

@@ -103,7 +103,7 @@ export function aurora(t: Set): Scene {
   const { focus, wall, sky } = outside(t, { x, half, top, steps: 2, stars: 90, bright: 1.2, dusk: 0.6, edge: [C, A, B] })
   const curtains = Array.from({ length: n }, (_, k) => {
     const near = n > 1 ? k / (n - 1) : 1, r = dice(594 + t.draw * 1009 + k * 13)
-    return curtain(700 + t.draw * 1009 + k * 17, { foot: Math.round(high + (near - 0.5) * 250 * Math.min(1, (n - 1) / 2)), tall: 330 + 170 * near, tilt: Math.round((r() - 0.5) * 200), fold, much: +((0.34 + 0.2 * near) * Math.min(1, Math.sqrt(3 / n))).toFixed(3) })
+    return curtain(700 + t.draw * 1009 + k * 17, { foot: Math.round(high + (near - 0.5) * 250 * Math.min(1, (n - 1) / 2)), tall: 330 + 170 * near, tilt: Math.round((r() - 0.5) * 200), fold, much: +((0.17 + 0.1 * near) * Math.min(1, Math.sqrt(3 / n))).toFixed(3) })
   })
   return { focus, planes: [...wall, { up: 28, pieces: [], light: { inside: [x, half - 1, top + 1, Math.max(top + half, ...curtains.map(c => c.foot + 260))], rays: t.shape / 100, curtains, colours: [B, A, C] } }, sky] }
 }
