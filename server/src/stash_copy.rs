@@ -41,6 +41,8 @@ pub struct Copying {
     /** What stayed in Stash, in plain words */ pub left_out: Vec<String>,
     pub at: i64,
     /** When it started what it does now */ #[serde(default)] pub since: i64,
+    /// What happens afterwards is arranged. A choice made later has to arrange it itself.
+    #[serde(skip)] #[schema(ignore)] pub(crate) settled: bool,
 }
 /// The copy that runs now, by data folder: tests run several servers in one program.
 static NOW: Mutex<BTreeMap<PathBuf, Copying>> = Mutex::new(BTreeMap::new());
@@ -52,7 +54,8 @@ const WANTED: &str = " AND NOT EXISTS(SELECT 1 FROM main.custom_names w WHERE w.
 pub fn state(a: &App) -> Result<Option<Copying>> {
     if let Some(n) = now_of(a) { return Ok(Some(n)); }
     let waiting = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE kind='stash' AND state IN ('waiting','running') AND json_extract(options,'$.sync') IS NULL")?.exists([])?))?;
-    if waiting { return Ok(Some(Copying { state: "waiting".into(), at: db::now(), ..Default::default() })); }
+    // What is read ahead is part of the copy that waits for it.
+    if waiting { return Ok(Some(match AHEAD.lock().unwrap().get(&a.data) { Some(Ahead::Reading(n)) => n.clone(), _ => Copying { state: "waiting".into(), at: db::now(), ..Default::default() } })); }
     let last: Option<Copying> = a.db.setting::<Option<Copying>>("stash_copy")?.flatten();
     Ok(match last {
         Some(l) if l.run.is_some_and(|r| a.db.read(|c| Ok(c.query_row("SELECT undone_at IS NULL FROM runs WHERE id=?1", [r], |x| x.get::<_, bool>(0)).optional()?.unwrap_or(false))).unwrap_or(false)) || l.state == "failed" => Some(l),
@@ -71,9 +74,134 @@ pub fn start(a: &App, job: &Job) -> Result<()> {
     a.work.changed();
     Ok(())
 }
+
+// Reading ahead ---------------------------------------------------------------------------------------
+
+/// While someone still looks at what was found, Stash is read and checked already. Nothing of it is in the library before
+/// the copy is asked for, which then only has to add it.
+enum Ahead { Reading(Copying), /** `of`: what it was read with */ Ready { of: Value, at: std::time::Instant, route: Option<String>, staged: Staged } }
+static AHEAD: Mutex<BTreeMap<PathBuf, Ahead>> = Mutex::new(BTreeMap::new());
+/// Older than this it is read again, as Stash goes on.
+const FRESH: std::time::Duration = std::time::Duration::from_secs(300);
+const EARLY: &str = "kind='stash' AND json_extract(options,'$.early') IS NOT NULL";
+/// Everything that what is read depends on.
+fn read_with(s: &Saved) -> Value { json!({"id": s.id, "address": s.address, "database": s.database, "pictures": s.pictures_place(), "folders": s.map(), "leave": s.leave}) }
+
+/// Starts to read ahead with these choices, unless that is going on or done. What was read with others goes.
+pub fn read_ahead(a: &App, s: &Saved) -> Result<()> {
+    if now_of(a).is_some() || a.db.read(|c| copied(c, &s.id))?.is_some() { return Ok(()); }
+    if keep_ahead(a, s)? { return Ok(()); }
+    a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: json!({"early": read_with(s), "with": s, "only": "early", "sync": false}), priority: 50, delay_s: 0 }).map(drop))?;
+    a.work.changed();
+    Ok(())
+}
+/// Whether what these choices need is read or being read. Anything read with others is dropped.
+fn keep_ahead(a: &App, s: &Saved) -> Result<bool> {
+    let of = read_with(s);
+    let jobs: Vec<(i64, String, String)> = a.db.read(|c| Ok(c.prepare(&format!("SELECT id,state,json_extract(options,'$.early') FROM jobs WHERE {EARLY}"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?))?;
+    let mut have = false;
+    for (id, state, with) in jobs {
+        if serde_json::from_str::<Value>(&with).is_ok_and(|w| w == of) { have = true; }
+        else if state == "running" { a.work.stops.lock().unwrap().insert(id); }
+        else { a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE id=?1 AND state<>'running'", [id])?))?; }
+    }
+    let mut all = AHEAD.lock().unwrap();
+    match all.get(&a.data) {
+        Some(Ahead::Ready { of: with, at, .. }) if *with == of && at.elapsed() < FRESH => have = true,
+        Some(Ahead::Ready { .. }) => if let Some(Ahead::Ready { staged, .. }) = all.remove(&a.data) { staged.done(false); },
+        _ => {}
+    }
+    Ok(have)
+}
+/// Throws away what was read ahead.
+pub fn drop_ahead(a: &App) -> Result<()> { keep_ahead(a, &Saved { id: "none".into(), ..Default::default() }).map(drop) }
+fn early(a: &Arc<App>, job: i64, options: Value) -> Result<()> {
+    let saved: Saved = serde_json::from_value(options["with"].clone())?;
+    if a.db.read(|c| copied(c, &saved.id))?.is_some() { return Ok(()); }
+    let new = Copying { state: "running".into(), phase: Some("reading".into()), at: db::now(), since: db::now(), ..Default::default() };
+    if let Some(Ahead::Ready { staged, .. }) = AHEAD.lock().unwrap().insert(a.data.clone(), Ahead::Reading(new)) { staged.done(false); }
+    let show = |f: &dyn Fn(&mut Copying)| if let Some(Ahead::Reading(n)) = AHEAD.lock().unwrap().get_mut(&a.data) { show_in(n, f); };
+    let say = |what: &'static str, done, of| { show(&|n| { n.phase = Some(what.into()); n.done = done; n.of = of; }); let _ = a.work.events.send(work::Event::Work); };
+    let read = || { let _archive = a.folders.hold(crate::folders::Kind::Archive)?; read(a, job, &saved, &a.folders.path("archive"), false, &|r| show(&|n| n.route = Some(r.into())), &say) };
+    let staged = read();
+    let mut all = AHEAD.lock().unwrap();
+    let route = match all.remove(&a.data) { Some(Ahead::Reading(n)) => n.route, _ => None };
+    match staged {
+        Ok(s) if crate::plugins::stopped(a, job) => s.done(false),
+        Ok(staged) => {
+            let part = staged.part.clone();
+            all.insert(a.data.clone(), Ahead::Ready { of: read_with(&saved), at: std::time::Instant::now(), route, staged });
+            // Someone who walks away leaves nothing behind.
+            let data = a.data.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(FRESH);
+                let mut all = AHEAD.lock().unwrap();
+                if matches!(all.get(&data), Some(Ahead::Ready { staged, .. }) if staged.part == part) && let Some(Ahead::Ready { staged, .. }) = all.remove(&data) { staged.done(false); }
+            });
+        }
+        // The copy tries again, and says what is wrong if it still is.
+        Err(e) => if !crate::plugins::stopped(a, job) { tracing::info!("reading Stash ahead of the copy didn't work: {e:#}"); }
+    }
+    Ok(())
+}
+/// What was read ahead with these choices, if it is still fresh.
+fn take_ahead(a: &App, s: &Saved) -> Result<Option<(Staged, Option<String>)>> {
+    keep_ahead(a, s)?;
+    Ok(match AHEAD.lock().unwrap().remove(&a.data) { Some(Ahead::Ready { staged, route, .. }) => Some((staged, route)), _ => None })
+}
+/// At start: what a server that was stopped had read, for a copy that never came or starts anew.
+pub fn tidy(a: &App) -> Result<()> {
+    a.db.write(|c| Ok(c.execute(&format!("DELETE FROM jobs WHERE {EARLY}"), [])?))?;
+    let folder = a.folders.path("archive");
+    for f in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let Some(n) = name.strip_suffix(".alcova.part").and_then(|n| n.strip_prefix("stash-")).filter(|n| n.parse::<i64>().is_ok()) else { continue };
+        Staged { part: f.path(), snapshot: folder.join(format!("stash-{n}.sqlite")), report: Default::default() }.done(false);
+    }
+    Ok(())
+}
+
+// Afterwards ------------------------------------------------------------------------------------------
+
+/// Held while it is arranged what happens after the copy, so a choice made at that moment isn't missed.
+static AFTER: Mutex<()> = Mutex::new(());
+/// Chooses what happens after the copy: before it, while it runs, or once it is done.
+pub fn choose_then(a: &App, then: stash_live::Then, every_minutes: Option<i64>) -> Result<()> {
+    use stash_live::Then;
+    let _one = AFTER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s: Saved = a.db.setting("stash")?.context("Connect to Stash first")?;
+    s.then = Some(then);
+    s.sync.on = then != Then::Move;
+    if let Some(m) = every_minutes { s.sync.every_minutes = m; }
+    if then != Then::Both { s.send = Default::default(); }
+    a.db.write(|c| db::set_setting(c, "stash", &s))?;
+    if a.db.read(|c| copied(c, &s.id))?.is_none() || now_of(a).is_some_and(|n| !n.settled) { return Ok(()); }
+    // What changed in Stash since it was read comes along before the connection ends.
+    if then == Then::Move { crate::stash_sync::last(a)?; }
+    arrange(a, s)
+}
+fn arrange(a: &App, mut s: Saved) -> Result<()> {
+    use crate::stash_leave::Clips;
+    use stash_live::Then;
+    if s.then == Some(Then::Move) {
+        // Pictures and what else is shown from Stash's folders is copied first, as when it is chosen later.
+        return crate::stash_leave::start(a, true, if a.work.settings().previews { Clips::Make } else { Clips::Copy });
+    }
+    if s.then == Some(Then::Both) && !s.send.on {
+        // Everything here came from Stash just now, so there is nothing to look through first.
+        s.send = crate::stash_send::Sending { on: true, since: Some(db::now()) };
+        a.db.write(|c| db::set_setting(c, "stash", &s))?;
+    }
+    crate::stash_pictures::schedule(a)?;
+    if s.sync.on { crate::stash_sync::schedule(a, s.sync.every_minutes.max(5) * 60)?; }
+    a.work.changed();
+    Ok(())
+}
+
 /// Stops the copy. What it read is thrown away; once it is being added to the library, that is finished.
 pub fn cancel(a: &App) -> Result<()> {
     const MINE: &str = "kind='stash' AND json_extract(options,'$.sync') IS NULL";
+    drop_ahead(a)?;
     a.db.write(|c| Ok(c.execute(&format!("DELETE FROM jobs WHERE {MINE} AND state='waiting'"), [])?))?;
     if let Some(id) = a.db.read(|c| Ok(c.query_row(&format!("SELECT id FROM jobs WHERE {MINE} AND state='running'"), [], |r| r.get::<_, i64>(0)).optional()?))? { a.work.stops.lock().unwrap().insert(id); }
     a.work.changed();
@@ -99,8 +227,9 @@ pub fn tally(c: &Connection, run: i64) -> Result<Brought> {
 /// A copy from Stash, or a sync with it: undone as a whole.
 pub fn is_copy(c: &Connection, run: i64) -> Result<bool> { Ok(c.query_row("SELECT what IN (?2,?3) FROM runs WHERE id=?1", params![run, WHAT, SYNC], |r| r.get(0)).optional()?.unwrap_or(false)) }
 
+fn show_in(n: &mut Copying, f: impl FnOnce(&mut Copying)) { let was = n.phase.clone(); f(n); if n.phase != was { n.since = db::now(); } }
 fn show(a: &App, f: impl FnOnce(&mut Copying)) {
-    let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { let was = n.phase.clone(); f(n); if n.phase != was { n.since = db::now(); } (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
+    let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { show_in(n, f); (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
     // Background work shows the same bar.
     for x in a.work.now.lock().unwrap().values_mut().filter(|x| x.kind == "stash") { x.done = share; }
     let _ = a.work.events.send(work::Event::Work);
@@ -111,6 +240,7 @@ pub fn work(a: &Arc<App>, job: i64, options: Value) -> Result<()> {
     if crate::stash_leave::is_leave(&options) { return crate::stash_leave::work(a, job, options["files"] == serde_json::json!(true), options["clips"] == "make"); }
     if crate::stash_pictures::is_pictures(&options) { return crate::stash_pictures::work(a, job); }
     if let Some(run) = options["plan"].as_i64() { return plan(a, job, run); }
+    if options["early"].is_object() { return early(a, job, options); }
     if crate::stash_sync::is_sync(&options) { return crate::stash_sync::work(a, job); }
     let o: Job = serde_json::from_value(options)?;
     NOW.lock().unwrap().insert(a.data.clone(), Copying { state: "running".into(), phase: Some("reading".into()), at: db::now(), since: db::now(), ..Default::default() });
@@ -197,7 +327,10 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     let viewer = Viewer { person: o.who, libraries: o.libraries.clone(), edits: false };
     let say = |what: &'static str, done, of| show(a, |n| { n.phase = Some(what.into()); n.done = done; n.of = of; });
     let _archive = a.folders.hold(crate::folders::Kind::Archive)?;
-    let staged = read(a, job, &saved, &a.folders.path("archive"), false, &|r| show(a, |n| n.route = Some(r.into())), &say)?;
+    let staged = match take_ahead(a, &saved)? {
+        Some((staged, route)) => { show(a, |n| n.route = route); staged }
+        None => read(a, job, &saved, &a.folders.path("archive"), false, &|r| show(a, |n| n.route = Some(r.into())), &say)?,
+    };
     let (part, report) = (&staged.part, &staged.report);
     if crate::plugins::stopped(a, job) { staged.done(false); bail!("stopped"); }
     // Before the folders are here, as they are looked through from then on.
@@ -216,28 +349,11 @@ fn copy(a: &Arc<App>, job: i64, o: &Job) -> Result<()> {
     show(a, |n| { n.run = Some(run); n.counts = Some(counts); n.left_out = left_out; n.phase = Some("finishing".into()); });
     let took = std::time::Instant::now();
     a.names_changed()?;
-    // Moving over looks at everything Stash made itself, and starts right after this.
-    if saved.then == Some(stash_live::Then::Move) { plan(a, job, run)?; }
-    else { a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: serde_json::json!({"plan": run, "only": "plan", "sync": false}), priority: 40, delay_s: 0 }).map(drop))?; }
+    a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: json!({"plan": run, "only": "plan", "sync": false}), priority: 40, delay_s: 0 }).map(drop))?;
     work::step(a, job, "finishing", Some(took.elapsed().as_secs_f64()), None);
-    match saved.then {
-        Some(stash_live::Then::Move) => {
-            use crate::stash_leave::Clips;
-            // Pictures and what else is shown from Stash's folders is copied first, as when it is chosen later.
-            crate::stash_leave::start(a, true, if a.work.settings().previews { Clips::Make } else { Clips::Copy })?;
-            return Ok(());
-        }
-        Some(stash_live::Then::Both) => {
-            // Everything here came from Stash just now, so there is nothing to look through first.
-            let mut s: Saved = a.db.setting("stash")?.context("Connect to Stash first")?;
-            s.send = crate::stash_send::Sending { on: true, since: Some(db::now()) };
-            a.db.write(|c| db::set_setting(c, "stash", &s))?;
-        }
-        _ => {}
-    }
-    crate::stash_pictures::schedule(a)?;
-    if saved.sync.on { crate::stash_sync::schedule(a, saved.sync.every_minutes.max(5) * 60)?; }
-    a.work.changed();
+    let _one = AFTER.lock().unwrap_or_else(|e| e.into_inner());
+    arrange(a, a.db.setting("stash")?.context("Connect to Stash first")?)?;
+    show(a, |n| n.settled = true);
     Ok(())
 }
 

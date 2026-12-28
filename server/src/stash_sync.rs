@@ -66,6 +66,10 @@ pub fn schedule(a: &App, delay_s: i64) -> Result<()> {
     a.work.changed();
     Ok(())
 }
+/// One more sync before the connection ends, ahead of that.
+pub fn last(a: &App) -> Result<()> {
+    a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: JOB(), priority: 70, delay_s: 0 }).map(drop))
+}
 /// No sync starts by itself any more; what came stays.
 pub fn stop(a: &App) -> Result<()> {
     a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE kind='stash' AND state='waiting' AND json_extract(options,'$.sync')", [])?))?;

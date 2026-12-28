@@ -94,14 +94,17 @@ test('a new server brings a Stash library along: found, copied while the setup g
     const pick = async (folder: string) => { await page.getByLabel('Folder on the server').fill(folder); await press('Open'); await press('Use this folder') }
     await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
     await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await press('Get started')
-    await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); await fits()
+    // What is nearby is made up: the computer this runs on may have a Stash of its own.
+    await page.route('**/stash/find', r => r.fulfill({ json: r.request().postDataJSON().network ? [{ address: 'stash:9999', needs_key: true, here: false }, { address: '127.0.0.1:8652', needs_key: true, here: true }] : [] }))
+    await page.getByRole('button', { name: 'In Stash' }).click(); await title('Connect to Stash'); const nearby = page.getByRole('group', { name: 'Stash nearby' }); await expect(nearby).toContainText('No Stash found nearby')
+    await press('Look on my network'); await nearby.getByRole('button', { name: /^127/ }).click(); await expect(page.getByLabel('Address of Stash')).toHaveValue('127.0.0.1:8652'); await fits()
     await page.getByLabel('Address of Stash').fill('127.0.0.1:8652'); await page.getByLabel('API key').fill('wrong'); await press('Connect'); await expect(page.getByRole('alert')).toContainText('API key')
     await page.getByLabel('API key').fill('made-up-key'); await press('Connect')
     // Looking for its folders may take a few seconds.
     await expect(page.getByRole('heading', { level: 1, name: 'Found your library' })).toBeVisible({ timeout: 20_000 })
     // Its folder is called something else here, so it isn't copied before that is known.
     const pictures = page.getByRole('group', { name: 'Covers and photos' }); await expect(pictures).toContainText('it calls /blobs', { timeout: 20_000 }); await fits()
-    await press('Continue'); await expect(page.getByRole('alert')).toContainText('Show where /stash is first')
+    await press('Copy my library'); await expect(page.getByRole('alert')).toContainText('Show where /stash is first')
     await press('Show where it is'); await pick(join(lib, 'videos')); await expect(page.getByText('149 of 150 files tried are there')).toBeVisible()
     await pictures.getByRole('button', { name: 'Choose the folder' }).click(); await pick(join(lib, 'videos')); await expect(pictures.getByRole('alert')).toContainText('aren’t in this folder')
     // The folder it is in will do too.
@@ -109,9 +112,11 @@ test('a new server brings a Stash library along: found, copied while the setup g
     const made = page.getByRole('group', { name: 'Previews and timelines' }); await expect(made).toContainText('Stash made them already for 1 of '); await expect(made).toContainText(join(lib, 'generated'))
     await made.getByRole('button', { name: 'Another folder for these' }).click(); await pick(join(lib, 'videos')); await expect(made.getByRole('alert')).toContainText('Nothing Stash made'); await made.getByRole('button', { name: 'Cancel' }).click()
     await expect(page.getByText('What Stash skips, Alcova skips too (4)')).toBeVisible(); await expect(page.getByText(/^Stash skips files that fit/)).toBeVisible()
-    await press('Continue'); await title('And after that?')
+    // It is read while this is looked at, but only added once that is asked for.
+    await expect.poll(async () => existsSync(join(at, 'data/archive')) && readdirSync(join(at, 'data/archive')).some(f => f.endsWith('.part')), { timeout: 30_000 }).toBe(true); expect(await ask('/stash')).toMatchObject({ copy: null, copied: null })
+    await press('Copy my library'); await title('And after that?')
     for (const [way, says] of [['Move over for good', 'Keeps working as before'], ['Sync both ways', 'It goes to Stash too'], ['Keep Alcova up to date', 'Stash isn’t touched']]) { await page.getByRole('radio', { name: way }).click(); await expect(page.getByRole('radiogroup')).toContainText(says) }
-    await fits(); await press('Copy my library'); await title('When new videos arrive'); await page.reload(); await title('When new videos arrive')
+    await fits(); expect((await ask('/stash')).then).toBeNull(); await press('Continue'); await title('When new videos arrive'); await page.reload(); await title('When new videos arrive')
     await expect.poll(async () => (await ask('/stash')).copy?.state, { timeout: 60_000 }).toBe('done')
     await press('Back'); await title('Your library is here'); await fits()
     for (const next of ['Continue', 'Continue', 'Continue', 'Start making my library', 'Continue']) await press(next)

@@ -50,6 +50,7 @@ mod services;
 mod sources;
 mod stash;
 mod stash_live;
+mod stash_find;
 mod stash_api;
 mod stash_copy;
 mod stash_sync;

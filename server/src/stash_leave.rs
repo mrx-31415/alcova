@@ -127,6 +127,8 @@ pub fn work(a: &Arc<App>, job: i64, files: bool, make: bool) -> Result<()> {
     Ok(())
 }
 fn leave(a: &Arc<App>, job: i64, mut saved: Saved, files: bool, make: bool) -> Result<()> {
+    // So a slow disk isn't asked about each file.
+    crate::scenes::list_made(a);
     let all = shown_from_stash(a)?;
     let (own, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|x| make && x.clip.is_some());
     bring_pictures(a, job, &saved)?;

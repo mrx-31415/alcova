@@ -180,6 +180,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
     let t = Instant::now();
     let app = App::open(data, config, set_up_again)?;
     crate::sources::tidy(&app);
+    if let Err(e) = crate::stash_copy::tidy(&app) { tracing::warn!("tidying what was read from Stash: {e:#}"); }
     if let Err(e) = crate::visual::tidy(&app) { tracing::warn!("tidying the vectors of videos: {e:#}"); }
     tokio::runtime::Runtime::new()?.block_on(async move {
         let l = listen_at(app.config.listen).await?;

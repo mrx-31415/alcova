@@ -2257,6 +2257,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for a Stash on this computer and nearby, on Stash's usual port */
+        post: operations["find"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/gone": {
         parameters: {
             query?: never;
@@ -2353,6 +2370,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read and check Stash while someone still looks at what was found. Nothing is added to the library: a copy started within
+         *     five minutes with the same choices uses it, and otherwise it is thrown away
+         */
+        post: operations["read_ahead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/send": {
         parameters: {
             query?: never;
@@ -2386,6 +2423,26 @@ export interface paths {
         put: operations["sync_settings"];
         /** Sync now, also when syncing by itself is off */
         post: operations["sync_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/then": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose what happens after the copy, also while it runs or when it is done. `move` ends the connection as soon as
+         *     everything is here
+         */
+        put: operations["choose_then"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3449,6 +3506,20 @@ export interface components {
             keep: string;
             kind: string;
         };
+        /**
+         * @example {
+         *       "every_minutes": 60,
+         *       "then": "follow"
+         *     }
+         */
+        ChooseThen: {
+            /**
+             * Format: int64
+             * @description How often Alcova keeps in step, in minutes
+             */
+            every_minutes?: number | null;
+            then: components["schemas"]["Then"];
+        };
         /** @description A clip to play where the photo is. */
         Clip: {
             /**
@@ -4013,6 +4084,15 @@ export interface components {
             folder?: string | null;
             /** @description Stash's `generated` folder to try. The likely ones if left out */
             generated?: string | null;
+        };
+        /**
+         * @example {
+         *       "network": false
+         *     }
+         */
+        FindStash: {
+            /** @description Also try the addresses around those this server knows. Takes some seconds */
+            network?: boolean;
         };
         FindState: {
             last?: components["schemas"]["LastFind"] | null;
@@ -5990,6 +6070,25 @@ export interface components {
              */
             rating: number;
         };
+        /**
+         * @example {
+         *       "folders": [
+         *         {
+         *           "copy": true,
+         *           "here": "/srv/videos",
+         *           "stash": "/data"
+         *         }
+         *       ]
+         *     }
+         */
+        ReadAhead: {
+            /** @description As for the copy */
+            folders: components["schemas"]["Mapping"][];
+            /** @description As for the copy */
+            leave?: string[];
+            /** @description As for the copy */
+            pictures?: string | null;
+        };
         Recommender: {
             /**
              * Format: int64
@@ -6832,6 +6931,14 @@ export interface components {
             /** Format: int64 */
             count: number;
             what: string;
+        };
+        StashFound: {
+            /** @description For `PUT /stash` */
+            address: string;
+            /** @description It runs on the same computer as Alcova */
+            here: boolean;
+            /** @description It wants an API key */
+            needs_key: boolean;
         };
         /** @description Something linked to Stash that isn't there any more. */
         StashGone: {
@@ -13106,6 +13213,38 @@ export interface operations {
             };
         };
     };
+    find: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindStash"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashFound"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     gone: {
         parameters: {
             query?: never;
@@ -13312,6 +13451,37 @@ export interface operations {
             };
         };
     };
+    read_ahead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAhead"];
+            };
+        };
+        responses: {
+            /** @description It is being read, or was */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     send_preview: {
         parameters: {
             query?: never;
@@ -13419,6 +13589,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncState"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    choose_then: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseThen"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashConnection"];
                 };
             };
             /** @description It didn't work. `code` says why */

@@ -7064,6 +7064,49 @@
         }
       }
     },
+    "/api/v1/stash/find": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for a Stash on this computer and nearby, on Stash's usual port",
+        "operationId": "find",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindStash"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashFound"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/gone": {
       "get": {
         "tags": [
@@ -7291,6 +7334,40 @@
         }
       }
     },
+    "/api/v1/stash/read": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Read and check Stash while someone still looks at what was found. Nothing is added to the library: a copy started within\nfive minutes with the same choices uses it, and otherwise it is thrown away",
+        "operationId": "read_ahead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadAhead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is being read, or was"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/send": {
       "get": {
         "tags": [
@@ -7410,6 +7487,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SyncState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/then": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Choose what happens after the copy, also while it runs or when it is done. `move` ends the connection as soon as\neverything is here",
+        "operationId": "choose_then",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseThen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashConnection"
                 }
               }
             }
@@ -10340,6 +10457,30 @@
           "kind": "scene"
         }
       },
+      "ChooseThen": {
+        "type": "object",
+        "required": [
+          "then"
+        ],
+        "properties": {
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often Alcova keeps in step, in minutes"
+          },
+          "then": {
+            "$ref": "#/components/schemas/Then"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "every_minutes": 60,
+          "then": "follow"
+        }
+      },
       "Clip": {
         "type": "object",
         "description": "A clip to play where the photo is.",
@@ -11880,6 +12021,19 @@
         "additionalProperties": false,
         "example": {
           "folder": "/srv/stash/blobs"
+        }
+      },
+      "FindStash": {
+        "type": "object",
+        "properties": {
+          "network": {
+            "type": "boolean",
+            "description": "Also try the addresses around those this server knows. Takes some seconds"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "network": false
         }
       },
       "FindState": {
@@ -17485,6 +17639,45 @@
           "rating": 80
         }
       },
+      "ReadAhead": {
+        "type": "object",
+        "required": [
+          "folders"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "description": "As for the copy"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As for the copy"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As for the copy"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "folders": [
+            {
+              "copy": true,
+              "here": "/srv/videos",
+              "stash": "/data"
+            }
+          ]
+        }
+      },
       "Recommender": {
         "type": "object",
         "required": [
@@ -19707,6 +19900,28 @@
           },
           "what": {
             "type": "string"
+          }
+        }
+      },
+      "StashFound": {
+        "type": "object",
+        "required": [
+          "address",
+          "needs_key",
+          "here"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "For `PUT /stash`"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "It runs on the same computer as Alcova"
+          },
+          "needs_key": {
+            "type": "boolean",
+            "description": "It wants an API key"
           }
         }
       },

@@ -343,3 +343,17 @@ tries a few covers. Stash names what it makes of a moment by the whole second. F
 those files count too, if it is the only one in that second. Any other gets its own, so two moments never show the same picture.
 `config.toml` still goes first. The folder keeps being used after moving for good without copying, as the one in `config.toml`
 was.
+
+## Stash is read while its owner still looks at what was found (2026-12-28)
+Reading and checking a large library takes most of the time of a copy, and depends only on which folders come along and what they
+are called here. So that starts as soon as every folder is known. Nothing of it is in the library before **Copy my library** is
+pressed. Another choice throws it away, and so do five minutes without one, as Stash goes on meanwhile. What happens after the copy
+doesn't change the copy, so it is asked while that runs, and arranged whenever both are there. Moving for good chosen afterwards
+first syncs once more, so what changed in Stash in between isn't left behind.
+
+## A Stash nearby is found by asking, not by scanning everything (2026-12-28)
+Stash doesn't announce itself, but it answers one harmless question on its usual port, or refuses it in a way of its own. The setup
+asks this computer, the names Stash has where containers run, and the addresses this computer talked to already. Looking further
+waits for a press, because trying a whole network can set off alarms. Even then only the 254 addresses around each known one are
+tried, at most eight times: a computer remembers about a thousand neighbours, and trying a large network at once would push out
+those it needs. Only private addresses are tried, and none can be given from outside.

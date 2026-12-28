@@ -252,3 +252,74 @@ async fn what_stash_made_is_used_and_only_the_rest_is_made() {
     assert_eq!(a.generated(), Some(g));
     assert!(crate::scenes::preview_file(&a, hash).is_some());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_read_ahead_is_used_by_a_copy_with_the_same_choices_only() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    assert_eq!(one.ask("PUT", "/stash", Some(json!({"address": f.at, "key": "made-up-key"}))).await.status, 200);
+    let archive = a.folders.path("archive");
+    let with = |here: &str| json!({"folders": [{"stash": "/data", "here": here}], "pictures": m.blobs.display().to_string()});
+    let videos = m.dir.join("videos").display().to_string();
+    let jobs = || count(&a, "SELECT count(*) FROM jobs WHERE kind='stash'");
+    // Asked twice it is read once, and nothing of it is in the library.
+    for _ in 0..2 { assert_eq!(one.ask("POST", "/stash/read", Some(with(&videos))).await.status, 204); }
+    assert_eq!(jobs(), 1);
+    work::finish_kind(&a, "stash");
+    assert_eq!(one.ask("POST", "/stash/read", Some(with(&videos))).await.status, 204);
+    assert_eq!((jobs(), count(&a, "SELECT count(*) FROM scenes"), files(&archive) > 1), (0, 0, true));
+    assert_eq!(one.ask("GET", "/stash", None).await.json()["copy"], Value::Null, "no copy was asked for");
+    // Another folder: what was read before is thrown away, and so is all of it when the copy is called off.
+    assert_eq!(one.ask("POST", "/stash/read", Some(with("/somewhere"))).await.status, 204);
+    assert_eq!((jobs(), files(&archive)), (1, 0));
+    work::finish_kind(&a, "stash");
+    assert_eq!(one.ask("DELETE", "/stash/copy", None).await.status, 204);
+    assert_eq!((jobs(), files(&archive)), (0, 0));
+
+    // The copy adds what was read, though Stash can't be reached any more, and only what is kept stays.
+    assert_eq!(one.ask("POST", "/stash/read", Some(with(&videos))).await.status, 204);
+    work::finish_kind(&a, "stash");
+    let mut b = with(&videos);
+    b.as_object_mut().unwrap().extend(json!({"library": "Stash"}).as_object().unwrap().clone());
+    let read = std::fs::read_dir(&archive).unwrap().flatten().find(|e| e.file_name().to_string_lossy().ends_with(".sqlite")).unwrap().file_name();
+    assert_eq!(one.ask("POST", "/stash/copy", Some(b)).await.status, 200);
+    assert!(work::once(&a, "stash").unwrap());
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert_eq!((&s["copy"]["state"], &s["copy"]["route"], &s["then"]), (&json!("done"), &json!("download"), &Value::Null), "{s}");
+    assert!(count(&a, "SELECT count(*) FROM scenes") > 0);
+    assert_eq!(std::fs::read_dir(&archive).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>(), [read], "the same reading");
+
+    // What happens next is chosen afterwards, more than once if someone goes back.
+    let then = async |t: &str| one.ask("PUT", "/stash/then", Some(json!({"then": t, "every_minutes": 30}))).await;
+    let s = then("both").await.json();
+    assert_eq!((&s["then"], &s["sync"]["send"]["on"], &s["sync"]["every_minutes"]), (&json!("both"), &json!(true), &json!(30)), "{s}");
+    let s = then("follow").await.json();
+    assert_eq!((&s["sync"]["on"], &s["sync"]["send"]["on"]), (&json!(true), &json!(false)), "{s}");
+    assert!(!own(&a, &m));
+    assert_eq!(then("move").await.status, 200);
+    assert_ne!(then("follow").await.status, 200, "not while it moves");
+    work::finish_kind(&a, "stash");
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert!(s["left"].is_object() && own(&a, &m), "{s}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choice_made_before_the_copy_is_done_is_kept_and_a_server_that_stopped_leaves_nothing() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    start(&one, &m, &f.at, json!({"pictures": m.blobs.display().to_string()})).await;
+    assert_eq!(one.ask("PUT", "/stash/then", Some(json!({"then": "both"}))).await.status, 200);
+    assert_eq!(one.ask("GET", "/stash", None).await.json()["copy"]["state"], "waiting", "it changes nothing yet");
+    let archive = a.folders.path("archive");
+    std::fs::create_dir_all(&archive).unwrap();
+    for n in ["stash-5.alcova.part", "stash-5.alcova.part-wal", "stash-5.sqlite", "stash-4.sqlite"] { std::fs::write(archive.join(n), "x").unwrap(); }
+    crate::stash_copy::tidy(&a).unwrap();
+    assert_eq!(std::fs::read_dir(&archive).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>(), ["stash-4.sqlite"], "an older copy's record stays");
+    work::finish_kind(&a, "stash");
+    let s = one.ask("GET", "/stash", None).await.json();
+    assert_eq!((&s["copy"]["state"], &s["sync"]["send"]["on"]), (&json!("done"), &json!(true)), "{s}");
+}

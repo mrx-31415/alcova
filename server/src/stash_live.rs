@@ -18,7 +18,7 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(find_pictures)).routes(routes!(start, cancel))
+    OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(find_pictures)).routes(routes!(read_ahead)).routes(routes!(start, cancel)).routes(routes!(choose_then))
         .routes(routes!(sync_settings, sync_now)).routes(routes!(choices, choose)).routes(routes!(gone))
         .routes(routes!(send_preview)).routes(routes!(send_settings)).routes(routes!(before_leaving, leave, stay))
 }
@@ -194,6 +194,8 @@ pub struct Saved {
     #[serde(default)] pub sync: crate::stash_sync::Every,
     /// What happens once the copy is done.
     #[serde(default)] pub then: Option<Then>,
+    /// Nothing was in Alcova when the copy began, so all of it is as in Stash.
+    #[serde(default)] pub fresh: bool,
     /// Sending what changes here back to Stash: off until someone turns it on, after a dry run.
     #[serde(default)] pub send: crate::stash_send::Sending,
     /// Alcova is the only home now: nothing is read from or sent to this Stash until it is connected again.
@@ -293,6 +295,7 @@ async fn connect_stash(State(a): S, who: Who, Json(b): Json<ConnectStash>) -> R<
         }
         if s.id.is_empty() { s.id = format!("stash-{:016x}", rand::random::<u64>()); }
         let moved = s.address != address || s.database != database;
+        stash_copy::drop_ahead(&a)?;
         (s.address, s.database, s.pictures) = (address, database, pictures);
         if moved { s.folders.clear(); }
         // Connected again after moving for good. Without its copy it starts as any other; with it, syncing waits to be turned on.
@@ -470,6 +473,48 @@ struct StartCopy {
     /** What happens once the copy is done. Left out, it is kept in step until that is turned off */ #[serde(default)] then: Option<Then>,
     /** How often Alcova keeps in step, in minutes */ #[serde(default)] every_minutes: Option<i64>,
 }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"folders": [{"stash": "/data", "here": "/srv/videos", "copy": true}]}))]
+struct ReadAhead {
+    /** As for the copy */ folders: Vec<Mapping>, /** As for the copy */ #[serde(default)] leave: Vec<String>,
+    /** As for the copy */ #[serde(default)] pictures: Option<String>,
+}
+/// Read and check Stash while someone still looks at what was found. Nothing is added to the library: a copy started within
+/// five minutes with the same choices uses it, and otherwise it is thrown away
+#[utoipa::path(post, path = "/stash/read", tag = "Server", request_body = ReadAhead, responses((status = 204, description = "It is being read, or was")))]
+async fn read_ahead(State(a): S, who: Who, Json(b): Json<ReadAhead>) -> R<StatusCode> {
+    who.must_administer()?;
+    blocking(move || {
+        let mut s = connected(&a)?;
+        if let Some(p) = b.pictures.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) { s.pictures = Some(p); }
+        (s.folders, s.leave) = (b.folders, b.leave);
+        stash_copy::read_ahead(&a, &s)?;
+        Ok(StatusCode::NO_CONTENT)
+    }).await
+}
+fn has_scenes(a: &App) -> Result<bool> { a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM scenes LIMIT 1")?.exists([])?)) }
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"then": "follow", "every_minutes": 60}))]
+struct ChooseThen { then: Then, /** How often Alcova keeps in step, in minutes */ #[serde(default)] every_minutes: Option<i64> }
+/// Choose what happens after the copy, also while it runs or when it is done. `move` ends the connection as soon as
+/// everything is here
+#[utoipa::path(put, path = "/stash/then", tag = "Server", request_body = ChooseThen, responses((status = 200, body = StashConnection)))]
+async fn choose_then(State(a): S, who: Who, Json(b): Json<ChooseThen>) -> R<Json<StashConnection>> {
+    who.must_administer()?;
+    blocking(move || {
+        let s = connected(&a)?;
+        if s.left.is_some() || crate::stash_leave::busy(&a)? { return Err(Problem::field("then", "Alcova is moving over for good, or did").into()); }
+        if b.every_minutes.is_some_and(|m| !(5..=7 * 24 * 60).contains(&m)) { return Err(Problem::field("every_minutes", "Every 5 minutes to once a week").into()); }
+        if b.then == Then::Both {
+            if s.address.is_none() { return Err(Problem::field("then", "Sending needs Stash's address and API key").into()); }
+            if !s.send.on && !s.fresh && has_scenes(&a)? { return Err(Problem::field("then", "There were scenes here before the copy. Turn on sending under Settings, where you can see what would change").into()); }
+        }
+        stash_copy::choose_then(&a, b.then, b.every_minutes)?;
+        Ok(Json(current(&a)?))
+    }).await
+}
 /// Copy all of Stash, in the background. A copy that runs already is not started again
 #[utoipa::path(post, path = "/stash/copy", tag = "Server", request_body = StartCopy, responses((status = 200, body = StashConnection)))]
 async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashConnection>> {
@@ -492,13 +537,13 @@ async fn start(State(a): S, who: Who, Json(b): Json<StartCopy>) -> R<Json<StashC
         if b.then == Some(Then::Both) {
             if s.address.is_none() { return Err(Problem::field("then", "Sending needs Stash's address and API key").into()); }
             // What is here already may differ from Stash, so sending it is only turned on after its dry run.
-            if a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM scenes LIMIT 1")?.exists([])?))? { return Err(Problem::field("then", "There are scenes here already. Turn on sending after the copy, when you can see what would change").into()); }
+            if has_scenes(&a)? { return Err(Problem::field("then", "There are scenes here already. Turn on sending after the copy, when you can see what would change").into()); }
         }
         let running = stash_copy::state(&a)?.is_some_and(|c| c.state == "running" || c.state == "waiting");
         if !running {
             if pictures.is_some() { s.pictures = pictures; }
             if generated.is_some() { s.generated = generated; }
-            (s.own_pictures, s.then) = (b.own_pictures, b.then);
+            (s.own_pictures, s.then, s.fresh) = (b.own_pictures, b.then, !has_scenes(&a)?);
             if b.then.is_some() { s.sync.on = b.then != Some(Then::Move); }
             if let Some(m) = b.every_minutes { s.sync.every_minutes = m; }
             (s.folders, s.library, s.leave, s.owner, s.libraries) = (b.folders, library, b.leave, Some(who.id), who.viewer.libraries.clone());
