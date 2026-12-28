@@ -962,6 +962,7 @@ async fn keys_sessions_and_other_websites() {
     let key = Client { key: Some(made["key"].as_str().unwrap().into()), ..Client::new(&a) };
     // Counting folders only reads, but adding one to a library doesn't.
     for path in ["/scenes/folders", "/moments/folders"] { assert_eq!(key.ask("POST", path, Some(json!({}))).await.status, StatusCode::OK, "{path}"); }
+    for path in ["/scenes/filter-lists", "/moments/filter-lists"] { assert_eq!(key.ask("POST", path, Some(json!({"lists": [{"list": "tags", "limit": 7}]}))).await.status, StatusCode::OK, "{path}"); }
     assert_eq!(key.ask("POST", "/libraries/1/folders", Some(json!({"path": t.path().join("a")}))).await.code(), "forbidden");
     assert_eq!(key.ask("POST", "/scenes/query", Some(json!({}))).await.status, 200);
     for (m, p, b) in [("PUT", "/me/ratings/scene/1", json!({"rating": 5})), ("POST", "/me/keys", json!({"name": "x", "scope": "admin"})), ("PATCH", "/me", json!({"name": "x"}))] { assert_eq!(key.ask(m, p, Some(b)).await.code(), "forbidden", "{m} {p}"); }
