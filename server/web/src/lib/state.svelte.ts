@@ -3,6 +3,7 @@ import { addGroup, blank, closeGroup, dropGroup, switchedOff, target, tidy, whol
 import { people, keep as keepPeople } from './people.svelte'
 import { look, store, keep as keepTags } from './tags.svelte'
 import { api, on, Problem, type Schemas } from './api'
+import { slim, unpackTunes, type Tune } from './tune'
 import { backdrop, cards, theme, type Backdrop, type Cards, type Choice, type Theme } from './themes'
 import { check, put } from './page-theme'
 import { moved } from './settings'
@@ -28,6 +29,10 @@ class Device {
   backdrop = $state<Backdrop>('theme')
   /** The one in use: "theme" is the theme's own glow, grid or grain. */
   behind = $state<Backdrop>('theme')
+  /** How the one in use is set: by this person when they picked it, else by their own theme. */
+  tune = $state<Tune>({})
+  /** What the theme editor shows on the page while a theme is being made. */
+  trying = $state<{ behind: Backdrop; tune: Tune } | null>(null)
   size = $state<'small' | 'medium' | 'large'>('medium')
   mode = $state('dark'); sfw = $state(false); sfwPics = $state('blur'); sfwWords = $state(true); sfwPeek = $state(false); sfwStart = $state(false); previews = $state(true); autoplay = $state(false)
   /** Moments in view play by themselves; off by default when the device asks for less motion or data. */
@@ -57,7 +62,7 @@ class Device {
     // first.js has no list of themes, so the layout in use is kept for it to put on the page before the app starts.
     const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now
     this.backdrop = backdrop(s.backdrop, 'alcova') === s.backdrop ? s.backdrop : 'theme'
-    const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop); root.dataset.bg = this.behind = behind; if (s.bgNow !== behind) s.bgNow = behind
+    const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop); this.behind = behind; this.tune = this.backdrop === 'theme' ? own?.tune ?? {} : unpackTunes(s.tunes)[behind] ?? {}; root.dataset.bg = this.trying?.behind ?? behind; if (s.bgNow !== behind) s.bgNow = behind
     root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }
@@ -70,6 +75,9 @@ class Device {
     s.ownThemes = JSON.stringify(kept.list); this.wear(kept.id)
     return []
   }
+  /** Sets a backdrop. It is then this person's pick, also when it was the theme's. */
+  adjust(kind: Backdrop, tune: Tune) { localStorage.tunes = JSON.stringify({ ...unpackTunes(localStorage.tunes), [kind]: slim(kind, tune) }); this.set('backdrop', kind) }
+  try(now: { behind: Backdrop; tune: Tune } | null) { this.trying = now; root.dataset.bg = now?.behind ?? this.behind }
   /** Uses one of your own. */
   wear(id: string) { localStorage.ownTheme = id; localStorage.theme = 'custom'; this.read() }
   forget(id: string) {
