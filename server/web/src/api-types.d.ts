@@ -3900,6 +3900,23 @@ export interface components {
             every_minutes: number;
             on: boolean;
         };
+        /** @description The requests of a plugin that learns from answers and is examined on what it learned. docs/v1/plugin-screens.md says what each takes and gives. */
+        ExamRequests: {
+            answer: string;
+            /** @description Chooses the pictures of an exam */
+            draw: string;
+            /** @description Every time it learned, and every exam */
+            list: string;
+            /** @description The next pictures of it */
+            next: string;
+            result: string;
+            /** @description Begins to learn */
+            start: string;
+            /** @description Goes on for a moment */
+            step: string;
+            stop: string;
+            undo: string;
+        };
         /**
          * @example {
          *       "shows": false
@@ -6710,6 +6727,22 @@ export interface components {
             opens?: components["schemas"]["ScreenOpens"] | null;
             title: string;
             value: string;
+        } | {
+            ask: components["schemas"]["ExamRequests"];
+            /** @enum {string} */
+            block: "exam";
+            id: string;
+            /**
+             * @description How a choice's id is called
+             * @example class
+             */
+            key: string;
+            /** @description Nothing was chosen yet */
+            waits: boolean;
+            /** @description Goes with `list` and `start` */
+            with: {
+                [key: string]: string;
+            };
         } | {
             ask: components["schemas"]["AnswerRequests"];
             /**

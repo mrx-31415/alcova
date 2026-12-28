@@ -11744,6 +11744,56 @@
           }
         }
       },
+      "ExamRequests": {
+        "type": "object",
+        "description": "The requests of a plugin that learns from answers and is examined on what it learned. docs/v1/plugin-screens.md says what each takes and gives.",
+        "required": [
+          "list",
+          "start",
+          "step",
+          "stop",
+          "draw",
+          "next",
+          "answer",
+          "undo",
+          "result"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "draw": {
+            "type": "string",
+            "description": "Chooses the pictures of an exam"
+          },
+          "list": {
+            "type": "string",
+            "description": "Every time it learned, and every exam"
+          },
+          "next": {
+            "type": "string",
+            "description": "The next pictures of it"
+          },
+          "result": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "description": "Begins to learn"
+          },
+          "step": {
+            "type": "string",
+            "description": "Goes on for a moment"
+          },
+          "stop": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ExampleEdit": {
         "type": "object",
         "properties": {
@@ -19679,6 +19729,51 @@
               },
               "value": {
                 "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Learning from the answers about one thing, and an exam on what was learned. The client asks the plugin itself",
+            "required": [
+              "id",
+              "ask",
+              "key",
+              "with",
+              "waits",
+              "block"
+            ],
+            "properties": {
+              "ask": {
+                "$ref": "#/components/schemas/ExamRequests"
+              },
+              "block": {
+                "type": "string",
+                "enum": [
+                  "exam"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "How a choice's id is called",
+                "example": "class"
+              },
+              "waits": {
+                "type": "boolean",
+                "description": "Nothing was chosen yet"
+              },
+              "with": {
+                "type": "object",
+                "description": "Goes with `list` and `start`",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
               }
             }
           },

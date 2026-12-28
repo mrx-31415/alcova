@@ -1,0 +1,139 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte'
+  import { api } from './lib/api'
+  import { again, picture, word } from './lib/answering'
+  import { ENDED, last, learns, pause, STEPS, told, VERDICTS, why, type Result, type Round, type Run, type Shot } from './lib/exam'
+  import { num, time } from './lib/format'
+  import type { Block } from './lib/screens'
+  import Empty from './Empty.svelte'
+  /** A plugin learns from the answers about one thing, then is examined: people say what is in pictures it never saw. What it thinks of
+   * them isn't told before, not even that a picture is there for it. */
+  let { plugin, block, name = 'it', about = '' }: { plugin: string; block: Extract<Block, { block: 'exam' }>; name?: string; about?: string } = $props()
+  const ask = <T,>(what: string, input: object) => api.post<T>(`/plugins/${plugin}/api/${what}`, input)
+  let runs = $state.raw<Run[]>([]), rounds = $state.raw<Round[]>([]), there = $state(false), wrong = $state(''), busy = $state(false), gone = false
+  const run = $derived(last(runs, 'run')), round = $derived(last(rounds.filter(r => r.run === run?.run), 'round')), step = $derived(STEPS.findIndex(s => s[0] === run?.state))
+  const done = $derived(rounds.filter(r => r.state === 'done').sort((a, b) => b.round - a.round)), opened = $derived(!!round && round.state === 'open')
+  const put = (r: Run) => (runs = [...runs.filter(x => x.run !== r.run), r]), hold = (r: Round) => (rounds = [...rounds.filter(x => x.round !== r.round), r])
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+  /** The same again until it arrives: a lost answer mustn't count twice, so it keeps its word. */
+  async function surely<T>(what: string, input: object): Promise<T> {
+    const all = { request: word(), ...input }
+    for (;;) {
+      try { const r = await ask<T>(what, all); wrong = ''; return r } catch (e) { if (gone || !again(e)) throw e; wrong = `${(e as Error).message}. Trying again.`; await wait(4000); if (gone) throw e }
+    }
+  }
+  onMount(() => { if (!block.waits) read(); return () => (gone = true) })
+  async function read() {
+    try { const r = await ask<{ runs: Run[]; rounds: Round[] }>(block.ask.list, block.with); runs = r.runs; rounds = r.rounds; there = true; wrong = ''; if (learns(run)) go(); else if (round?.state === 'drawing') draw(); else if (opened) next(); else if (done[0]) show(done[0].round) } catch (e) { wrong = (e as Error).message }
+  }
+  let going = false
+  /** It only goes on while someone's page asks for it. */
+  async function go() {
+    if (going) return
+    going = true
+    try { while (!gone && run && learns(run)) { await wait(pause(run)); if (!gone && learns(run)) { const r = await surely<Run>(block.ask.step, { run: run.run }); if (!ENDED.includes(run.state)) put(r) } } } catch (e) { if (!gone) wrong = (e as Error).message } finally { going = false }
+  }
+  async function press(f: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await f() } catch (e) { if (!gone) wrong = (e as Error).message } finally { busy = false } }
+  const learn = () => press(async () => { put(await surely<Run>(block.ask.start, block.with)); go() })
+  const stop = () => press(async () => { put(await surely<Run>(block.ask.stop, { run: run!.run })) })
+  const draw = () => press(async () => {
+    for (;;) { const r = await surely<Round>(block.ask.draw, { run: run!.run }); hold(r); if (r.state !== 'drawing' || gone) break; await wait(300) }
+    if (opened) { queue = []; past = new Set(); next() }
+  })
+
+  // The exam. What was said is sent behind the next picture, in order.
+  let queue = $state.raw<Shot[]>([]), past = new Set<number>(), jobs = $state.raw<{ item: Shot; answer: string; request: string }[]>([]), seen = $state(''), broken = $state(''), sending = false, asking = false, given = -Infinity
+  const shot = $derived(queue[0]), src = $derived(shot ? picture(shot) : ''), ready = $derived(!!shot && seen === src), said = $derived((round?.done ?? 0) + jobs.length)
+  async function next() {
+    if (asking || !round) return
+    asking = true
+    try { const r = await ask<{ items: Shot[] }>(block.ask.next, { round: round.round }); if (!gone) { const had = new Set(queue.map(i => i.item)); queue = [...queue, ...r.items.filter(i => !had.has(i.item) && !past.has(i.item))]; wrong = '' } } catch (e) { if (!gone) wrong = (e as Error).message } finally { asking = false }
+  }
+  const TWICE = 350
+  function say(answer: string) {
+    // A second tap right after an answer was meant for the picture before. One that can't be shown can only be unsure.
+    if (!shot || !(ready || (broken === src && answer === 'unsure')) || performance.now() - given < TWICE) return
+    given = performance.now(); jobs = [...jobs, { item: shot, answer, request: word() }]; past.add(shot.item); queue = queue.slice(1); send()
+  }
+  async function send() {
+    if (sending) return
+    sending = true
+    try {
+      while (jobs.length && round) {
+        const j = jobs[0], r = await surely<Round>(block.ask.answer, { request: j.request, round: round.round, item: j.item.item, answer: j.answer })
+        jobs = jobs.slice(1); hold(r)
+        if (r.state === 'done') show(r.round); else if (queue.length < 3) next()
+      }
+    } catch (e) {
+      // It wasn't taken, such as when another device answered meanwhile: what the plugin has counts.
+      if (!gone) { jobs = []; queue = []; past = new Set(); await read(); wrong = `Not saved: ${(e as Error).message}` }
+    } finally { sending = false }
+  }
+  const undo = () => press(async () => { if (!round || jobs.length || !round.done) return; hold(await surely<Round>(block.ask.undo, { round: round.round, done: round.done })); queue = []; past = new Set(); await next() })
+  const ahead = $derived(ready ? queue.slice(1, 3).map(picture) : [])
+
+  let result = $state.raw<Result | undefined>(), which = $state(0)
+  async function show(n: number) { which = n; try { const r = await ask<Result>(block.ask.result, { round: n }); if (which === n) result = r } catch (e) { wrong = (e as Error).message } }
+  const numbered = $derived(new Map([...done].reverse().map((r, i) => [r.round, i + 1] as const)))
+  const WORDS: [string, string, string][] = [['no', 'No', 'n'], ['unsure', 'Unsure', 'u'], ['yes', 'Yes', 'y']]
+  function key(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat || !opened || /INPUT|SELECT|TEXTAREA/.test((e.target as Element)?.tagName ?? '') || document.querySelector('dialog[open]')) return
+    const w = WORDS.find(w => w[2] === e.key.toLowerCase())
+    if (w) say(w[0]); else if (e.key === 'z') undo(); else return
+    e.preventDefault()
+  }
+  $effect(() => { void src; untrack(() => (broken = '')) })
+</script>
+
+<svelte:window onkeydown={key} />
+{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
+{#if block.waits}<Empty text="Choose something above to begin." />
+{:else if !there}<div class="box1" aria-busy="true"></div>
+{:else if opened && round}
+  <section class="exam1" aria-label="Exam">
+    <div class="ask1"><h2>{name}?</h2><p role="status">{Math.min(said + 1, round.total)} of {round.total}</p>{#if about}<p class="what1">{about}</p>{/if}<i class="meter" aria-hidden="true"><i style:width="{(said / round.total) * 100}%"></i></i></div>
+    <div class="shot1" class:ready>{#if shot}{#key src}<img {src} alt="The scene at {time(shot.at)}" onload={() => (seen = src)} onerror={() => (broken = src)} />{/key}{#if broken === src}<p>This picture can’t be shown. Say unsure to go on.</p>{/if}{/if}</div>
+    {#each ahead as a (a)}<img class="ahead1" src={a} alt="" />{/each}
+    <div class="says1" role="group" aria-label="Answer">{#each WORDS as [w, text, k] (w)}<button class="do {w}1" disabled={!ready && !(broken === src && w === 'unsure')} onclick={() => say(w)}>{text}<kbd aria-hidden="true">{k.toUpperCase()}</kbd></button>{/each}
+      <button class="do back1" disabled={!round.done || !!jobs.length || busy} onclick={undo}>Undo<kbd aria-hidden="true">Z</kbd></button></div>
+  </section>
+{:else}
+  <div class="exam1">
+    {#if learns(run) && run}
+      <section class="box1" aria-label="Learning"><h2>It is learning {name}</h2>
+        <ol>{#each STEPS as [s, text], i (s)}<li class:on1={i === step} class:off1={i > step} aria-current={i === step ? 'step' : undefined}>{text}{#if i === step && run.total > 1}<small>{num(run.done)} of {num(run.total)}</small><i class="meter" aria-hidden="true"><i style:width="{(run.done / run.total) * 100}%"></i></i>{:else if i < step}<small>Done</small>{/if}</li>{/each}</ol>
+        <p class="dim2" role="status">{run.note === 'waiting' ? 'Your machine is busy with other work, such as indexing. This goes on after it.' : 'This takes some minutes.'} Keep this page open. If you leave, it goes on when you come back.</p>
+        <button class="do" disabled={busy} onclick={stop}>Stop</button></section>
+    {:else if round?.state === 'drawing' && run}<section class="box1"><h2>Choosing pictures for the exam</h2><p role="status">This takes a moment.</p></section>
+    {:else if run?.state === 'ready' && !(round?.state === 'done')}
+      <section class="box1"><h2>{round?.state === 'short' ? 'There aren’t enough pictures left' : 'Ready for the exam'}</h2>
+        <p>{round?.state === 'short' ? 'Every exam needs pictures you didn’t judge before. There are too few of them.' : 'You get pictures from studios it never learned from, and say whether each shows it. You only hear afterwards what it thought.'}</p>
+        <div class="row1">{#if round?.state !== 'short'}<button class="do main" disabled={busy} onclick={draw}>Start the exam</button>{/if}<button class="do" disabled={busy} onclick={learn}>Learn again</button></div></section>
+    {:else if !(round?.state === 'done')}
+      <section class="box1"><h2>{run?.state === 'blocked' ? 'It can’t learn this yet' : `Teach it ${name}`}</h2>
+        <p>{run?.state === 'blocked' ? why(run) : 'It learns from the answers you gave and has the vision model look at more pictures. Then you examine it on pictures from studios it never saw.'}</p>
+        <button class="do main" disabled={busy} onclick={learn}>{run ? 'Try again' : 'Start learning'}</button></section>
+    {/if}
+    {#if result && which}
+      <section class="box1" aria-label="Result"><p class="dim2">Exam {numbered.get(which) ?? ''}</p><h2 class="v1 {result.verdict}1">{VERDICTS[result.verdict] ?? VERDICTS.unknown}</h2>
+        {#each told(result) as t (t)}<p>{t}</p>{/each}
+        {#if round?.state === 'done' && which === round.round && !learns(run)}<div class="row1"><button class="do" class:main={result.verdict === 'unknown'} disabled={busy} onclick={draw}>Another exam</button><button class="do" class:main={result.verdict === 'fail'} disabled={busy} onclick={learn}>Learn again</button></div>
+          {#if result.verdict === 'fail'}<p class="dim2">It does better after more answers, above all about what is easily taken for it.</p>{/if}{/if}</section>
+    {/if}
+    {#if done.length > 1}<div class="row1" role="group" aria-label="Exams">{#each done as r (r.round)}<button class="do" aria-pressed={which === r.round} onclick={() => show(r.round)}>Exam {numbered.get(r.round)}</button>{/each}</div>{/if}
+  </div>
+{/if}
+
+<style>
+  .exam1 { display: grid; gap: 14px; max-width: 1100px; } .exam1 h2 { margin: 0; font-size: 20px; }
+  .box1 { display: grid; gap: 12px; justify-items: start; max-width: 640px; padding: 18px; border-radius: calc(18px * var(--rs)); background: var(--bg2); } .box1:empty { min-height: 180px; } .box1 p { max-width: 60ch; }
+  .dim2, .box1 small { color: var(--dim); font-size: 14px; } .row1 { display: flex; flex-wrap: wrap; gap: 8px; } .row1 [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); }
+  ol { display: grid; gap: 10px; width: 100%; margin: 0; padding: 0; list-style: none; } li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; } li .meter { flex: 1 0 100%; } .on1 { font-weight: 600; } .on1 small { font-weight: 400; } .off1 { color: var(--dim); }
+  .v1 { font-size: 26px !important; } .pass1 { color: var(--accent); }
+  .ask1 { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; } .ask1 p { color: var(--dim); font-variant-numeric: tabular-nums; } .what1, .ask1 .meter { grid-column: 1 / -1; } .what1 { max-width: 80ch; font-size: 14px; }
+  .shot1 { display: grid; place-items: center; width: 100%; height: min(52dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); } .shot1 img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .shot1.ready img { opacity: 1; } .shot1 p { grid-area: 1/1; padding: 16px; text-align: center; }
+  .ahead1 { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .says1 { position: sticky; z-index: 14; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 0; background: var(--bg); } .says1 .do { min-height: 56px; font-size: 17px; user-select: none; -webkit-user-select: none; touch-action: manipulation; } .says1 .back1 { grid-column: 1; min-height: 44px; font-size: 15px; } .says1 .do:disabled { opacity: .45; }
+  kbd { display: none; margin-left: 8px; color: var(--dim); font: inherit; font-size: 13px; } @media (hover: hover) and (min-width: 1080px) { kbd { display: inline; } .shot1 { height: min(60dvh, 46vw); } }
+  @media (max-width: 760px) { .says1 { bottom: calc(76px + env(safe-area-inset-bottom)); } .shot1 { height: min(40dvh, 62vw); } }
+</style>

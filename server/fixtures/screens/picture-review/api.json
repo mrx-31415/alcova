@@ -1492,5 +1492,834 @@
     }
    }
   }
+ },
+ "learned": {
+  "summary": "Every time it learned, and every exam",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "kind"
+   ],
+   "properties": {
+    "kind": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "runs",
+    "rounds"
+   ],
+   "properties": {
+    "runs": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "run",
+       "state",
+       "done",
+       "total",
+       "note"
+      ],
+      "properties": {
+       "run": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "state": {
+        "type": "string",
+        "enum": [
+         "sample",
+         "measure",
+         "label",
+         "fit",
+         "check",
+         "ready",
+         "blocked",
+         "cancelled"
+        ]
+       },
+       "done": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "total": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "note": {
+        "type": "string",
+        "enum": [
+         "ok",
+         "waiting",
+         "answers",
+         "vectors",
+         "studios",
+         "model",
+         "labels",
+         "limit",
+         "changed"
+        ]
+       },
+       "answers": {
+        "type": "object",
+        "required": [
+         "yes",
+         "no",
+         "minimum",
+         "short"
+        ],
+        "properties": {
+         "yes": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "no": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "minimum": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "short": {
+          "type": "string",
+          "enum": [
+           "yes",
+           "no",
+           "both",
+           "none"
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "rounds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "round",
+       "run",
+       "state",
+       "done",
+       "total"
+      ],
+      "properties": {
+       "round": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "run": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "state": {
+        "type": "string",
+        "enum": [
+         "drawing",
+         "open",
+         "done",
+         "short"
+        ]
+       },
+       "done": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "total": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "learn": {
+  "summary": "Begin to learn",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "kind"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "kind": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "run",
+    "state",
+    "done",
+    "total",
+    "note"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "sample",
+      "measure",
+      "label",
+      "fit",
+      "check",
+      "ready",
+      "blocked",
+      "cancelled"
+     ]
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "note": {
+     "type": "string",
+     "enum": [
+      "ok",
+      "waiting",
+      "answers",
+      "vectors",
+      "studios",
+      "model",
+      "labels",
+      "limit",
+      "changed"
+     ]
+    },
+    "answers": {
+     "type": "object",
+     "required": [
+      "yes",
+      "no",
+      "minimum",
+      "short"
+     ],
+     "properties": {
+      "yes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "minimum": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "short": {
+       "type": "string",
+       "enum": [
+        "yes",
+        "no",
+        "both",
+        "none"
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ "learn-on": {
+  "summary": "Go on for a moment",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "run"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "run",
+    "state",
+    "done",
+    "total",
+    "note"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "sample",
+      "measure",
+      "label",
+      "fit",
+      "check",
+      "ready",
+      "blocked",
+      "cancelled"
+     ]
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "note": {
+     "type": "string",
+     "enum": [
+      "ok",
+      "waiting",
+      "answers",
+      "vectors",
+      "studios",
+      "model",
+      "labels",
+      "limit",
+      "changed"
+     ]
+    },
+    "answers": {
+     "type": "object",
+     "required": [
+      "yes",
+      "no",
+      "minimum",
+      "short"
+     ],
+     "properties": {
+      "yes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "minimum": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "short": {
+       "type": "string",
+       "enum": [
+        "yes",
+        "no",
+        "both",
+        "none"
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ "learn-stop": {
+  "summary": "Stop learning",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "run"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "run",
+    "state",
+    "done",
+    "total",
+    "note"
+   ],
+   "properties": {
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "sample",
+      "measure",
+      "label",
+      "fit",
+      "check",
+      "ready",
+      "blocked",
+      "cancelled"
+     ]
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "note": {
+     "type": "string",
+     "enum": [
+      "ok",
+      "waiting",
+      "answers",
+      "vectors",
+      "studios",
+      "model",
+      "labels",
+      "limit",
+      "changed"
+     ]
+    },
+    "answers": {
+     "type": "object",
+     "required": [
+      "yes",
+      "no",
+      "minimum",
+      "short"
+     ],
+     "properties": {
+      "yes": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "no": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "minimum": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "short": {
+       "type": "string",
+       "enum": [
+        "yes",
+        "no",
+        "both",
+        "none"
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ "exam": {
+  "summary": "Choose the pictures of an exam",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "run"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "round",
+    "run",
+    "state",
+    "done",
+    "total"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "drawing",
+      "open",
+      "done",
+      "short"
+     ]
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ },
+ "exam-next": {
+  "summary": "The next pictures of an exam",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "round"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "done",
+    "total",
+    "items"
+   ],
+   "properties": {
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "item",
+       "scene",
+       "at"
+      ],
+      "properties": {
+       "item": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "scene": {
+        "type": "integer",
+        "format": "scene"
+       },
+       "at": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "exam-answer": {
+  "summary": "Answer about the next one",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "round",
+    "item",
+    "answer"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "item": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "answer": {
+     "type": "string",
+     "enum": [
+      "yes",
+      "no",
+      "unsure"
+     ]
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "round",
+    "run",
+    "state",
+    "done",
+    "total"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "drawing",
+      "open",
+      "done",
+      "short"
+     ]
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ },
+ "exam-undo": {
+  "summary": "Take back the last answer",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "round",
+    "done"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "round",
+    "run",
+    "state",
+    "done",
+    "total"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "drawing",
+      "open",
+      "done",
+      "short"
+     ]
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ },
+ "exam-result": {
+  "summary": "How an exam went",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "round"
+   ],
+   "properties": {
+    "round": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "verdict",
+    "judged",
+    "low",
+    "high",
+    "bands"
+   ],
+   "properties": {
+    "verdict": {
+     "type": "string",
+     "enum": [
+      "pass",
+      "fail",
+      "unknown"
+     ]
+    },
+    "judged": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "precision": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "low": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "high": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "recall": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "sure": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "bands": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "band",
+       "population",
+       "yes",
+       "no",
+       "unsure"
+      ],
+      "properties": {
+       "band": {
+        "type": "string",
+        "enum": [
+         "sure",
+         "near",
+         "low"
+        ]
+       },
+       "population": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "yes": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "no": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "unsure": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   }
+  }
  }
 }

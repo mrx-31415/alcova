@@ -251,6 +251,35 @@ The pages of a plugin are beside each other at the top of each, as the menu has 
 The example is [server/fixtures/screens/picture-review](../../server/fixtures/screens/picture-review), with pages
 that have nothing in common.
 
+### Learning, and an exam
+
+`exam` is for a plugin that learns one thing from people's answers and has to show that it did. It is alone on a page of the shape `review`:
+
+```json
+{"block": "exam", "key": "kind", "with": {"kind": "$kind"},
+  "ask": {"list": "learned", "start": "learn", "step": "learn-on", "stop": "learn-stop", "draw": "exam",
+          "next": "exam-next", "answer": "exam-answer", "undo": "exam-undo", "result": "exam-result"}}
+```
+
+| Request | Takes | Gives |
+|---|---|---|
+| `list` | `with` | `runs` and `rounds`, as below |
+| `start` | `with`, `request` | A run |
+| `step` | `request`, `run` | The run, a little further. The page asks for the next step while it is open, so nothing goes on without someone there |
+| `stop` | `request`, `run` | The run |
+| `draw` | `request`, `run` | A round. While it is `drawing` the page asks again. One that isn't done yet is given again |
+| `next` | `round` | `done`, `total` and the next `items`, each with `item`, `scene` and `at` |
+| `answer` | `request`, `round`, `item`, `answer`: `yes`, `no` or `unsure` | The round. Answers come in order, one at a time |
+| `undo` | `request`, `round`, `done` as the page shows it | The round |
+| `result` | `round` | `verdict`: `pass`, `fail` or `unknown`. `judged`, `low`, `high`, and `bands` with `band`, `yes`, `no` and `unsure`. The band `sure` is where the plugin would say yes. Optional: `precision` and `recall`. All parts are from 0 to 1 |
+
+- A run has `run`, `state`, `done`, `total` and `note`. The states are `sample`, `measure`, `label`, `fit`, `check`, `ready`, `blocked` and `cancelled`. The note says why it waits or stopped:
+  `ok`, `waiting`, `answers`, `vectors`, `studios`, `model`, `labels`, `limit` or `changed`. With `answers`, optional, it says how many it has: `yes`, `no`, `minimum`, and which are `short`.
+- A round has `round`, `run`, `state`, `done` and `total`. The states are `drawing`, `open`, `done` and `short`, when too few pictures are left.
+- **People judge without knowing what the plugin thinks.** The plugin gives nothing about it before the round is done, and `next` has no place for it.
+- Pictures of an exam shouldn't be ones the plugin learned from. Whole studios kept apart are better, since videos of one studio look alike.
+- The same `request` sent again must not count twice.
+
 ## How it works
 
 1. The page's description is a file beside the manifest. It is checked when the plugin is found.

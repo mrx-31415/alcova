@@ -274,6 +274,39 @@ async fn what_was_answered_is_shown_and_can_be_changed() {
     assert_eq!(ask(&two, "preview-join", pair).await, json!({"moved": 0, "disagree": 3}));
 }
 
+/// It learns while someone's page asks for it, and people say what is in pictures without hearing what it thinks.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_plugin_learns_and_is_examined() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 30);
+    put(&a, "picture-review");
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "picture-review", true).await;
+    let p = page(&one, "picture-review/exam", json!({})).await;
+    assert_eq!((&p["shape"], &p["main"][0]["block"], &p["main"][0]["waits"]), (&json!("review"), &json!("exam"), &json!(true)));
+    let p = page(&one, "picture-review/exam", json!({"values": {"kind": "toys"}})).await;
+    assert_eq!((&p["main"][0]["waits"], &p["main"][0]["with"], &p["main"][0]["ask"]["draw"]), (&json!(false), &json!({"kind": "toys"}), &json!("exam")));
+    assert_eq!(page(&one, "picture-review/exam", json!({"draws": ["text", "pick"]})).await["main"][0]["block"], "text");
+    let ask = async |name: &str, input: Value| { let r = one.ask("POST", &format!("/plugins/picture-review/api/{name}"), Some(input)).await; assert_eq!(r.status, StatusCode::OK, "{name}"); r.json() };
+    assert_eq!(ask("learn", json!({"request": "a", "kind": "toys"})).await["answers"]["short"], "both");
+    for (n, says) in [(1, "yes"), (2, "no")] { ask("save", json!({"request": format!("s{n}"), "kind": "toys", "scene": n, "at": 10.5, "says": {"kite": says}})).await; }
+    let run = ask("learn", json!({"request": "b", "kind": "toys"})).await;
+    assert_eq!((&run["state"], ask("learn", json!({"request": "b", "kind": "toys"})).await["run"] == run["run"]), (&json!("sample"), true));
+    for n in 0..5 { ask("learn-on", json!({"request": format!("g{n}"), "run": run["run"]})).await; }
+    assert_eq!(ask("learned", json!({"kind": "toys"})).await["runs"][1]["state"], "ready");
+    let round = ask("exam", json!({"request": "c", "run": run["run"]})).await["round"].clone();
+    assert_eq!(ask("exam", json!({"request": "d", "run": run["run"]})).await["round"], round);
+    // Nothing about what it thinks goes along.
+    let next = ask("exam-next", json!({"round": round})).await;
+    assert_eq!(next["items"][0], json!({"item": 1, "scene": 21, "at": 10.5}));
+    for n in 1..=6 { for _ in 0..2 { assert_eq!(ask("exam-answer", json!({"request": format!("n{n}"), "round": round, "item": n, "answer": "yes"})).await["done"], n); } if n == 3 { assert_eq!(ask("exam-undo", json!({"request": "u", "round": round, "done": 3})).await["done"], 2); ask("exam-answer", json!({"request": "again", "round": round, "item": 3, "answer": "no"})).await; } }
+    let r = ask("exam-result", json!({"round": round})).await;
+    assert_eq!((&r["verdict"], &r["bands"][0]["yes"], &r["bands"][0]["no"]), (&json!("fail"), &json!(3), &json!(1)));
+    // Someone who may not change things has no use for it.
+    assert_eq!(two.ask("POST", "/plugins/picture-review/api/learned", Some(json!({"kind": "toys"}))).await.status, StatusCode::FORBIDDEN);
+}
+
 /// What a page asks its plugin is checked when the plugin is found.
 #[test]
 fn a_review_that_its_plugin_cannot_answer_is_refused() {
@@ -282,19 +315,28 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
     let m = plugins::parse_manifest(&std::fs::read_to_string(t.path().join("plugin.toml")).unwrap()).unwrap();
     let (page, api) = (std::fs::read_to_string(t.path().join("sort.json")).unwrap(), std::fs::read_to_string(t.path().join("api.json")).unwrap());
     let read = |p: &str, a: &str| { std::fs::write(t.path().join("sort.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
-    assert_eq!(read(&page, &api), Ok(3));
+    assert_eq!(read(&page, &api), Ok(4));
     let without = |r: &str, part: &str, f: &str| { let mut v: Value = serde_json::from_str(&api).unwrap(); v[r][part]["properties"].as_object_mut().unwrap().remove(f); if let Some(l) = v[r][part]["required"].as_array_mut() { l.retain(|x| x != f); } v.to_string() };
     for (p, a, why) in [(page.replace("\"save\": \"save\"", "\"save\": \"store\""), api.clone(), "no request store"), (page.clone(), without("save", "in", "says"), "save doesn't take says"), (page.clone(), without("next", "out", "items"), "next doesn't always give"), (page.clone(), without("link-kind", "in", "alone"), "link-kind doesn't take alone"), (page.clone(), without("mark-kind", "in", "part"), "mark-kind doesn't take part"), (page.replace("\"mark\": \"mark-kind\", ", ""), api.clone(), "needs mark"), (page.clone(), without("undo", "out", "tally"), "undo doesn't give tally"), (page.replace("\"note\": \"note\"", "\"note\": \"words\""), api.clone(), "doesn't give kinds[].words"), (page.replace("Only a part of something else", " "), api.clone(), "at most 4 marks"), (page.clone(), without("next", "in", "tags"), "next doesn't take tags"), (page.clone(), without("next", "out", "mode"), "mode"), (page.replace("\"any\": \"All scenes\", ", ""), api.clone(), "no name for any"),
         (page.clone(), without("skip", "out", "receipt"), "skip doesn't always give receipt"), (page.replace("\"with\": {\"kind\": \"$kind\"},", ""), api.clone(), "needs kind, which the page doesn't send"), (page.replace("{\"last\": \"$order\"}", "{\"most\": \"$order\"}"), api.clone(), "doesn't take most"), (page.replace("{\"last\": \"$order\"}", "{\"last\": \"$kind\"}"), api.clone(), "$kind isn't a choice"), (page.replace("add-kind", "skip"), api.clone(), "The request skip"), (page.replace("\"tag\": \"tag\"", "\"tag\": \"mark\""), api.clone(), "doesn't take mark"), (page.replace("\"tag\": \"tag\", ", ""), api.clone(), "says where its tag is"), (page.replace("\"parents\": \"parents\"", "\"parents\": \"above\""), api.clone(), "doesn't give kinds[].above"), (page.replace("\"list\": \"kinds\"", "\"list\": \"all\""), api.clone(), "kinds doesn't always give all[].id"),
         (page.replace("\"with\"", "\"key\": \"class\", \"with\""), api.clone(), "groups[].choices[].class"), (page.replace("\"review\",\n", "\"explore\",\n"), api.clone(), "of the shape review"), (page.replace("{\"kind\": \"$kind\"}", "{\"kind\": \"$other\"}"), api.clone(), "There is no value $other")] {
         let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }
+    // The same for a page of an exam.
+    let exam = std::fs::read_to_string(t.path().join("exam.json")).unwrap();
+    std::fs::write(t.path().join("sort.json"), &page).unwrap();
+    let read_exam = |p: &str, a: &str| { std::fs::write(t.path().join("exam.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
+    for (p, a, why) in [(exam.clone(), without("exam-next", "out", "items"), "exam-next doesn't always give"), (exam.clone(), without("exam-answer", "in", "item"), "exam-answer doesn't take item"), (exam.clone(), without("learned", "out", "rounds"), "learned doesn't always give"), (exam.clone(), without("exam-result", "out", "verdict"), "exam-result doesn't always give"),
+        (exam.replace("\"learn-stop\"", "\"halt\""), api.clone(), "no request halt"), (exam.replace("\"key\": \"kind\", ", ""), api.clone(), "which with has as choice")] {
+        let e = read_exam(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
+    }
+    assert_eq!(read_exam(&exam, &api), Ok(4));
     // The same for a page with a list and answers.
     let things = std::fs::read_to_string(t.path().join("things.json")).unwrap();
     std::fs::write(t.path().join("sort.json"), &page).unwrap();
     let read = |p: &str, a: &str| { std::fs::write(t.path().join("things.json"), p).unwrap(); std::fs::write(t.path().join("api.json"), a).unwrap(); crate::screens::read(t.path(), &m).map(|l| l.len()) };
     let opens = |screen: &str, value: &str| things.replace("\"title\": \"Things\", ", &format!("\"title\": \"Things\", \"opens\": {{\"name\": \"Sort by it\", \"screen\": \"{screen}\", \"value\": \"{value}\"}}, "));
-    assert_eq!((read(&things, &api), read(&opens("sort", "kind"), &api)), (Ok(3), Ok(3)));
+    assert_eq!((read(&things, &api), read(&opens("sort", "kind"), &api)), (Ok(4), Ok(4)));
     for (p, a, why) in [(things.clone(), without("change", "in", "clear"), "change doesn't take clear"), (things.clone(), without("given", "in", "order"), "given doesn't take order"), (things.clone(), without("given", "out", "given"), "given doesn't always give given[].scene"), (things.clone(), without("save-thing", "in", "about"), "save-thing doesn't take about"),
         (things.clone(), without("things", "in", "away"), "things doesn't take away"), (things.clone(), without("join-things", "in", "intoRevision"), "join-things doesn't take intoRevision"), (things.clone(), without("preview-join", "out", "moved"), "preview-join doesn't always give moved"), (things.replace("\"key\": \"choice\", ", "\"key\": \"thing\", "), api.clone(), "which with has as thing"),
         (things.replace("\"unsure\"]", "\"no\"]"), api.clone(), "different words"), (things.replace("\"order\": \"$order\"", "\"order\": \"$thing\""), api.clone(), "$thing isn't a choice"), (opens("elsewhere", "kind"), api.clone(), "no page elsewhere"), (opens("sort", "order"), api.clone(), "no page sort where order")] {

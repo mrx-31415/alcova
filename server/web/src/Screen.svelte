@@ -11,6 +11,7 @@
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
   import Answering from './Answering.svelte'
+  import Exam from './Exam.svelte'
   import Given from './Given.svelte'
   import Listing from './Listing.svelte'
   import NewListed from './NewListed.svelte'
@@ -97,6 +98,8 @@
   }
   // What answers are about is one of the list on the same page.
   const subject = (id: string | undefined) => { const l = shown?.main.find(b => b.block === 'list'); return l?.block === 'list' && l.now === id ? lists[`${plugin} ${l.from.ask}`]?.find(i => i.id === id) : undefined }
+  // In an exam it is chosen above, and goes by its tag's name.
+  const chosenItem = (id: string | undefined) => { const p = shown?.controls.find(b => b.block === 'pick' && b.now === id), i = id && p?.block === 'pick' ? lists[`${plugin} ${p.from.ask}`]?.find(i => i.id === id) : undefined, t = i?.tag == null ? undefined : byId().get(i.tag); return i && t ? { ...i, name: t.name } : i }
   const refresh = () => { for (const b of shown?.main ?? []) if (b.block === 'list') list(plugin, b.from).catch(() => { /* The numbers stay as they were. */ }) }
   /** The plugin's other pages. The menu has one line for all of them. */
   const pages = $derived((app.me?.screens ?? []).filter(s => s.plugin === plugin))
@@ -125,6 +128,7 @@
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
   {:else if b.block === 'review'}<Answering {plugin} block={b} />
+  {:else if b.block === 'exam'}{@const about = chosenItem(b.with[b.key])}{#key `${plugin} ${JSON.stringify(b.with)}`}<Exam {plugin} block={b} name={about?.name} about={about?.about} />{/key}
   {:else if b.block === 'list'}
     {#snippet its()}{#if b.from.tag}{@render picker(b)}{/if}{/snippet}{#snippet more()}{#if b.from.new}{@render picker(b, true)}{/if}{/snippet}
     {#key `${plugin} ${b.id}`}<Listing {plugin} block={b} items={lists[`${plugin} ${b.from.ask}`]} to={id => address(plugin, shown!.id, { ...shown!.values, [b.value]: id ?? undefined })} reload={() => list(plugin, b.from)} pick={its} grow={more} />{/key}

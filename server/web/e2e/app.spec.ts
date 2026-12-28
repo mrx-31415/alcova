@@ -3299,7 +3299,7 @@ test('a list of a plugin goes with the tags: found in their tree, linked only wh
   expect(links.at(-1)).toEqual(['e', 2]); await press(box.getByRole('button', { name: 'Keep Drawn only here' })); await expect(box.getByText('None are left to go through.')).toBeVisible(); expect(kinds.find(k => k.id === 'f')!.alone).toBe(true); await expect(now).toContainText('Paper kites')
 })
 test('a plugin’s review page: pictures come as they pass a check, and it says how far that is', async ({ page }, info) => {
-  await open(page); let left = 3, passed: number[] = [], note = '', refuse = false
+  await open(page); let left = 3, passed: number[] = [], note = '', refuse = false, cold = true
   const next: { check: boolean }[] = [], page1 = (check: string) => ({ id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: { check }, controls: [{ block: 'choice', id: 'controls.0', title: 'Check with AI first', value: 'check', of: ['Off', 'On'] }],
     main: [{ block: 'review', id: 'main.0', ask: { next: 'next', choices: 'choices', save: 'save', skip: 'skip' }, key: 'choice', with: {}, next_with: { check: check === 'On' }, waits: false }] })
   await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
@@ -3311,11 +3311,14 @@ test('a plugin’s review page: pictures come as they pass a check, and it says 
     if (name === 'save' && refuse) return new Promise(r => setTimeout(r, 700)).then(() => route.fulfill({ status: 409, json: { error: { code: 'refused', message: 'Someone changed it' } } }))
     if (name !== 'next') return route.fulfill({ json: { receipt: 'x' } })
     next.push(b)
+    // The first look took too long: the page asks again by itself.
+    if (cold) return route.fulfill({ json: { items: [], unavailable: true } })
     if (!b.check) return route.fulfill({ json: { items: [] } })
     const had = new Set(b.waiting.map(w => w.scene))
     return route.fulfill({ json: { items: passed.filter(s => !had.has(s)).map(s => ({ views: [{ scene: s, at: 10 }] })), checking: { done: 3 - left, left, ...(note ? { note } : {}) } } })
   })
   await page.goto('/#/screen/sorter/sort'); await page.reload()
+  await expect(page.getByText('Getting ready.')).toBeVisible(); cold = false
   await expect(page.getByText('Nothing more to look at for now.')).toBeVisible(); const how = page.getByRole('status').filter({ hasText: 'Checked' }); await expect(how).toHaveCount(0)
   await page.getByLabel('Check with AI first').selectOption('On')
   await expect(how).toContainText('Checked 0, 3 to go'); await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/check-${info.project.name}.png` })
@@ -3573,6 +3576,51 @@ async function listed(page: Page, project: string, tag: number | null = null) {
   const given = page.getByRole('region', { name: 'What was answered' }), shots = given.locator('.shot2'), undo = given.getByRole('button', { name: /^Undo/ }), one = page.getByRole('region', { name: 'Kites', exact: true }), about = one.getByLabel('What counts, and what doesn’t'), list = page.getByRole('region', { name: 'Things' }), rows = list.getByRole('link')
   return { press, sent, shot, given, shots, undo, one, about, list, rows, failing: () => (fail = true) }
 }
+test('a plugin learns, and people say what is in pictures it never saw', async ({ page }, info) => {
+  await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
+  const TOTAL = 4, STATES = ['sample', 'measure', 'label', 'fit', 'check', 'ready'], ask = { list: 'learned', start: 'learn', step: 'on', stop: 'halt', draw: 'draw', next: 'next', answer: 'answer', undo: 'undo', result: 'result' }
+  let runs: Record<string, unknown>[] = [], at = 0, said: string[] = [], drawn = 0, short = true, lost = false, wait = true; const sent: string[] = [], words = new Set<string>()
+  const run = () => ({ run: runs.length, state: STATES[at], done: 3, total: 9, note: at === 2 && wait ? 'waiting' : 'ok' }), round = () => ({ round: 1, run: runs.length, state: drawn < 2 ? 'drawing' : said.length === TOTAL ? 'done' : 'open', done: said.length, total: TOTAL })
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'exam', name: 'Learn and exam', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/exam/query', route => {
+    const { thing } = route.request().postDataJSON().values
+    return route.fulfill({ json: { id: 'exam', name: 'Learn and exam', about: '', by: 'Sorter', shape: 'review', values: thing ? { thing } : {}, controls: [{ block: 'pick', id: 'controls.0', title: 'About', value: 'thing', from: { ask: 'things', list: 'things', id: 'thing', name: 'name', about: 'about' }, now: thing ?? null }], main: [{ block: 'exam', id: 'main.0', ask, key: 'thing', with: thing ? { thing } : {}, waits: !thing }] } })
+  })
+  await page.route('**/api/v1/scenes/*/frame?**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#668"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON(), give = (json: object) => route.fulfill({ json })
+    if (name === 'things') return give({ things: [{ thing: 'kite', name: 'Kites', about: 'On a string' }] })
+    if (name === 'learned') return give({ runs: runs.length ? [run()] : [], rounds: drawn ? [round()] : [] })
+    if (name === 'learn') { if (short) { short = false; return give({ run: 1, state: 'blocked', done: 0, total: 0, note: 'answers', answers: { yes: 30, no: 4, minimum: 20, short: 'no' } }) } runs = [{}, {}]; at = 0; return give(run()) }
+    if (name === 'on') { if (!(at === 2 && wait)) at++; return give(run()) }
+    if (name === 'draw') { drawn++; return give(round()) }
+    if (name === 'next') return give({ done: said.length, total: TOTAL, items: [1, 2, 3, 4].slice(said.length, said.length + 3).map(item => ({ item, scene: 900 + item, at: 10 })) })
+    if (name === 'answer') {
+      if (!words.has(b.request)) { expect(b.item).toBe(said.length + 1); words.add(b.request); said.push(b.answer); sent.push(b.answer) }
+      if (lost) { lost = false; return route.fulfill({ status: 502, json: { error: { code: 'plugin_failed', message: 'The plugin didn’t answer' } } }) }
+      return give(round())
+    }
+    if (name === 'undo') { expect(b.done).toBe(said.length); said.pop(); return give(round()) }
+    return give({ verdict: 'pass', judged: 24, precision: 0.875, low: 0.7, high: 0.95, recall: 0.1, bands: [{ band: 'sure', yes: 21, no: 3, unsure: 1 }] })
+  })
+  const main = page.getByRole('main'), says = page.getByRole('group', { name: 'Answer' }), yes = says.getByRole('button', { name: 'Yes' }), undo = says.getByRole('button', { name: 'Undo' }), where = page.getByRole('region', { name: 'Exam' }).getByRole('status')
+  await page.goto('/#/screen/sorter/exam'); await page.reload(); await expect(main.getByText('Choose something above to begin.')).toBeVisible()
+  await page.goto(`/#/screen/sorter/exam/${encodeURIComponent('{"thing":"kite"}')}`); await expect(page.getByRole('heading', { name: 'Teach it Kites' })).toBeVisible()
+  // Too few answers: it says which are missing.
+  await press(page.getByRole('button', { name: 'Start learning' })); await expect(main.getByText('It needs 16 more no.')).toBeVisible(); await shot('exam-short')
+  await press(page.getByRole('button', { name: 'Try again' })); const learning = page.getByRole('region', { name: 'Learning' })
+  await expect(learning.getByRole('status')).toContainText('busy with other work', { timeout: 15000 }); await expect(learning.locator('[aria-current=step]')).toContainText('more pictures'); await shot('exam-learns')
+  // Left and come back to: it goes on from there.
+  wait = false; await page.reload(); await expect(page.getByRole('heading', { name: 'Ready for the exam' })).toBeVisible({ timeout: 20000 }); await shot('exam-ready')
+  await press(page.getByRole('button', { name: 'Start the exam' })); await expect(where).toHaveText('1 of 4'); await expect(page.getByRole('heading', { name: 'Kites?' })).toBeVisible(); await expect(yes).toBeEnabled(); await expect(undo).toBeDisabled(); await shot('exam-asks')
+  await press(yes); await expect(where).toHaveText('2 of 4'); await expect(undo).toBeEnabled(); await press(undo); await expect(where).toHaveText('1 of 4'); await expect(yes).toBeEnabled()
+  // An answer whose reply was lost is sent again, and counts once.
+  lost = true; await page.waitForTimeout(400); await press(says.getByRole('button', { name: 'No' })); await expect(page.getByRole('alert')).toContainText('Trying again'); await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 10000 })
+  for (const n of [2, 3, 4]) { await expect(where).toHaveText(`${n} of 4`); await expect(yes).toBeEnabled(); await page.waitForTimeout(400); if (n === 3) await page.keyboard.press('u'); else await press(yes) }
+  const result = page.getByRole('region', { name: 'Result' }); await expect(result.getByRole('heading')).toHaveText('Passed'); await expect(result).toContainText('right in 21 of 24 pictures'); await expect(result).toContainText('between 70% and 95%'); expect(sent).toEqual(['yes', 'no', 'yes', 'unsure', 'yes']); await shot('exam-result')
+})
+
 test('a plugin’s list: look through it, and change one', async ({ page }, info) => {
   const { press, sent, shot, given, shots, one, about, list, rows, failing } = await listed(page, info.project.name)
   await page.goto('/#/screen/sorter/things'); await page.reload()

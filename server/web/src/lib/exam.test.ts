@@ -1,0 +1,25 @@
+import { expect, test } from 'vitest'
+import { last, learns, pause, short, told, why, type Result, type Run } from './exam'
+const run = (more: Partial<Run> = {}): Run => ({ run: 1, state: 'label', done: 1, total: 9, note: 'ok', ...more })
+const result = (more: Partial<Result> = {}): Result => ({ verdict: 'pass', judged: 24, precision: 0.8, low: 0.68, high: 0.92, recall: 0.04, bands: [{ band: 'low', yes: 9, no: 9, unsure: 0 }, { band: 'sure', yes: 21, no: 3, unsure: 1 }], ...more })
+test('it goes on until it is ready, stopped or can’t', () => {
+  expect([undefined, run(), run({ state: 'ready' }), run({ state: 'blocked' }), run({ state: 'cancelled' })].map(learns)).toEqual([false, true, false, false, false])
+  expect([run({ note: 'waiting' }), run(), run({ state: 'fit' })].map(pause)).toEqual([15000, 3000, 300])
+  expect([last([{ run: 2 }, { run: 5 }, { run: 3 }], 'run'), last([], 'run' as never)]).toEqual([{ run: 5 }, undefined])
+})
+test('why it stopped says what to do, and which answers are missing', () => {
+  const a = { yes: 30, no: 4, lookalike: 3, minimum: 20, short: 'no' }
+  expect(short(a)).toBe('You said yes to 30 and no to 7 pictures it can learn from. It needs 13 more no.')
+  expect(short({ ...a, yes: 1, short: 'yes' })).toContain('needs 19 more yes.')
+  expect(short({ yes: 1, no: 2, minimum: 20, short: 'both' })).toContain('needs 19 more yes and 18 more no.')
+  expect(why(run({ note: 'answers', answers: a }))).toBe(short(a))
+  expect(why(run({ note: 'answers' }))).toContain('more of your answers')
+  expect(why(run({ note: 'model' }))).toContain('vision model is off')
+  expect(why(run({ note: 'a newer word' }))).toBe('It couldn’t go on.')
+})
+test('a result says what was right, how certain that is and how much it finds', () => {
+  expect(told(result())).toEqual(['Where it was sure, it was right in 21 of 24 pictures.', 'Over all your videos that is about 80%, likely between 68% and 92%. It passes from 80%.', 'It finds about 4% of what is there.'])
+  expect(told(result({ recall: 0.001 }))[2]).toBe('It finds less than 1% of what is there.')
+  expect(told(result({ verdict: 'unknown', precision: undefined, recall: undefined }))[1]).toContain('Another exam')
+  expect(told(result({ verdict: 'unknown', bands: [] }))).toEqual(['There was no picture where it was sure.'])
+})

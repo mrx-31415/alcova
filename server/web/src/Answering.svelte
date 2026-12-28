@@ -119,6 +119,7 @@
   }
   /** Looks under these tags instead. What waited came from other ones. */
   function look(tags: number[]) { run++; own = tags; picking = loading = ended = better = false; queue = []; says = {}; view = 0; wrong = ''; checking = undefined; fill() }
+  const AGAIN = 4
   async function fill() {
     if (loading || block.waits) return
     const mine = run, instead = better, waiting = [...(instead ? queue.slice(0, 1) : queue).map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
@@ -136,6 +137,10 @@
     finally { if (mine === run) loading = false }
   }
   $effect(() => { if (queue.length < 4 && !ended) untrack(fill) })
+  // The first look can take longer than a plugin may, as when the index was just made larger. What it read by then is kept, so asking again helps.
+  let tries = $state(0)
+  $effect(() => { if (!unavailable) tries = 0 })
+  $effect(() => { if (!unavailable || !ended || tries >= AGAIN || block.waits) return; const t = setTimeout(() => { tries++; ended = false }, 1500); return () => clearTimeout(t) })
   // With enough to look at it isn't asked on, and the checking stops by itself.
   $effect(() => { if (ended || !(better || ((checking?.left || soon(how)) && queue.length < 4))) return; const t = setInterval(() => { if (!document.hidden) fill() }, 2000); return () => clearInterval(t) })
   // The next pictures, once the one to look at is there: it goes first.
@@ -238,8 +243,8 @@
         <button class="pin" aria-pressed={keep} onclick={() => (keep = !keep)}>Keep for the next ones</button></div>{/if}
     </section>
   </div>
-{:else if loading || !ended}<div class="rv"><section class="look"><div class="pic"></div></section></div>
-{:else}<Empty text={checking?.note ? checking.note : unavailable ? 'There is nothing to look at yet: the plugin can’t get pictures.' : 'Nothing more to look at for now.'} /><button class="do" onclick={() => { ended = false; wrong = '' }}>Look again</button>{/if}
+{:else if loading || !ended || (unavailable && tries < AGAIN)}<div class="rv"><section class="look"><div class="pic"></div></section></div>{#if unavailable}<p class="had" role="status">Getting ready. The first pictures can take a moment.</p>{/if}
+{:else}<Empty text={checking?.note ? checking.note : unavailable ? 'There is nothing to look at yet: the plugin can’t get pictures.' : 'Nothing more to look at for now.'} /><button class="do" onclick={() => { tries = 0; ended = false; wrong = '' }}>Look again</button>{/if}
 {#if checking?.left && !block.waits}<p class="had so" role="status">Checked {checking.done}, {checking.left} to go{#if checking.note}. {checking.note}{:else if !item}. What fits shows up here{/if}</p>{/if}
 {#if !block.waits}<div class="act" role="group" aria-label="Answer">
   {#if !(quick && said.length)}{#if block.ask.undo}<button class="do" disabled={!done.at(-1)?.receipt || !!jobs.length || undoing} onclick={undo}>Undo</button>{/if}
