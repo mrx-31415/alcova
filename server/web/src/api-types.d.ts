@@ -2005,6 +2005,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/timings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the time of requests goes
+         * @description Only there when the server was started with `--timings`, or `timings = true` is in `config.toml`. It says which kinds of
+         *     requests there were and how long they took, and nothing about what is in the library but how many scenes it has.
+         */
+        get: operations["timings"];
+        put?: never;
+        post?: never;
+        /** Forget the timings so far, to measure something from here on */
+        delete: operations["start_over"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server/timings/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how long a page took to show, as the web app does by itself while timings are on */
+        post: operations["page"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/services": {
         parameters: {
             query?: never;
@@ -4837,6 +4876,8 @@ export interface components {
             scope: components["schemas"]["Scope"];
             /** @description Whatever clients keep for this person */
             settings: Record<string, never>;
+            /** @description Say how long pages took to show, with `POST /server/timings/pages` */
+            timings: boolean;
         };
         Measured: {
             options: components["schemas"]["TriedChoice"][];
@@ -5268,6 +5309,21 @@ export interface components {
             blocks: components["schemas"]["PageBlock"][];
             title?: string;
         };
+        /**
+         * @example {
+         *       "done_ms": 180,
+         *       "first_ms": 40,
+         *       "page": "scene"
+         *     }
+         */
+        PageShown: {
+            /** Format: double */
+            done_ms: number;
+            /** Format: double */
+            first_ms: number;
+            /** @description Its kind: small letters and dashes, so no numbers */
+            page: string;
+        };
         /** @description Something in the library. Its name is Alcova's */
         PageThing: {
             /** Format: int64 */
@@ -5284,6 +5340,14 @@ export interface components {
         };
         /** @enum {string} */
         PageTone: "good" | "bad";
+        PageTook: {
+            /** @description Until it and its pictures were complete */
+            done: components["schemas"]["Took"];
+            /** @description Until something of it was there */
+            first: components["schemas"]["Took"];
+            /** @example scenes */
+            page: string;
+        };
         /**
          * @description How a number is written
          * @enum {string}
@@ -5818,6 +5882,16 @@ export interface components {
             /** Format: int64 */
             of: number;
         };
+        QueryTook: {
+            /** Format: int64 */
+            count: number;
+            /** @description The question, with `?` for what was put in it */
+            sql: string;
+            /** Format: double */
+            total_ms: number;
+            /** Format: double */
+            worst_ms: number;
+        };
         /**
          * @example {
          *       "rating": 80
@@ -5873,6 +5947,27 @@ export interface components {
             tags: components["schemas"]["RunTag"][];
             /** @description How many of that state there are */
             total: number;
+        };
+        RequestTook: components["schemas"]["Took"] & {
+            /**
+             * Format: int64
+             * @description Sent, all together
+             */
+            bytes: number;
+            database: components["schemas"]["Took"];
+            /** @description Everything else the server did for it */
+            own: components["schemas"]["Took"];
+            /** @description What took longest in the database, at most ten */
+            queries: components["schemas"]["QueryTook"][];
+            /**
+             * @description Its kind, never which scene or what was searched
+             * @example GET /scenes/{id}
+             */
+            request: string;
+            /** @description Making the answer smaller and reading files, while it was sent. Not the network */
+            sending: components["schemas"]["Took"];
+            /** @description For its turn, or for a free thread */
+            waited: components["schemas"]["Took"];
         };
         /**
          * @example {
@@ -6495,6 +6590,24 @@ export interface components {
             name: string;
             password: string;
         };
+        Slow: {
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            at: number;
+            /** Format: double */
+            database_ms: number;
+            /** Format: double */
+            ms: number;
+            /** Format: double */
+            own_ms: number;
+            request: string;
+            /** Format: int32 */
+            status: number;
+            /** Format: double */
+            waited_ms: number;
+        };
         Somebody: {
             birthdate?: string | null;
             breast_type?: string | null;
@@ -7003,6 +7116,50 @@ export interface components {
             services: components["schemas"]["Listed"][];
             /** @description Their lists are being read */
             working: boolean;
+        };
+        TimingReport: {
+            /** @description False for a development build, which is several times slower */
+            optimized: boolean;
+            /** @description Pages as browsers saw them */
+            pages: components["schemas"]["PageTook"][];
+            /** @description What took the server longest all together comes first */
+            requests: components["schemas"]["RequestTook"][];
+            /**
+             * Format: int64
+             * @description In the library
+             */
+            scenes: number;
+            /**
+             * Format: int64
+             * @description Seconds since 1970
+             */
+            since: number;
+            /** @description The last 200 that took 0.1 s or more, oldest first */
+            slow: components["schemas"]["Slow"][];
+            system: string;
+            threads: number;
+            /** Format: int64 */
+            until: number;
+            version: string;
+        };
+        /** @description Times in milliseconds. The median and `p95_ms` are of the last 1,000. */
+        Took: {
+            /** Format: int64 */
+            count: number;
+            /** Format: double */
+            median_ms: number;
+            /**
+             * Format: double
+             * @description 95 of 100 were quicker
+             */
+            p95_ms: number;
+            /**
+             * Format: double
+             * @description All together
+             */
+            total_ms: number;
+            /** Format: double */
+            worst_ms: number;
         };
         Track: {
             /** @description Start and end of each stretch, in seconds */
@@ -12111,6 +12268,95 @@ export interface operations {
         };
         responses: {
             /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    timings: {
+        parameters: {
+            query?: {
+                /** @description As a file to save */
+                download?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimingReport"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    start_over: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageShown"];
+            };
+        };
+        responses: {
+            /** @description Noted */
             204: {
                 headers: {
                     [name: string]: unknown;

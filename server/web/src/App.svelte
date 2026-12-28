@@ -29,6 +29,7 @@
   import { num } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { forget, listen as warmLinks } from './lib/pages'
+  import { timePages } from './lib/timing'
   import Door from './Door.svelte'
   import Find from './Find.svelte'
   import Icon from './Icon.svelte'
@@ -43,6 +44,8 @@
   warmLinks()
   // When the library changes, by a scan or someone else, pages are asked again.
   $effect(() => { void app.revision; forget() })
+  const timed = $derived(!!app.me?.timings)
+  $effect(() => { if (timed) return timePages(() => app.page === 'settings' && app.path[1] ? 'settings/' + app.path[1] : app.page) })
   const root = document.documentElement
   let total = $state<number | null>(null), q = $state(app.view.q), wait = 0
   // The filters of the list shown; elsewhere the scenes' own, which Filter opens.

@@ -278,7 +278,7 @@ struct Of { /** Someone in it, by their id at the service. The scene itself if l
 #[utoipa::path(get, path = "/matches/{id}/picture", tag = "New scenes", params(("id" = i64, Path), Of), responses((status = 200, description = "The picture", content_type = "image/webp")))]
 async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(q): Query<Of>) -> R<Response> {
     who.must_edit()?;
-    let turn = a.drawing.clone().acquire_owned().await.map_err(anyhow::Error::from)?;
+    let turn = crate::timing::turn(a.drawing.clone().acquire_owned()).await.map_err(anyhow::Error::from)?;
     let b = blocking(move || {
         let _turn = turn;
         let (kind, item): (String, i64) = found(a.db.read(|c| Ok(c.prepare_cached("SELECT kind,item FROM matches WHERE id=?1")?.query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?)?;

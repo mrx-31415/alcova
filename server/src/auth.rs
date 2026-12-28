@@ -118,7 +118,7 @@ pub async fn gate(State(app): State<Arc<App>>, mut req: Request, next: Next) -> 
     }
     let open = OPEN.contains(&path.as_str()) || path == "/api/v1/sessions" && req.method() == Method::POST;
     let (a, headers) = (app.clone(), h.clone());
-    let who = match tokio::task::spawn_blocking(move || identify(&a, &headers)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
+    let who = match crate::timing::blocking(move || identify(&a, &headers)).await.map_err(Into::into).and_then(|r| r) { Ok(w) => w, Err(e) => return Problem::from(e).into_response() };
     match who {
         None if !open => return stranger().into_response(),
         Some(w) if w.scope == Scope::Read && !reads && !READING.iter().any(|p| path.ends_with(p)) => return Problem::forbidden("This key can only read").into_response(),
