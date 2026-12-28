@@ -11228,7 +11228,7 @@ export interface operations {
     picture: {
         parameters: {
             query?: {
-                /** @description At most this wide: 480, 960 or 1440 */
+                /** @description At most this wide: 480, 960, 1440 or 2560. For 2560, a file that is no larger is sent as it came */
                 w?: number;
             };
             header?: never;

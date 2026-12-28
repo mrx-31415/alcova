@@ -3323,6 +3323,6 @@ test('the cover in the player is as sharp as the window is wide', async ({ page 
   const scene = await page.request.get('/api/v1/scenes/1').then(r => r.json()); expect(scene.cover).toBeTruthy()
   const asked: string[] = []; page.on('request', r => { if (r.url().includes(`/pictures/${scene.cover}?`)) asked.push(new URL(r.url()).searchParams.get('w')!) })
   await page.goto('/#/scene/1'); await expect.poll(() => asked.length).toBeGreaterThan(0)
-  const want = await page.evaluate(() => (innerWidth * devicePixelRatio > 1200 ? '1440' : '960'))
+  const want = await page.evaluate(() => (innerWidth * devicePixelRatio > 1200 ? '2560' : '960'))
   await expect.poll(() => asked).toContain(want)
 })

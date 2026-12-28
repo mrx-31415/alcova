@@ -42,5 +42,5 @@ export const api = {
   remove: <T>(path: string) => ask<T>('DELETE', path),
 }
 export const picture = (hash: string, w: number) => `/api/v1/pictures/${hash}?w=${w}`
-/** A scene's cover in its player, which is about as wide as the window. */
-export const poster = (hash: string) => picture(hash, innerWidth * devicePixelRatio > 1200 ? 1440 : 960)
+/** A scene's cover in its player, which is about as wide as the window. In a large one it is the file itself, where that is fit for it. */
+export const poster = (hash: string) => picture(hash, innerWidth * devicePixelRatio > 1200 ? 2560 : 960)
