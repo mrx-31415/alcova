@@ -50,8 +50,15 @@
   const put = (k: RangeKey, i: 0 | 1, v: string) => { const r: [string, string] = [...(set.r[k] ?? ['', ''])]; r[i] = v; set.r[k] = r; app.changed() }
   const count = (kind: string) => set.chips.filter(c => c.kind.startsWith(kind)).length, ranges = (...of: RangeKey[]) => of.filter(k => set.r[k]?.some(v => v !== '')).length
   // Every field the server knows is in one of the parts, or found by name.
-  let known = $state.raw<Field[]>([]), typed = $state('')
-  $effect(() => { void app.revision; const moments = app.page === 'moments'; Promise.all([load(true), owned('scene').catch(() => [])]).then(l => (known = l.flat().filter(f => moments || f !== ADDED))).catch(() => {}) })
+  let every = $state.raw<Field[]>([]), typed = $state(''), asked = -1
+  // Only where the panel is, once for each state of the library, and when it is opened, as a database can have been added.
+  $effect(() => {
+    const revision = app.revision, opened = app.panel
+    if (app.page !== 'scenes' && app.page !== 'moments' || revision === asked && !opened) return
+    asked = revision
+    Promise.all([load(true), owned('scene').catch(() => [])]).then(l => (every = l.flat())).catch(() => { asked = -1 })
+  })
+  const known = $derived(app.page === 'moments' ? every : every.filter(f => f !== ADDED))
   // A custom field nothing has any more is still there while something is asked about it.
   const fields = $derived([...known, ...(set.conds ?? []).flatMap(c => { const f = lost(c); return f && !known.some(k => k.field === f.field && taken(k, c)) ? [f] : [] }).filter((f, i, l) => l.findIndex(x => x.field === f.field && x.kind === f.kind) === i)])
   const words = $derived(typed.trim()), hits = $derived(words ? search(fields, words) : [])
