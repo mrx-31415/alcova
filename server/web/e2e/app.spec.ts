@@ -1141,7 +1141,7 @@ test('cards follow the theme until a layout is picked, in every list, and fit', 
   await expect(root).toHaveAttribute('data-cards', 'list')
   await page.goto('/#/settings/look')
   await page.getByRole('group', { name: 'Cards' }).getByRole('button', { name: "Theme's choice" }).click()
-  await page.getByRole('button', { name: /^Alcova/ }).click()
+  await page.getByRole('button', { name: /^Aurora .*northern/ }).click()
   await expect(root).toHaveAttribute('data-cards', 'over')
 })
 
