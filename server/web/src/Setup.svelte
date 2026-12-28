@@ -187,6 +187,22 @@
     ask()
     return () => { on = false; clearTimeout(next) }
   })
+  // On the last page one's own covers take the place of the made-up ones, once there are enough. Not where others may look on.
+  let covers1 = $state.raw<string[]>([])
+  const shy = $derived(device.sfw || device.sfwStart), enough = $derived(Math.min(12, Math.ceil(videos * .6))), mix = Math.floor(Math.random() * 1e6)
+  $effect(() => {
+    if (step !== 'ready' || shy || !videos) return
+    let on = true, next: ReturnType<typeof setTimeout>
+    const ask = async () => {
+      const got = await api.post<Schemas['Page']>('/scenes/query', { filter: { not: { field: 'cover', op: 'is_null' } }, sort: 'random', seed: mix, limit: 30 }).catch(() => null)
+      if (!on) return
+      if (got) covers1 = [...new Set([...untrack(() => covers1), ...got.items.flatMap(s => s.cover ? [s.cover] : [])])].slice(0, 30)
+      if (untrack(() => covers1.length) < 30) next = setTimeout(ask, 4000)
+    }
+    ask()
+    return () => { on = false; clearTimeout(next) }
+  })
+  const NONE: string[] = []
   const choosable = $derived(!!tried || late || !folders.length && !of)
   const few = (all: string[]) => all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ')
   const LOOK = { often: 'A new video is here within 5 minutes.', hourly: 'A new video is here within the hour.', nightly: 'New videos are here in the morning.', never: 'Only when you press Look now, in Settings.' }
@@ -395,7 +411,7 @@
     </div>{/key}</main>
   </div>
   <div class="right">
-    <div bind:this={arch}><SetupArch trees={step === 'arrivals' ? trees : []} reads={tried ? '' : nowIn} facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} plug={{ on: wanted, there: machine?.name ?? (page === 'where' && plugin?.place === 'away' ? 'Other computer' : ''), state: trial && trial.state !== 'no' ? 'run' : best ? 'done' : 'no', part: trial?.done ?? 0, time: best ? takes(best.seconds) : '', with: best ? inWords(best.settings as Record<string, unknown>) : '' }} shows={step === 'plugins' ? page === 'where' ? 'where' : page === 'test' ? 'test' : 'plug' : step === 'details' ? 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
+    <div bind:this={arch}><SetupArch mine={step === 'ready' && !shy && covers1.length >= enough ? covers1 : NONE} trees={step === 'arrivals' ? trees : []} reads={tried ? '' : nowIn} facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} plug={{ on: wanted, there: machine?.name ?? (page === 'where' && plugin?.place === 'away' ? 'Other computer' : ''), state: trial && trial.state !== 'no' ? 'run' : best ? 'done' : 'no', part: trial?.done ?? 0, time: best ? takes(best.seconds) : '', with: best ? inWords(best.settings as Record<string, unknown>) : '' }} shows={step === 'plugins' ? page === 'where' ? 'where' : page === 'test' ? 'test' : 'plug' : step === 'details' ? 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
       big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && files1 ? num(Math.round(count.current)) : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && files1 ? tried && swept === 1 ? `videos in ${num(tried.folders)} ${tried.folders === 1 ? 'folder' : 'folders'} checked` : 'videos checked' : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
     {#if at > 1 && copy && (copying || copy.state === 'failed' && !copied)}<div class="doing">{#if copying}<b>Copying from Stash</b><small>{far(copy) == null ? '' : `${Math.round(far(copy)! * 100)}%`}</small><span class="phase">{[PHASES[copy.phase ?? ''] ?? 'Waiting to start', reach(copy, now)].filter(Boolean).join(', ')}</span>{@render meter(copy)}{:else}<b role="alert">The copy didn't finish</b><button class="link" onclick={() => go(1, 'coming')}>See why</button>{/if}</div>
     {:else if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}

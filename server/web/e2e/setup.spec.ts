@@ -93,7 +93,15 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     // This address means nothing on a phone, so there is no code for it, and on a phone nothing about it.
     await expect(page.getByText("use this computer's address")).toBeHidden(); await page.setViewportSize({ width: 1440, height: 844 }); await expect(page.getByText("use this computer's address")).toBeVisible(); await expect(page.getByRole('img', { name: /^QR code/ })).toHaveCount(0); await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: /^Change: 3 videos/ }).click(); await title('Add your folders')
-    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue', 'Continue', 'Open my library']) await press(next)
+    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue']) await press(next)
+    // The made-up covers give way to one's own, but not where others may look on.
+    // The three videos here are the same film with the same cover, so each gets another.
+    await page.route('**/api/v1/scenes/query', async r => { const page = await (await r.fetch()).json(); page.items.forEach((s: { cover: string }, i: number) => { s.cover = `own${i}` }); await r.fulfill({ json: page }) })
+    await page.route('**/api/v1/pictures/own*', r => r.fulfill({ path: 'test-library/sprite.jpg' }))
+    const covers = page.locator('.arch .cards u[style*="/api/v1/pictures/"]')
+    await title('Make it yours'); await page.getByRole('switch', { name: 'Start in SFW mode' }).click(); await press('Continue'); await page.waitForTimeout(3000); await expect(covers).toHaveCount(0)
+    await press('Back'); await page.getByRole('switch', { name: 'Start in SFW mode' }).click(); await press('Continue'); await expect(covers).toHaveCount(3, { timeout: 30_000 }); await page.unrouteAll({ behavior: 'wait' })
+    await press('Open my library')
     await expect(page.getByRole('dialog', { name: 'Take a quick look around?' })).toContainText('Five stops'); await press('Skip'); await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.locator('#main .card')).toHaveCount(3); await page.reload(); await expect(page.locator('#main .card')).toHaveCount(3)
     expect(await ask('/settings')).toMatchObject({ check: 'hourly', sprites: false, moment_seconds: 5, power: 'low' })

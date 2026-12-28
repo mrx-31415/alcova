@@ -3,10 +3,11 @@
   import ScanTree from './ScanTree.svelte'
   import { covers as all } from './lib/covers'
   import { bytes } from './lib/format'
-  import type { Schemas } from './lib/api'
+  import { untrack } from 'svelte'
+  import { picture, type Schemas } from './lib/api'
   import type { Then } from './lib/stash'
   /** The arch beside the guided setup: what the choices on the left do. Nothing in it has to be read or pressed. */
-  let { shows, trees = [], reads = '', big = '', small = '', room = null, sweep, facts = { on: false }, plug = { on: false, there: '', state: 'no', part: 0, time: '', with: '' } }: { shows: 'wall' | 'facts' | 'room' | 'library' | 'link' | 'plug' | 'where' | 'test' | Then; /** The folders that are gone through, instead of the wall */ trees?: Schemas['ScanTree'][]; /** The one that is being read */ reads?: string; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null; /** How much of the wall was gone through, from 0 to 1. Null if nobody knows how much there is */ sweep?: number | null; /** What a database fills in, and what happens with it */ facts?: { on: boolean; then?: Schemas['NewFiles'] }; /** The plugin that finds moments: wanted or not, the other computer it runs on, and how its speed test goes */ plug?: { on: boolean; there: string; state: 'no' | 'run' | 'done'; part: number; time: string; with: string } } = $props()
+  let { shows, mine = [], trees = [], reads = '', big = '', small = '', room = null, sweep, facts = { on: false }, plug = { on: false, there: '', state: 'no', part: 0, time: '', with: '' } }: { shows: 'wall' | 'facts' | 'room' | 'library' | 'link' | 'plug' | 'where' | 'test' | Then; /** Covers of the library itself, by their hash, for the small library */ mine?: string[]; /** The folders that are gone through, instead of the wall */ trees?: Schemas['ScanTree'][]; /** The one that is being read */ reads?: string; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null; /** How much of the wall was gone through, from 0 to 1. Null if nobody knows how much there is */ sweep?: number | null; /** What a database fills in, and what happens with it */ facts?: { on: boolean; then?: Schemas['NewFiles'] }; /** The plugin that finds moments: wanted or not, the other computer it runs on, and how its speed test goes */ plug?: { on: boolean; there: string; state: 'no' | 'run' | 'done'; part: number; time: string; with: string } } = $props()
   const FACTS = [['Title', 'Harbour light'], ['Studio', 'Tidewater'], ['With', 'Ada Moss, Kit Rowe'], ['Tags', 'Sea, Storm, Night']]
   // As it looks on a scene's page: the film, what there is most of below it, and where each is.
   const ACTS = [['Intro', 0, 7, '#94adb1'], ['Song', 7, 19, '#cdb8ff'], ['Dance', 26, 14, '#7ee0cf'], ['Song', 40, 17, '#cdb8ff'], ['Solo', 57, 11, '#f5c76b'], ['Dance', 68, 17, '#7ee0cf'], ['Applause', 85, 15, '#ff9fb0']] as const, LANES = ['Song', 'Dance', 'Solo', 'Applause'].map(n => [n, ACTS.filter(a => a[0] === n)] as const)
@@ -15,6 +16,25 @@
   const spread = covers.map((_, i) => covers[(i * 11) % covers.length])
   const narrow = matchMedia('(max-width:900px)').matches, columns = narrow ? 4 : 3, each = Math.floor(covers.length / columns)
   const wall = Array.from({ length: columns }, (_, c) => { const own = spread.slice(c * each, (c + 1) * each); return [...own, ...own] })
+  // The small library: one card at a time fades to a cover of one's own, and later to others.
+  const made = spread.slice(3, 9).map(url => ({ url, under: url })), ORDER = [1, 4, 2, 5, 0, 3], still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let cards = $state.raw(made), turn = 0
+  $effect(() => {
+    const all = mine
+    if (!all.length) { cards = made; turn = 0; return }
+    let on = true, next: ReturnType<typeof setTimeout>
+    const swap = async () => {
+      const first = turn < made.length
+      if (all.length <= (first ? turn : made.length) || !first && still) return
+      const url = picture(all[turn % all.length], 480), i = ORDER[turn % ORDER.length], img = new Image(); img.src = url
+      const there = await img.decode().then(() => true, () => false)
+      if (!on) return
+      if (there && !untrack(() => cards).some(c => c.url === url)) cards = untrack(() => cards).map((c, k) => k === i ? { url, under: c.url } : c)
+      turn++; next = setTimeout(swap, turn < made.length ? 650 : 3500)
+    }
+    next = setTimeout(swap, untrack(() => turn) ? 1500 : 900)
+    return () => { on = false; clearTimeout(next) }
+  })
   // How full the disk is, and what Alcova adds on top. Even a little is worth a line.
   const HIGH = narrow ? 46 : 62, FULL = narrow ? 24 : 48
   const used = $derived(room ? (1 - room.free / room.size) * HIGH : 0), added = $derived(room ? Math.min(HIGH - used, Math.max(room.made ? 1.2 : 0, (room.made / room.size) * HIGH)) : 0)
@@ -48,7 +68,7 @@
       {#key shows}<div class="lane" class:once={shows === 'move'} class:left1={shows === 'both'}>{#each [3, 8, 5] as i (i)}<i style="background-image:url({spread[i]})"></i>{/each}</div>
         {#if shows === 'both'}<div class="lane back1">{#each [12, 6, 9] as i (i)}<i style="background-image:url({spread[i]})"></i>{/each}</div>{/if}{/key}</div>
   {:else}
-    <div class="mini"><div class="bar1"><i></i><i></i><i></i><Icon name="search" /></div><div class="cards">{#each spread.slice(3, 9) as url (url)}<div><i style="background-image:url({url})"></i><b></b><small></small></div>{/each}</div></div>
+    <div class="mini"><div class="bar1"><i></i><i></i><i></i><Icon name="search" /></div><div class="cards">{#each cards as c, i (i)}<div><i style="background-image:url({c.under})">{#key c.url}<u style="background-image:url({c.url})"></u>{/key}</i><b></b><small></small></div>{/each}</div></div>
   {/if}
 </div>
 {#snippet own()}<span><svg viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M4 22V11a8 8 0 0 1 16 0v11zM8.5 15.5v-4a3.5 3.5 0 0 1 7 0v4zm0 6.5v-4h7v4z" /></svg></span>{/snippet}
@@ -98,6 +118,7 @@
   .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .cards > div { border-radius: var(--r); overflow: hidden; background: var(--bg2); padding-bottom: 12px; }
   .cards i { display: block; aspect-ratio: 16/10; background: var(--up) center/cover; margin-bottom: 10px; }
+  .cards u { display: block; height: 100%; background: center/cover; animation: named 1s both; } @keyframes named { from { opacity: 0; } }
   .cards b, .cards small { display: block; height: 8px; margin: 0 10px; border-radius: 4px; background: var(--ink); width: 70%; opacity: .8; } .cards small { margin-top: 7px; width: 40%; background: var(--accent); opacity: 1; }
   @media (max-width: 900px) {
     .arch { width: 100%; max-width: 560px; height: 212px; aspect-ratio: auto; margin: auto; border-radius: 212px 212px 20px 20px; box-shadow: none; }
@@ -111,5 +132,5 @@
     .demo1 { padding: 22px 20% 0; } .big1, .lanes1 > div:nth-child(n + 4) { display: none; } .film1 { height: 46px; } .lanes1 { gap: 3px; margin-top: 8px; } .own1.alone { left: 58%; top: auto; } .lane.falls { top: auto; left: 30%; height: 2px; } .tests { top: 24%; } .tests b { font-size: 36px; } .lane.found1 { bottom: 74px; } .lane.found1 i { top: -5px; left: auto; }
     .mini { padding: 26px 24% 0; } .cards { gap: 8px; }
   }
-  @media (prefers-reduced-motion: reduce) { .wall > div, .lane i, .facts1 .in b, .unseen.loops, .most span, .lanes1 > div, .band3 em { animation: none; } .lane i:not(:first-child) { display: none; } .lane i { top: 40%; } .fill { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .cards u, .wall > div, .lane i, .facts1 .in b, .unseen.loops, .most span, .lanes1 > div, .band3 em { animation: none; } .lane i:not(:first-child) { display: none; } .lane i { top: 40%; } .fill { transition: none; } }
 </style>
