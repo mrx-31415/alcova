@@ -42,6 +42,7 @@
     const had = new Set(to.map(keyOf)), chosen = likely.filter((_, i) => on1[i])
     framing = { view: now, to, more: [...names.keys()].map(alone).filter(p => !had.has(keyOf(p))), now: chosen.length === 1 ? to.find(p => p === chosen[0]) : undefined }
   }
+  const wears = (p: Pack) => faces.get(keyOf(p)) ?? p.pictures?.[0] ?? (Object.keys(p.says).length === 1 ? every.get(Object.keys(p.says)[0])?.pictures?.[0] : undefined)
   async function dress(p: Pack, face: NonNullable<Pack['pictures']>[number] | null) {
     await ask(block.ask.picture!, { request: word(), button: Object.keys(p.says), picture: face })
     const next = new Map(faces); if (face) next.set(keyOf(p), face); else next.delete(keyOf(p)); faces = next
@@ -243,7 +244,7 @@
 {#snippet wheels()}{#if kinds.length}<h3><span id="kinds1">Groups</span> <small>Hold one and slide, or tap it</small></h3>
   <div class="choices kinds1" role="group" aria-labelledby="kinds1">{#each kinds as k (k)}{@const c = every.get(k)!}{@const f = c.pictures?.[0]}<button aria-haspopup="dialog" use:hold={() => around(k)} onclick={e => (wheel = { id: k, sides: inside(k), ...middle(e.currentTarget) })}>{#if f && begun}<img src={face(f)} alt="" draggable="false" />{/if}{c.name}</button>{/each}</div>{/if}{/snippet}
 {#if wheel}<Wheel all={every} {kids} root={wheel.id} sides={wheel.sides} name={wheel.with?.name} x={wheel.x} y={wheel.y} by={wheel.by} {says} pick={chosen} close={() => (wheel = undefined)} />{/if}
-{#if framing}<ButtonPicture {...framing} give={dress} close={() => (framing = undefined)} />{/if}
+{#if framing}<ButtonPicture {...framing} has={wears} give={dress} close={() => (framing = undefined)} />{/if}
 
 <style>
   .rv { display: grid; gap: 14px; } .look, .say { display: grid; gap: 10px; align-content: start; min-width: 0; }

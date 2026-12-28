@@ -3403,7 +3403,13 @@ test('a plugin’s review page: what is probably in a picture comes first, one t
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/button-${info.project.name}.png` })
   await press(dialog.getByRole('button', { name: 'Use this part' })); await expect(dialog).toHaveCount(0); expect(dressed).toMatchObject([{ button: ['ball'], picture: { scene: 901, at: 10 } }]); expect(dressed[0].picture!.part).toHaveLength(4)
   await expect(c.locator('img')).toHaveAttribute('src', new RegExp(`scenes/901/frame\\?at=10&exact=true&part=${dressed[0].picture!.part.join(',')}`))
-  await press(dress); await press(dialog.getByRole('button', { name: 'Blue ball' })); await press(dialog.getByRole('button', { name: 'Automatic' })); await expect(c.locator('img')).toHaveCount(0); expect(dressed[1]).toMatchObject({ button: ['ball'], picture: null })
+  // What a button has is cut anew from its own picture, starting where it was cut.
+  const own = dialog.getByRole('button', { name: 'The one it has' })
+  await press(dress); await expect(own).toHaveCount(0); await press(dialog.getByRole('button', { name: 'Red kite + Tail', exact: true })); await press(own); await expect(dialog.locator('.frame1 img')).toHaveAttribute('src', /scenes\/911\/frame/); await expect(framed).toBeVisible()
+  const whole = (await dialog.locator('.frame1').boundingBox())!, cut = (await framed.boundingBox())!; expect((cut.x + cut.width / 2 - whole.x) / whole.width).toBeCloseTo(.5, 1); expect(cut.width / whole.width).toBeCloseTo(.5, 1); expect(cut.y).toBeCloseTo(whole.y, 0)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/recrop-${info.project.name}.png` })
+  await press(dialog.getByRole('button', { name: 'Right' })); await press(dialog.getByRole('button', { name: 'Use this part' })); await expect(dialog).toHaveCount(0); expect(dressed[1]).toMatchObject({ picture: { scene: 911, at: 5 } }); expect(dressed[1].picture!.part![0]).toBeGreaterThan(.25)
+  await press(dress); await press(dialog.getByRole('button', { name: 'Blue ball' })); await press(dialog.getByRole('button', { name: 'Automatic' })); await expect(c.locator('img')).toHaveCount(0); expect(dressed[2]).toMatchObject({ button: ['ball'], picture: null })
   // Two things in one picture. A button with details says all of them, and nothing moves.
   const was = await b.boundingBox(); await press(a); await press(c); await expect(a).toHaveAttribute('aria-pressed', 'true'); await expect(b).toHaveAttribute('aria-pressed', 'false'); await expect(mine.getByRole('listitem')).toHaveCount(3); expect((await b.boundingBox())!.width).toBeCloseTo(was!.width, 0)
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/likely-${info.project.name}.png` })
