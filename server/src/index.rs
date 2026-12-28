@@ -1032,8 +1032,16 @@ impl Index {
             *own.entry(st).or_default() += 1;
             if d.has[i][2] { let l = newest.entry(st).or_default(); l.push((d.dates[i].as_deref().unwrap_or(""), s)); if l.len() > 6 { l.sort_by(|a, b| b.cmp(a)); l.truncate(3); } }
         }
+        for l in newest.values_mut() { l.sort_by(|a, b| b.cmp(a)); l.truncate(3); }
         let mut out = vec![];
         for n in &d.names["studio"] {
+            // Most have none below them.
+            if !d.studio_children.contains_key(&n.id) {
+                let own = own.get(&n.id).copied().unwrap_or(0);
+                if who.libraries.is_some() && own == 0 { continue; }
+                out.push(StudioRow { id: n.id, name: n.name.clone(), picture: n.picture.clone(), parent: n.parent, scenes: own, own, below: 0, newest: newest.get(&n.id).into_iter().flatten().map(|x| d.ids[x.1 as usize]).collect() });
+                continue;
+            }
             let family = Data::family(&d.studio_children, &[n.id], true);
             let scenes: u64 = family.iter().filter_map(|f| own.get(f)).sum();
             if who.libraries.is_some() && scenes == 0 { continue; }
@@ -1100,6 +1108,21 @@ impl Index {
             (who.libraries.is_none() || scenes > 0).then(|| (n.id, n.name.clone(), n.picture.clone(), scenes, also))
         }).collect()
     }
+    /// How many moments and performers each tag has, of what this person can see.
+    pub fn tag_uses(&self, c: &Connection, who: &Viewer) -> Result<(HashMap<i64, u64>, HashMap<i64, u64>)> {
+        let d = self.data();
+        let seen = Ask { d: &d, c, who }.visible();
+        let (mut moments, mut people): (HashMap<i64, u64>, HashMap<i64, u64>) = Default::default();
+        for m in d.moments.iter().filter(|m| seen.has(m.slot)) { for t in m.tags.iter() { *moments.entry(*t).or_default() += 1; } }
+        let mut known: HashMap<i64, bool> = HashMap::new();
+        let mut q = c.prepare_cached("SELECT performer_id,tag_id FROM performer_tags")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            let p = r.get(0)?;
+            if who.libraries.is_none() || *known.entry(p).or_insert_with(|| d.people.get(&p).is_some_and(|s| s.iter().any(|s| seen.has(s)))) { *people.entry(r.get(1)?).or_default() += 1; }
+        }
+        Ok((moments, people))
+    }
     /// Every tag this person may know of, with its scenes they see: those with it, and those with it or a tag below it.
     /// Someone limited to some libraries only hears of tags that have scenes in them.
     pub fn tags(&self, c: &Connection, who: &Viewer) -> Vec<(i64, String, Option<String>, u64, u64)> {
@@ -1113,14 +1136,16 @@ impl Index {
             let mut all = d.tags.get(&id).cloned().unwrap_or_default();
             if path.contains(&id) { return all; }
             path.push(id);
-            for c in d.tag_children.get(&id).into_iter().flatten() { all |= fill(*c, d, below, path); }
+            for c in d.tag_children.get(&id).into_iter().flatten() {
+                if d.tag_children.contains_key(c) { all |= fill(*c, d, below, path); } else if let Some(s) = d.tags.get(c) { all |= s; }
+            }
             path.pop();
             below.insert(id, all.clone());
             all
         }
         d.names["tags"].iter().filter_map(|n| {
-            let total = mine(&fill(n.id, &d, &mut below, &mut vec![]));
             let own = d.tags.get(&n.id).map_or(0, &mine);
+            let total = if d.tag_children.contains_key(&n.id) { mine(&fill(n.id, &d, &mut below, &mut vec![])) } else { own };
             (who.libraries.is_none() || total > 0).then(|| (n.id, n.name.clone(), n.picture.clone(), own, total))
         }).collect()
     }
