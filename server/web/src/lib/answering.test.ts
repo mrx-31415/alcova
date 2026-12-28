@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { again, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spanned, spoken, turned, without, word } from './answering'
+import { again, certain, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spanned, spoken, turned, without, word } from './answering'
 test('a word for one time is new each time', () => { expect(word()).toMatch(/^[0-9a-f]{24}$/); expect(word()).not.toBe(word()) })
 test('pressed again, an answer goes round', () => { expect(['yes', 'no', 'unsure', 'lookalike'].map(turned)).toEqual(['no', 'unsure', 'yes', 'yes']); expect([spoken('man-only'), spoken('')]).toEqual(['Man only', '']); expect(without({ a: 'yes', b: 'no' }, 'a')).toEqual({ b: 'no' }) })
 test('choices go by one name, and empty groups are left out', () => expect(groupsOf([{ name: 'Red', choices: [{ class: 'c-1', name: 'Kite' }] }, { name: 'Blue', choices: [] }], 'class')).toEqual([{ name: 'Red', choices: [{ id: 'c-1', name: 'Kite' }] }]))
@@ -26,6 +26,7 @@ test('what is likely is chosen and taken back, with its details', () => {
   expect(lit(all, { kite: 'no', hat: 'yes' })).toEqual([false, false, false, true])
 })
 
+test('only what is nearly certain is offered to confirm', () => { const p = (sure?: number) => ({ name: 'a', says: { a: 'yes' }, sure }), q = p(.9); expect([certain(), certain([p(), p(.89)]), certain([p(.2), q])]).toEqual([undefined, undefined, q]) })
 test('a button keeps its place while it is likely', () => {
   const p = (...ids: string[]) => ({ name: ids.join(), says: Object.fromEntries(ids.map(i => [i, 'yes'])) }), names = (before: ReturnType<typeof p>[], next: ReturnType<typeof p>[]) => placed(before.map(keyOf), next).map(x => x.name)
   const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(i => p(i))

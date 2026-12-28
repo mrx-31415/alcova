@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api } from './lib/api'
   import { num, time } from './lib/format'
-  import { again, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type Tally, type View } from './lib/answering'
+  import { again, certain, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type Tally, type View } from './lib/answering'
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
   import { byId, load } from './lib/tags.svelte'
@@ -157,7 +157,12 @@
   /** With something chosen already, a set is added to it. Else it is the whole answer. */
   const pack = (p: Pack) => { if (!ready) return; if (said.length) says = { ...says, ...p.says }; else give(block.ask.save, p.says) }
   const toggle = (id: string) => (says = says[id] ? without(says, id) : { ...says, [id]: 'yes' })
-  const save = () => { if (ready && said.length) give(block.ask.save, says) }
+  // One that is nearly certain is saved by the same button, so the thumb stays where it is. Not at once after the last: that would be a second
+  // tap on the one before.
+  const sure = $derived(said.length ? undefined : certain(now?.likely))
+  let since = 0
+  $effect(() => { if (ready) since = performance.now() })
+  const save = () => { if (ready && said.length) give(block.ask.save, says); else if (ready && sure && performance.now() - since > 350) give(block.ask.save, sure.says) }
   function key(e: KeyboardEvent) {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat || !item || /INPUT|SELECT|TEXTAREA/.test((e.target as Element)?.tagName ?? '') || document.querySelector('dialog[open]')) return
     const p = /^[1-9]$/.test(e.key) ? packs[+e.key - 1] : undefined
@@ -209,7 +214,7 @@
 {#if !block.waits}<div class="act" role="group" aria-label="Answer">
   {#if block.ask.undo}<button class="do" disabled={!done.at(-1)?.receipt || !!jobs.length || undoing} onclick={undo}>Undo</button>{/if}
   <button class="do" disabled={!item} onclick={skip}>Skip</button>
-  <button class="do main" disabled={!ready || !said.length} onclick={save}>Save{#if said.length}&nbsp;{said.length}{/if}</button>
+  <button class="do main" disabled={!ready || !(said.length || sure)} onclick={save}>{#if sure}Save: {sure.name}{:else}Save{#if said.length}&nbsp;{said.length}{/if}{/if}</button>
 </div>{/if}
 
 {#snippet wheels()}{#if kinds.length}<h3><span id="kinds1">Groups</span> <small>Hold one and slide, or tap it</small></h3>

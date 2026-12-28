@@ -161,6 +161,8 @@ The answer has the values as they are then and the blocks to draw. `more` with a
   and then save. One can say several things, such as a thing with its trim. They come with the picture and stay where they are while it is
   looked at, so give what is known at once and leave the rest out. `pictures`, up to 3 with `scene`, `at` and perhaps `part` (left, top, right and bottom of it, from 0 to 1), say what it looks like: the first
   is shown on the button. Give the same ones each time, so that people come to know it. One that is likely in the next picture too keeps its place.
+- One of `likely` can have `sure`, from 0 to 1: how likely it is that this is the whole answer. From 0.9 the large button saves it as long as nothing else is chosen,
+  so people only confirm. Only give it when it was measured on answers that weren't learned from.
 - A choice can say what it is under with `parents`, ids of others in the same answer, and what it looks like with `pictures`, as in `likely`. What has
   something below it then shows as a group. People hold it and slide to what is in it, on a wheel around their finger, and resting on one opens what is below that.
   A tap opens the wheel too, so it works with a mouse and a remote. Give the choices in the same order each time, so that people learn the way to each.
