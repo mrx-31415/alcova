@@ -32,8 +32,9 @@ export function strips(c: Curtain, rays: number, time: number): Strip[] {
   const most = c.much * (0.8 + 0.5 * rays) * (NEAR / STEP)
   return even.map(s => { let here = 0; for (const o of even) { const far = Math.abs(o.x - s.x); if (far < NEAR) here += o.see * (1 - far / NEAR) } return here > most ? { ...s, see: (s.see * most) / here } : s })
 }
-/** A theme's colour, #rgb or #rrggbb, with some of it seen. */
+/** A theme's colour, #rgb or #rrggbb, with some of it seen. Anything else is not drawn: a canvas refuses it with an error, which would stop the page. */
 export function clear(colour: string, see: number): string {
+  if (!/^#[0-9a-f]{3,8}$/i.test(colour.trim())) return '#00000000'
   const c = colour.trim(), long = c.length < 6 ? c.replace(/[0-9a-f]/gi, '$&$&') : c
   return long.slice(0, 7) + Math.round(see * 255).toString(16).padStart(2, '0')
 }

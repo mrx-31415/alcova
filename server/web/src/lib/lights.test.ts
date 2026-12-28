@@ -22,4 +22,4 @@ it('moves far enough to be seen within seconds, and without jumps', () => {
   for (let t = 0; t < 200; t += 10) { expect(far(t, t + 3)).toBeGreaterThan(30); expect(far(t, t + 1 / 24)).toBeLessThan(5) }
 })
 it('draws less often on a slow device', () => { expect(pace(8)).toBe(40); expect(pace(16.7)).toBe(40); expect(pace(33)).toBe(92); expect(pace(900)).toBe(250) })
-it('gives a colour some transparency, short or long', () => { expect(clear(' #82b1ff', 0.5)).toBe('#82b1ff80'); expect(clear('#fff', 0)).toBe('#ffffff00') })
+it('gives a colour some transparency, short or long', () => { expect(clear(' #82b1ff', 0.5)).toBe('#82b1ff80'); expect(clear('#fff', 0)).toBe('#ffffff00'); for (const odd of ['', 'rgb(130, 177, 255)', 'red']) expect(clear(odd, 1)).toBe('#00000000') })
