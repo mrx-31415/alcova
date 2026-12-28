@@ -1,11 +1,43 @@
 <script lang="ts">
   /** What is drawn behind the page, or a small piece of it for the chooser. */
+  import { MediaQuery } from 'svelte/reactivity'
+  import { innerHeight, innerWidth } from 'svelte/reactivity/window'
   import { DRAWN, FIELD, stars } from './lib/backdrop'
+  import { scene, shift, view, type Fade } from './lib/planes'
   let { kind, small = false }: { kind: string; small?: boolean } = $props()
-  const shapes = $derived(DRAWN[kind]?.() ?? []), sky = $derived(kind === 'stars' ? stars() : null)
+  const id = $props.id(), less = new MediaQuery('prefers-reduced-motion:reduce')
+  const shapes = $derived(DRAWN[kind]?.() ?? []), sky = $derived(kind === 'stars' ? stars() : null), deep = $derived(scene(kind))
+  const seen = $derived(small || !deep ? { x: 0, y: 0, ...FIELD } : view(deep.focus, innerWidth.current ?? FIELD.w, innerHeight.current ?? FIELD.h))
+  const moves = $derived(!small && !!deep && !less.current && !document.documentElement.classList.contains('tv'))
+  let drawings = $state<SVGSVGElement[]>([])
+  $effect(() => {
+    if (!moves || !deep) return
+    const { planes } = deep, all = drawings.slice(0, planes.length)
+    let now = shift(scrollY), before = 0, frame = 0
+    const put = () => planes.forEach((p, i) => { if (p.up || p.turn) all[i].style.transform = `translate3d(${((p.side ?? 0) * now).toFixed(2)}px,${(-p.up * now).toFixed(2)}px,0)` + (p.turn ? ` rotate(${(p.turn * now).toFixed(3)}deg)` : '') })
+    // It follows the page softly, so that going to another one, which starts at the top, doesn't make it jump.
+    const step = (time: number) => {
+      const to = shift(scrollY); now += (to - now) * (1 - Math.exp(-Math.min(50, time - before) / 90)); before = time
+      if (Math.abs(to - now) < 0.0005) now = to
+      put(); frame = now === to ? 0 : requestAnimationFrame(step)
+    }
+    const go = () => { if (!frame) { before = performance.now(); frame = requestAnimationFrame(step) } }
+    put(); addEventListener('scroll', go, { passive: true })
+    return () => { removeEventListener('scroll', go); cancelAnimationFrame(frame); all.forEach(s => { if (s) s.style.transform = '' }) }
+  })
 </script>
-<div class="behind" class:small data-kind={kind} aria-hidden="true">
-  {#if shapes.length || sky}<svg viewBox={small ? (kind === 'facets' || kind === 'stars' ? '150 150 620 330' : '500 0 1100 600') : `0 0 ${FIELD.w} ${FIELD.h}`} preserveAspectRatio="xMidYMid slice">
+{#snippet fade(f: string | Fade | undefined, name: string)}{#if f && typeof f !== 'string'}
+  {#snippet stops()}{#each f.stops as [at, colour, see], i (i)}<stop offset={at} style:stop-color={colour} style:stop-opacity={see === undefined ? null : `calc(var(--deep) * ${see.toFixed(2)})`} />{/each}{/snippet}
+  {#if f.round}<radialGradient id={name} gradientUnits="userSpaceOnUse" cx={f.round[0]} cy={f.round[1]} r={f.round[2]}>{@render stops()}</radialGradient>
+  {:else if f.line}<linearGradient id={name} gradientUnits={f.own ? 'objectBoundingBox' : 'userSpaceOnUse'} x1={f.line[0]} y1={f.line[1]} x2={f.line[2]} y2={f.line[3]}>{@render stops()}</linearGradient>{/if}
+{/if}{/snippet}
+<div class="behind" class:small class:deep class:moves data-kind={kind} aria-hidden="true">
+  {#if deep}{#each deep.planes as p, i (`${kind} ${i}`)}<svg class="plane" bind:this={drawings[i]} viewBox={`${seen.x} ${seen.y} ${seen.w} ${seen.h}`} preserveAspectRatio="xMidYMid slice" style:transform-origin={p.about && `${((p.about[0] - seen.x) / seen.w) * 100}% ${((p.about[1] - seen.y) / seen.h) * 100}%`}>
+    {#each p.pieces as s, j (j)}{@const name = `${id}-${i}-${j}`}{@const paint = (f: string | Fade | undefined, end: string) => (!f ? 'none' : typeof f === 'string' ? f : `url(#${name}${end})`)}
+      <defs>{@render fade(s.fill, name + 'f')}{@render fade(s.stroke, name + 's')}</defs>
+      <path class:sunk={s.sunk} d={s.d} style:fill={paint(s.fill, 'f')} style:stroke={paint(s.stroke, 's')} style:stroke-width={s.width} />{/each}
+  </svg>{/each}
+  {:else if shapes.length || sky}<svg viewBox={small ? (kind === 'facets' || kind === 'stars' ? '150 150 620 330' : '500 0 1100 600') : `0 0 ${FIELD.w} ${FIELD.h}`} preserveAspectRatio="xMidYMid slice">
     {#each shapes as s, i (i)}<path d={s.d} style:fill={s.line ? 'none' : s.fill} style:stroke={s.line || kind === 'facets' ? s.fill : 'none'} style:stroke-width={s.line && (small ? s.line * 2 : s.line)} style:opacity={s.see} />{/each}
     {#if sky}{#each sky.lines as l (l.d)}<path class="ray" d={l.d} style:opacity={l.near} />{/each}{#each sky.dots as d, i (i)}<circle cx={d.x} cy={d.y} r={small ? d.r * 2 : d.r} />{/each}{/if}
   </svg>{/if}

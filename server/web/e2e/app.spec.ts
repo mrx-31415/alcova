@@ -1224,6 +1224,8 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   await open(page)
   await page.goto('/#/settings/look')
   const root = page.locator('html'), group = page.getByRole('group', { name: 'Backdrop' }), behind = page.locator('.behind:not(.small)')
+  await expect(behind).toHaveAttribute('data-kind', 'arches')
+  await page.getByRole('button', { name: /^Midnight/ }).click()
   await expect(root).toHaveAttribute('data-bg', 'theme')
   await expect(behind).toHaveCount(0)
   await page.getByRole('button', { name: /^Lapis/ }).click()
@@ -1236,7 +1238,19 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   await group.getByRole('button', { name: 'Plain' }).click()
   await expect(behind).toHaveCount(0)
   await group.getByRole('button', { name: "Theme's choice" }).click()
-  await expect(root).toHaveAttribute('data-bg', 'theme')
+  await expect(behind).toHaveAttribute('data-kind', 'arches')
+})
+
+test('a backdrop with depth shifts as the page scrolls, except on a TV or when asked for less motion', async ({ page }, info) => {
+  await open(page)
+  await page.goto('/#/settings/look')
+  const last = page.locator('.behind:not(.small) .plane').last(), moved = () => last.evaluate(e => (e as SVGElement).style.transform)
+  await expect(last).toBeAttached()
+  await page.evaluate(() => scrollTo(0, 400))
+  if (info.project.name === 'tv') { await page.waitForTimeout(300); expect(await moved()).toBe('') }
+  else await expect.poll(moved).toMatch(/translate3d\(0px, -\d/)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(moved).toBe('')
 })
 
 test('several themes of your own are kept, and a file from a newer version still opens', async ({ page }) => {
