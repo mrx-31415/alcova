@@ -154,15 +154,28 @@ pub fn router(app: Arc<App>) -> Router {
 #[folder = "web/dist"]
 #[allow_missing = true]
 struct Web;
+/// Whether this browser takes files packed this way.
+fn takes(h: &axum::http::HeaderMap, how: &str) -> bool {
+    h.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|x| {
+        let mut x = x.split(';').map(str::trim);
+        x.next().is_some_and(|n| n.eq_ignore_ascii_case(how)) && !x.any(|q| q.strip_prefix("q=").is_some_and(|q| q.parse() == Ok(0f32)))
+    })
+}
 async fn web(req: Request) -> Response {
     let path = req.uri().path().trim_start_matches('/');
     if path.starts_with("api/v1") { return Problem::not_found().into_response(); }
     let name = match path { "api" | "api/" => "api.html", p if Web::get(p).is_some() => p, _ => "index.html" };
+    // Packed when the web app was built, smallest first.
+    let packed = [("br", ".br"), ("gzip", ".gz")].into_iter().filter(|(how, _)| takes(req.headers(), how)).find_map(|(how, end)| Some((how, Web::get(&format!("{name}{end}"))?)));
     let Some(f) = Web::get(name) else { return "The web app isn't built: run `npm ci && npm run build` in server/web, then build the server again.".into_response() };
     let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     // Nothing is ever loaded from or sent to another site.
     let rules = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-    ([(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())], f.data.into_owned()).into_response()
+    let about = [(header::CONTENT_TYPE, f.metadata.mimetype().to_string()), (header::CACHE_CONTROL, cache.into()), (header::CONTENT_SECURITY_POLICY, rules.into())];
+    match packed {
+        Some((how, p)) => (about, [(header::CONTENT_ENCODING, how), (header::VARY, "accept-encoding")], p.data.into_owned()).into_response(),
+        None => (about, f.data.into_owned()).into_response(),
+    }
 }
 
 fn at_once(s: &mut tokio::net::TcpStream) { let _ = s.set_nodelay(true); }
@@ -222,4 +235,15 @@ async fn what_is_sent_goes_at_once() {
     let mut l = listen_at(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
     let _browser = tokio::net::TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
     assert!(l.accept().await.0.nodelay().unwrap());
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn files_are_sent_packed_only_to_who_takes_them() {
+        let asks = |v: &str, how: &str| super::takes(&[(axum::http::header::ACCEPT_ENCODING, v.parse().unwrap())].into_iter().collect(), how);
+        assert!(asks("gzip, deflate, br, zstd", "br") && asks("GZIP;q=0.5", "gzip"));
+        assert!(!asks("gzip, deflate", "br") && !asks("br;q=0, gzip", "br") && !asks("br; q=0.000", "br") && !asks("", "gzip") && !asks("brown", "br"));
+        assert!(!super::takes(&Default::default(), "gzip"));
+    }
 }

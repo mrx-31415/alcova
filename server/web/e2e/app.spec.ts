@@ -1804,6 +1804,14 @@ test('the changes made are listed, and each run has its own page', async ({ page
   if (await first.count()) { await first.click(); await expect(page.getByRole('group', { name: 'Show' })).toBeVisible(); await noSideScroll(page); await page.getByRole('link', { name: 'All changes' }).click(); await expect(page.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true') }
 })
 
+test('the files of the app come packed, for who takes that', async ({ page }) => {
+  await page.goto('/#/scenes'); const file = new URL((await page.locator('script[src*="/assets/"]').first().getAttribute('src'))!, page.url()).href
+  const ask = async (how: string) => { const r = await page.request.get(file, { headers: { 'accept-encoding': how } }); expect(r.headers()['content-type']).toContain('javascript'); expect(r.headers()['cache-control']).toContain('immutable'); return [r.headers()['content-encoding'], await r.text()] }
+  const [none, plain] = await ask('identity'); expect(none).toBeUndefined()
+  for (const how of ['gzip', 'br']) expect(await ask(how), how).toEqual([how, plain])
+  expect((await ask('gzip, deflate, br'))[0]).toBe('br')
+})
+
 test('a list opened before comes back at once, and starts loading when its link is pressed', async ({ page }) => {
   const asked: string[] = []
   // The first page of each; the next ones load as the list is scrolled.
