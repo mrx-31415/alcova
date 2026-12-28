@@ -3268,14 +3268,14 @@ test('a small photo is made sharper, compared in its place, and can go back', as
   const real = await page.request.get('/api/v1/performers/1').then(r => r.json()), src = `/api/v1/pictures/${real.picture}`
   let state = 'small', asked = 0; const sent: unknown[] = []
   await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }] } }) })
-  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && ++asked > 1) state = 'ready'; return route.fulfill({ json: { state, src: state === 'ready' ? src : null } }) })
+  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && ++asked > 1) state = 'ready'; return route.fulfill({ json: { state, waits: state === 'making' ? 'The computer that makes it is setting up the plugin' : null, src: state === 'ready' ? src : null } }) })
   await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; sent.push(route.request().postDataJSON()); return route.fulfill({ json: { queued: 1 } }) })
   await page.route(/\/better-pictures\/performer\/answer$/, route => { state = 'kept'; sent.push(route.request().postDataJSON()); return route.fulfill({ json: { run: 1, kept: 1 } }) })
   await page.route(/\/better-pictures\/performer\/1\/original$/, route => { state = 'small'; return route.fulfill({ json: { run: 2, kept: 0 } }) })
   await page.goto('/#/performer/1')
   await page.getByRole('button', { name: 'Improve photo' }).click()
   await page.mouse.move(2, 2) // The line follows a mouse that rests where the photo comes.
-  await expect(page.getByText('Making it sharper')).toBeVisible()
+  await expect(page.getByText('is setting up the plugin')).toBeVisible(); await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
   const line = page.getByRole('slider', { name: /^Compare/ })
   await expect(line).toHaveAttribute('aria-valuenow', '50'); await noSideScroll(page)
   await line.focus(); await page.keyboard.press('ArrowRight'); await expect(line).toHaveAttribute('aria-valuenow', '55')
@@ -3290,7 +3290,7 @@ test('many small photos are made sharper, looked through, and only the good ones
   const people = ((await page.request.get('/api/v1/performers').then(r => r.json())).items as { id: number; name: string; picture: string | null }[]).filter(p => p.picture).slice(0, 6) as { id: number; name: string; picture: string }[]
   expect(people.length).toBeGreaterThan(1)
   let items = people.map(p => ({ id: p.id, name: p.name, picture: p.picture, src: `/api/v1/pictures/${p.picture}`, width: 900, height: 1200 })), made = false, asks = 0, answered: { keep: number[]; leave: number[] } | null = null
-  await page.route('**/api/v1/better-pictures', route => { const making = made && ++asks < 2; return route.fulfill({ json: { by: 'Sharp', unknown: 0, performers: { small: made ? 0 : items.length, making: making ? items.length : 0, ready: made && !making ? items.length : 0 }, scenes: { small: 0, making: 0, ready: 0 } } }) })
+  await page.route('**/api/v1/better-pictures', route => { const making = made && ++asks < 2; return route.fulfill({ json: { by: 'Sharp', unknown: 0, waits: null, performers: { small: made ? 0 : items.length, making: making ? items.length : 0, ready: made && !making ? items.length : 0 }, scenes: { small: 0, making: 0, ready: 0 } } }) })
   await page.route(/\/better-pictures\/performer(\/answer)?$/, route => {
     const r = route.request()
     if (r.url().endsWith('/answer')) { answered = r.postDataJSON(); items = []; return route.fulfill({ json: { run: 5, kept: answered!.keep.length } }) }

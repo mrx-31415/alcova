@@ -50,7 +50,7 @@
   <p class="scope">Made larger and sharper by {all.by}. You look through them before anything changes, and the originals are kept.</p>
   <div class="sets">{#each KINDS as k (k[0])}{@const n = all[k[1]]}<div class="lines">
     {#if n.ready}<div><span><b>{many(n.ready, k)} to look through</b><small>Keep the good ones, leave out the rest</small></span><button class="do main" disabled={busy} onclick={() => look(k[0])}>Look through</button></div>{/if}
-    {#if n.making}<div><span><b>Making {many(n.making, k)} sharper</b><small>It goes on when you leave this page</small></span><button class="do" disabled={busy} onclick={() => stop(k[0])}>Stop</button></div>{/if}
+    {#if n.making}<div><span><b>Making {many(n.making, k)} sharper</b><small>{all.waits ?? 'It goes on when you leave this page'}</small></span><button class="do" disabled={busy} onclick={() => stop(k[0])}>Stop</button></div>{/if}
     {#if n.small || !(n.ready || n.making)}<div><span><b>{n.small ? `${num(n.small)} small ${n.small === 1 ? k[2] : k[3]}` : `No small ${k[3]}`}</b><small>{all.unknown ? `Still looking at sizes, ${num(all.unknown)} to go` : 'Smaller than 700 pixels'}</small></span>{#if n.small}<button class="do" disabled={busy} onclick={() => make(k[0])}>Improve {n.small === 1 ? 'it' : 'them'}</button>{/if}</div>{/if}
   </div>{/each}</div>
 {/if}

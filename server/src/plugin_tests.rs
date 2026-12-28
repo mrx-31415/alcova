@@ -1618,3 +1618,33 @@ async fn a_sharper_cover_is_for_those_who_see_the_scene_and_bad_ones_are_refused
     assert_eq!(admin.ask("GET", "/better-pictures/scene/99999", None).await.status, 404);
     assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [99999]}))).await.status, 404);
 }
+
+#[tokio::test]
+async fn a_sharper_picture_says_what_it_waits_for() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    turn_on(&admin, json!({})).await;
+    assert_eq!(admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await.status, 200);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({"ids": [1]}))).await.json()["queued"], 1);
+    let says = async || { let o = admin.ask("GET", "/better-pictures/performer/1", None).await.json(); assert_eq!(o["state"], "making"); assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["waits"], o["waits"]); o["waits"].as_str().unwrap_or("").to_string() };
+    assert!(says().await.starts_with("No computer is chosen"));
+    let worker = |id: i64, state: &str, seen: i64| a.db.write(|c| { c.execute("INSERT OR REPLACE INTO workers(id,name,created_at,state,seen_at,system) VALUES(?1,'Box',0,?2,?3,'{}')", rusqlite::params![id, state, seen])?; c.execute("INSERT OR IGNORE INTO plugin_workers(plugin,worker) VALUES('fake',?1)", [id])?; Ok(()) }).unwrap();
+    let now = crate::db::now();
+    worker(1, "Setting up fake", now);
+    assert!(says().await.contains("is setting up the plugin"));
+    worker(1, "Needs attention: other couldn't be set up (no); fake couldn't be set up (its disk is full)", now);
+    assert!(says().await.starts_with("The disk of the computer"));
+    worker(1, "Needs attention: fake couldn't be set up (setup.sh: no models here)", now);
+    assert!(says().await.starts_with("The plugin couldn't be set up"));
+    worker(1, "Ready", 1);
+    assert!(says().await.contains("isn't answering"));
+    // One that is ready is enough: then it is only its turn.
+    worker(2, "Ready", now);
+    assert_eq!(says().await, "");
+    // Stopping another one's leaves it.
+    admin.ask("DELETE", "/better-pictures/performer?id=2", None).await;
+    assert_eq!(says().await, "");
+    assert_eq!(admin.ask("DELETE", "/better-pictures/performer?id=1", None).await.status, 204);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+}

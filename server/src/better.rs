@@ -152,20 +152,23 @@ pub struct BetterOverview {
     /** The plugin that makes them. Without one that is on there is nothing to do */ pub by: Option<String>,
     pub performers: BetterCounts, pub scenes: BetterCounts,
     /** Pictures whose size isn't known yet. Asking again looks at more of them */ pub unknown: i64,
+    /** What those being made wait for, if more than their turn */ pub waits: Option<String>,
 }
 /// How many photos and covers are small, being made sharper, and waiting for an answer
 #[utoipa::path(get, path = "/better-pictures", tag = "Better pictures", responses((status = 200, body = BetterOverview)))]
 async fn overview(State(a): S, who: Who) -> R<Json<BetterOverview>> {
     who.must_edit()?;
     blocking(move || {
-        let by = maker(&a)?.map(|m| m.name);
-        let unknown = if by.is_some() { measure(&a)? } else { 0 };
+        let maker = maker(&a)?;
+        let unknown = if maker.is_some() { measure(&a)? } else { 0 };
         a.db.read(|c| {
             let count = |of: Of| -> Result<BetterCounts> {
                 let now = queued(c, of)?;
                 Ok(BetterCounts { small: small(&a, c, &who.viewer, of)?.iter().filter(|i| !now.contains(i)).count() as i64, making: of.seen(&a, c, &who.viewer, &now).len() as i64, ready: ready(&a, c, &who.viewer, of)?.len() as i64 })
             };
-            Ok(Json(BetterOverview { by, performers: count(Of::Performer)?, scenes: count(Of::Scene)?, unknown }))
+            let (performers, scenes) = (count(Of::Performer)?, count(Of::Scene)?);
+            let waits = match &maker { Some(m) if performers.making + scenes.making > 0 => waits(c, &m.plugin)?, _ => None };
+            Ok(Json(BetterOverview { by: maker.map(|m| m.name), performers, scenes, unknown, waits }))
         })
     }).await
 }
@@ -215,12 +218,31 @@ async fn make(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAsk
         Ok(Json(BetterQueued { queued: ids.len() }))
     }).await
 }
+/// What those that wait are waiting for, when it isn't only their turn. The computer isn't named: who may edit needn't know which there are.
+fn waits(c: &Connection, plugin: &str) -> Result<Option<String>> {
+    if c.query_row("SELECT place<>'away' FROM plugins WHERE id=?1", [plugin], |r| r.get(0))? { return Ok(None) }
+    let all: Vec<(String, Option<i64>)> = c.prepare_cached("SELECT coalesce(w.state,''),w.seen_at FROM plugin_workers p JOIN workers w ON w.id=p.worker WHERE p.plugin=?1 ORDER BY w.id")?.query_map([plugin], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let says = |(state, seen): &(String, Option<i64>)| {
+        if crate::wake::asleep(*seen) { return Some("The computer that makes it isn't answering. It starts when that is back".to_string()) }
+        if state == &format!("Setting up {plugin}") { return Some("The computer that makes it is setting up the plugin. That takes a while the first time".into()) }
+        let failed = state.strip_prefix("Needs attention: ")?.split_once(&format!("{plugin} couldn't be set up ("))?.1;
+        Some(if failed.starts_with("its disk is full") { "The disk of the computer that makes it is full, so the plugin can't be set up there. It tries again every ten minutes".into() } else { "The plugin couldn't be set up on the computer that makes it. It tries again every ten minutes. Settings, Workers says more".into() })
+    };
+    if all.is_empty() { return Ok(Some("No computer is chosen to make it. Choose one in the plugin's settings".into())) }
+    // One that is ready is enough.
+    let said: Vec<Option<String>> = all.iter().map(says).collect();
+    Ok(if said.iter().any(Option::is_none) { None } else { said.into_iter().flatten().next() })
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StopOnly { /** Only this performer's or scene's */ pub id: Option<i64> }
 /// Makes no more of those that wait for their turn. What is made already stays to be judged
-#[utoipa::path(delete, path = "/better-pictures/{of}", tag = "Better pictures", params(("of" = inline(Of), Path)), responses((status = 204)))]
-async fn stop(State(a): S, who: Who, Path(of): Path<Of>) -> R<axum::http::StatusCode> {
+#[utoipa::path(delete, path = "/better-pictures/{of}", tag = "Better pictures", params(("of" = inline(Of), Path), StopOnly), responses((status = 204)))]
+async fn stop(State(a): S, who: Who, Path(of): Path<Of>, Query(q): Query<StopOnly>) -> R<axum::http::StatusCode> {
     who.must_edit()?;
     blocking(move || {
-        a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE kind='plugin' AND state='waiting' AND json_extract(options,'$.kind')=?1 AND json_extract(options,'$.of')=?2", [KIND, of.name()])?))?;
+        a.db.write(|c| Ok(c.execute("DELETE FROM jobs WHERE kind='plugin' AND state='waiting' AND json_extract(options,'$.kind')=?1 AND json_extract(options,'$.of')=?2 AND (?3 IS NULL OR item=?3)", params![KIND, of.name(), q.id])?))?;
         a.work.changed();
         Ok(axum::http::StatusCode::NO_CONTENT)
     }).await
@@ -291,32 +313,34 @@ fn change(a: &App, who: i64, of: Of, what: &str, set: &[(i64, String)]) -> Resul
 #[serde(rename_all = "lowercase")]
 pub enum BetterState { /** Its picture is large enough, or no plugin is on */ None, /** It is small, and can be made sharper */ Small, Making, /** Making it went wrong */ Failed, /** Made, and waiting to be kept */ Ready, /** Left out before */ Left, /** The sharper one is in use */ Kept }
 #[derive(Serialize, ToSchema)]
-pub struct BetterOne { pub state: BetterState, /** The sharper one, when it is ready */ pub src: Option<String> }
+pub struct BetterOne { pub state: BetterState, /** What it waits for, if more than its turn */ #[schema(example = "The computer that makes it is setting up the plugin. That takes a while the first time")] pub waits: Option<String>, /** What the plugin says it is doing */ #[schema(example = "Waiting for room on the graphics card")] pub note: Option<String>, /** The sharper one, when it is ready */ pub src: Option<String> }
 /// Where one performer's photo or scene's cover stands
 #[utoipa::path(get, path = "/better-pictures/{of}/{id}", tag = "Better pictures", params(("of" = inline(Of), Path), ("id" = i64, Path)), responses((status = 200, body = BetterOne)))]
 async fn one(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<Json<BetterOne>> {
     who.must_edit()?;
     blocking(move || {
-        let on = maker(&a)?.is_some();
+        let maker = maker(&a)?;
         let (table, column, _) = of.table();
         let now: Option<String> = a.db.read(|c| { of.sees(&a, c, &who.viewer, id)?; Ok(c.query_row(&format!("SELECT {column} FROM {table} WHERE id=?1"), [id], |r| r.get(0))?) })?;
-        let Some(now) = now else { return Ok(Json(BetterOne { state: BetterState::None, src: None })) };
+        let Some(now) = now else { return Ok(Json(BetterOne { state: BetterState::None, waits: None, note: None, src: None })) };
         let size: Option<i64> = a.db.read(|c| Ok(c.query_row("SELECT max(width,height) FROM pictures WHERE hash=?1", [&now], |r| r.get(0)).optional()?.flatten()))?;
         let size = size.or_else(|| pictures::original(&a, &now).and_then(|p| pictures::measure(&p).ok()).map(|s| s.0.max(s.1) as i64)).unwrap_or(0);
         a.db.read(|c| {
             let row: Option<(String, String)> = c.prepare_cached("SELECT photo,hash FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 AND ?4 IN (photo,hash)")?.query_row(params![of.name(), id, KIND, now], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-            let job: Option<String> = c.prepare_cached("SELECT state FROM jobs WHERE kind='plugin' AND item=?1 AND json_extract(options,'$.kind')=?2 AND json_extract(options,'$.of')=?3 ORDER BY state='failed' LIMIT 1")?.query_row(params![id, KIND, of.name()], |r| r.get(0)).optional()?;
+            let (job, at): (Option<String>, Option<i64>) = c.prepare_cached("SELECT state,id FROM jobs WHERE kind='plugin' AND item=?1 AND json_extract(options,'$.kind')=?2 AND json_extract(options,'$.of')=?3 ORDER BY state='failed' LIMIT 1")?.query_row(params![id, KIND, of.name()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.unzip();
             let state = match (&row, job.as_deref()) {
                 (Some((_, hash)), _) if *hash == now => BetterState::Kept,
                 (Some((_, hash)), _) if !hash.is_empty() => BetterState::Ready,
                 (_, Some("waiting" | "running")) => BetterState::Making,
-                _ if !on => BetterState::None,
+                _ if maker.is_none() => BetterState::None,
                 (Some(_), _) => BetterState::Left,
                 (None, Some("failed")) => BetterState::Failed,
                 _ => if (1..SMALL).contains(&size) { BetterState::Small } else { BetterState::None },
             };
             let src = row.filter(|_| state == BetterState::Ready).map(|r| format!("/api/v1/better-pictures/{}/{id}/{}", of.name(), r.1));
-            Ok(Json(BetterOne { state, src }))
+            let waits = match &maker { Some(m) if job.as_deref() == Some("waiting") && state == BetterState::Making => waits(c, &m.plugin)?, _ => None };
+            let note = at.filter(|_| state == BetterState::Making).and_then(|j| a.work.now.lock().unwrap().get(&j).and_then(|n| n.note.clone()));
+            Ok(Json(BetterOne { state, waits, note, src }))
         })
     }).await
 }

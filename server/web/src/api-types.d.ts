@@ -3460,9 +3460,19 @@ export interface components {
             total: number;
         };
         BetterOne: {
+            /**
+             * @description What the plugin says it is doing
+             * @example Waiting for room on the graphics card
+             */
+            note?: string | null;
             /** @description The sharper one, when it is ready */
             src?: string | null;
             state: components["schemas"]["BetterState"];
+            /**
+             * @description What it waits for, if more than its turn
+             * @example The computer that makes it is setting up the plugin. That takes a while the first time
+             */
+            waits?: string | null;
         };
         BetterOverview: {
             /** @description The plugin that makes them. Without one that is on there is nothing to do */
@@ -3474,6 +3484,8 @@ export interface components {
              * @description Pictures whose size isn't known yet. Asking again looks at more of them
              */
             unknown: number;
+            /** @description What those being made wait for, if more than their turn */
+            waits?: string | null;
         };
         /** @description A sharper picture that waits to be kept or left out. */
         BetterPicture: {
@@ -8347,7 +8359,10 @@ export interface operations {
     };
     stop: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only this performer's or scene's */
+                id?: number;
+            };
             header?: never;
             path: {
                 of: "performer" | "scene";

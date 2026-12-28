@@ -20,7 +20,7 @@
 </script>
 {#if place === 'button'}{#if one && ['small', 'left', 'failed'].includes(one.state)}<button class="do" disabled={busy} onclick={make}>Improve photo</button>{/if}
 {:else if one}<div class="shunder" aria-live="polite">
-  {#if one.state === 'making'}<span class="shbusy">Making it sharper</span>
+  {#if one.state === 'making'}<span class="shbusy" class:still={!!one.waits}>{one.waits ?? one.note ?? 'Making it sharper'}</span><button class="do" disabled={busy} onclick={() => go(() => api.delete(`/better-pictures/performer?id=${id}`))}>Stop</button>
   {:else if one.state === 'ready'}<button class="do main" disabled={busy} onclick={() => answer({ keep: [id] })}>Keep the sharper one</button><button class="do" disabled={busy} onclick={() => answer({ leave: [id] })}>Discard</button>
   {:else if one.state === 'failed'}<span>It couldn’t be made sharper. The log says why</span>
   {:else if one.state === 'kept'}<button class="do" disabled={busy} onclick={() => go(async () => { await api.post(`${at}/original`, {}); await changed() })}>Back to the original photo</button>{/if}

@@ -169,6 +169,16 @@
                 "scene"
               ]
             }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "Only this performer's or scene's",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         ],
         "responses": {
@@ -10518,6 +10528,14 @@
           "state"
         ],
         "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the plugin says it is doing",
+            "example": "Waiting for room on the graphics card"
+          },
           "src": {
             "type": [
               "string",
@@ -10527,6 +10545,14 @@
           },
           "state": {
             "$ref": "#/components/schemas/BetterState"
+          },
+          "waits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it waits for, if more than its turn",
+            "example": "The computer that makes it is setting up the plugin. That takes a while the first time"
           }
         }
       },
@@ -10555,6 +10581,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Pictures whose size isn't known yet. Asking again looks at more of them"
+          },
+          "waits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What those being made wait for, if more than their turn"
           }
         }
       },
