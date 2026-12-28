@@ -21,7 +21,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(libraries, make_library)).routes(routes!(change_library, remove_library)).routes(routes!(add_folder)).routes(routes!(remove_folder)).routes(routes!(look_in_folder))
-        .routes(routes!(scans, start_scan)).routes(routes!(try_scan)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
+        .routes(routes!(scans, start_scan)).routes(routes!(trying, try_scan)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
         .routes(routes!(settings, change_settings))
 }
 /// Apart from the others, because it must not be held back to be compressed.
@@ -210,7 +210,17 @@ async fn scans(State(a): S, who: Who) -> R<Json<Vec<PastScan>>> {
 #[schema(example = json!({}))]
 struct TryScan { /** Folders on the server, also ones that are in no library yet. Without them, those of all libraries */ folders: Option<Vec<String>> }
 #[derive(Serialize, ToSchema)]
-struct TriedScan { videos: usize, took_ms: i64, /** False if it was stopped after a minute, before it had seen everything */ whole: bool }
+struct TriedScan { videos: usize, folders: usize, took_ms: i64, /** False if it was stopped after a minute, before it had seen everything */ whole: bool }
+#[derive(Serialize, ToSchema)]
+struct SoFar { videos: usize, folders: usize }
+/// The trial looks that run, by where the server keeps its data.
+static TRYING: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Arc<scan::Seen>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+/// How far a look that is being tried is. Null if none is
+#[utoipa::path(get, path = "/scans/try", tag = "Server", responses((status = 200, body = Option<SoFar>)))]
+async fn trying(State(a): S, who: Who) -> R<Json<Option<SoFar>>> {
+    who.must_administer()?;
+    Ok(Json(TRYING.lock().unwrap().get(&a.data).map(|s| SoFar { videos: s.videos.load(Relaxed), folders: s.folders.load(Relaxed) })))
+}
 /// Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed
 #[utoipa::path(post, path = "/scans/try", tag = "Server", request_body = TryScan, responses((status = 200, body = TriedScan)))]
 async fn try_scan(State(a): S, who: Who, Json(b): Json<TryScan>) -> R<Json<TriedScan>> {
@@ -221,8 +231,14 @@ async fn try_scan(State(a): S, who: Who, Json(b): Json<TryScan>) -> R<Json<Tried
             None => a.db.read(|c| Ok(c.prepare("SELECT path FROM roots")?.query_map([], |r| Ok(r.get::<_, String>(0)?.into()))?.collect::<rusqlite::Result<_>>()?))?,
         };
         let began = std::time::Instant::now();
-        let (videos, whole) = scan::try_out(&folders, &scan::skips(&a.work.settings().skip), Duration::from_secs(60))?;
-        Ok(Json(TriedScan { videos, took_ms: began.elapsed().as_millis() as i64, whole }))
+        let seen = Arc::new(scan::Seen::default());
+        TRYING.lock().unwrap().insert(a.data.clone(), seen.clone());
+        let whole = scan::try_out(&folders, &scan::skips(&a.work.settings().skip), Duration::from_secs(60), &seen);
+        let took_ms = began.elapsed().as_millis() as i64;
+        // Another one may have begun meanwhile.
+        let mut all = TRYING.lock().unwrap();
+        if all.get(&a.data).is_some_and(|s| Arc::ptr_eq(s, &seen)) { all.remove(&a.data); }
+        Ok(Json(TriedScan { videos: seen.videos.load(Relaxed), folders: seen.folders.load(Relaxed), took_ms, whole: whole? }))
     }).await
 }
 #[derive(Deserialize, ToSchema)]

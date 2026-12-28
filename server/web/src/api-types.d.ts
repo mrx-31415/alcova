@@ -1582,7 +1582,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** How far a look that is being tried is. Null if none is */
+        get: operations["trying"];
         put?: never;
         /** Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed */
         post: operations["try_scan"];
@@ -2465,6 +2466,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Databases for details that Stash has a key for, such as StashDB, in Stash's order. Only while Stash can be asked: its
+         *     database file doesn't hold them. The keys themselves are never told
+         */
+        get: operations["services_there"];
+        put?: never;
+        /** Use the keys Stash has for these databases. Each is tried first, and kept only if it works. A key Alcova has already stays */
+        post: operations["bring_services"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/sync": {
         parameters: {
             query?: never;
@@ -3311,6 +3333,17 @@ export interface components {
             /** @example Hourglass */
             shape?: string | null;
         };
+        /**
+         * @example {
+         *       "endpoints": [
+         *         "https://stashdb.org/graphql"
+         *       ]
+         *     }
+         */
+        BringServices: {
+            /** @description Which of them, by address */
+            endpoints: string[];
+        };
         Brought: {
             /** Format: int64 */
             filters: number;
@@ -3324,6 +3357,12 @@ export interface components {
             scenes: components["schemas"]["Tally"];
             studios: components["schemas"]["Tally"];
             tags: components["schemas"]["Tally"];
+        };
+        BroughtService: {
+            endpoint: string;
+            /** @description Why its key wasn't kept */
+            error?: string | null;
+            name: string;
         };
         /** @description Whose work it is, when a plugin does it. */
         By: {
@@ -6850,7 +6889,7 @@ export interface components {
             step?: components["schemas"]["SetupStep"] | null;
         };
         /** @enum {string} */
-        SetupStep: "library" | "arrivals" | "files" | "look" | "ready";
+        SetupStep: "library" | "arrivals" | "details" | "files" | "look" | "ready";
         Shared: {
             /** @description Whether the machine finds it. Null: it hasn't said yet */
             found?: boolean | null;
@@ -6906,6 +6945,10 @@ export interface components {
             status: number;
             /** Format: double */
             waited_ms: number;
+        };
+        SoFar: {
+            folders: number;
+            videos: number;
         };
         Somebody: {
             birthdate?: string | null;
@@ -7083,6 +7126,14 @@ export interface components {
             /** @description What Stash skips, as names where that says the same and as patterns otherwise. Alcova skips it too from the copy on. None if Stash can't be asked, as with its database file */
             skips?: string[] | null;
             warnings: string[];
+        };
+        StashService: {
+            /** @example https://stashdb.org/graphql */
+            endpoint: string;
+            /** @description Alcova has a key for it already */
+            here: boolean;
+            /** @example StashDB */
+            name: string;
         };
         Status: {
             /** @description Nobody has set up this server yet: that comes first */
@@ -7621,6 +7672,7 @@ export interface components {
             settings: Record<string, never>;
         };
         TriedScan: {
+            folders: number;
             /** Format: int64 */
             took_ms: number;
             videos: number;
@@ -11712,6 +11764,34 @@ export interface operations {
             };
         };
     };
+    trying: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoFar"] | null;
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     try_scan: {
         parameters: {
             query?: never;
@@ -13753,6 +13833,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncState"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    services_there: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashService"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    bring_services: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BringServices"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BroughtService"][];
                 };
             };
             /** @description It didn't work. `code` says why */

@@ -157,8 +157,9 @@ An undo can't be undone itself.
 1. Type a name and password, and press **Get started**.
 2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to [bring your library along](#start-with-your-stash-library). **Add videos later** skips this.
 3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos.
-4. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
-5. Pick a look for this device, and press **Open my library**.
+4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. Or press **Skip for now**.
+5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
+6. Pick a look for this device, and press **Open my library**.
 
 You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
 
@@ -173,6 +174,7 @@ You can close the page in between: the same address goes on where you were.
 3. Under **Covers and photos**, see whether Alcova found Stash's folder with pictures, which Stash calls `blobs`. If not, press **Choose the folder**, or let Alcova get the pictures from Stash after the copy. In a container, share that folder with Alcova, read-only.
 4. Under **Previews and timelines**, see whether Alcova found what Stash made already, in the folder it calls `generated`. Alcova uses that and only makes what is missing. If it wasn't found, press **Choose their folder**.
 5. Press **Copy my library**. Meanwhile, choose what happens afterwards: **Keep Alcova up to date**, **Sync both ways** or **Move over for good**, and press **Continue**.
+6. At **Fill in the details**, press **Use them** to use the keys your Stash has for StashDB and others. Alcova tries each one and never shows it.
 
 You should see **Copying from Stash** while you go on with the setup. The library comes first. Covers and photos are shown straight from Stash's folder, or come in the background.
 What Stash was told to skip, Alcova skips too.

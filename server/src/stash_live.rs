@@ -18,7 +18,7 @@ use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
-    OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(find_pictures)).routes(routes!(read_ahead)).routes(routes!(start, cancel)).routes(routes!(choose_then))
+    OpenApiRouter::new().routes(routes!(connection, connect_stash)).routes(routes!(forget_key)).routes(routes!(preview)).routes(routes!(find_pictures)).routes(routes!(read_ahead)).routes(routes!(start, cancel)).routes(routes!(choose_then)).routes(routes!(services_there, bring_services))
         .routes(routes!(sync_settings, sync_now)).routes(routes!(choices, choose)).routes(routes!(gone))
         .routes(routes!(send_preview)).routes(routes!(send_settings)).routes(routes!(before_leaving, leave, stay))
 }
@@ -491,6 +491,57 @@ async fn read_ahead(State(a): S, who: Who, Json(b): Json<ReadAhead>) -> R<Status
         (s.folders, s.leave) = (b.folders, b.leave);
         stash_copy::read_ahead(&a, &s)?;
         Ok(StatusCode::NO_CONTENT)
+    }).await
+}
+
+// Its keys for StashDB and others ------------------------------------------------------------------------
+
+#[derive(Serialize, ToSchema)]
+struct StashService { #[schema(example = "StashDB")] name: String, #[schema(example = "https://stashdb.org/graphql")] endpoint: String, /** Alcova has a key for it already */ here: bool }
+/// Name, address and key, in Stash's order. The key goes no further than this server.
+fn boxes(a: &App) -> Result<Vec<(String, String, String)>> {
+    let r = connect(a, &connected(a)?)?.ask("query AlcovaServices{configuration{general{stashBoxes{name endpoint api_key}}}}", json!({}))?;
+    let mut all: Vec<(String, String, String)> = vec![];
+    for b in r["data"]["configuration"]["general"]["stashBoxes"].as_array().into_iter().flatten() {
+        let [name, at, key] = ["name", "endpoint", "api_key"].map(|k| b[k].as_str().unwrap_or("").trim().to_string());
+        if at.is_empty() || key.is_empty() || all.iter().any(|x| x.1 == at) { continue; }
+        let known = services::KNOWN.iter().find(|k| k.1 == at).map(|k| k.0.to_string());
+        all.push((known.unwrap_or(if name.is_empty() { services::name(&at) } else { name }), at, key));
+    }
+    Ok(all)
+}
+/// Databases for details that Stash has a key for, such as StashDB, in Stash's order. Only while Stash can be asked: its
+/// database file doesn't hold them. The keys themselves are never told
+#[utoipa::path(get, path = "/stash/services", tag = "Server", responses((status = 200, body = Vec<StashService>)))]
+async fn services_there(State(a): S, who: Who) -> R<Json<Vec<StashService>>> {
+    who.must_administer()?;
+    blocking(move || {
+        let have = services::all(&a)?;
+        Ok(Json(boxes(&a)?.into_iter().map(|(name, endpoint, _)| StashService { here: have.iter().any(|h| h.has_key && h.endpoint == endpoint), name, endpoint }).collect()))
+    }).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({"endpoints": ["https://stashdb.org/graphql"]}))]
+struct BringServices { /** Which of them, by address */ endpoints: Vec<String> }
+#[derive(Serialize, ToSchema)]
+struct BroughtService { name: String, endpoint: String, /** Why its key wasn't kept */ error: Option<String> }
+/// Use the keys Stash has for these databases. Each is tried first, and kept only if it works. A key Alcova has already stays
+#[utoipa::path(post, path = "/stash/services", tag = "Server", request_body = BringServices, responses((status = 200, body = Vec<BroughtService>)))]
+async fn bring_services(State(a): S, who: Who, Json(b): Json<BringServices>) -> R<Json<Vec<BroughtService>>> {
+    who.must_administer()?;
+    blocking(move || {
+        let have = services::all(&a)?;
+        let all: Vec<_> = boxes(&a)?.into_iter().filter(|(_, at, _)| b.endpoints.contains(at) && !have.iter().any(|h| h.has_key && h.endpoint == *at)).collect();
+        // Side by side, as each has to answer from far away. Kept in Stash's order, which is the order they are asked in.
+        let tried: Vec<Result<()>> = std::thread::scope(|s| all.iter().map(|(_, at, key)| s.spawn(move || services::try_key(at, key))).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect());
+        let mut out = vec![];
+        for ((name, endpoint, key), t) in all.into_iter().zip(tried) {
+            let error = t.and_then(|()| services::keep_key(&a, &endpoint, Some(&key))).err().map(|e| format!("{e:#}"));
+            out.push(BroughtService { name, endpoint, error });
+        }
+        crate::lookup::sort_new_tags(&a)?;
+        Ok(Json(out))
     }).await
 }
 fn has_scenes(a: &App) -> Result<bool> { a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM scenes LIMIT 1")?.exists([])?)) }

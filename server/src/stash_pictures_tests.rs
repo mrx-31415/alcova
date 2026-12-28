@@ -350,3 +350,50 @@ async fn reading_ahead_that_fails_leaves_it_to_the_copy_to_say_so() {
     a.db.write(|c| Ok(c.execute_batch("INSERT INTO scenes(title,created_at,updated_at) VALUES('Mine',1,1)")?)).unwrap();
     assert_ne!(one.ask("PUT", "/stash/then", Some(json!({"then": "both"}))).await.status, 200);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stash_s_keys_for_databases_are_tried_and_kept_in_its_order_and_never_told() {
+    let m = made();
+    let f = fake(&m.database, Some(&m.blobs), "made-up-key");
+    let a = fresh(&m.dir.join("app"));
+    let one = Client::signed_in(&a, "One").await;
+    assert_ne!(one.ask("GET", "/stash/services", None).await.status, 200, "no Stash yet");
+    let ((_, first), (_, second)) = (crate::lookup_tests::made_up(false).await, crate::lookup_tests::made_up(false).await);
+    let at = |h: &str| format!("{h}/graphql");
+    let of = |name: &str, at: &str, key: &str| json!({"name": name, "endpoint": at, "api_key": key});
+    let boxes = json!([of("Two", &at(&second), "good-key"), of("One", &at(&first), "good-key"), of("StashDB", "http://127.0.0.1:1/graphql", "good-key"), of("Old", "http://example.com/graphql", "secret-key"), of("Empty", "https://example.com/graphql", "")]);
+    ureq::post(format!("http://{}/_control", f.at.trim_start_matches("http://"))).send_json(json!({"boxes": boxes})).unwrap();
+    assert_eq!(one.ask("PUT", "/stash", Some(json!({"address": f.at, "key": "made-up-key"}))).await.status, 200);
+    one.ask("PUT", "/services", Some(json!({"endpoint": at(&first), "key": "good-key"}))).await;
+    let r = one.ask("GET", "/stash/services", None).await;
+    assert!(!String::from_utf8_lossy(&r.body).contains("key\":\"") && !String::from_utf8_lossy(&r.body).contains("good-key"));
+    let all = r.json();
+    assert_eq!(all.as_array().unwrap().iter().map(|s| (s["name"].as_str().unwrap(), s["here"].as_bool().unwrap())).collect::<Vec<_>>(), [("Two", false), ("One", true), ("StashDB", false), ("Old", false)]);
+    // Only those asked for, and one that doesn't work leaves the others.
+    let every: Vec<Value> = all.as_array().unwrap().iter().map(|s| s["endpoint"].clone()).collect();
+    let got = one.ask("POST", "/stash/services", Some(json!({"endpoints": every}))).await.json();
+    let errors: Vec<bool> = got.as_array().unwrap().iter().map(|g| g["error"].is_null()).collect();
+    assert_eq!(errors, [true, false, false], "{got}");
+    assert!(!got.to_string().contains("secret-key"));
+    let kept: Vec<String> = crate::services::clients(&a).unwrap().into_iter().map(|c| c.endpoint).collect();
+    assert_eq!(kept, [at(&first), at(&second)], "what was here already stays first");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_asked_for_details_before_the_setup_asked_what_to_do_with_them() {
+    let t = tempfile::tempdir().unwrap();
+    let a = fresh(t.path());
+    let one = Client::signed_in(&a, "One").await;
+    let (_, host) = crate::lookup_tests::made_up(false).await;
+    a.db.write(|c| { crate::db::set_setting(c, "setup_step", &Some("arrivals"))?; crate::guide::tell(&a.work, c) }).unwrap();
+    assert_eq!(one.ask("PUT", "/services", Some(json!({"endpoint": format!("{host}/graphql"), "key": "good-key"}))).await.status, 200);
+    a.db.write(|c| { c.execute("INSERT INTO scenes(id,created_at,updated_at) VALUES(901,0,0),(902,0,0)", [])?; crate::lookup::found_new(c, 901, work::NewFiles::Auto)?; crate::lookup::found_new(c, 902, work::NewFiles::Auto) }).unwrap();
+    let at = || a.db.read(|c| Ok(c.query_row("SELECT group_concat(state||fill),(SELECT count(*) FROM jobs WHERE kind='lookup') FROM new_scenes", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?)).unwrap();
+    assert_eq!(one.ask("PUT", "/server/setup", Some(json!({"step": "details"}))).await.status, 204);
+    assert!(!work::once(&a, "lookup").unwrap());
+    assert_eq!(at(), ("asked1,asked1".into(), 1));
+    assert_eq!(one.ask("PATCH", "/settings", Some(json!({"new_files": "ask"}))).await.status, 200);
+    assert_eq!(one.ask("PUT", "/server/setup", Some(json!({"step": "files"}))).await.status, 204);
+    assert_eq!(at().0, "asked0,asked0", "looked up, and then a person decides");
+    assert!(work::once(&a, "lookup").unwrap());
+}

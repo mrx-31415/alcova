@@ -257,7 +257,17 @@ pub fn all(a: &App) -> Result<Vec<Known>> {
 }
 /// Keeps a key that works, or forgets it.
 pub fn set_key(a: &App, endpoint: &str, key: Option<&str>) -> Result<()> {
-    if let Some(k) = key { allowed(endpoint)?; ensure!(!k.is_empty() && k.len() < 4000 && k.bytes().all(|b| b.is_ascii_graphic()), "that isn't a key"); Client::new(endpoint, k).check()?; }
+    if let Some(k) = key { try_key(endpoint, k)?; }
+    keep_key(a, endpoint, key)
+}
+/// Whether a service takes this key.
+pub fn try_key(endpoint: &str, key: &str) -> Result<()> {
+    allowed(endpoint)?;
+    ensure!(!key.is_empty() && key.len() < 4000 && key.bytes().all(|b| b.is_ascii_graphic()), "that isn't a key");
+    Client::new(endpoint, key).check()
+}
+/// Keeps a key that was tried, or forgets it.
+pub fn keep_key(a: &App, endpoint: &str, key: Option<&str>) -> Result<()> {
     let _one = ONE.lock().unwrap();
     let mut s = load(a)?;
     let at = s.service.iter().position(|s| s.endpoint == endpoint);

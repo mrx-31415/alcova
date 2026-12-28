@@ -357,3 +357,9 @@ asks this computer, the names Stash has where containers run, and the addresses 
 waits for a press, because trying a whole network can set off alarms. Even then only the 254 addresses around each known one are
 tried, at most eight times: a computer remembers about a thousand neighbours, and trying a large network at once would push out
 those it needs. Only private addresses are tried, and none can be given from outside.
+
+## Keys for databases come over from Stash, but only when asked (2026-12-28)
+Stash gives its keys for StashDB and others to whoever may administer it, so Alcova can use the same ones. They go from Stash to
+this server and to the database they are for, never to the browser, and one that doesn't work isn't kept. A key Alcova has already
+stays. Stash's database file doesn't hold them, so without a connection they are typed in. Before the setup asked what happens
+with new videos, no database is asked about any. What was found by then goes by that choice.

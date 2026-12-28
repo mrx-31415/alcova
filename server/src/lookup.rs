@@ -452,6 +452,12 @@ pub fn found_new(c: &Connection, scene: i64, then: NewFiles) -> Result<()> {
     if then != NewFiles::No { work::add(c, &job())?; }
     Ok(())
 }
+/// What happens with new files was chosen after these were found, and before anyone was asked about them.
+pub fn chosen(c: &Connection, then: NewFiles) -> Result<()> {
+    let n = c.execute("UPDATE new_scenes SET state=?1,fill=?2 WHERE state IN ('new','asked')", params![if then == NewFiles::No { "new" } else { "asked" }, then == NewFiles::Auto])?;
+    if n > 0 && then != NewFiles::No { work::add(c, &job())?; }
+    Ok(())
+}
 pub fn pictures_done(a: &App, scene: i64) -> Result<()> {
     if !a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM new_scenes WHERE scene_id=?1 AND state='asked'")?.exists([scene])?))? { return Ok(()); }
     a.db.write(|c| { work::add(c, &job()) })?;

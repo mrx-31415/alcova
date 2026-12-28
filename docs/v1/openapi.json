@@ -5005,6 +5005,41 @@
       }
     },
     "/api/v1/scans/try": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "How far a look that is being tried is. Null if none is",
+        "operationId": "trying",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SoFar"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "Server"
@@ -7578,6 +7613,80 @@
         }
       }
     },
+    "/api/v1/stash/services": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Databases for details that Stash has a key for, such as StashDB, in Stash's order. Only while Stash can be asked: its\ndatabase file doesn't hold them. The keys themselves are never told",
+        "operationId": "services_there",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashService"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Use the keys Stash has for these databases. Each is tried first, and kept only if it works. A key Alcova has already stays",
+        "operationId": "bring_services",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BringServices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BroughtService"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/sync": {
       "put": {
         "tags": [
@@ -9956,6 +10065,27 @@
           }
         }
       },
+      "BringServices": {
+        "type": "object",
+        "required": [
+          "endpoints"
+        ],
+        "properties": {
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Which of them, by address"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "endpoints": [
+            "https://stashdb.org/graphql"
+          ]
+        }
+      },
       "Brought": {
         "type": "object",
         "required": [
@@ -9991,6 +10121,28 @@
           },
           "tags": {
             "$ref": "#/components/schemas/Tally"
+          }
+        }
+      },
+      "BroughtService": {
+        "type": "object",
+        "required": [
+          "name",
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its key wasn't kept"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -19646,6 +19798,7 @@
         "enum": [
           "library",
           "arrivals",
+          "details",
           "files",
           "look",
           "ready"
@@ -19792,6 +19945,23 @@
           "waited_ms": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "SoFar": {
+        "type": "object",
+        "required": [
+          "videos",
+          "folders"
+        ],
+        "properties": {
+          "folders": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "videos": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -20342,6 +20512,28 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "StashService": {
+        "type": "object",
+        "required": [
+          "name",
+          "endpoint",
+          "here"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "example": "https://stashdb.org/graphql"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "Alcova has a key for it already"
+          },
+          "name": {
+            "type": "string",
+            "example": "StashDB"
           }
         }
       },
@@ -21875,10 +22067,15 @@
         "type": "object",
         "required": [
           "videos",
+          "folders",
           "took_ms",
           "whole"
         ],
         "properties": {
+          "folders": {
+            "type": "integer",
+            "minimum": 0
+          },
           "took_ms": {
             "type": "integer",
             "format": "int64"
