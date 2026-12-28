@@ -23,7 +23,7 @@ const TOP: &str = "# Alcova's settings. Edit them here or under Settings; a chan
 # Keys for StashDB and other databases are kept apart, in secrets.toml.
 ";
 /// What each setting is, written above it when the file gets it.
-const SAID: [(&str, &str); 15] = [
+const SAID: [(&str, &str); 16] = [
     ("check", "How often to look for new files: \"often\" (every five minutes), \"hourly\", \"nightly\" or \"never\""),
     ("skip", "Names of files and folders to leave out, separated by commas. * stands for anything"),
     ("skip_patterns", "Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips and `skip` can't say, and the path is then the one Stash knows"),
@@ -37,6 +37,7 @@ const SAID: [(&str, &str); 15] = [
     ("new_files", "What happens to the details of new files: \"auto\" (fill in what is certain), \"ask\" or \"no\""),
     ("names", "What a file's name may lead to when the file isn't known: \"add\", \"ask\" or \"no\""),
     ("leave_out", "Genders left out of scenes when details are filled in, such as [\"MALE\"]"),
+    ("new_tags", "Add the tags of a scene that you don't have yet when its details are filled in"),
     ("link_icons", "Load the icons of sites that scenes link to. The server asks each site once"),
     ("trash", "Files that can go may be moved to a trash folder in the library. While it is off, no video file is ever touched"),
 ];

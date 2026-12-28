@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, picture, type Schemas } from './lib/api'
   import { ago, bytes, num } from './lib/format'
+  import { SYSTEMS, line, local, system, type System } from './lib/machines'
   import { app } from './lib/state.svelte'
   import RemakeClips from './RemakeClips.svelte'
   /** What happens in the background, and how much it may do. */
@@ -31,12 +32,7 @@
   const change = (c: Partial<Schemas['Settings']>) => save(async () => { set = await api.change<Schemas['Settings']>('/settings', c) })
   api.get<Schemas['Settings']>('/settings').then(s => (set = s)).catch(e => (wrong = e.message))
   // Other computers that take plugins' heavy jobs. A machine joins with a setup line that works once, run on it.
-  let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['Joining'] | null>(null), on = $state<'linux' | 'macos' | 'windows'>('linux')
-  const SYSTEMS = [['linux', 'Linux'], ['macos', 'Mac (beta)'], ['windows', 'Windows (beta)']] as const
-  const line = (j: Schemas['Joining']) => on === 'windows' ? `irm '${location.origin}${j.path}?on=windows' | iex` : `curl -fsSL ${location.origin}${j.path} | sh`
-  // A line with this computer's own name in it would only work here.
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-  const system = (w: Schemas['Worker']) => { const s = w.system as { os?: string; arch?: string; gpu?: string | null }; return s.os ? [s.os === 'macos' ? 'Mac' : s.os[0].toUpperCase() + s.os.slice(1), s.arch, s.gpu ?? 'no graphics card'].join(', ') : '' }
+  let machines = $state<Schemas['Worker'][]>([]), machine = $state(''), made = $state<Schemas['Joining'] | null>(null), on = $state<System>('linux')
   const status = (w: Schemas['Worker']) => !w.joined ? 'Waiting for its setup line to run' : w.asleep ? `${w.waking ?? 'Asleep or off'} · seen ${ago(w.seen_at!)}` : `Awake · ${w.job ? 'working on a job' : w.state ?? 'joined'}`
   // How busy this server is, and each machine: they say it every ten seconds, as a mean over the last minute.
   let load = $state<Schemas['MachineLoad'] | null>(null)
@@ -138,7 +134,7 @@
     <div class="set1 tall" id="s-machines"><div><h3>Other computers</h3><p>They take plugins' heavy jobs, such as ones for a graphics card. Each plugin picks the machines it uses.</p></div>
       {#if machines.length}<div class="lines">{#each machines as w (w.id)}<div class="wrap1"><span><b>{w.name}</b><small>{status(w)}</small>{#if system(w)}<small>{system(w)}</small>{/if}{#if w.wakes}<small>Alcova wakes it when a job needs it</small>{/if}{#each w.folders as f (f.here)}<small class="path" class:held={f.found === false}>{f.found === false ? `Can't find ${f.there}, so files are copied` : f.found ? `Reads ${f.there} itself` : `Has ${f.there} itself, not checked yet`}</small>{/each}</span><span class="buttons"><button class="do" onclick={() => again(w)}>Set up again</button><button class="do" onclick={() => removeMachine(w)}>Remove</button></span>{#if w.load}{@render busy(w.name, w.load)}{/if}</div>{/each}</div>{/if}
       <form class="mkkey" onsubmit={e => { e.preventDefault(); addMachine() }}><input aria-label="Name" placeholder="Name" required bind:value={machine} /><button class="do">Add worker machine</button></form>
-      {#if made}<div class="mock setup1" role="status"><div class="seg" role="group" aria-label="What {made.name} runs">{#each SYSTEMS as [v, t] (v)}<button aria-pressed={on === v} onclick={() => (on = v)}>{t}</button>{/each}</div><p>On {made.name}, run this in {on === 'windows' ? 'PowerShell' : 'a terminal'} within 10 minutes. It works once:</p><code class="key1">{line(made)}</code>{#if on !== 'linux'}<p>{on === 'macos' ? 'Mac workers are' : 'Windows workers are'} new and little tested. They work while you are logged in{on === 'macos' ? ', and need an Apple chip' : ''}. Not every plugin runs there yet.</p>{/if}{#if local}<p>This page was opened as {location.hostname}, which only works on this computer: open Alcova by its address on the network to get a line for another one.</p>{/if}</div>{/if}
+      {#if made}<div class="mock setup1" role="status"><div class="seg" role="group" aria-label="What {made.name} runs">{#each SYSTEMS as [v, t] (v)}<button aria-pressed={on === v} onclick={() => (on = v)}>{t}</button>{/each}</div><p>On {made.name}, run this in {on === 'windows' ? 'PowerShell' : 'a terminal'} within 10 minutes. It works once:</p><code class="key1">{line(made, on)}</code>{#if on !== 'linux'}<p>{on === 'macos' ? 'Mac workers are' : 'Windows workers are'} new and little tested. They work while you are logged in{on === 'macos' ? ', and need an Apple chip' : ''}. Not every plugin runs there yet.</p>{/if}{#if local}<p>This page was opened as {location.hostname}, which only works on this computer: open Alcova by its address on the network to get a line for another one.</p>{/if}</div>{/if}
     </div>
   </div>
 {/if}

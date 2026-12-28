@@ -5412,6 +5412,40 @@
         }
       }
     },
+    "/api/v1/scans/tree": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The folders that were looked through as a whole since the server started, with where the videos are",
+        "description": "It can be asked while a look goes on, and then shows how far it is. Looks that only check which folders changed don't count.",
+        "operationId": "scan_tree",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScanTree"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scans/try": {
       "get": {
         "tags": [
@@ -10929,6 +10963,7 @@
           "performers",
           "tags",
           "other_tags",
+          "new_tags",
           "more"
         ],
         "properties": {
@@ -10957,9 +10992,16 @@
             "$ref": "#/components/schemas/More",
             "description": "Everything else it knows, for the editor"
           },
+          "new_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of them that are added when this match is used"
+          },
           "other_tags": {
             "type": "integer",
-            "description": "How many it doesn't have. Those aren't added",
+            "description": "How many it doesn't have",
             "minimum": 0
           },
           "page": {
@@ -19533,6 +19575,50 @@
           }
         }
       },
+      "ScanBranch": {
+        "type": "object",
+        "description": "A folder that was looked into",
+        "required": [
+          "name",
+          "videos",
+          "reading",
+          "unreadable",
+          "folders",
+          "more"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScanBranch"
+            },
+            "description": "The folders in it with the most videos, by name"
+          },
+          "more": {
+            "type": "integer",
+            "description": "How many more folders it has",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Folders that hold nothing but one other folder are one, such as `archive/films`",
+            "example": "films"
+          },
+          "reading": {
+            "type": "boolean",
+            "description": "It is being read now, or something below it is"
+          },
+          "unreadable": {
+            "type": "boolean",
+            "description": "It couldn't be read"
+          },
+          "videos": {
+            "type": "integer",
+            "description": "Videos in it and everything below it",
+            "minimum": 0
+          }
+        }
+      },
       "ScanMany": {
         "type": "object",
         "properties": {
@@ -19587,6 +19673,33 @@
             4,
             5
           ]
+        }
+      },
+      "ScanTree": {
+        "type": "object",
+        "description": "How a look through one folder goes, or how the last one went",
+        "required": [
+          "path",
+          "done",
+          "now",
+          "tree"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "now": {
+            "type": "string",
+            "description": "The folder that was begun last, from `path`",
+            "example": "films/2024"
+          },
+          "path": {
+            "type": "string",
+            "example": "/mnt/videos"
+          },
+          "tree": {
+            "$ref": "#/components/schemas/ScanBranch"
+          }
         }
       },
       "Scanning": {
@@ -20432,6 +20545,11 @@
             "description": "What happens to the details of new files",
             "default": "no"
           },
+          "new_tags": {
+            "type": "boolean",
+            "description": "Tags of a scene that aren't in the library yet are added when its details are filled in",
+            "default": false
+          },
           "night_only": {
             "type": "boolean",
             "description": "Make pictures only between 1 and 7 at night",
@@ -20511,6 +20629,7 @@
           "arrivals",
           "details",
           "files",
+          "plugins",
           "look",
           "ready"
         ]

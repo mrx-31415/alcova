@@ -21,7 +21,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(libraries, make_library)).routes(routes!(change_library, remove_library)).routes(routes!(add_folder)).routes(routes!(remove_folder)).routes(routes!(look_in_folder))
-        .routes(routes!(scans, start_scan)).routes(routes!(trying, try_scan)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
+        .routes(routes!(scans, start_scan)).routes(routes!(trying, try_scan)).routes(routes!(scan_tree)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
         .routes(routes!(settings, change_settings))
 }
 /// Apart from the others, because it must not be held back to be compressed.
@@ -221,6 +221,14 @@ async fn trying(State(a): S, who: Who) -> R<Json<Option<SoFar>>> {
     who.must_administer()?;
     Ok(Json(TRYING.lock().unwrap().get(&a.data).map(|s| SoFar { videos: s.videos.load(Relaxed), folders: s.folders.load(Relaxed) })))
 }
+/// The folders that were looked through as a whole since the server started, with where the videos are
+///
+/// It can be asked while a look goes on, and then shows how far it is. Looks that only check which folders changed don't count.
+#[utoipa::path(get, path = "/scans/tree", tag = "Server", responses((status = 200, body = Vec<crate::tree::ScanTree>)))]
+async fn scan_tree(State(a): S, who: Who) -> R<Json<Vec<crate::tree::ScanTree>>> {
+    who.must_administer()?;
+    blocking(move || Ok(Json(crate::tree::show(&a.work.trees)))).await
+}
 /// Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed
 #[utoipa::path(post, path = "/scans/try", tag = "Server", request_body = TryScan, responses((status = 200, body = TriedScan)))]
 async fn try_scan(State(a): S, who: Who, Json(b): Json<TryScan>) -> R<Json<TriedScan>> {
@@ -233,7 +241,7 @@ async fn try_scan(State(a): S, who: Who, Json(b): Json<TryScan>) -> R<Json<Tried
         let began = std::time::Instant::now();
         let seen = Arc::new(scan::Seen::default());
         TRYING.lock().unwrap().insert(a.data.clone(), seen.clone());
-        let whole = scan::try_out(&folders, &scan::skips(&a.work.settings().skip), Duration::from_secs(60), &seen);
+        let whole = scan::try_out(&folders, &scan::skips(&a.work.settings().skip), Duration::from_secs(60), &seen, &a.work.trees);
         let took_ms = began.elapsed().as_millis() as i64;
         // Another one may have begun meanwhile.
         let mut all = TRYING.lock().unwrap();

@@ -71,6 +71,7 @@
     {@render seg('file-names', 'If only the name of the file fits', 'Needs two names or a date in it, and the same length.', NAMES, set.names, v => change({ names: v as 'add' }))}
     <div class="set1 tall" id="s-add-performers"><div><h3>Add performers who are</h3><p>Others are left out of the scenes that are filled in, also when they're in your library already.</p></div>
       <div class="genders">{#each GENDERS as [g, t] (g)}<label class="tick"><input type="checkbox" checked={!set.leave_out.includes(g)} onchange={e => gender(g, e.currentTarget.checked)} />{t}</label>{/each}</div></div>
+    {@render flip('new-tags', "Add tags you don't have yet", 'They come along with the scenes that have them. While this is off, scenes only get tags your library has already.', set.new_tags, v => change({ new_tags: v }))}
     {#each libraries as l, i (l.id)}{@render flip('lookups' + (i || ''), `Look up scenes in ${l.name}`, '', l.lookups, v => save(async () => { await api.patch('/libraries/' + l.id, { lookups: v }); await read() }))}{/each}
   </div>
   <h2>Links</h2>

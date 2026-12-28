@@ -13,10 +13,10 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, PartialOrd, Debug)]
 #[serde(rename_all = "lowercase")]
-pub enum SetupStep { /** Where the videos are */ Library, /** How often to look for new ones */ Arrivals, /** Who is asked for details, and what happens with the answers */ Details, /** What Alcova makes, and where it is kept */ Files, /** Colours */ Look, /** All of it once more */ Ready }
+pub enum SetupStep { /** Where the videos are */ Library, /** How often to look for new ones */ Arrivals, /** Who is asked for details, and what happens with the answers */ Details, /** What Alcova makes, and where it is kept */ Files, /** Whether a plugin helps with moments and tags */ Plugins, /** Colours */ Look, /** All of it once more */ Ready }
 impl SetupStep {
     /// Previews wait until it was chosen whether to make them, and where they go. Looking for videos doesn't.
-    fn holds(self) -> bool { self < SetupStep::Look }
+    fn holds(self) -> bool { self < SetupStep::Plugins }
     /// Nobody is asked for details before it was chosen what happens with them.
     fn asks_nobody(self) -> bool { self <= SetupStep::Details }
 }

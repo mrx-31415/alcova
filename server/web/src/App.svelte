@@ -41,6 +41,8 @@
   import Setup from './Setup.svelte'
   import ReviewTour from './ReviewTour.svelte'
   import Settings from './Settings.svelte'
+  import Tour from './Tour.svelte'
+  import { tour } from './lib/tour.svelte'
   import type { Trouble } from './lib/trouble'
   // A page starts loading when its link is pressed, a few hundred milliseconds before it opens.
   warmLinks()
@@ -157,7 +159,7 @@
   <nav id="dock">
     <a href="#/scenes" aria-current={app.page === 'scenes' ? 'page' : undefined}><Icon name="scenes" />Scenes</a>
     <a href="#/performers" aria-current={app.page === 'performers' || app.page === 'performer' ? 'page' : undefined}><Icon name="people" />Performers</a>
-    <button onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
+    <button id="dsearch" onclick={() => (app.finding = true)}><Icon name="search" />Search</button>
     <button id="dfilter" onclick={filter}><Icon name="filter" />Filter{#if n}<i id="dcount">{n}</i>{/if}</button>
     {#if working}{@render workLink(true)}{/if}
     <button popovertarget="menu"><Icon name="menu" />Menu{#if app.me?.can_edit && app.fresh}<i class="newn dot" aria-label="{app.fresh} new"></i>{/if}</button>
@@ -182,6 +184,7 @@
       <button class="sfwb" aria-label="SFW mode" title="SFW mode (Alt S)" aria-pressed={device.sfw} onclick={sfw}>SFW</button>
     </div>
   </div>
+  {#if tour.at >= 0}<Tour />{/if}
 {/if}
 
 <style>

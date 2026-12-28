@@ -20,6 +20,29 @@ test('the review tour guides you through live pages and returns to Settings', as
   await expect(tour).toHaveCount(0)
 })
 
+test('the quick tour lights up each thing, lets SFW mode be tried, and leaves everything as it was', async ({ page }) => {
+  await open(page); await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Start the tour' }).click()
+  await expect(page).toHaveURL(/#\/scenes$/)
+  const tour = page.getByRole('dialog'), hole = page.locator('.tour .hole'), next = tour.getByRole('button', { name: 'Next' }), root = page.locator('html')
+  // What is lit is where the thing is, and what is said doesn't cover it.
+  const lights = async (what: string) => { await expect(next.or(tour.getByRole('button', { name: 'Done' }))).toBeFocused(); await expect(async () => {
+    const a = (await page.locator(what).locator('visible=true').first().boundingBox())!, h = (await hole.boundingBox())!, t = (await tour.boundingBox())!, wide = await page.evaluate(() => [innerWidth, innerHeight])
+    for (const [x, y] of [[h.x, a.x - 6], [h.y, a.y - 6], [h.width, a.width + 12], [h.height, Math.min(a.height, wide[1] - 12 - a.y) + 12]]) expect(Math.abs(x - y)).toBeLessThan(2)
+    expect(t.x >= 0 && t.y >= 0 && t.x + t.width <= wide[0] && t.y + t.height <= wide[1]).toBe(true)
+    expect(t.x >= a.x + a.width || t.x + t.width <= a.x || t.y >= a.y + a.height || t.y + t.height <= a.y).toBe(true)
+  }).toPass({ timeout: 10_000 }); await noSideScroll(page) }
+  await expect(tour).toContainText('1 of 5'); await lights('#main .card'); await next.click()
+  await expect(tour).toContainText('Narrow it down'); await expect(hole).toBeInViewport(); await lights('#filter,#dfilter,#side'); await next.click()
+  await expect(tour).toContainText('Jump anywhere'); await lights('#all,#dsearch'); await next.click()
+  const sfw = page.locator('.sfwb').locator('visible=true').first()
+  await expect(tour).toContainText('Someone walking in?'); await lights('.sfwb'); await sfw.click(); await expect(sfw).toHaveAttribute('aria-pressed', 'true'); await next.click()
+  await expect(tour).toContainText('Library and Settings'); await expect(tour.getByRole('button', { name: 'Skip' })).toHaveCount(0); await lights('#menu .mline'); await expect(page.locator('#menu .sfwb')).toHaveAttribute('aria-pressed', 'false')
+  await tour.getByRole('button', { name: 'Done' }).click(); await expect(tour).toHaveCount(0); await expect(page.locator('#menu')).toBeHidden(); await expect(root).toHaveAttribute('data-page', 'scenes')
+  // The menu closes at a press outside it again, and Escape ends the tour at any stop.
+  await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Start the tour' }).click(); await next.click(); await expect(tour).toContainText('Narrow it down'); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
+  expect(await page.locator('#menu').getAttribute('popover')).toBe('auto')
+})
+
 test('only administrators are offered the review tour', async ({ page }) => {
   await page.route('**/api/v1/me', async route => {
     const r = await route.fetch()
@@ -451,6 +474,8 @@ test('the parts of the filter panel are one line each until they are opened, and
   await part('Video').locator('summary').click(); await expect(side.getByLabel('Length from', { exact: true })).toBeHidden(); await expect(part('Video').getByLabel('2 chosen')).toBeVisible()
   await side.locator('.chip').getByRole('button', { name: /^Length/ }).click(); await expect(side.getByLabel('Length from', { exact: true })).toBeFocused()
   await part('Studios').locator('summary').click(); await expect(part('Studios').locator('li').first()).toBeVisible()
+  // The browser tells the page a moment after a part opened, and only then it is remembered.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage['alcova-open']).length)).toBe(2)
   await page.reload(); await expect(page.locator('#main .card').first()).toBeVisible(); await filters(page); await expect(side.locator('details[open]')).toHaveCount(2); await expect(part('Studios')).toHaveAttribute('open')
 })
 

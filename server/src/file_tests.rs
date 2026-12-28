@@ -47,6 +47,20 @@ impl T {
 fn counts(f: &Found) -> [usize; 5] { [f.added, f.changed, f.moved, f.missing, f.returned] }
 
 #[test]
+fn looks_at_everything_are_drawn_and_quick_ones_are_not() {
+    let t = setup();
+    t.put("a.mp4", 1);
+    let trees = crate::tree::Trees::default();
+    let look = |mode| { scan::run_shown(&t.a.db, &t.options(mode), &|_, _| {}, Some(&trees)).unwrap(); crate::tree::show(&trees).into_iter().map(|t| (t.done, t.tree.videos)).collect::<Vec<_>>() };
+    // The first one is quick by name, but nothing is known yet.
+    let first = look(Mode::Quick);
+    assert_eq!(first, [(true, 1)]);
+    t.put("later/x.mp4", 2);
+    t.put("later/on/y.mp4", 3);
+    assert_eq!(look(Mode::Quick), first, "what is drawn stays");
+    assert_eq!(look(Mode::Full), [(true, 3)]);
+}
+#[test]
 fn an_unchanged_library_costs_next_to_nothing() {
     let t = setup();
     for (p, s) in [("a/1.mp4", 1), ("a/b/2.MKV", 2), ("a/3~orig.mp4", 3), ("@eaDir/x.mp4", 4), ("a/note.txt", 5), ("Unwanted things/y.mp4", 6), ("a/.hidden.mp4", 7)] { t.put(p, s); }

@@ -3,10 +3,10 @@
   import { ago } from './lib/format'
   import { called, grid, inWords, isSet, takes } from './lib/plugins'
   /** Trying how fast a plugin is with each choice, where it runs, and taking one of them. */
-  let { plugin, busy, use }: { plugin: Schemas['Plugin']; busy: boolean; /** Gives back what went wrong, if anything did. */ use: (settings: Record<string, unknown>) => Promise<string> } = $props()
-  let trial = $state<Schemas['Trial'] | null>(null), wrong = $state(''), asked = $state(false), gone = false
+  let { plugin, busy, use, trial = $bindable(null) }: { plugin: Schemas['Plugin']; busy: boolean; /** How it goes, for who shows it elsewhere too */ trial?: Schemas['Trial'] | null; /** Gives back what went wrong, if anything did. */ use: (settings: Record<string, unknown>) => Promise<string> } = $props()
+  let wrong = $state(''), asked = $state(false), gone = false
   const at = $derived(`/plugins/${plugin.id}/trial`)
-  const HELD: Record<Schemas['Held'], string> = { off: 'It waits until the plugin is on', no_machine: 'It waits: no machine is picked below', asleep: 'It waits: the machine picked below is asleep or off' }
+  const HELD: Record<Schemas['Held'], string> = { off: 'It waits until the plugin is on', no_machine: 'It waits: no machine is chosen for it', asleep: 'It waits: the machine it runs on is asleep or off' }
   async function read() { if (gone) return; try { trial = await api.get<Schemas['Trial']>(at); wrong = '' } catch (e) { wrong = (e as Error).message } again() }
   let timer = 0
   const again = () => { clearTimeout(timer); if (!gone && trial && trial.state !== 'no') timer = window.setTimeout(read, 1500) }
