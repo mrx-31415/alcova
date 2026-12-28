@@ -540,7 +540,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("put", "/stash/sync", "", r#"{"on":true,"every_minutes":60}"#), ("post", "/stash/sync", "", ""), ("get", "/stash/choices", "", ""),
     ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/leave", "", ""), ("post", "/stash/leave", "", r#"{"files":false}"#), ("delete", "/stash/leave", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),
     ("get", "/libraries", "", ""), ("post", "/libraries", "", r#"{"name":"hidden"}"#), ("patch", "/libraries/{id}", "/libraries/2", r#"{"name":"b"}"#), ("delete", "/libraries/{id}", "/libraries/2", ""), ("post", "/libraries/{id}/folders", "/libraries/2/folders", r#"{"path":"/"}"#), ("delete", "/folders/{id}", "/folders/2", ""),
-    ("get", "/server/folders", "", ""), ("put", "/server/setup", "", r#"{"step":null}"#), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
+    ("get", "/server/folders", "", ""), ("post", "/scans/try", "", r#"{"folders":["/hidden"]}"#), ("put", "/server/setup", "", r#"{"step":null}"#), ("get", "/folders", "", ""), ("put", "/folders", "", r#"{"all":"/hidden"}"#), ("delete", "/folders", "", ""), ("get", "/folders/sizes", "", ""), ("post", "/folders/without", "", ""), ("get", "/scans", "", ""), ("post", "/scans", "", "{}"), ("get", "/jobs", "", ""), ("get", "/jobs/{id}/glimpse", "/jobs/1/glimpse", ""), ("post", "/jobs/retry", "", ""), ("delete", "/jobs/failed", "", ""), ("post", "/scenes/make-pictures", "", ""), ("post", "/scenes/forget-missing", "", ""),
     ("get", "/new-scenes", "", ""), ("get", "/new-scenes/count", "", ""), ("post", "/new-scenes/look-up", "", r#"{"scenes":[S]}"#), ("post", "/new-scenes/{id}/search", "/new-scenes/S/search", r#"{"words":"golden"}"#),
     ("post", "/new-scenes/add", "", r#"{"scenes":[{"scene":S}]}"#), ("post", "/new-scenes/leave", "", r#"{"scenes":[S]}"#), ("post", "/runs/{id}/undo", "/runs/1/undo", r#"{"scenes":[S]}"#), ("get", "/matches/{id}/picture", "/matches/S/picture", ""),
     ("get", "/tags/categories", "", ""), ("post", "/tags/categories", "", ""), ("get", "/link-icon", "/link-icon?host=example.com", ""), ("get", "/shared-themes", "", ""), ("post", "/scenes/{id}/look-up", "/scenes/S/look-up", "{}"), ("post", "/scenes/{id}/use", "/scenes/S/use", r#"{"match":S}"#),
@@ -2328,4 +2328,22 @@ async fn for_you_is_unwatched_scenes_in_the_order_of_ones_own_favourites_and_rat
     let v = get(&one, "?offset=8&limit=5").await;
     assert_eq!((ids(&v), &v["offset"], &v["total"]), (vec![8, 4], &json!(8), &json!(10)));
     assert_eq!(ids(&get(&one, "?offset=50").await), Vec::<i64>::new());
+}
+
+#[tokio::test]
+async fn a_look_can_be_tried_before_its_folders_are_in_a_library() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 5);
+    let videos = t.path().join("videos");
+    std::fs::create_dir_all(videos.join("one/two")).unwrap();
+    for f in ["a.mp4", "one/b.MKV", "one/two/c.webm", "one/two/notes.txt", "one/.hidden.mp4"] { std::fs::write(videos.join(f), "x").unwrap(); }
+    let one = Client::signed_in(&a, "One").await;
+    let noted = || a.db.read(|c| Ok(c.query_row("SELECT (SELECT count(*) FROM files)+(SELECT count(*) FROM scans)+(SELECT count(*) FROM jobs)", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    let before = noted();
+    let r = one.ask("POST", "/scans/try", Some(json!({"folders": [videos]}))).await.json();
+    assert_eq!((&r["videos"], &r["whole"]), (&json!(3), &json!(true)), "{r}");
+    assert_eq!(one.ask("POST", "/scans/try", Some(json!({"folders": [videos.join("gone")]}))).await.json()["error"]["field"], "folders");
+    assert_eq!(one.ask("POST", "/scans/try", Some(json!({}))).await.status, 200);
+    assert_eq!(before, noted(), "nothing is noted");
+    assert!(!crate::scan::try_out(&[videos], &[], std::time::Duration::ZERO).unwrap().1, "stopped before the end");
 }

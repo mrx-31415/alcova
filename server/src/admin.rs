@@ -21,7 +21,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(libraries, make_library)).routes(routes!(change_library, remove_library)).routes(routes!(add_folder)).routes(routes!(remove_folder)).routes(routes!(look_in_folder))
-        .routes(routes!(scans, start_scan)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
+        .routes(routes!(scans, start_scan)).routes(routes!(try_scan)).routes(routes!(jobs)).routes(routes!(glimpse)).routes(routes!(retry)).routes(routes!(forget_failed)).routes(routes!(make_pictures)).routes(routes!(forget_missing))
         .routes(routes!(settings, change_settings))
 }
 /// Apart from the others, because it must not be held back to be compressed.
@@ -204,6 +204,26 @@ async fn scans(State(a): S, who: Who) -> R<Json<Vec<PastScan>>> {
         let says = |s: &PastScan| s.error.is_some() || s.found.added + s.found.changed + s.found.moved + s.found.missing + s.found.returned > 0;
         Ok(Json(all.into_iter().enumerate().filter(|(i, s)| *i == 0 || says(s)).map(|x| x.1).take(20).collect()))
     })).await
+}
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(example = json!({}))]
+struct TryScan { /** Folders on the server, also ones that are in no library yet. Without them, those of all libraries */ folders: Option<Vec<String>> }
+#[derive(Serialize, ToSchema)]
+struct TriedScan { videos: usize, took_ms: i64, /** False if it was stopped after a minute, before it had seen everything */ whole: bool }
+/// Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed
+#[utoipa::path(post, path = "/scans/try", tag = "Server", request_body = TryScan, responses((status = 200, body = TriedScan)))]
+async fn try_scan(State(a): S, who: Who, Json(b): Json<TryScan>) -> R<Json<TriedScan>> {
+    who.must_administer()?;
+    blocking(move || {
+        let folders: Vec<std::path::PathBuf> = match b.folders {
+            Some(f) => f.iter().map(|p| scan::usable(p).map_err(|e| Problem::field("folders", e.to_string()).into())).collect::<R<_>>()?,
+            None => a.db.read(|c| Ok(c.prepare("SELECT path FROM roots")?.query_map([], |r| Ok(r.get::<_, String>(0)?.into()))?.collect::<rusqlite::Result<_>>()?))?,
+        };
+        let began = std::time::Instant::now();
+        let (videos, whole) = scan::try_out(&folders, &scan::skips(&a.work.settings().skip), Duration::from_secs(60))?;
+        Ok(Json(TriedScan { videos, took_ms: began.elapsed().as_millis() as i64, whole }))
+    }).await
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]

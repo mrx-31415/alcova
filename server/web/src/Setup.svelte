@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { api, type Schemas } from './lib/api'
-  import { bytes, num, took } from './lib/format'
+  import { bytes, num } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { THEMES } from './lib/themes'
   import concert from './covers/concert.webp'
@@ -91,9 +91,9 @@
   const picks = $derived(step === 'library' && !(page in BEFORE && page) && (page === 'folders' || !!folders.length && !coming))
   async function add(path: string) {
     const id = libraries[0]?.id ?? (await api.post<Schemas['MadeId']>('/libraries', { name: 'Videos' })).id
-    await api.post(`/libraries/${id}/folders`, { path }); adding = false; timed = null; await again(); app.refreshJobs()
+    await api.post(`/libraries/${id}/folders`, { path }); adding = false; tried = null; late = false; of = ''; await again(); app.refreshJobs()
   }
-  const remove = (f: Schemas['Folder']) => { if (f.scenes && removing !== f.id) { removing = f.id; return } removing = 0; doing(async () => { await api.delete('/folders/' + f.id); timed = null; await again() }) }
+  const remove = (f: Schemas['Folder']) => { if (f.scenes && removing !== f.id) { removing = f.id; return } removing = 0; doing(async () => { await api.delete('/folders/' + f.id); tried = null; late = false; of = ''; await again() }) }
 
   async function readStash() { try { stash = await api.get<Schemas['StashConnection']>('/stash') } catch { /* the next change asks again */ } }
   $effect(() => { if (!copying) return; const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t) })
@@ -130,23 +130,34 @@
   })
   const drop = () => doing(async () => { await api.delete('/stash/copy'); await known(); await go(at, 'connect') })
 
-  // How long looking for new files takes here: tried once the first look is over, so it finds nothing new.
-  let timed = $state<number | null>(null), trying = false
-  async function time() {
-    if (trying) return
-    trying = true; timed = null
+  // How long it takes to go through every video, so it is known before choosing how often. With Stash it is tried while
+  // someone looks at what was found, as nothing can be looked for during the copy. Only roughly, as it depends
+  // on what the disk still remembers. Trying again would be quicker than it really is, so the first answer stays.
+  type Tried = Schemas['TriedScan']
+  let tried = $state.raw<Tried | null>(null), late = $state(false), of = $state('')
+  async function time(folders?: string[]) {
+    const asked = of = JSON.stringify(folders ?? '')
+    tried = null; late = false
+    // Nobody has to wait for it.
+    setTimeout(() => { if (of === asked) late = true }, 15_000)
     try {
-      const last = async () => api.get<Schemas['PastScan'][]>('/scans')
-      const before = (await last())[0]?.id ?? 0
-      await api.post('/scans', { quick: true })
-      for (const end = performance.now() + 20_000; performance.now() < end && timed == null;) {
-        await new Promise(r => setTimeout(r, 120))
-        timed = (await last()).find(s => s.id > before && s.mode === 'quick' && !s.error)?.took_ms ?? null
-      }
-    } catch { /* it is only good to know */ }
-    trying = false
+      // The look that found the videos is the best measure there is.
+      const first = folders ? [] : (await api.get<Schemas['PastScan'][]>('/scans')).filter(s => !s.error && s.found.files > 0 && s.found.files >= videos / 2).map(s => ({ videos: s.found.files, took_ms: s.took_ms, whole: true }))
+      const got = first.sort((a, b) => b.took_ms - a.took_ms)[0] ?? await api.post<Tried>('/scans/try', folders ? { folders } : {})
+      if (of === asked) tried = got
+    } catch { if (of === asked) late = true }
   }
-  $effect(() => { if (step === 'arrivals' && folders.length && app.jobs && !scans && timed == null) untrack(time) })
+  const lookIn = $derived(sure ? JSON.stringify(mine.filter(f => f.copy && f.here).map(f => f.here)) : '')
+  $effect(() => { const f = lookIn; if (f && f !== untrack(() => of)) untrack(() => time(JSON.parse(f))) })
+  $effect(() => {
+    if (step !== 'arrivals' || !app.jobs || of) return
+    // After a reload during the copy its folders are known, though they aren't in the library yet.
+    const f = copying ? stash?.folders.filter(f => f.copy && f.here).map(f => f.here) : undefined
+    if (f?.length || !copying && folders.length && !scans) untrack(() => time(f))
+  })
+  const roughly = $derived(!tried ? '' : !tried.whole ? 'over a minute' : tried.took_ms < 1000 ? 'under a second' : tried.took_ms < 1500 ? 'about a second' : `about ${Math.round(tried.took_ms / 1000)} seconds`)
+  const suits = $derived(!tried ? '' : !tried.whole ? 'Nightly suits a library like that.' : tried.took_ms < 15_000 ? 'Every 5 minutes is fine.' : tried.took_ms < 120_000 ? 'Hourly suits that well.' : 'Nightly suits that well.')
+  const choosable = $derived(!!tried || late || !folders.length && !of)
   const LOOK = { often: 'A new video is here within 5 minutes.', hourly: 'A new video is here within the hour.', nightly: 'New videos are here in the morning.', never: 'Only when you press Look now, in Settings.' }
 
   // The files Alcova makes. What one takes was measured on a large library: a preview, the timeline and the small pictures.
@@ -252,9 +263,10 @@
       {:else if step === 'arrivals' && set}
         <h1 tabindex="-1">When new videos arrive</h1><p class="lead">Put a video in one of your folders, and Alcova finds it by itself. How often should it look?</p>
         <div class="body">
-          {#if folders.length}<div class="sets" class:lit={timed != null} role="status">{#if timed != null}<div class="set1"><div><h3>Looking took {took(timed)}</h3><p>Just tried with your {num(videos)} {videos === 1 ? 'video' : 'videos'}. That is how long it takes when nothing is new, so looking often costs next to nothing.</p></div><button class="do" onclick={time}>Try again</button></div>
-            {:else}<p class="trying"><i></i>{scans ? `Finding your videos${scan?.files ? `, ${num(scan.files)} so far` : ''}. You can go on meanwhile` : 'Trying how long looking takes with your videos'}</p>{/if}</div>{/if}
-          <div class="sets"><div class="set1 tall"><div><h3>Look for new files</h3><p>{LOOK[set.check]}</p></div><div class="seg" role="group" aria-label="Look for new files">{#each [['often', '5 min'], ['hourly', 'Hourly'], ['nightly', 'Nightly'], ['never', 'Never']] as const as [v, t] (v)}<button aria-pressed={set.check === v} onclick={() => change({ check: v })}>{t}</button>{/each}</div></div></div>
+          {#if folders.length || of}<div class="sets" class:lit={!!tried} role="status">{#if tried}<div class="set1 tall"><div><h3>Going through all your videos takes {roughly}</h3><p>It can take longer when the disk was asleep or is busy. Most looks are quicker, as they only check which folders changed. {suits}</p></div></div>
+            {:else if late}<p class="trying">Trying how long it takes to go through your videos needs longer. You can choose now, and change it later in Settings.</p>
+            {:else}<p class="trying"><i></i>{scans ? `Finding your videos${scan?.files ? `, ${num(scan.files)} so far` : ''}. You can go on meanwhile` : 'Trying how long it takes to go through your videos'}</p>{/if}</div>{/if}
+          <div class="sets"><div class="set1 tall" class:waits={!choosable}><div><h3>Look for new files</h3><p>{LOOK[set.check]}</p></div><div class="seg" role="group" aria-label="Look for new files">{#each [['often', '5 min'], ['hourly', 'Hourly'], ['nightly', 'Nightly'], ['never', 'Never']] as const as [v, t] (v)}<button aria-pressed={set.check === v} disabled={!choosable} onclick={() => change({ check: v })}>{t}</button>{/each}</div></div></div>
           {@render problem()}
         </div>
         {@render nav('Continue', on)}
@@ -302,7 +314,7 @@
   </div>
   <div class="right">
     <div bind:this={arch}><SetupArch shows={step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : at > 3 ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
-      big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && timed != null ? took(timed) : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && timed != null ? `to look for new files among ${num(videos)}` : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
+      big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && tried?.whole ? tried.took_ms < 1000 ? '< 1 s' : `${Math.round(tried.took_ms / 1000)} s` : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && tried?.whole ? 'to go through all your videos' : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
     {#if at > 1 && copy && (copying || copy.state === 'failed' && !copied)}<div class="doing">{#if copying}<b>Copying from Stash</b><small>{far(copy) == null ? '' : `${Math.round(far(copy)! * 100)}%`}</small><span class="phase">{[PHASES[copy.phase ?? ''] ?? 'Waiting to start', reach(copy, now)].filter(Boolean).join(', ')}</span>{@render meter(copy)}{:else}<b role="alert">The copy didn't finish</b><button class="link" onclick={() => go(1, 'coming')}>See why</button>{/if}</div>
     {:else if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}
   </div>
@@ -340,6 +352,7 @@
   details summary { cursor: pointer; min-height: 32px; } details ul { margin: 4px 0; padding-left: 20px; } label small { color: var(--dim); font-weight: 400; }
   .more { display: inline-flex; align-items: center; gap: 8px; }
   .note { color: var(--dim); font-size: 14.5px; } .warn { color: var(--warn); }
+  .waits { opacity: .5; }
   .trying { display: flex; align-items: center; gap: 10px; min-height: 84px; color: var(--dim); } .trying i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s infinite alternate; } @keyframes pulse { to { opacity: .2; } }
   .set1 p b { color: var(--ink); } .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .moments { position: relative; padding-bottom: 46px; } .film { display: flex; height: 46px; border-radius: calc(9px * var(--rs)); overflow: hidden; } .film i { flex: 1; background-size: 340% 200%; }

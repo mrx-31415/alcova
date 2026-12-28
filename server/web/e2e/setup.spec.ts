@@ -54,7 +54,7 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     // The videos are read, but no pictures are made before that was chosen.
     await expect.poll(async () => (await ask('/jobs')).waiting.find((w: { kind: string }) => w.kind === 'pictures')?.count).toBe(3)
     await press('Continue'); await title('When new videos arrive')
-    await expect(page.getByRole('heading', { name: /^Looking took \d/ })).toBeVisible({ timeout: 30_000 }); await press('Hourly'); await fits()
+    await expect(page.getByRole('heading', { name: /^Going through all your videos takes / })).toBeVisible({ timeout: 30_000 }); await press('Hourly'); await fits()
     await page.reload(); await title('When new videos arrive'); await expect(page.getByRole('button', { name: 'Hourly' })).toHaveAttribute('aria-pressed', 'true')
     await press('Continue'); await title('What Alcova makes'); await page.getByRole('switch', { name: 'Timeline pictures' }).click(); await press('5 s'); await fits()
     expect((await ask('/libraries'))[0].folders).toHaveLength(1)
@@ -116,7 +116,9 @@ test('a new server brings a Stash library along: found, copied while the setup g
     await expect.poll(async () => existsSync(join(at, 'data/archive')) && readdirSync(join(at, 'data/archive')).some(f => f.endsWith('.part')), { timeout: 30_000 }).toBe(true); expect(await ask('/stash')).toMatchObject({ copy: null, copied: null })
     await press('Copy my library'); await title('And after that?')
     for (const [way, says] of [['Move over for good', 'Keeps working as before'], ['Sync both ways', 'It goes to Stash too'], ['Keep Alcova up to date', 'Stash isn’t touched']]) { await page.getByRole('radio', { name: way }).click(); await expect(page.getByRole('radiogroup')).toContainText(says) }
-    await fits(); expect((await ask('/stash')).then).toBeNull(); await press('Continue'); await title('When new videos arrive'); await page.reload(); await title('When new videos arrive')
+    await fits(); expect((await ask('/stash')).then).toBeNull(); await press('Continue'); await title('When new videos arrive')
+    // Measured before the copy, so it is known before choosing.
+    await expect(page.getByRole('heading', { name: /^Going through all your videos takes / })).toBeVisible(); await expect(page.getByRole('button', { name: 'Hourly' })).toBeEnabled(); await page.reload(); await title('When new videos arrive')
     await expect.poll(async () => (await ask('/stash')).copy?.state, { timeout: 60_000 }).toBe('done')
     await press('Back'); await title('Your library is here'); await fits()
     for (const next of ['Continue', 'Continue', 'Continue', 'Start making my library', 'Continue']) await press(next)

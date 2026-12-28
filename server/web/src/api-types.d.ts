@@ -1575,6 +1575,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scans/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed */
+        post: operations["try_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scenes/facets": {
         parameters: {
             query?: never;
@@ -7603,6 +7620,18 @@ export interface components {
             seconds: number;
             settings: Record<string, never>;
         };
+        TriedScan: {
+            /** Format: int64 */
+            took_ms: number;
+            videos: number;
+            /** @description False if it was stopped after a minute, before it had seen everything */
+            whole: boolean;
+        };
+        /** @example {} */
+        TryScan: {
+            /** @description Folders on the server, also ones that are in no library yet. Without them, those of all libraries */
+            folders?: string[] | null;
+        };
         /** @enum {string} */
         Trying: "no" | "waiting" | "running";
         /** @example {} */
@@ -11671,6 +11700,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    try_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryScan"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriedScan"];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {
