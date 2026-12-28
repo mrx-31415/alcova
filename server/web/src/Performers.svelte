@@ -7,7 +7,7 @@
   import { body, keep, people, SORTS } from './lib/people.svelte'
   import { peopleParts } from './lib/picked.svelte'
   import Chips from './Chips.svelte'
-  import { app } from './lib/state.svelte'
+  import { device, app } from './lib/state.svelte'
   import FindPeople from './FindPeople.svelte'
   import ImproveMany from './ImproveMany.svelte'
   import Icon from './Icon.svelte'
@@ -59,6 +59,8 @@
     chosen = chosen.includes(id) ? chosen.filter(i => i !== id) : [...chosen, id]
   }
   const many = $derived(whole ? (total ?? 0) : chosen.length)
+  // As wide as a card is at each size, so the picture it loads is sharp on a dense screen too, and no larger than it has to be.
+  const wide = $derived({ small: '(max-width:760px) 30vw, 150px', medium: '(max-width:760px) 46vw, 220px', large: '(max-width:760px) 80vw, 300px' }[device.size])
   const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture'))
   let improving = $state(false), improved = $state(0)
   const ask = $derived(whole ? { query: body() } : { performers: chosen })
@@ -84,7 +86,7 @@
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if items}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="people" {@attach steady} onclickcapture={pick}>{#each items as p (p.id)}<a class="person" class:picked1={choosing && (whole || chosen.includes(p.id))} data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} clip={p.clip} sizes="auto, (max-width:760px) 94vw, 270px" /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}{#if items}<Empty text={people.q || peopleParts().length ? 'Nobody fits.' : 'No performers yet.'} />{/if}{/each}</div>
+  <div class="people" {@attach steady} onclickcapture={pick}>{#each items as p (p.id)}<a class="person" class:picked1={choosing && (whole || chosen.includes(p.id))} data-id={p.id} href="#/performer/{p.id}"><Photo name={p.name} hash={p.picture} clip={p.clip} sizes={wide} /><span class="name">{p.name}</span><span class="sub">{p.also ? `also ${p.also}` : sub(p)}</span>{#if p.my.rating}<span class="stars">★ {(p.my.rating / 10).toFixed(1).replace(/\.0$/, '')}</span>{/if}</a>{:else}{#if items}<Empty text={people.q || peopleParts().length ? 'Nobody fits.' : 'No performers yet.'} />{/if}{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : 'Tap the performers you want'}</b>
