@@ -6324,6 +6324,104 @@
         }
       }
     },
+    "/api/v1/server/timings": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Where the time of requests goes",
+        "description": "Only there when the server was started with `--timings`, or `timings = true` is in `config.toml`. It says which kinds of\nrequests there were and how long they took, and nothing about what is in the library but how many scenes it has.",
+        "operationId": "timings",
+        "parameters": [
+          {
+            "name": "download",
+            "in": "query",
+            "description": "As a file to save",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimingReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Forget the timings so far, to measure something from here on",
+        "operationId": "start_over",
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/timings/pages": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Say how long a page took to show, as the web app does by itself while timings are on",
+        "operationId": "page",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageShown"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Noted"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/services": {
       "get": {
         "tags": [
@@ -13942,7 +14040,8 @@
           "has_password",
           "settings",
           "made_by",
-          "pages"
+          "pages",
+          "timings"
         ],
         "properties": {
           "administrator": {
@@ -13992,6 +14091,10 @@
                 "type": "null"
               }
             ]
+          },
+          "timings": {
+            "type": "boolean",
+            "description": "Say how long pages took to show, with `POST /server/timings/pages`"
           }
         }
       },
@@ -15310,6 +15413,34 @@
         },
         "additionalProperties": false
       },
+      "PageShown": {
+        "type": "object",
+        "required": [
+          "page",
+          "first_ms",
+          "done_ms"
+        ],
+        "properties": {
+          "done_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "first_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "page": {
+            "type": "string",
+            "description": "Its kind: small letters and dashes, so no numbers"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "done_ms": 180,
+          "first_ms": 40,
+          "page": "scene"
+        }
+      },
       "PageThing": {
         "type": "object",
         "description": "Something in the library. Its name is Alcova's",
@@ -15361,6 +15492,28 @@
           "good",
           "bad"
         ]
+      },
+      "PageTook": {
+        "type": "object",
+        "required": [
+          "page",
+          "first",
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "$ref": "#/components/schemas/Took",
+            "description": "Until it and its pictures were complete"
+          },
+          "first": {
+            "$ref": "#/components/schemas/Took",
+            "description": "Until something of it was there"
+          },
+          "page": {
+            "type": "string",
+            "example": "scenes"
+          }
+        }
       },
       "PageUnit": {
         "type": "string",
@@ -17117,6 +17270,34 @@
           }
         }
       },
+      "QueryTook": {
+        "type": "object",
+        "required": [
+          "sql",
+          "count",
+          "total_ms",
+          "worst_ms"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sql": {
+            "type": "string",
+            "description": "The question, with `?` for what was put in it"
+          },
+          "total_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "worst_ms": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "Rating": {
         "type": "object",
         "required": [
@@ -17274,6 +17455,60 @@
             "minimum": 0
           }
         }
+      },
+      "RequestTook": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Took"
+          },
+          {
+            "type": "object",
+            "required": [
+              "request",
+              "waited",
+              "database",
+              "own",
+              "sending",
+              "bytes",
+              "queries"
+            ],
+            "properties": {
+              "bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Sent, all together",
+                "minimum": 0
+              },
+              "database": {
+                "$ref": "#/components/schemas/Took"
+              },
+              "own": {
+                "$ref": "#/components/schemas/Took",
+                "description": "Everything else the server did for it"
+              },
+              "queries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/QueryTook"
+                },
+                "description": "What took longest in the database, at most ten"
+              },
+              "request": {
+                "type": "string",
+                "description": "Its kind, never which scene or what was searched",
+                "example": "GET /scenes/{id}"
+              },
+              "sending": {
+                "$ref": "#/components/schemas/Took",
+                "description": "Making the answer smaller and reading files, while it was sent. Not the network"
+              },
+              "waited": {
+                "$ref": "#/components/schemas/Took",
+                "description": "For its turn, or for a free thread"
+              }
+            }
+          }
+        ]
       },
       "RequireSignIn": {
         "type": "object",
@@ -18861,6 +19096,49 @@
         },
         "additionalProperties": false
       },
+      "Slow": {
+        "type": "object",
+        "required": [
+          "at",
+          "request",
+          "ms",
+          "waited_ms",
+          "database_ms",
+          "own_ms",
+          "status"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "database_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "own_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "request": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "waited_ms": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "Somebody": {
         "type": "object",
         "required": [
@@ -20388,6 +20666,108 @@
           "working": {
             "type": "boolean",
             "description": "Their lists are being read"
+          }
+        }
+      },
+      "TimingReport": {
+        "type": "object",
+        "required": [
+          "version",
+          "optimized",
+          "system",
+          "threads",
+          "scenes",
+          "since",
+          "until",
+          "pages",
+          "requests",
+          "slow"
+        ],
+        "properties": {
+          "optimized": {
+            "type": "boolean",
+            "description": "False for a development build, which is several times slower"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageTook"
+            },
+            "description": "Pages as browsers saw them"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestTook"
+            },
+            "description": "What took the server longest all together comes first"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the library"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since 1970"
+          },
+          "slow": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Slow"
+            },
+            "description": "The last 200 that took 0.1 s or more, oldest first"
+          },
+          "system": {
+            "type": "string"
+          },
+          "threads": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Took": {
+        "type": "object",
+        "description": "Times in milliseconds. The median and `p95_ms` are of the last 1,000.",
+        "required": [
+          "count",
+          "median_ms",
+          "p95_ms",
+          "worst_ms",
+          "total_ms"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "median_ms": {
+            "type": "number",
+            "format": "double"
+          },
+          "p95_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "95 of 100 were quicker"
+          },
+          "total_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "All together"
+          },
+          "worst_ms": {
+            "type": "number",
+            "format": "double"
           }
         }
       },

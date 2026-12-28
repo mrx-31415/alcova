@@ -890,6 +890,22 @@ test('a folder on the server can be found and chosen', async ({ page }) => {
   await expect(page.locator('.folders')).toHaveCount(0)
 })
 
+test('while the server keeps timings, pages say how long they took, and the log saves them', async ({ page }) => {
+  const told: { page: string; first_ms: number; done_ms: number }[] = []; let over = 0
+  await page.route('**/api/v1/me', async r => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), timings: true } }) })
+  await page.route('**/api/v1/server/timings**', r => { if (r.request().method() === 'POST') told.push(r.request().postDataJSON()); else over++; return r.fulfill({ status: 204 }) })
+  await open(page)
+  await expect.poll(() => told.map(t => t.page)).toEqual(['start scenes'])
+  await page.goto('/#/tags'); await expect.poll(() => told.map(t => t.page)).toEqual(['start scenes', 'tags'])
+  await page.goto('/#/settings/system/log')
+  const bar = page.getByRole('group', { name: 'Timings' })
+  await expect(bar.getByRole('link', { name: 'Save timings' })).toHaveAttribute('href', '/api/v1/server/timings?download=true')
+  await bar.getByRole('button', { name: 'Start over' }).click()
+  await expect(bar.getByRole('status')).toHaveText('Started over'); expect(over).toBe(1)
+  await noSideScroll(page)
+  for (const t of told) { expect(t.page).toMatch(/^[a-z/ -]+$/); expect(t.done_ms).toBeGreaterThanOrEqual(t.first_ms); expect(t.done_ms).toBeLessThan(15000) }
+})
+
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
   for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }

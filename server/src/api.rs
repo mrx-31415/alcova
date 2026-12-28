@@ -19,7 +19,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema, openapi};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub type S = State<Arc<App>>;
-pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> R<T> { Ok(tokio::task::spawn_blocking(f).await.map_err(anyhow::Error::from)??) }
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> R<T> { Ok(crate::timing::blocking(f).await.map_err(anyhow::Error::from)??) }
 pub fn found<T>(v: Option<T>) -> Result<T> { v.ok_or_else(|| Problem::not_found().into()) }
 
 #[derive(OpenApi)]
@@ -49,7 +49,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::captions::routes())
         .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
-        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::folders::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::performers::routes())
+        .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::guide::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::folders::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::timing::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
     let media = OpenApiRouter::new().routes(routes!(media)).routes(routes!(picture)).routes(routes!(preview)).routes(routes!(sprites)).merge(crate::moments::media()).merge(crate::frames::routes()).merge(crate::visual_api::media()).merge(crate::plugins::media()).merge(crate::admin::events_route());
     let (router, mut api) = OpenApiRouter::new().nest("/api/v1", json.merge(media)).split_for_parts();
@@ -155,7 +155,7 @@ struct SignIn { #[schema(example = "Alex")] name: String, password: String }
 #[utoipa::path(post, path = "/sessions", tag = "Start", security(()), request_body = SignIn, responses((status = 204, description = "Signed in. The session is a cookie")))]
 async fn sign_in(State(a): S, from: auth::From, h: HeaderMap, Json(b): Json<SignIn>) -> R<Response> {
     a.guesses.check(from.0, &b.name)?;
-    let _turn = a.passwords.acquire().await.map_err(anyhow::Error::from)?;
+    let _turn = crate::timing::turn(a.passwords.acquire()).await.map_err(anyhow::Error::from)?;
     let app = a.clone();
     blocking(move || {
         let found: Option<(i64, Option<String>)> = app.db.read(|c| Ok(c.query_row("SELECT id,password FROM people WHERE name=?1", [b.name.trim()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?;
@@ -193,7 +193,7 @@ async fn sign_out(State(a): S, who: Who, Path(id): Path<String>) -> R<StatusCode
 // Me -------------------------------------------------------------------------------------------
 
 #[derive(Serialize, ToSchema)]
-struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
+struct Me { id: i64, name: String, administrator: bool, can_edit: bool, scope: auth::Scope, has_password: bool, /** Whatever clients keep for this person */ #[schema(value_type = Object)] settings: Value, /** Plugins that are on and make what people see, such as moving portraits */ made_by: Vec<crate::plugins::Maker>, /** Pages plugins made for you */ pages: Vec<crate::pages::MyPage>, /** Say how long pages took to show, with `POST /server/timings/pages` */ timings: bool, /** Where the guided setup of this server is, for administrators. Null once it is done */ setup: Option<crate::guide::SetupStep> }
 /// Who am I, and what may I do?
 #[utoipa::path(get, path = "/me", tag = "Me", responses((status = 200, body = Me)))]
 async fn me(State(a): S, who: Who) -> R<Json<Me>> {
@@ -201,7 +201,7 @@ async fn me(State(a): S, who: Who) -> R<Json<Me>> {
         let made_by = crate::plugins::makers(&a)?;
         let pages = a.db.read(|c| crate::pages::mine(c, &who.viewer))?;
         let setup = if who.admin { a.db.read(crate::guide::now)? } else { None };
-        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, setup }))?))
+        a.db.read(|c| Ok(c.query_row("SELECT name,password IS NOT NULL,settings FROM people WHERE id=?1", [who.id], |r| Ok(Me { id: who.id, name: r.get(0)?, administrator: who.admin, can_edit: who.can_edit, scope: who.scope, has_password: r.get(1)?, settings: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(), made_by, pages, timings: a.config.timings, setup }))?))
     }).await.map(Json)
 }
 #[derive(Deserialize, ToSchema)]
@@ -221,7 +221,7 @@ async fn change_me(State(a): S, who: Who, Json(b): Json<ChangeMe>) -> R<StatusCo
     if let Some(p) = &b.password { strong(p)?; }
     // A key is for a script; it shouldn't be able to take over the account.
     if b.password.is_some() && who.session.is_none() && a.sign_in.load(Relaxed) { return Err(Problem::forbidden("Sign in to change the password")); }
-    let _turn = a.passwords.acquire().await.map_err(anyhow::Error::from)?;
+    let _turn = crate::timing::turn(a.passwords.acquire()).await.map_err(anyhow::Error::from)?;
     let app = a.clone();
     blocking(move || {
         let stored: Option<String> = app.db.read(|c| Ok(c.query_row("SELECT password FROM people WHERE id=?1", [who.id], |r| r.get(0))?))?;
@@ -614,7 +614,7 @@ async fn picture(State(a): S, who: Who, Path(hash): Path<String>, Query(w): Quer
     let b = a.clone();
     let turn = a.drawing.clone();
     // If someone scrolls past, the browser drops the request, and it's cancelled while it still waits for its turn.
-    let turn = turn.acquire_owned().await.map_err(anyhow::Error::from)?;
+    let turn = crate::timing::turn(turn.acquire_owned()).await.map_err(anyhow::Error::from)?;
     let p = blocking(move || { let _turn = turn; found(scenes::sees_picture(&b, &who, &hash)?.then_some(()))?; found(pictures::get(&b, &hash, w.w)?) }).await?;
     send(p.path, Some(p.kind), req, FOREVER).await
 }

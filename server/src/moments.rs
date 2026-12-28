@@ -283,7 +283,7 @@ async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(w): Query<cra
     };
     if !crate::pictures::WIDTHS.contains(&w) { return Err(Problem::field("w", "The width is 480, 960 or 1440")); }
     // Made small one at a time, like covers. Scrolled past, the request is dropped while it waits.
-    let turn = a.drawing.clone().acquire_owned().await.map_err(anyhow::Error::from)?;
+    let turn = crate::timing::turn(a.drawing.clone().acquire_owned()).await.map_err(anyhow::Error::from)?;
     let p = blocking(move || { let _turn = turn; let f = file_of(&a, &who, id, false)?; crate::pictures::sized(&a, &f, w) }).await?;
     crate::api::send(p.path, Some(p.kind), req, "private, max-age=86400").await
 }
