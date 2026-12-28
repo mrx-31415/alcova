@@ -9,7 +9,7 @@
   const by = app.me?.made_by.find(m => m.kind === 'better-picture')?.name
   const many = (k: number) => `${num(k)} ${of === 'scene' ? (k === 1 ? 'cover' : 'covers') : k === 1 ? 'photo' : 'photos'}`
   $effect(() => { box?.showModal() })
-  $effect(() => { let on = true; api.post<Schemas['BetterQueued']>(`/better-pictures/${of}`, { ...what, small, again, count: true }).then(x => { if (on) s = x }, e => { if (on) wrong = (e as Error).message }); return () => { on = false } })
+  $effect(() => { let on = true; api.post<Schemas['BetterQueued']>(`/better-pictures/${of}`, { ...what, small, again, count: true }).then(x => { if (!on) return; if (!s && !x.queued && x.before) again = true /* Only made ones: they were chosen to be made again */; else s = x }, e => { if (on) wrong = (e as Error).message }); return () => { on = false } })
   async function go() { if (busy) return; busy = true; wrong = ''; try { started((await api.post<Schemas['BetterQueued']>(`/better-pictures/${of}`, { ...what, small, again })).queued) } catch (e) { wrong = (e as Error).message } finally { busy = false } }
 </script>
 <dialog id="edit" class="scanm" bind:this={box} oncancel={e => { e.preventDefault(); close() }} aria-label="Improve {of === 'scene' ? 'covers' : 'photos'}">
@@ -18,10 +18,10 @@
     {#if s}
       <p class="big1">{s.queued ? (s.queued === n ? `Make ${many(n)} sharper` : `Make ${num(s.queued)} of ${many(n)} sharper`) : 'Nothing to make sharper here'}</p>
       {#if small || (s.small && s.small < s.queued)}<label class="tick"><input type="checkbox" bind:checked={small} />Only the {num(s.small)} smaller than 700 pixels</label>{/if}
-      {#if s.before || again}<label class="tick"><input type="checkbox" bind:checked={again} />Also those I left out before</label>{/if}
-      {#if s.before}<p class="hint2">{many(s.before)} {s.before === 1 ? 'was' : 'were'} made before and {s.before === 1 ? 'is' : 'are'} passed over.</p>{/if}
+      {#if s.before}<label class="tick"><input type="checkbox" bind:checked={again} />Make {s.before === 1 ? 'the one' : `the ${num(s.before)}`} from before again</label>{/if}
+      {#if again && s.kept}<p class="hint2">{s.kept === 1 ? 'One you kept goes' : `${num(s.kept)} you kept go`} back to the original until you have looked.</p>{/if}
       {#if s.without}<p class="hint2">{num(s.without)} {s.without === 1 ? 'has' : 'have'} no {of === 'scene' ? 'cover' : 'photo'}.</p>{/if}
-      <p class="hint2">Nothing changes until you have looked through what {by} made.</p>
+      <p class="hint2">{again && s.kept ? 'Nothing else changes' : 'Nothing changes'} until you have looked through what {by} made.</p>
     {:else if !wrong}<p class="hint2">Counting</p>{/if}
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>

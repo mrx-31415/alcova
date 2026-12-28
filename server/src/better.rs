@@ -200,11 +200,11 @@ pub struct BetterAsk {
     /** For covers: everything this finds, as for `/scenes/query`. `offset` and `limit` don't count */ #[serde(default)] pub scenes: Option<SceneQuery>,
     /** For photos: everyone this lists, as for `/performers/query` */ #[serde(default)] pub performers: Option<PeopleQuery>,
     /** Only those smaller than 700 pixels */ #[serde(default)] pub small: bool,
-    /** Also those that were left out before */ #[serde(default)] pub again: bool,
+    /** Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone */ #[serde(default)] pub again: bool,
     /** Only say how many, and make nothing */ #[serde(default)] pub count: bool,
 }
 #[derive(Serialize, ToSchema)]
-pub struct BetterQueued { /** How many are made, or would be */ pub queued: usize, /** How many of those are smaller than 700 pixels */ pub small: usize, /** Passed over: they were made sharper before, or wait to be looked at */ pub before: usize, /** Passed over: they have no picture */ pub without: usize }
+pub struct BetterQueued { /** How many are made, or would be */ pub queued: usize, /** How many of those are smaller than 700 pixels */ pub small: usize, /** How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again */ pub before: usize, /** How many of those were kept */ pub kept: usize, /** Passed over: they have no picture */ pub without: usize }
 /// Makes sharper pictures. They wait to be kept, and nothing changes until then
 #[utoipa::path(post, path = "/better-pictures/{of}", tag = "Better pictures", params(("of" = inline(Of), Path)), request_body = BetterAsk, responses((status = 200, body = BetterQueued)))]
 async fn make(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAsk>) -> R<Json<BetterQueued>> {
@@ -220,30 +220,48 @@ async fn make(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAsk
             _ => a.db.read(|c| small(&a, c, &who.viewer, of))?,
         };
         let (table, column, _) = of.table();
-        // Of each with a picture: its longest side, and what was made of that picture before: nothing, one, or one left out.
-        let facts: HashMap<i64, (i64, Option<String>)> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT t.id,coalesce(max(x.width,x.height),0),
-            (SELECT hash FROM plugin_media m WHERE m.item_kind=?1 AND m.item_id=t.id AND m.kind='{KIND}' AND t.{column} IN (m.photo,m.hash)) FROM {table} t JOIN pictures x ON x.hash=t.{column}"))?
-            .query_map([of.name()], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?))?;
-        let mut said = BetterQueued { queued: 0, small: 0, before: 0, without: 0 };
-        let mut now = vec![];
+        // Of each with a picture: the longest side of its original, whether something was made of it before, and that original
+        // if the sharper one is in use now.
+        type Fact = (i64, bool, Option<String>);
+        let facts: HashMap<i64, Fact> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT t.id,coalesce(max(o.width,o.height),max(x.width,x.height),0),m.photo IS NOT NULL,CASE WHEN m.hash=t.{column} THEN m.photo END
+            FROM {table} t JOIN pictures x ON x.hash=t.{column}
+            LEFT JOIN plugin_media m ON m.item_kind=?1 AND m.item_id=t.id AND m.kind='{KIND}' AND t.{column} IN (m.photo,m.hash)
+            LEFT JOIN pictures o ON o.hash=m.photo"))?
+            .query_map([of.name()], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?.collect::<rusqlite::Result<_>>()?))?;
+        let mut said = BetterQueued { queued: 0, small: 0, before: 0, kept: 0, without: 0 };
+        let (mut now, mut back) = (vec![], vec![]);
         for i in ids {
-            let Some((size, made)) = facts.get(&i) else { said.without += 1; continue };
-            if made.as_ref().is_some_and(|h| !h.is_empty() || !b.again) { said.before += 1; continue }
+            let Some((size, made, first)) = facts.get(&i) else { said.without += 1; continue };
+            said.before += *made as usize;
+            said.kept += first.is_some() as usize;
+            if *made && !b.again { continue }
             let tiny = (1..SMALL).contains(size);
             said.small += tiny as usize;
-            if tiny || !b.small { now.push(i); }
+            if tiny || !b.small {
+                now.push(i);
+                if let Some(first) = first { back.push((i, first.clone())); }
+            }
         }
         said.queued = now.len();
         if b.count || now.is_empty() { return Ok(Json(said)) }
+        // Made from the original, never from what was made of it.
+        change(&a, who.id, of, if back.len() == 1 { "Original picture" } else { "Original pictures" }, &back)?;
         // A few that someone waits for come before all others.
         let priority = if b.ids.is_some() && now.len() <= 20 { 70 } else { 20 };
-        a.db.write(|c| {
+        let gone = a.db.write(|c| {
+            let mut gone = vec![];
             for i in &now {
-                c.prepare_cached("DELETE FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 AND hash=''")?.execute(params![of.name(), i, KIND])?;
+                gone.extend(c.prepare_cached("DELETE FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 RETURNING plugin,hash")?.query_map(params![of.name(), i, KIND], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?);
                 work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options(&m.plugin, of), priority, delay_s: 0 })?;
             }
-            Ok(())
+            // Two with the same picture share one file.
+            gone.retain(|(_, h)| !h.is_empty());
+            let mut used = c.prepare_cached("SELECT 1 FROM plugin_media WHERE plugin=?1 AND hash=?2")?;
+            let mut alone = vec![];
+            for g in gone { if !used.exists(params![g.0, g.1])? { alone.push(g); } }
+            Ok(alone)
         })?;
+        for (plugin, hash) in gone { let _ = std::fs::remove_file(file_of(&a, &plugin, &hash)); }
         a.work.changed();
         Ok(Json(said))
     }).await

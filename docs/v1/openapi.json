@@ -10447,7 +10447,7 @@
         "properties": {
           "again": {
             "type": "boolean",
-            "description": "Also those that were left out before"
+            "description": "Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone"
           },
           "count": {
             "type": "boolean",
@@ -10678,12 +10678,18 @@
           "queued",
           "small",
           "before",
+          "kept",
           "without"
         ],
         "properties": {
           "before": {
             "type": "integer",
-            "description": "Passed over: they were made sharper before, or wait to be looked at",
+            "description": "How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again",
+            "minimum": 0
+          },
+          "kept": {
+            "type": "integer",
+            "description": "How many of those were kept",
             "minimum": 0
           },
           "queued": {

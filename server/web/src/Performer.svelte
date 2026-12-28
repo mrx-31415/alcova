@@ -75,7 +75,7 @@
   <Wash hash={p.picture} />
   <div class="hero">
     {#if makes}<div>{#if better?.state === 'ready' && better.src && p.picture}<Compare before={`/api/v1/pictures/${p.picture}`} after={better.src} alt={p.name} />{:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
-      <Improve bind:one={better} id={p.id} place="photo" changed={again} /></div>
+      <Improve bind:one={better} id={p.id} place="page" changed={again} /></div>
     {:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
     <div class="id">
       <button class="back" onclick={() => (history.length > 1 ? history.back() : (location.hash = '#/performers'))}><Icon name="back" />Back</button>
@@ -84,7 +84,7 @@
       {#if aka}<p class="aka">Also {aka}</p>{/if}
       <p class="quick">{#if p.age != null}<b>{p.death_date ? `${p.age} at death` : `${p.age} years`}</b>{/if}{#if p.country}<span>{country(p.country)}</span>{/if}{#if p.height_cm}<span>{p.height_cm} cm</span>{/if}<span>{num(p.scenes)} {p.scenes === 1 ? 'scene' : 'scenes'}</span></p>
       {#if sizes.length}<div class="sizes">{#each sizes as [v, k] (k)}<div><b>{v}</b><span>{k}</span></div>{/each}</div>{/if}
-      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if makes}<Improve bind:one={better} id={p.id} place="button" changed={again} />{/if}{#if saved.length}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={unsave}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved.length}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={unsave}>Undo</button></span>{/if}{/if}</div>
       {#if about.length || looks.length}<div class="groups">
         {#each [['About', about], ['Looks', looks]] as const as [t, rows] (t)}{#if rows.length}<section class="facts"><h4>{t}</h4><dl>{#each rows as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}</dl></section>{/if}{/each}
       </div>{/if}
@@ -97,4 +97,4 @@
   <div class="grid" {@attach steady}>{#each scenes as s (s.id)}<SceneCard scene={s} />{/each}</div>
   <div class="end" bind:this={end}></div>
 {/if}
-{#if editing && p}<PerformerEditor {p} close={() => (editing = false)} done={(runs, now) => { editing = false; p = { ...now, my: p!.my }; saved = runs }} />{/if}
+{#if editing && p}<PerformerEditor {p} bind:better changed={again} close={() => (editing = false)} done={(runs, now) => { editing = false; p = { ...now, my: p!.my }; saved = runs }} />{/if}

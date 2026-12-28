@@ -1543,7 +1543,7 @@ async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
     assert_eq!(admin.ask("GET", "/better-pictures/performer/2", None).await.json()["state"], "fine");
     // Chosen by hand it may be any size, and it says first how many. One without a photo is passed over.
     let many = async |b: Value| admin.ask("POST", "/better-pictures/performer", Some(b)).await.json();
-    assert_eq!(many(json!({"ids": [1, 2], "count": true})).await, json!({"queued": 2, "small": 1, "before": 0, "without": 0}));
+    assert_eq!(many(json!({"ids": [1, 2], "count": true})).await, json!({"queued": 2, "small": 1, "before": 0, "kept": 0, "without": 0}));
     assert_eq!(many(json!({"ids": [1, 2], "count": true, "small": true})).await["queued"], 1);
     assert_eq!(many(json!({"performers": {}, "count": true})).await["queued"], 2);
     let o = admin.ask("POST", "/better-pictures/scene", Some(json!({"scenes": {}, "count": true}))).await.json();
@@ -1591,6 +1591,22 @@ async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
     assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
     run(&a);
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "ready");
+    // One that waits is made anew when asked again, and one that was kept is made from its original, not from itself.
+    assert_eq!(many(json!({"ids": [1]})).await["queued"], 0);
+    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "making");
+    run(&a);
+    admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await;
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], now);
+    let o = many(json!({"ids": [1], "again": true, "small": true, "count": true})).await;
+    assert_eq!(o, json!({"queued": 1, "small": 1, "before": 1, "kept": 1, "without": 0}), "by the size of its original");
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], now, "counting changes nothing");
+    many(json!({"ids": [1], "again": true})).await;
+    run(&a);
+    assert_eq!(failures(&a), Vec::<String>::new());
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], before);
+    let o = admin.ask("GET", "/better-pictures/performer/1", None).await.json();
+    assert!(o["state"] == "ready" && admin.ask("GET", o["src"].as_str().unwrap().trim_start_matches("/api/v1"), None).await.status == 200, "{o}");
 }
 
 #[tokio::test]

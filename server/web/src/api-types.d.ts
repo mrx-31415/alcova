@@ -3435,7 +3435,7 @@ export interface components {
          *     }
          */
         BetterAsk: {
-            /** @description Also those that were left out before */
+            /** @description Also those that were made before. One that waits to be looked at is made anew, and one that was kept goes back to its original first, as a change that can be undone */
             again?: boolean;
             /** @description Only say how many, and make nothing */
             count?: boolean;
@@ -3522,8 +3522,10 @@ export interface components {
             width: number;
         };
         BetterQueued: {
-            /** @description Passed over: they were made sharper before, or wait to be looked at */
+            /** @description How many were made before: kept, left out or waiting to be looked at. Passed over, unless asked for again */
             before: number;
+            /** @description How many of those were kept */
+            kept: number;
             /** @description How many are made, or would be */
             queued: number;
             /** @description How many of those are smaller than 700 pixels */
