@@ -1575,6 +1575,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scans/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The folders that were looked through as a whole since the server started, with where the videos are
+         * @description It can be asked while a look goes on, and then shows how far it is. Looks that only check which folders changed don't count.
+         */
+        get: operations["scan_tree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scans/try": {
         parameters: {
             query?: never;
@@ -6474,6 +6494,24 @@ export interface components {
             /** @description What `/{page}/query` takes */
             query: Record<string, never>;
         };
+        /** @description A folder that was looked into */
+        ScanBranch: {
+            /** @description The folders in it with the most videos, by name */
+            folders: components["schemas"]["ScanBranch"][];
+            /** @description How many more folders it has */
+            more: number;
+            /**
+             * @description Folders that hold nothing but one other folder are one, such as `archive/films`
+             * @example films
+             */
+            name: string;
+            /** @description It is being read now, or something below it is */
+            reading: boolean;
+            /** @description It couldn't be read */
+            unreadable: boolean;
+            /** @description Videos in it and everything below it */
+            videos: number;
+        };
         /**
          * @example {
          *       "count": true,
@@ -6498,6 +6536,18 @@ export interface components {
             query?: components["schemas"]["SceneQuery"] | null;
             /** @description These, in this order */
             scenes?: number[];
+        };
+        /** @description How a look through one folder goes, or how the last one went */
+        ScanTree: {
+            done: boolean;
+            /**
+             * @description The folder that was begun last, from `path`
+             * @example films/2024
+             */
+            now: string;
+            /** @example /mnt/videos */
+            path: string;
+            tree: components["schemas"]["ScanBranch"];
         };
         Scanning: {
             /** @description What happens to what it finds */
@@ -11759,6 +11809,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    scan_tree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanTree"][];
+                };
             };
             /** @description It didn't work. `code` says why */
             default: {

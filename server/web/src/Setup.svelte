@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { troubles } from './lib/tree'
   import { tick, untrack } from 'svelte'
   import { linear } from 'svelte/easing'
   import { Tween } from 'svelte/motion'
@@ -175,7 +176,20 @@
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, count = new Tween(0, { duration: 0, easing: linear })
   const files1 = $derived(tried?.videos ?? (scan?.files || seen)), swept = $derived(tried ? count.current / Math.max(1, tried.videos) : inStash || there ? Math.min(.97, count.current / Math.max(inStash, there)) : null)
   $effect(() => { if (step !== 'arrivals') { count.set(0, { duration: 0 }); return } const to = files1, end = tried; count.set(to, { duration: still ? 0 : end ? Math.min(2500, Math.max(1100, end.took_ms)) : 250 }) })
+  // Where they are, as a tree. Of each folder that is gone through here, also when that was before this page opened.
+  let grown = $state.raw<Schemas['ScanTree'][]>([])
+  const own1 = $derived<string[]>(of && of !== '""' ? JSON.parse(of) : folders.map(f => f.path))
+  const trees = $derived(grown.filter(t => own1.includes(t.path))), odd = $derived(tried ? troubles(trees) : null), nowIn = $derived(trees.find(t => !t.done)?.now ?? '')
+  $effect(() => {
+    if (step !== 'arrivals') return
+    const ended = !!tried
+    let on = true, next: ReturnType<typeof setTimeout>
+    const ask = async () => { const t = await api.get<Schemas['ScanTree'][]>('/scans/tree').catch(() => null); if (!on) return; if (t) grown = t; if (!ended) next = setTimeout(ask, 250) }
+    ask()
+    return () => { on = false; clearTimeout(next) }
+  })
   const choosable = $derived(!!tried || late || !folders.length && !of)
+  const few = (all: string[]) => all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ')
   const LOOK = { often: 'A new video is here within 5 minutes.', hourly: 'A new video is here within the hour.', nightly: 'New videos are here in the morning.', never: 'Only when you press Look now, in Settings.' }
 
   // Details: which databases are asked, and what happens with what they say.
@@ -312,7 +326,7 @@
       {:else if step === 'arrivals' && set}
         <h1 tabindex="-1">When new videos arrive</h1><p class="lead">Put a video in one of your folders, and Alcova finds it by itself. How often should it look?</p>
         <div class="body">
-          {#if folders.length || of}<div class="sets" class:lit={!!tried} role="status">{#if tried}<div class="set1 tall"><div><h3>Going through all your videos takes {roughly}</h3><p>It can take longer when the disk was asleep or is busy. Most looks are quicker, as they only check which folders changed. {suits}</p></div></div>
+          {#if folders.length || of}<div class="sets" class:lit={!!tried} role="status">{#if tried}<div class="set1 tall"><div><h3>Going through all your videos takes {roughly}</h3><p>It can take longer when the disk was asleep or is busy. Most looks are quicker, as they only check which folders changed. {suits}</p>{#if odd?.bad.length}<p class="odd1">Couldn’t be read: <b>{few(odd.bad)}</b>. Is the disk connected, and may Alcova read it?</p>{/if}{#if odd?.empty.length}<p class="odd1">No videos in <b>{few(odd.empty)}</b>.</p>{/if}</div></div>
             {:else if late}<p class="trying">Trying how long it takes to go through your videos needs longer. You can choose now, and change it later in Settings.</p>
             {:else}<p class="trying"><i></i>{scans ? `Finding your videos${scan?.files ? `, ${num(scan.files)} so far` : ''}. You can go on meanwhile` : 'Trying how long it takes to go through your videos'}</p>{/if}</div>{/if}
           <div class="sets"><div class="set1 tall" class:waits={!choosable}><div><h3>Look for new files</h3><p>{LOOK[set.check]}</p></div><div class="seg" role="group" aria-label="Look for new files">{#each [['often', '5 min'], ['hourly', 'Hourly'], ['nightly', 'Nightly'], ['never', 'Never']] as const as [v, t] (v)}<button aria-pressed={set.check === v} disabled={!choosable} onclick={() => change({ check: v })}>{t}</button>{/each}</div></div></div>
@@ -389,7 +403,7 @@
     </div>{/key}</main>
   </div>
   <div class="right">
-    <div bind:this={arch}><SetupArch facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} match={{ shown: film ? 'surfer' : 'train', yes: said === 'yes' }} plug={{ on: wanted, there: machine?.name ?? (page === 'where' && plugin?.place === 'away' ? 'Other computer' : ''), state: trial && trial.state !== 'no' ? 'run' : best ? 'done' : 'no', part: trial?.done ?? 0, time: best ? takes(best.seconds) : '', with: best ? inWords(best.settings as Record<string, unknown>) : '' }} shows={step === 'plugins' ? page === 'where' ? 'where' : page === 'test' ? 'test' : 'plug' : step === 'details' ? page === 'match' ? 'match' : 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
+    <div bind:this={arch}><SetupArch trees={step === 'arrivals' ? trees : []} reads={tried ? '' : nowIn} facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} match={{ shown: film ? 'surfer' : 'train', yes: said === 'yes' }} plug={{ on: wanted, there: machine?.name ?? (page === 'where' && plugin?.place === 'away' ? 'Other computer' : ''), state: trial && trial.state !== 'no' ? 'run' : best ? 'done' : 'no', part: trial?.done ?? 0, time: best ? takes(best.seconds) : '', with: best ? inWords(best.settings as Record<string, unknown>) : '' }} shows={step === 'plugins' ? page === 'where' ? 'where' : page === 'test' ? 'test' : 'plug' : step === 'details' ? page === 'match' ? 'match' : 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
       big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && files1 ? num(Math.round(count.current)) : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && files1 ? tried && swept === 1 ? `videos in ${num(tried.folders)} ${tried.folders === 1 ? 'folder' : 'folders'} checked` : 'videos checked' : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
     {#if at > 1 && copy && (copying || copy.state === 'failed' && !copied)}<div class="doing">{#if copying}<b>Copying from Stash</b><small>{far(copy) == null ? '' : `${Math.round(far(copy)! * 100)}%`}</small><span class="phase">{[PHASES[copy.phase ?? ''] ?? 'Waiting to start', reach(copy, now)].filter(Boolean).join(', ')}</span>{@render meter(copy)}{:else}<b role="alert">The copy didn't finish</b><button class="link" onclick={() => go(1, 'coming')}>See why</button>{/if}</div>
     {:else if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}
@@ -452,4 +466,5 @@
   }
   @media (max-width: 520px) { dl { padding-left: 18px; } dl > div { grid-template-columns: 1fr; gap: 2px; } .wraps { display: grid; justify-content: stretch; } .way li { width: 10px; height: 14px; } .setup .seg button { padding: 0 8px; } }
   @media (prefers-reduced-motion: reduce) { .in > :global(*), .trying i, .cores .on::after { animation: none; } }
+  :global([data-sfw][data-words]) .odd1 b { filter: blur(.5em); }
 </style>

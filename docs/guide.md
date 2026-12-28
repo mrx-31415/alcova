@@ -156,7 +156,7 @@ An undo can't be undone itself.
 
 1. Type a name and password, and press **Get started**.
 2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to [bring your library along](#start-with-your-stash-library). **Add videos later** skips this.
-3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos.
+3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos, and draws your folders as a tree while it goes through them: the thicker a branch, the more videos are in it. Folders that couldn't be read, or have no videos in them, are named.
 4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. **Add tags you don't have yet** lets the videos bring their tags along. Then try choosing a match with an example, or press **Skip the practice**. Without a key, press **Skip for now**.
 5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
 6. Turn on Auto Seek if you want help with moments and tags, look at **What it may do**, and press **Allow and install**. Choose **On this server** or **On another computer**, which gives you a line to run there. **Try the speed** finds what suits your hardware while you go on. **Continue without** leaves it out.

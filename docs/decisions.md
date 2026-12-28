@@ -385,3 +385,10 @@ is lit can be tried where that is harmless, and SFW mode is put back afterwards.
 ## The code for a phone holds only the address (2026-12-28)
 It is made in the page, so no other site learns the address. A picture of it lets nobody in: a phone signs in as any other device.
 Opened as `localhost`, the page has no address a phone could use, so it says that instead of showing a code that can't work.
+
+## The tree of folders is counted beside the scan, and only in memory (2026-12-28)
+
+Scans that go through everything draw the folders, so one sees where the videos are and which folder is empty or can't be
+read. Listing every path would be a flicker at thousands a second, and too much for a page. So the server counts per folder,
+five levels deep, and gives the page the largest twelve with seven in each. Quick scans only see what changed, so they leave
+the tree as it is. It is gone after a restart, and the setup then shows its wall of covers instead.
