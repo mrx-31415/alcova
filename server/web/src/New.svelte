@@ -3,7 +3,9 @@
   import { api, type Schemas } from './lib/api'
   import { day, lines, num, time, together } from './lib/format'
   import { app } from './lib/state.svelte'
+  import { startHelp } from './lib/tour.svelte'
   import Icon from './Icon.svelte'
+  import Help from './Help.svelte'
   import Match from './Match.svelte'
   import Picture from './Picture.svelte'
   /** What a scan found: looking it up, choosing, and filling it in. */
@@ -59,8 +61,9 @@
     {#if all.trouble}<p class="wrong" role="alert">Looking up didn't work: {all.trouble}. {app.me?.administrator ? 'It is tried a few times by itself.' : ''}</p>{/if}
     {#if all.last}{@const l = all.last}<div class="strip" role="status"><span><b>{num(l.scenes)} {is(l.scenes)} filled in</b>{#if l.performers.length}, with {l.performers.length > 5 ? `${num(l.performers.length)} new performers` : 'new: ' + together(l.performers)}{/if}</span><button class="do" onclick={() => undo(l.run)}>Undo all</button></div>{/if}
     {#if queue.length && cur}{@const ms = cur.matches}{@const k = Math.min(pick[cur.scene.id] ?? 0, Math.max(ms.length - 1, 0))}{@const m = ms[k]}
+      {#if m}<Help of="matching" title="Alcova isn't sure about this one" says="Want a quick look at how to choose? It takes half a minute, with your own file." />{/if}
       <section class="npart iti" aria-label="Is this it?">
-        <h2>{m ? 'Is this it?' : 'Nothing found'} <span class="n">{num(order.indexOf(cur) + 1)} of {num(order.length)}</span></h2>
+        <h2>{m ? 'Is this it?' : 'Nothing found'} <span class="n">{num(order.indexOf(cur) + 1)} of {num(order.length)}</span>{#if m}<button class="help6" aria-label="How choosing a match works" title="How choosing a match works" onclick={() => startHelp('matching')}>?</button>{/if}</h2>
         <div class="nw iti-one" role="region" aria-label="Review {cur.file}">
           <p class="iti-l">Your file</p>
           <div class="nrow">{@render file(cur)}</div>
