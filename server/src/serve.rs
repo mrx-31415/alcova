@@ -168,6 +168,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
     config.timings |= timings;
     if config.timings { tracing::info!("Keeping where the time of each request goes: see Settings, System, Log"); }
     let t = Instant::now();
+    crate::system::give_memory_back();
     let app = App::open(data, config, set_up_again)?;
     crate::sources::tidy(&app);
     if let Err(e) = crate::visual::tidy(&app) { tracing::warn!("tidying the vectors of videos: {e:#}"); }

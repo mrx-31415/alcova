@@ -70,8 +70,9 @@ pub fn step_back() {
 }
 /// The same for one thread of the server, where a system can do that: on others it would be the whole server.
 pub fn thread_steps_back() { #[cfg(target_os = "linux")] step_back(); }
-/// Gives memory back that was used for a while. Glibc keeps some for every thread that asked for much.
-pub fn tidy_memory() { #[cfg(all(target_os = "linux", target_env = "gnu"))] unsafe { libc::malloc_trim(0); } }
+/// Large pieces of memory, such as pictures being made small, go back to the system as soon as they are done with. By
+/// itself glibc begins to keep them, for every thread apart: hundreds of megabytes after making many covers.
+pub fn give_memory_back() { #[cfg(all(target_os = "linux", target_env = "gnu"))] unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20); } }
 #[cfg(windows)]
 pub fn step_back() {
     const BELOW_NORMAL: u32 = 0x4000;

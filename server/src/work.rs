@@ -527,7 +527,6 @@ fn do_covers(a: &Arc<App>, j: &Job) -> Result<()> {
     tell();
     let threads = if a.work.settings().power == Power::Low { cores / 4 } else { cores / 2 }.max(1);
     std::thread::scope(|s| { for i in 0..threads { let turn = &turn; s.spawn(move || turn(i)); } });
-    crate::system::tidy_memory();
     step(a, j.id, "covers", Some(start.elapsed().as_secs_f64()), Some(&format!("{} made small", made.load(Relaxed))));
     let mut failed = failed.into_inner().unwrap();
     if failed.len() >= 10 && let Some((_, e)) = failed.pop() { return Err(e); }
