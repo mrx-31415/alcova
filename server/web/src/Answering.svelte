@@ -6,10 +6,12 @@
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
   import { byId, load } from './lib/tags.svelte'
+  import { below } from './lib/wheel'
   import ButtonPicture from './ButtonPicture.svelte'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
   import TagPick from './TagPick.svelte'
+  import Wheel from './Wheel.svelte'
   /** Pictures to answer about, one after another. The plugin says which, and what can be said. The next one is there at once: what
    * was said is sent behind it, and comes back when that fails. */
   let { plugin, block }: { plugin: string; block: Extract<Block, { block: 'review' }> } = $props()
@@ -51,6 +53,27 @@
   const LONG = 24, count = $derived(groups.reduce((n, g) => n + g.choices.length, 0)), long = $derived(count > LONG)
   let unfolded = $state(false), typed = $state('')
   const found = $derived.by(() => { const q = typed.trim().toLowerCase(); return long && q ? groups.flatMap(g => g.choices).filter(c => c.name.toLowerCase().includes(q)) : undefined })
+  // What has something below it opens as a wheel, when it is held or tapped. The one that is asked about comes first.
+  const every = $derived(new Map(groups.flatMap(g => g.choices.map(c => [c.id, { ...c, pictures: faces.get(keyOf(alone(c.id))) ? [faces.get(keyOf(alone(c.id)))!] : c.pictures }] as const)))), kids = $derived(below([...every.values()]))
+  const kinds = $derived.by(() => { const mine = String(block.with[block.key] ?? ''), top = [...kids.keys()].filter(k => k === mine || !every.get(k)?.parents?.some(p => every.has(p))); return [...every.keys()].filter(k => top.includes(k)).sort((a, b) => +(b === mine) - +(a === mine)) })
+  let wheel = $state.raw<{ id: string; x: number; y: number; by?: number } | undefined>()
+  const middle = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }
+  function hold(node: HTMLElement, id: string | undefined) {
+    let of = id, wait: ReturnType<typeof setTimeout> | undefined, from = { x: 0, y: 0 }, held = false
+    const off = () => { clearTimeout(wait); wait = undefined }
+    const on = {
+      pointerdown: (e: PointerEvent) => { held = false; off(); if (e.button || !of || !kids.has(of) || wheel) return; const id = of; from = { x: e.clientX, y: e.clientY }; wait = setTimeout(() => { wait = undefined; held = true; navigator.vibrate?.(8); wheel = { id, ...from, by: e.pointerId } }, 280) },
+      pointermove: (e: PointerEvent) => { if (wait && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) off() },
+      pointerup: () => { off(); setTimeout(() => (held = false), 350) }, pointercancel: off,
+      // Holding was the answer, so the click after it isn't another. It would also open a menu on a phone, and move the page.
+      click: (e: Event) => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation() } },
+      contextmenu: (e: Event) => { if (wait || held) e.preventDefault() },
+      touchmove: (e: Event) => { if (held && e.cancelable) e.preventDefault() },
+    }
+    for (const [k, f] of Object.entries(on)) node.addEventListener(k, f as EventListener, { passive: false })
+    return { update: (id: string | undefined) => (of = id), destroy: off }
+  }
+  const single = (p: Pack) => { const k = Object.keys(p.says); return k.length === 1 ? k[0] : undefined }
   const names = $derived(new Map(groups.flatMap(g => g.choices.map(c => [c.id, c.name] as const)))), said = $derived(Object.entries(says)), had = $derived(Object.entries(now?.rating?.says ?? {}))
   const from = $derived(item?.how ?? how), under = $derived.by(() => { const all = byId(); return (own ?? hints).flatMap(t => all.get(t) ?? []) })
   $effect(() => { if (start?.tags) load().catch(() => {}) })
@@ -167,12 +190,14 @@
       {#if tally}<div class="tally1" role="group" aria-label="How far it is">{#each tally.counts as c (c.name)}<span><small>{c.name}</small> <b>{num(c.n)}{#if c.of}{' '}<small>of {num(c.of)}</small>{/if}</b>{#if c.of}<i class="meter" aria-hidden="true"><i style:width="{Math.min(100, (c.n / c.of) * 100)}%"></i></i>{/if}</span>{/each}{#if tally.say}<p>{tally.say}</p>{/if}</div>{/if}
       {#if packs.length}<div class="packs" role="group" aria-label={said.length ? 'Add to your answer' : 'Answer with one tap'}>{#each packs as p, i (i)}<button class="do" disabled={!ready} onclick={() => pack(p)}>{#if said.length}<span aria-hidden="true">+&nbsp;</span>{/if}{p.name}{#if i < 9}<kbd aria-hidden="true">{i + 1}</kbd>{/if}</button>{/each}</div>{/if}
       {#if likely.length}<h3 id="likely1">Probably in this picture</h3>
-        <div class="choices" class:cards1={shown} role="group" aria-labelledby="likely1">{#each likely as p, i (keyOf(p))}{@const f = faces.get(keyOf(p)) ?? p.pictures?.[0]}<button aria-pressed={on1[i]} onclick={() => (says = pressed(likely, says, i))}>{#if shown}<span class="pic">{#if f && begun}<img src={face(f)} alt="" />{/if}</span>{/if}<span class="nm">{p.name}</span>{#if packs.length + i < 9}<kbd aria-hidden="true">{packs.length + i + 1}</kbd>{/if}</button>{/each}</div>
+        <div class="choices" class:cards1={shown} role="group" aria-labelledby="likely1">{#each likely as p, i (keyOf(p))}{@const f = faces.get(keyOf(p)) ?? p.pictures?.[0]}<button aria-pressed={on1[i]} use:hold={single(p)} onclick={() => (says = pressed(likely, says, i))}>{#if shown}<span class="pic">{#if f && begun}<img src={face(f)} alt="" />{/if}</span>{/if}<span class="nm">{p.name}</span>{#if packs.length + i < 9}<kbd aria-hidden="true">{packs.length + i + 1}</kbd>{/if}</button>{/each}</div>
+        {@render wheels()}
         {#if long}<button class="fold1" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>All {count} choices<Icon name="down" /></button>{:else if groups.length}<h3>Everything else</h3>{/if}{/if}
+      {#if !likely.length}{@render wheels()}{/if}
       {#if groups.length && (unfolded || !long || !likely.length)}
         {#if long}<input class="seek1" type="text" bind:value={typed} aria-label="Find a choice" placeholder="Find by name" autocomplete="off" maxlength="100" />{/if}
         {#if groups.length > 1 && !found}<div class="tabs" role="group" aria-label="Kinds of choices">{#each groups as g, i (i)}{@const n = g.choices.filter(c => says[c.id]).length}<button aria-pressed={group === i} onclick={() => (group = i)}>{g.name || 'Other'}{#if n}<b>{n}</b>{/if}</button>{/each}</div>{/if}
-        <div class="choices" role="group" aria-label={(!found && groups[group]?.name) || 'Choices'}>{#each found ?? groups[group]?.choices ?? [] as c (c.id)}<button class:not={!!says[c.id] && says[c.id] !== 'yes'} aria-pressed={!!says[c.id]} onclick={() => toggle(c.id)}>{c.name}</button>{:else}<p class="had">Nothing has that name</p>{/each}</div>
+        <div class="choices" role="group" aria-label={(!found && groups[group]?.name) || 'Choices'}>{#each found ?? groups[group]?.choices ?? [] as c (c.id)}<button class:not={!!says[c.id] && says[c.id] !== 'yes'} aria-pressed={!!says[c.id]} use:hold={c.id} onclick={() => toggle(c.id)}>{c.name}</button>{:else}<p class="had">Nothing has that name</p>{/each}</div>
       {/if}
       {#if said.length}<div class="mine"><ul aria-label="Your answer so far">{#each said as [k, v] (k)}<li><button class="v" class:dim1={v !== 'yes'} aria-label="{nameOf(k)}: {spoken(v)}. Change" onclick={() => (says = { ...says, [k]: turned(v) })}>{nameOf(k)} <b>{spoken(v)}</b></button><button class="no" aria-label="Take out {nameOf(k)}" onclick={() => (says = without(says, k))}><Icon name="close" /></button></li>{/each}</ul>
         <button class="pin" aria-pressed={keep} onclick={() => (keep = !keep)}>Keep for the next ones</button></div>{/if}
@@ -187,6 +212,9 @@
   <button class="do main" disabled={!ready || !said.length} onclick={save}>Save{#if said.length}&nbsp;{said.length}{/if}</button>
 </div>{/if}
 
+{#snippet wheels()}{#if kinds.length}<h3><span id="kinds1">Groups</span> <small>Hold one and slide, or tap it</small></h3>
+  <div class="choices kinds1" role="group" aria-labelledby="kinds1">{#each kinds as k (k)}{@const c = every.get(k)!}{@const f = c.pictures?.[0]}<button aria-haspopup="dialog" use:hold={k} onclick={e => (wheel = { id: k, ...middle(e.currentTarget) })}>{#if f && begun}<img src={face(f)} alt="" draggable="false" />{/if}{c.name}</button>{/each}</div>{/if}{/snippet}
+{#if wheel}<Wheel all={every} {kids} root={wheel.id} x={wheel.x} y={wheel.y} by={wheel.by} {says} pick={toggle} close={() => (wheel = undefined)} />{/if}
 {#if framing}<ButtonPicture {...framing} give={dress} close={() => (framing = undefined)} />{/if}
 
 <style>
@@ -203,6 +231,8 @@
   .tally1 { display: flex; flex-wrap: wrap; gap: 6px 14px; } .tally1 > span { display: grid; flex: 1 1 64px; gap: 2px; align-content: start; } .tally1 small { color: var(--dim); font-weight: 400; font-size: 13px; } .tally1 b { font-variant-numeric: tabular-nums; white-space: nowrap; } .tally1 .meter { height: 4px; } .tally1 p { flex: 1 0 100%; margin: 0; color: var(--dim); font-size: 14px; }
   .choices.cards1 { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); } .choices.cards1 button { position: relative; display: grid; grid-template-rows: auto 1fr; gap: 0; padding: 0; overflow: hidden; font-size: 14px; line-height: 1.25; text-align: left; } .choices.cards1 .pic { display: block; width: 100%; aspect-ratio: 4 / 3; background: var(--line); } .choices.cards1 img { display: block; width: 100%; height: 100%; object-fit: cover; } .choices.cards1 .nm { align-self: center; padding: 6px 8px; overflow-wrap: anywhere; }
   .choices.cards1 [aria-pressed=true] { box-shadow: 0 0 0 3px var(--accent); } .choices.cards1 kbd { position: absolute; top: 4px; right: 4px; min-width: 20px; margin: 0; padding: 1px 5px; border-radius: 6px; background: rgb(0 0 0 / .6); color: #fff !important; text-align: center; }
+  h3 small { display: none; margin-left: 6px; font-weight: 400; font-size: 13px; } @media (pointer: coarse) { h3 small { display: inline; } }
+  .choices button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } .kinds1 button { display: flex; align-items: center; gap: 8px; } .kinds1 img { width: 32px; height: 32px; margin-left: -6px; border-radius: 50%; object-fit: cover; pointer-events: none; }
   .frame2 { display: flex; align-items: center; justify-self: start; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: calc(12px * var(--rs)); color: var(--dim); font-size: 14px; } .frame2 :global(svg) { width: 18px; height: 18px; } .frame2:disabled { opacity: .45; }
   .fold1 { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; border-radius: calc(12px * var(--rs)); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; } .fold1 :global(svg) { width: 18px; height: 18px; } .fold1[aria-expanded=true] :global(svg) { rotate: 180deg; }
   .seek1 { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font-size: 16px; }

@@ -4,7 +4,8 @@ export type View = { scene: number; at: number; rating?: { says: Says; revision:
 export type Tally = { counts: { name: string; n: number; /** A goal */ of?: number }[]; say?: string }
 export type Item = { views: View[]; /** How the plugin found it, in its own word */ how?: string }
 export type Pack = { name: string; says: Says; /** What it looks like, the same each time. The first is shown */ pictures?: { scene: number; at: number; /** Only this much of it: left, top, right and bottom, from 0 to 1 */ part?: number[] }[] }
-export type Group = { name: string; choices: { id: string; name: string }[] }
+export type Choice = { id: string; name: string; /** The ids of what it is under */ parents?: string[]; pictures?: Pack['pictures'] }
+export type Group = { name: string; choices: Choice[] }
 /** Something said that isn't saved for certain yet. It is sent again with the same `request`, so it can't count twice. */
 export type Job = { ask: string; input: Record<string, unknown> & { request: string; scene: number; at: number }; item: Item; view: number; says: Says; /** What was looked at. Its picture only comes back there */ about?: string }
 
@@ -18,7 +19,7 @@ export const spoken = (v: string) => (v[0] ?? '').toUpperCase() + v.slice(1).rep
 export const without = (s: Says, id: string): Says => Object.fromEntries(Object.entries(s).filter(([k]) => k !== id))
 /** The groups with the ids under one name, whatever the plugin calls them. */
 export const groupsOf = (all: { name: string; choices: Record<string, unknown>[] }[], key: string): Group[] =>
-  all.map(g => ({ name: g.name, choices: g.choices.map(c => ({ id: String(c[key]), name: String(c.name) })) })).filter(g => g.choices.length)
+  all.map(g => ({ name: g.name, choices: g.choices.map(c => ({ id: String(c[key]), name: String(c.name), ...(Array.isArray(c.parents) ? { parents: c.parents.map(String) } : {}), ...(Array.isArray(c.pictures) ? { pictures: c.pictures as Pack['pictures'] } : {}) })) })).filter(g => g.choices.length)
 /** Those with something to see, of scenes that aren't there yet. */
 export function fresh(got: Item[], had: Iterable<number>): Item[] {
   const seen = new Set(had)

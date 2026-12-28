@@ -3420,6 +3420,46 @@ test('a plugin’s review page: what is probably in a picture comes first, one t
   await press(page.getByRole('button', { name: 'Sort by: Toys' })); await expect(page.getByRole('dialog').getByRole('treeitem')).toContainText('12 yes')
 })
 
+test('a plugin’s review page: a group opens as a wheel, by holding it and sliding or by a tap', async ({ page }, info) => {
+  test.slow()
+  await open(page); const tv = info.project.name === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'sort', name: 'Sort pictures', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/sort/query', route => route.fulfill({ json: { id: 'sort', name: 'Sort pictures', about: '', by: 'Sorter', shape: 'review', values: {}, controls: [], main: [{ block: 'review', id: 'main.0', key: 'choice', with: {}, ask: { next: 'next', choices: 'choices', save: 'save' } }] } }))
+  await page.route('**/api/v1/scenes/*/frame?*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#789"/></svg>' }))
+  const thing = (choice: string, name: string, ...parents: string[]) => ({ choice, name, parents, ...(choice === 'ball' ? {} : { pictures: [{ scene: 911, at: 5 }] }) })
+  const choices = [thing('toy', 'Toys'), thing('kite', 'Kites', 'toy'), thing('ball', 'Blue ball', 'toy'), thing('doll', 'Doll', 'toy'), thing('red', 'Red kite', 'kite'), thing('box', 'Box kite', 'kite'), thing('food', 'Food'), ...Array.from({ length: 10 }, (_, i) => thing(`f${i}`, `Fruit number ${i}`, 'food'))]
+  await page.route('**/api/v1/plugins/sorter/api/*', route => { const name = route.request().url().split('/').pop()!; return route.fulfill({ json: name === 'choices' ? { groups: [{ name: '', choices }], sets: [] } : name === 'next' ? { items: [{ views: [{ scene: 901, at: 10 }] }] } : { receipt: 'r' } }) })
+  await page.goto('/#/screen/sorter/sort'); await page.reload(); await expect(page.locator('.look > .pic.ready img')).toBeVisible()
+  const groups = page.getByRole('group', { name: 'Groups' }), wheel = page.getByRole('dialog', { name: /^What is below/ }), mine = page.getByRole('list', { name: 'Your answer so far' }), toys = groups.getByRole('button', { name: 'Toys' }), inside = (name: string) => wheel.getByRole('button', { name, exact: true })
+  // Only what is on top is a group. A tap opens it, the middle is the group itself, and one with more below it opens that.
+  await expect(groups.getByRole('button')).toHaveText(['Toys', 'Food']); await noSideScroll(page)
+  await press(toys); await expect(wheel.getByRole('button')).toHaveText(['Toys', 'Kites', 'Blue ball', 'Doll']); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wheel-${info.project.name}.png` })
+  await press(inside('Kites')); await expect(wheel.getByRole('button')).toHaveText(['Kites', 'Red kite', 'Box kite']); await page.keyboard.press('Escape'); await expect(inside('Doll')).toBeVisible()
+  if (tv) { await inside('Toys').focus(); await page.keyboard.press('ArrowUp'); await expect(inside('Kites')).toBeFocused(); await page.keyboard.press('ArrowDown'); await expect(inside('Toys')).toBeFocused() }
+  await press(inside('Doll')); await expect(wheel).toHaveCount(0); await expect(mine).toContainText('Doll'); await press(toys); await press(inside('Toys')); await expect(mine.getByRole('listitem')).toHaveCount(2)
+  // More than fit come on another page, and all of it stays on the screen.
+  await press(groups.getByRole('button', { name: 'Food' })); await expect(wheel.getByRole('button')).toHaveCount(9)
+  const size = page.viewportSize()!; for (const b of await wheel.getByRole('button').all()) { const r = (await b.boundingBox())!; expect(r.x).toBeGreaterThanOrEqual(-6); expect(r.y).toBeGreaterThanOrEqual(-6); expect(r.x + r.width).toBeLessThanOrEqual(size.width + 6); expect(r.y + r.height).toBeLessThanOrEqual(size.height + 6) }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wheel2-${info.project.name}.png` })
+  await press(inside('More')); await expect(inside('Fruit number 9')).toBeVisible(); await page.keyboard.press('Escape'); await expect(wheel).toHaveCount(0)
+  if (tv) return
+  // Held, it follows the finger until it is let go.
+  const mid = async (b: Locator) => { const r = (await b.boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2] as const }
+  const cdp = info.project.name === 'android-phone' ? await page.context().newCDPSession(page) : undefined
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: readonly [number, number]) => cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] })
+  const down = async (p: readonly [number, number]) => { if (cdp) await touch('touchStart', p); else { await page.mouse.move(...p); await page.mouse.down() } }
+  const to = async (p: readonly [number, number]) => { if (cdp) await touch('touchMove', p); else await page.mouse.move(...p, { steps: 4 }) }, up = async () => { if (cdp) await touch('touchEnd'); else await page.mouse.up() }
+  await toys.scrollIntoViewIfNeeded(); await down(await mid(toys)); await expect(wheel).toBeVisible(); await to(await mid(inside('Blue ball'))); await expect(wheel.locator('.over1')).toHaveText('Blue ball'); await up()
+  await expect(wheel).toHaveCount(0); await expect(mine).toContainText('Blue ball'); await expect(mine.getByRole('listitem')).toHaveCount(3)
+  // Resting on one opens it, also while it is held.
+  await down(await mid(toys)); await expect(wheel).toBeVisible(); await to(await mid(inside('Kites'))); await expect(inside('Red kite')).toBeVisible(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wheel3-${info.project.name}.png` })
+  // Near an edge the wheel moves in, so the finger may be on one already. It counts from when it moves.
+  await to(await mid(inside('Kites'))); await to(await mid(inside('Red kite'))); await up(); await expect(wheel).toHaveCount(0); await expect(mine).toContainText('Red kite'); await expect(mine.getByRole('listitem')).toHaveCount(4)
+  // Let go where it was, it stays open. Let go outside, nothing is chosen.
+  await down(await mid(toys)); await expect(wheel).toBeVisible(); await up(); await expect(inside('Doll')).toBeVisible(); await page.keyboard.press('Escape'); await expect(wheel).toHaveCount(0)
+  await down(await mid(toys)); await expect(wheel).toBeVisible(); const far = (await mid(inside('Toys')))[1] > size.height / 2 ? 2 : size.height - 2; await to([size.width / 2, far]); await expect(wheel.locator('.over1')).toHaveText('Let go to close'); await up(); await expect(wheel).toHaveCount(0); await expect(mine.getByRole('listitem')).toHaveCount(4)
+})
+
 /** A plugin with a list and what was answered about each of it, played here. The pictures are drawn boxes. */
 async function listed(page: Page, project: string, tag: number | null = null) {
   await open(page); const tv = project === 'tv', press = async (b: Locator) => { if (tv) { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
