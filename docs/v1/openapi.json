@@ -10443,7 +10443,16 @@
       },
       "BetterAsk": {
         "type": "object",
+        "description": "Which to make sharper. Without `ids`, `scenes` and `performers`: all that are small",
         "properties": {
+          "again": {
+            "type": "boolean",
+            "description": "Also those that were left out before"
+          },
+          "count": {
+            "type": "boolean",
+            "description": "Only say how many, and make nothing"
+          },
           "ids": {
             "type": [
               "array",
@@ -10453,10 +10462,41 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Only these, whatever their size and whatever was made before. Without it: all with a small picture"
+            "description": "These, of any size. At most 20,000"
+          },
+          "performers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PeopleQuery",
+                "description": "For photos: everyone this lists, as for `/performers/query`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SceneQuery",
+                "description": "For covers: everything this finds, as for `/scenes/query`. `offset` and `limit` don't count"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "small": {
+            "type": "boolean",
+            "description": "Only those smaller than 700 pixels"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "example": {
+          "ids": [
+            12
+          ]
+        }
       },
       "BetterCounts": {
         "type": "object",
@@ -10635,11 +10675,30 @@
       "BetterQueued": {
         "type": "object",
         "required": [
-          "queued"
+          "queued",
+          "small",
+          "before",
+          "without"
         ],
         "properties": {
+          "before": {
+            "type": "integer",
+            "description": "Passed over: they were made sharper before, or wait to be looked at",
+            "minimum": 0
+          },
           "queued": {
             "type": "integer",
+            "description": "How many are made, or would be",
+            "minimum": 0
+          },
+          "small": {
+            "type": "integer",
+            "description": "How many of those are smaller than 700 pixels",
+            "minimum": 0
+          },
+          "without": {
+            "type": "integer",
+            "description": "Passed over: they have no picture",
             "minimum": 0
           }
         }
@@ -10649,6 +10708,7 @@
         "enum": [
           "none",
           "small",
+          "fine",
           "making",
           "failed",
           "ready",

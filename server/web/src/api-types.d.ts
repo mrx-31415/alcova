@@ -3426,9 +3426,25 @@ export interface components {
             /** @description These stay as they are, and aren't offered again */
             leave?: number[];
         };
+        /**
+         * @description Which to make sharper. Without `ids`, `scenes` and `performers`: all that are small
+         * @example {
+         *       "ids": [
+         *         12
+         *       ]
+         *     }
+         */
         BetterAsk: {
-            /** @description Only these, whatever their size and whatever was made before. Without it: all with a small picture */
+            /** @description Also those that were left out before */
+            again?: boolean;
+            /** @description Only say how many, and make nothing */
+            count?: boolean;
+            /** @description These, of any size. At most 20,000 */
             ids?: number[] | null;
+            performers?: components["schemas"]["PeopleQuery"] | null;
+            scenes?: components["schemas"]["SceneQuery"] | null;
+            /** @description Only those smaller than 700 pixels */
+            small?: boolean;
         };
         BetterCounts: {
             /**
@@ -3506,10 +3522,17 @@ export interface components {
             width: number;
         };
         BetterQueued: {
+            /** @description Passed over: they were made sharper before, or wait to be looked at */
+            before: number;
+            /** @description How many are made, or would be */
             queued: number;
+            /** @description How many of those are smaller than 700 pixels */
+            small: number;
+            /** @description Passed over: they have no picture */
+            without: number;
         };
         /** @enum {string} */
-        BetterState: "none" | "small" | "making" | "failed" | "ready" | "left" | "kept";
+        BetterState: "none" | "small" | "fine" | "making" | "failed" | "ready" | "left" | "kept";
         /** @description From and to, both included. Either can be left out. */
         Between: {
             /** Format: double */

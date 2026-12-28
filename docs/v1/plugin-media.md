@@ -60,8 +60,8 @@ A plugin with `adds = ["better-picture"]` and `reads = ["picture"]` makes a smal
 
 It answers with `{"media": {"file": "picture.webp"}}`, or `{"media": null}` when it has nothing better.
 
-- WebP, JPEG or PNG, at most 20 MB, larger than the original on both sides, and of the same shape within 2%.
-- Alcova asks only when someone does: one performer's photo, or all photos or covers whose longest side is below 700 pixels.
+- WebP, JPEG or PNG, at most 20 MB, at least as large as the original on both sides, and of the same shape within 2%.
+- Alcova asks only when someone does: one photo or cover, some that were selected, or all whose longest side is below 700 pixels. Those asked for by hand can be any size: a large one keeps its size and only becomes sharper.
 - What it makes waits. Someone who may edit compares it with the original and keeps it or leaves it out.
 - Keeping is an ordinary change: it shows under Changes and can be undone. The original file stays.
 - One that was left out isn't offered again with the others. It can still be asked for by itself.

@@ -60,7 +60,7 @@ fn fake_portrait_plugin() {
         if input["kind"] == "better-picture" {
             let from = image::ImageReader::open(input["picture"].as_str().unwrap_or("")).unwrap().with_guessed_format().unwrap().decode().unwrap();
             let (w, h) = (from.width(), from.height());
-            let (w, h) = match mode.as_str() { "same" => (w, h), "square" => (w * 3, w * 3), _ => (w * 3, h * 3) };
+            let (w, h) = match mode.as_str() { "smaller" => (w / 2, h / 2), "square" => (w * 3, w * 3), _ => (w * 3, h * 3) };
             from.resize_exact(w, h, image::imageops::FilterType::Nearest).save(out.join("picture.png")).unwrap();
             say(&match mode.as_str() { "nothing" => result(Value::Null), "junk" => { std::fs::write(out.join("picture.png"), b"no picture").unwrap(); result(json!({"file": "picture.png"})) } _ => result(json!({"file": "picture.png"})) });
             continue
@@ -1540,7 +1540,16 @@ async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
     let o = admin.ask("GET", "/better-pictures", None).await.json();
     assert_eq!((&o["performers"]["small"], &o["scenes"]["small"], &o["unknown"]), (&json!(1), &json!(1), &json!(0)), "{o}");
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
-    assert_eq!(admin.ask("GET", "/better-pictures/performer/2", None).await.json()["state"], "none");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/2", None).await.json()["state"], "fine");
+    // Chosen by hand it may be any size, and it says first how many. One without a photo is passed over.
+    let many = async |b: Value| admin.ask("POST", "/better-pictures/performer", Some(b)).await.json();
+    assert_eq!(many(json!({"ids": [1, 2], "count": true})).await, json!({"queued": 2, "small": 1, "before": 0, "without": 0}));
+    assert_eq!(many(json!({"ids": [1, 2], "count": true, "small": true})).await["queued"], 1);
+    assert_eq!(many(json!({"performers": {}, "count": true})).await["queued"], 2);
+    let o = admin.ask("POST", "/better-pictures/scene", Some(json!({"scenes": {}, "count": true}))).await.json();
+    assert!(o["queued"] == 1 && o["without"].as_i64() > Some(0), "{o}");
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"performers": {}}))).await.status, 400);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
     // Stopped before it began, then asked again.
     assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 1);
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "making");
@@ -1578,7 +1587,8 @@ async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "left");
     assert_eq!(admin.ask("GET", &src, None).await.status, 404);
     assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 0);
-    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({"ids": [1]}))).await.json()["queued"], 1);
+    assert_eq!(many(json!({"ids": [1]})).await["before"], 1);
+    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
     run(&a);
     assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "ready");
 }
@@ -1591,7 +1601,7 @@ async fn a_sharper_cover_is_for_those_who_see_the_scene_and_bad_ones_are_refused
     turn_on(&admin, json!({})).await;
     admin.ask("GET", "/better-pictures", None).await;
     let s: i64 = a.db.read(|c| Ok(c.query_row("SELECT min(id) FROM scenes", [], |r| r.get(0))?)).unwrap();
-    for (mode, why) in [("same", "isn't larger"), ("square", "another shape"), ("junk", "couldn't be read")] {
+    for (mode, why) in [("smaller", "is smaller than"), ("square", "another shape"), ("junk", "couldn't be read")] {
         turn_on(&admin, json!({"mode": mode})).await;
         admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await;
         a.db.write(|c| Ok(c.execute("UPDATE jobs SET attempts=9", [])?)).unwrap();
@@ -1605,7 +1615,8 @@ async fn a_sharper_cover_is_for_those_who_see_the_scene_and_bad_ones_are_refused
     run(&a);
     assert_eq!(admin.ask("GET", &format!("/better-pictures/scene/{s}"), None).await.json()["state"], "left");
     turn_on(&admin, json!({"mode": "good"})).await;
-    admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await;
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await.json()["before"], 1);
+    admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s], "again": true}))).await;
     run(&a);
     let kept = admin.ask("POST", "/better-pictures/scene/answer", Some(json!({"keep": [s]}))).await.json();
     assert_eq!(kept["kept"], 1, "{kept}");

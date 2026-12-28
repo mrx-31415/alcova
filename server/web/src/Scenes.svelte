@@ -15,6 +15,7 @@
   import Collect from './Collect.svelte'
   import Did from './Did.svelte'
   import FindMany from './FindMany.svelte'
+  import ImproveMany from './ImproveMany.svelte'
   import ScanMany from './ScanMany.svelte'
   import Scanning from './Scanning.svelte'
   import SceneCard from './SceneCard.svelte'
@@ -135,6 +136,8 @@
   // Choosing several, and finding their details together.
   let choosing = $state(false), picked = $state<number[]>([]), whole = $state(false), finding = $state(false), collecting = $state(false), scanning = $state(false), scans = $state(0)
   const scanner = $derived(app.me?.made_by.find(m => m.kind === 'moments')?.name)
+  const improver = $derived(app.me?.made_by.some(m => m.kind === 'better-picture'))
+  let improving = $state(false), improved = $state(0)
   let shut = $state(false), run = $state<Schemas['FindState'] | null>(null), said = $state('')
   $effect(() => { document.documentElement.toggleAttribute('data-choosing', choosing); return () => document.documentElement.removeAttribute('data-choosing') })
   $effect(() => { if (app.page !== 'scenes') untrack(stop) })
@@ -177,6 +180,7 @@
   const many = $derived(whole ? (total ?? 0) : picked.length)
   const ask = $derived(whole ? (() => { const q = JSON.parse(asked || '{}'); return { filter: q.filter, q: q.q ?? '' } })() : { scenes: picked })
   // Added as a list shows them: in its order, else in the order they were tapped.
+  const covers = $derived(whole ? { scenes: JSON.parse(asked || '{}') } : { ids: picked })
   const collect = $derived(whole ? { query: JSON.parse(asked || '{}') } : { scenes: picked })
   async function refresh() { if (!app.me?.can_edit) return; try { const was = run?.last?.run; run = await api.get<Schemas['FindState']>('/scenes/find-details'); if (run?.last?.run !== was) shut = false } catch { /* shown again with the next change */ } }
   $effect(() => { void app.work; untrack(refresh) })
@@ -194,6 +198,7 @@
   {/if}
 </div>
 {#if app.page === 'scenes'}<Did /><Scanning turn={scans} />{/if}
+{#if improved}<div class="strip" role="status"><span>{num(improved)} {improved === 1 ? 'cover is' : 'covers are'} being made sharper</span><a class="do" href="#/results/sharper">Look through</a><button class="ex" aria-label="Close" onclick={() => (improved = 0)}><Icon name="close" /></button></div>{/if}
 {#if run?.now}<div class="strip" role="status"><span>Finding details · {num(run.now.done)} of {num(run.now.of)}{run.now.filled ? ` · ${num(run.now.filled)} filled in` : ''}</span><button class="do" onclick={stopFind}>Stop</button></div>
 {:else if run?.last && !closed(run.last.run) && !shut}<div class="strip" role="status"><span>{said || `Details found for ${num(run.last.filled)} of ${num(run.last.scenes)} ${run.last.scenes === 1 ? 'scene' : 'scenes'}`}</span><a class="do" href="#/changes/{run.last.run}">See what changed</a>{#if run.last.filled}<button class="do" onclick={() => undoFind(run!.last!.run)}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => { close(run!.last!.run); shut = true }}><Icon name="close" /></button></div>{/if}
 <div class="box">
@@ -204,8 +209,9 @@
 {#if (total ?? 0) > 60}<JumpStrip total={total!} {at} {places} sort={app.scenes.sort} {wanted} {go} />{/if}
 {#if choosing}<div id="bulk" role="region" aria-label="Selected"><b>{many ? `${num(many)} selected` : some ? `Some of ${num(total ?? 0)}` : 'Tap the scenes you want'}{#if none}<small class="wrong" role="alert">{none}</small>{:else if picked.length === 1 && !some}<small>{finger ? 'Hold' : 'Shift-click'} another for all between</small>{/if}</b>
   {#if some}<form onsubmit={take}><input type="number" inputmode="numeric" min="1" required aria-label="How many" bind:value={count} /><span>from number</span><input type="number" inputmode="numeric" min="1" required aria-label="From number" bind:value={from} /><button class="do main" disabled={taking}>Select</button></form>
-  {:else}<div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button><button class="do" onclick={askSome}>Some…</button>{/if}{#if many}<button class="do" onclick={() => (collecting = true)}><Icon name="collection" />Collect</button>{#if scanner}<button class="do" aria-label="Run {scanner}" onclick={() => (scanning = true)}><Icon name="marker" />Run {scanner}</button>{/if}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>{/if}
+  {:else}<div>{#if !whole && (total ?? 0) > picked.length}<button class="do" onclick={() => (whole = true)}>All {num(total ?? 0)}</button><button class="do" onclick={askSome}>Some…</button>{/if}{#if many}<button class="do" onclick={() => (collecting = true)}><Icon name="collection" />Collect</button>{#if scanner}<button class="do" aria-label="Run {scanner}" onclick={() => (scanning = true)}><Icon name="marker" />Run {scanner}</button>{/if}{#if improver}<button class="do" onclick={() => (improving = true)}>Improve covers</button>{/if}<button class="do main" onclick={() => (finding = true)}><Icon name="search" />Find details</button>{/if}</div>{/if}
   <button class="ex" aria-label={some ? 'Back' : 'Stop selecting'} onclick={() => { if (some) { some = false; none = '' } else stop() }}><Icon name="close" /></button></div>{/if}
 {#if collecting}<Collect n={many} what={collect} close={() => (collecting = false)} done={() => { collecting = false; stop() }} />{/if}
 {#if scanning}<ScanMany n={many} what={collect} close={() => (scanning = false)} started={() => { scanning = false; scans++; stop(); scrollTo({ top: 0 }) }} />{/if}
+{#if improving}<ImproveMany n={many} of="scene" what={covers} close={() => (improving = false)} started={n => { improving = false; improved = n; stop(); scrollTo({ top: 0 }) }} />{/if}
 {#if finding}<FindMany n={many} {ask} close={() => (finding = false)} started={n => { finding = false; stop(); said = ''; if (!n) said = 'None of these can be looked up'; refresh() }} />{/if}

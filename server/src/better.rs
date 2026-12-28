@@ -7,15 +7,17 @@ use crate::api::{S, blocking, found};
 use crate::auth::Who;
 use crate::db::now;
 use crate::index::Viewer;
+use crate::performers::PeopleQuery;
 use crate::plugins::{self, Input, Prepared, folder, kind_plugin, plain_name, working};
 use crate::problem::{Json, Path, Problem, Query, R};
+use crate::scenes::SceneQuery;
 use crate::{App, lookup, pictures, work};
 use anyhow::{Result, anyhow, bail};
 use axum::extract::{Request, State};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -82,7 +84,7 @@ pub fn result(a: &App, id: &str, item: i64, ctx: &Value, result: &Value, dir: &s
     let made = std::fs::read(&file)?;
     let (w, h, kind) = pictures::look(&made).map_err(|e| anyhow!("Its picture couldn't be read: {e:#}"))?;
     let (ow, oh) = (ctx["size"][0].as_u64().unwrap_or(0) as f64, ctx["size"][1].as_u64().unwrap_or(0) as f64);
-    if w as f64 <= ow || h as f64 <= oh { bail!("Its picture was refused: {w}×{h} isn't larger than the {ow}×{oh} it was made from") }
+    if (w as f64) < ow || (h as f64) < oh { bail!("Its picture was refused: {w}×{h} is smaller than the {ow}×{oh} it was made from") }
     if ((w as f64 / h as f64) / (ow / oh) - 1.0).abs() > 0.02 { bail!("Its picture was refused: it has another shape than the one it was made from") }
     let hash: String = { use md5::Digest; md5::Md5::digest(&made).iter().map(|b| format!("{b:02x}")).collect() };
     let to = file_of(a, id, &hash);
@@ -189,35 +191,64 @@ async fn waiting(State(a): S, who: Who, Path(of): Path<Of>, Query(q): Query<Most
     })).await
 }
 
-#[derive(Deserialize, ToSchema)]
+/// Which to make sharper. Without `ids`, `scenes` and `performers`: all that are small
+#[derive(Deserialize, ToSchema, Default)]
 #[serde(deny_unknown_fields)]
-pub struct BetterAsk { /** Only these, whatever their size and whatever was made before. Without it: all with a small picture */ #[serde(default)] pub ids: Option<Vec<i64>> }
+#[schema(example = json!({"ids": [12]}))]
+pub struct BetterAsk {
+    /** These, of any size. At most 20,000 */ #[serde(default)] pub ids: Option<Vec<i64>>,
+    /** For covers: everything this finds, as for `/scenes/query`. `offset` and `limit` don't count */ #[serde(default)] pub scenes: Option<SceneQuery>,
+    /** For photos: everyone this lists, as for `/performers/query` */ #[serde(default)] pub performers: Option<PeopleQuery>,
+    /** Only those smaller than 700 pixels */ #[serde(default)] pub small: bool,
+    /** Also those that were left out before */ #[serde(default)] pub again: bool,
+    /** Only say how many, and make nothing */ #[serde(default)] pub count: bool,
+}
 #[derive(Serialize, ToSchema)]
-pub struct BetterQueued { pub queued: usize }
+pub struct BetterQueued { /** How many are made, or would be */ pub queued: usize, /** How many of those are smaller than 700 pixels */ pub small: usize, /** Passed over: they were made sharper before, or wait to be looked at */ pub before: usize, /** Passed over: they have no picture */ pub without: usize }
 /// Makes sharper pictures. They wait to be kept, and nothing changes until then
 #[utoipa::path(post, path = "/better-pictures/{of}", tag = "Better pictures", params(("of" = inline(Of), Path)), request_body = BetterAsk, responses((status = 200, body = BetterQueued)))]
 async fn make(State(a): S, who: Who, Path(of): Path<Of>, Json(b): Json<BetterAsk>) -> R<Json<BetterQueued>> {
     who.must_edit()?;
-    if b.ids.as_ref().is_some_and(|i| i.len() > 1000) { return Err(Problem::field("ids", "At most 1000")) }
+    if b.ids.as_ref().is_some_and(|i| i.len() > 20_000) { return Err(Problem::field("ids", "At most 20,000")) }
+    if (b.scenes.is_some() && of != Of::Scene) || (b.performers.is_some() && of != Of::Performer) { return Err(Problem::field("of", "That question finds something else")) }
     blocking(move || {
         let Some(m) = maker(&a)? else { return Err(Problem::field("of", "No plugin that makes pictures sharper is on").into()) };
-        let asked = b.ids.is_some();
-        let ids = a.db.read(|c| match &b.ids {
-            Some(ids) => { for i in ids { of.sees(&a, c, &who.viewer, *i)?; } Ok(ids.clone()) }
-            None => small(&a, c, &who.viewer, of),
-        })?;
+        let ids = match (&b.ids, b.scenes, b.performers) {
+            (Some(ids), ..) => { a.db.read(|c| { for i in ids { of.sees(&a, c, &who.viewer, *i)?; } Ok(()) })?; ids.clone() }
+            (_, Some(q), _) => a.db.read(|c| crate::scenes::ids(&a, c, &who, &q))?.to_vec(),
+            (.., Some(q)) => crate::performers::every(&a, &who, q)?,
+            _ => a.db.read(|c| small(&a, c, &who.viewer, of))?,
+        };
+        let (table, column, _) = of.table();
+        // Of each with a picture: its longest side, and what was made of that picture before: nothing, one, or one left out.
+        let facts: HashMap<i64, (i64, Option<String>)> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT t.id,coalesce(max(x.width,x.height),0),
+            (SELECT hash FROM plugin_media m WHERE m.item_kind=?1 AND m.item_id=t.id AND m.kind='{KIND}' AND t.{column} IN (m.photo,m.hash)) FROM {table} t JOIN pictures x ON x.hash=t.{column}"))?
+            .query_map([of.name()], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?))?;
+        let mut said = BetterQueued { queued: 0, small: 0, before: 0, without: 0 };
+        let mut now = vec![];
+        for i in ids {
+            let Some((size, made)) = facts.get(&i) else { said.without += 1; continue };
+            if made.as_ref().is_some_and(|h| !h.is_empty() || !b.again) { said.before += 1; continue }
+            let tiny = (1..SMALL).contains(size);
+            said.small += tiny as usize;
+            if tiny || !b.small { now.push(i); }
+        }
+        said.queued = now.len();
+        if b.count || now.is_empty() { return Ok(Json(said)) }
+        // A few that someone waits for come before all others.
+        let priority = if b.ids.is_some() && now.len() <= 20 { 70 } else { 20 };
         a.db.write(|c| {
-            for i in &ids {
-                // Asked for by name: also one that was left out before.
-                if asked { c.execute("DELETE FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 AND hash=''", params![of.name(), i, KIND])?; }
-                work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options(&m.plugin, of), priority: if asked { 70 } else { 20 }, delay_s: 0 })?;
+            for i in &now {
+                c.prepare_cached("DELETE FROM plugin_media WHERE item_kind=?1 AND item_id=?2 AND kind=?3 AND hash=''")?.execute(params![of.name(), i, KIND])?;
+                work::add(c, &work::NewJob { kind: "plugin", item: *i, options: options(&m.plugin, of), priority, delay_s: 0 })?;
             }
             Ok(())
         })?;
-        if !ids.is_empty() { a.work.changed(); }
-        Ok(Json(BetterQueued { queued: ids.len() }))
+        a.work.changed();
+        Ok(Json(said))
     }).await
 }
+
 /// What those that wait are waiting for, when it isn't only their turn. The computer isn't named: who may edit needn't know which there are.
 fn waits(c: &Connection, plugin: &str) -> Result<Option<String>> {
     if c.query_row("SELECT place<>'away' FROM plugins WHERE id=?1", [plugin], |r| r.get(0))? { return Ok(None) }
@@ -311,7 +342,7 @@ fn change(a: &App, who: i64, of: Of, what: &str, set: &[(i64, String)]) -> Resul
 
 #[derive(Serialize, ToSchema, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-pub enum BetterState { /** Its picture is large enough, or no plugin is on */ None, /** It is small, and can be made sharper */ Small, Making, /** Making it went wrong */ Failed, /** Made, and waiting to be kept */ Ready, /** Left out before */ Left, /** The sharper one is in use */ Kept }
+pub enum BetterState { /** It has no picture, or no plugin is on */ None, /** It is small, and can be made sharper */ Small, /** It is large enough, and can be made sharper all the same */ Fine, Making, /** Making it went wrong */ Failed, /** Made, and waiting to be kept */ Ready, /** Left out before */ Left, /** The sharper one is in use */ Kept }
 #[derive(Serialize, ToSchema)]
 pub struct BetterOne { pub state: BetterState, /** What it waits for, if more than its turn */ #[schema(example = "The computer that makes it is setting up the plugin. That takes a while the first time")] pub waits: Option<String>, /** What the plugin says it is doing */ #[schema(example = "Waiting for room on the graphics card")] pub note: Option<String>, /** The sharper one, when it is ready */ pub src: Option<String> }
 /// Where one performer's photo or scene's cover stands
@@ -335,7 +366,7 @@ async fn one(State(a): S, who: Who, Path((of, id)): Path<(Of, i64)>) -> R<Json<B
                 _ if maker.is_none() => BetterState::None,
                 (Some(_), _) => BetterState::Left,
                 (None, Some("failed")) => BetterState::Failed,
-                _ => if (1..SMALL).contains(&size) { BetterState::Small } else { BetterState::None },
+                _ => if (1..SMALL).contains(&size) { BetterState::Small } else { BetterState::Fine },
             };
             let src = row.filter(|_| state == BetterState::Ready).map(|r| format!("/api/v1/better-pictures/{}/{id}/{}", of.name(), r.1));
             let waits = match &maker { Some(m) if job.as_deref() == Some("waiting") && state == BetterState::Making => waits(c, &m.plugin)?, _ => None };
