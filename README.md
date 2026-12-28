@@ -99,6 +99,7 @@ What you filled in yourself is never replaced, and everything can be undone.
 - **Plugins.** Install, update and remove them under Settings → Plugins, each with only the access you allow. A plugin can find moments,
   suggest what to watch, make portraits move, and add pages of its own, drawn with Alcova's own building blocks.
   [Auto Seek](https://github.com/mrx-31415/stash-auto-seek) goes through your videos and shows what happens when.
+  [Sharper pictures](https://github.com/mrx-31415/alcova-sharper-pictures) makes small photos and covers larger and sharper.
 - **Worker machines.** Let another computer with a graphics card take the plugins' heavy jobs. It joins with one line. Workers run on
   **Linux**, or **Windows** and **Mac** (Apple chips), which are in beta. Alcova itself runs on all three.
 
