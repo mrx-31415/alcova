@@ -11,18 +11,20 @@ use std::sync::Arc;
 /// The plugin's part. A question is the name of a colour.
 pub(crate) fn plays(input: &Value, settings: &Value) -> Result<Value, String> {
     let names: Vec<&str> = input["pictures"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
-    let keys: Vec<&String> = input.as_object().unwrap().keys().filter(|k| !names.contains(&k.as_str())).collect();
+    let keys: Vec<&String> = input.as_object().unwrap().keys().filter(|k| !names.contains(&k.as_str()) && *k != "groups").collect();
+    let groups: Vec<Vec<&str>> = match input["groups"].as_array() { Some(g) => g.iter().map(|g| g.as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect()).collect(), None => vec![names.clone()] };
+    if groups.concat() != names { return Err("groups that aren't the pictures".into()) }
     let sure = input["scores"] == true;
     if keys != ["kind", "out", "pictures", "question", "scores", "store"].iter().filter(|k| sure || **k != "scores").collect::<Vec<_>>() { return Err(format!("unexpected input {keys:?}")) }
     let mut answers = vec![];
-    for n in names {
+    for g in groups { for n in g {
         let p = image::open(input[n].as_str().unwrap()).map_err(|e| e.to_string())?.to_rgb8();
         let c = p.get_pixel(p.width() / 2, p.height() / 2).0.map(|x| x > 128);
         let is = match c { [true, false, false] => "red", [false, true, false] => "lime", [false, false, true] => "blue", [true, true, false] => "yellow", _ => "other" };
         let says = if settings["mode"] == "doubts" { "unsure" } else if input["question"] == is { "yes" } else { "no" };
         answers.push(json!({"picture": n, "says": says}));
         if sure && settings["mode"] != "old" { answers.last_mut().unwrap()["score"] = json!(if says == "yes" { 3.5 } else { -2.0 }); } else if says == "yes" { break }
-    }
+    } }
     match settings["mode"].as_str().unwrap_or_default() {
         "fails" => return Err("no memory left".into()),
         "short" => { answers.truncate(1); answers[0]["says"] = json!("no"); }
@@ -233,4 +235,79 @@ async fn only_the_last_question_counts_and_only_for_who_may_see_it() {
     ask(&a, 2, "red", &[3]);
     assert_eq!(jobs(&a), [(3, "red".into())]);
     assert_eq!(states(&asks(&a, 1, q("lime")).unwrap()), ["failed"]);
+}
+
+/// A long list for later shares jobs, stays beside what someone waits for, and is no reason for anything else to wait.
+#[tokio::test]
+async fn a_list_for_later_shares_jobs_and_goes_last() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    on(&one, json!({"on": true})).await;
+    let later = |person: i64, question: &str, scores: bool| asks(&a, person, json!({"question": question, "background": true, "scores": scores, "scenes": [{"scene": 1, "at": [5, 15, 25]}, {"scene": 3, "at": [5, 15, 25]}, {"scene": 5, "at": [5]}]})).unwrap();
+    let priorities = || -> Vec<i64> { a.db.read(|c| Ok(c.prepare("SELECT priority FROM jobs WHERE kind='plugin' ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap() };
+    let r = later(1, "red", false);
+    assert_eq!((states(&r), &r["left"]), (vec!["waiting"; 3], &json!(3)));
+    assert!(!a.vision.busy());
+    // One job for all three. What someone waits for is another, before it, and doesn't take its place, nor does stopping that.
+    ask(&a, 1, "blue", &[3]);
+    assert_eq!((priorities(), a.vision.busy()), (vec![1, 90], true));
+    asks(&a, 1, json!({"scenes": []})).unwrap();
+    assert_eq!(priorities(), [1]);
+    run(&a);
+    // A first yes ends only its own scene.
+    let r = later(1, "red", false);
+    assert_eq!((states(&r), &r["left"]), (vec!["yes"; 3], &json!(0)));
+    assert_eq!((&r["scenes"][0]["at"], &r["scenes"][1]["at"], left_over(&a)), (&json!(5.0), &json!(25.0), 0));
+    later(1, "yellow", true); run(&a);
+    let r = later(1, "yellow", true);
+    assert_eq!(r["scenes"][1], json!({"scene": 3, "state": "yes", "at": 15.0, "scores": [-2.0, 3.5, -2.0]}));
+    assert_eq!(states(&r), ["no", "yes", "no"]);
+    // Who doesn't see a scene doesn't have it looked at.
+    let r = later(2, "lime", false);
+    assert_eq!((states(&r), &r["left"]), (vec!["waiting", "waiting", "failed"], &json!(2)));
+    asks(&a, 2, json!({"scenes": [], "background": true})).unwrap();
+    assert!(jobs(&a).is_empty());
+    // A video that is broken fails alone, and what is known already isn't looked at again.
+    ask(&a, 1, "lime", &[3]); run(&a);
+    let path: String = a.db.read(|c| Ok(crate::found::video(c, 5)?.unwrap().path().to_str().unwrap().to_string())).unwrap();
+    std::fs::write(&path, b"nothing").unwrap();
+    later(1, "lime", false); run(&a);
+    let r = later(1, "lime", false);
+    assert_eq!((states(&r), &r["left"]), (vec!["yes", "no", "failed"], &json!(0)));
+    assert!(jobs(&a).is_empty() && failures(&a).is_empty() && left_over(&a) == 0);
+    // Answers that don't fit are nobody's.
+    for mode in ["short", "mixed", "fails"] {
+        on(&one, json!({"settings": {"mode": mode}})).await;
+        later(1, "blue", false); run(&a);
+        assert_eq!(states(&later(1, "blue", false)), ["failed"; 3], "{mode}");
+    }
+    // More than fit in one job, and more than may be asked.
+    on(&one, json!({"settings": {"mode": ""}})).await;
+    let many = |n: usize| json!({"question": "red", "background": n > 0, "scenes": (0..n).map(|i| json!({"scene": 1000 + i, "at": [1]})).collect::<Vec<_>>()});
+    assert_eq!(asks(&a, 1, many(500)).unwrap()["left"], 0);
+    assert!(asks(&a, 1, many(501)).unwrap_err().contains("invalid"));
+}
+
+/// While someone plays a video or waits for an answer, a machine isn't given what is for later.
+#[tokio::test]
+async fn a_worker_machine_looks_for_later_only_when_nobody_waits() {
+    let t = tempfile::tempdir().unwrap();
+    let a = setup(t.path()).await;
+    let one = Client::signed_in(&a, "One").await;
+    on(&one, json!({"on": true, "place": "away"})).await;
+    let key = new_worker(&one, "model", "Box").await;
+    asks(&a, 1, json!({"question": "red", "background": true, "scenes": [{"scene": 1, "at": [5]}, {"scene": 3, "at": [5, 25]}]})).unwrap();
+    ask(&a, 1, "blue", &[3]);
+    let w = Client::new(&a);
+    let first = claim(&w, &key).await;
+    assert_eq!((&first["input"]["question"], &first["input"]["groups"]), (&json!("blue"), &Value::Null));
+    let held = json!({"holding": [first["lease"]]}).to_string().into_bytes();
+    assert_eq!(w.as_worker(&key, "POST", "/work/claim", Some(held)).await.status, StatusCode::NO_CONTENT);
+    let send = async |j: &Value, says: Value| w.as_worker(&key, "POST", &format!("/work/{}/result", j["lease"].as_str().unwrap()), Some(json!({"answers": says}).to_string().into_bytes())).await.status;
+    assert_eq!(send(&first, json!([{"picture": "picture-0", "says": "yes"}])).await, StatusCode::NO_CONTENT);
+    let next = claim(&w, &key).await;
+    assert_eq!((&next["input"]["groups"], &next["input"]["pictures"]), (&json!([["picture-0"], ["picture-1", "picture-2"]]), &json!(["picture-0", "picture-1", "picture-2"])));
+    assert_eq!(send(&next, json!([{"picture": "picture-0", "says": "yes"}, {"picture": "picture-1", "says": "yes"}])).await, StatusCode::NO_CONTENT);
+    assert_eq!(states(&ask(&a, 1, "red", &[1])), ["yes"]);
 }
