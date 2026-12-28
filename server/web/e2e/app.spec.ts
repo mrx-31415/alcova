@@ -1236,8 +1236,12 @@ test('a backdrop follows the theme until one is picked, and is kept', async ({ p
   await page.reload()
   await expect(behind).toHaveAttribute('data-kind', 'layers')
   await noSideScroll(page)
+  // Panels are glass over a backdrop, and solid without one.
+  const pane = () => page.locator('.sets').first().evaluate(e => { const c = getComputedStyle(e).backgroundColor; return /^rgb\(/.test(c) ? 'solid' : 'glass' })
+  expect(await pane()).toBe('glass')
   await group.getByRole('button', { name: 'Plain' }).click()
   await expect(behind).toHaveCount(0)
+  await expect.poll(pane).toBe('solid')
   await group.getByRole('button', { name: "Theme's choice" }).click()
   await expect(behind).toHaveAttribute('data-kind', 'aurora')
 })

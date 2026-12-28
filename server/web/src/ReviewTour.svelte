@@ -40,7 +40,7 @@
 {/if}
 
 <style>
-  .review-tour { margin: 0 0 16px; padding: 14px; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); }
+  .review-tour { margin: 0 0 16px; padding: 14px; background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); }
   .review-tour small { color: var(--dim); }
   .review-tour h2 { margin: 2px 0; }
   .review-tour p { margin: 4px 0 10px; }

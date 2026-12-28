@@ -53,15 +53,25 @@ html::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 html:not([data-bg=theme],[data-bg=grain])::before,html:not([data-bg=theme],[data-bg=grain]) body::before,html:not([data-bg=theme]) body::after{display:none}
 html[data-bg=grain]::before{background:color-mix(in srgb,var(--ink) 34%,transparent)}
 html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]) body{--dim:color-mix(in srgb,var(--quiet) 35%,var(--ink))}
-.behind{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
+/* As high as the screen without the browser's bars: when those slide away nothing is laid out anew, which would make it jump. */
+.behind{position:fixed;inset:0 0 auto;height:100vh;height:100lvh;z-index:-1;pointer-events:none;overflow:hidden}.behind svg{display:block;width:100%;height:100%;fill:none;stroke:none}
 .behind path{stroke-width:1.2}
 /* The ones with depth (planes.ts): a drawing for each plane, moved by Backdrop.svelte, and a little grain so that the fades show no steps. */
 .behind.deep{--lit:calc(var(--deep) * var(--much,1))}.behind.mirrored{scale:-1 1}
 .behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
 /* Northern lights, drawn small and stretched. Added up in the canvas, so how strong they are is set here. */
 .behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,calc(var(--lit) * 1.7))}
-/* Text right on the lights gets an edge in the page's own colour, as they change behind it. On a light page there are no stars. */
-html[data-mode=dark][data-bg=aurora] :is(main,#side){text-shadow:0 0 2px var(--bg),0 0 8px var(--bg),0 0 14px var(--bg)}html[data-mode=dark][data-bg=aurora] :is(#side button,main .every){text-shadow:inherit}html[data-mode=dark][data-bg=aurora] :is(main .card,#side [aria-pressed=true],#side .go){text-shadow:none}
+/* Over a backdrop, panels are glass: some of it shows through. Not blurred again, as the shapes are soft already, blurring what moves is slow on a phone,
+   and a blurred panel would trap the menus that open from it. Text that has no panel gets one, or a small edge in the page's own colour over the lights, which
+   change behind it: only there, as blurred edges on all text halve how fast a page is drawn without a graphics card. The wash of a scene's own picture comes on top of them, so both are fainter together. */
+:root{--pane:var(--bg2)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]){--pane:color-mix(in srgb,var(--bg2) 58%,transparent)}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox){box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent)}
+html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .tabs{padding:0 4px;border:0;border-radius:calc(14px * var(--rs));background:var(--pane)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) #side .whobox{background:var(--pane)}
+@media(min-width:761px){html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .snav{padding:12px 8px;margin:-12px -8px 0;border-radius:calc(16px * var(--rs));background:var(--pane)}}
+html[data-mode=dark][data-bg=aurora]{:is(main,#side){text-shadow:0 1px 4px var(--bg)}:is(main,#side) button:not([aria-pressed=true],.main,.go){text-shadow:inherit}
+  :is(.card,.person,.tile,.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.tabs,.snav,.whobox,.stars5,.stars5 *){text-shadow:none}}
+html[data-mode=dark][data-bg=aurora]:has(.wash) .behind canvas{opacity:calc(var(--lit) * .95)}html[data-mode=dark][data-bg=aurora] .wash.in{opacity:.2}
+/* On a light page there are no stars. */
 [data-mode=light] .behind[data-kind=aurora] svg:nth-of-type(2){display:none}
 .behind.deep::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 .behind .sunk{filter:drop-shadow(-5px -3px 22px #0000004d)}[data-mode=light] .behind .sunk{filter:drop-shadow(-5px -3px 20px color-mix(in srgb,var(--ink) 10%,transparent))}.behind.small .sunk{filter:none}

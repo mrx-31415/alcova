@@ -10,7 +10,9 @@
   let { kind, tune, small = false }: { kind: string; tune?: Tune; small?: boolean } = $props()
   const id = $props.id(), less = new MediaQuery('prefers-reduced-motion:reduce')
   const shapes = $derived(DRAWN[kind]?.() ?? []), dots = $derived(kind === 'stars' ? stars() : null), deep = $derived(scene(kind, tune)), set = $derived(full(kind, tune)), far = $derived(set.movement / 100)
-  const seen = $derived(small || !deep ? { x: 0, y: 0, ...FIELD } : view(deep.focus, innerWidth.current ?? FIELD.w, innerHeight.current ?? FIELD.h))
+  // Its own size: that of the window changes on a phone when the bars of the browser slide away.
+  let wide = $state(0), high = $state(0)
+  const seen = $derived(small || !deep ? { x: 0, y: 0, ...FIELD } : view(deep.focus, wide || (innerWidth.current ?? FIELD.w), high || (innerHeight.current ?? FIELD.h)))
   const moves = $derived(!small && !!deep && far > 0 && !less.current && !document.documentElement.classList.contains('tv'))
   let drawings = $state<(HTMLElement | SVGSVGElement)[]>([]), held = $state(false)
   const light = $derived(deep?.planes.find(p => p.light)?.light), lit = $derived(moves && !!light)
@@ -73,7 +75,7 @@
   {#if f.round}<radialGradient id={name} gradientUnits="userSpaceOnUse" cx={f.round[0]} cy={f.round[1]} r={f.round[2]}>{@render stops()}</radialGradient>
   {:else if f.line}<linearGradient id={name} gradientUnits={f.own ? 'objectBoundingBox' : 'userSpaceOnUse'} x1={f.line[0]} y1={f.line[1]} x2={f.line[2]} y2={f.line[3]}>{@render stops()}</linearGradient>{/if}
 {/if}{/snippet}
-<div class="behind" class:small class:deep class:moves class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true">
+<div class="behind" class:small class:deep class:moves class:mirrored={deep && set.mirrored} style:--much={deep && set.strength !== 100 ? set.strength / 100 : null} data-kind={kind} aria-hidden="true" bind:clientWidth={wide} bind:clientHeight={high}>
   {#if deep}{#each deep.planes as p, i (`${kind} ${i}`)}{#if p.light}<div class="plane" bind:this={drawings[i]}><canvas bind:this={sky}></canvas></div>{:else}<svg class="plane" bind:this={drawings[i]} viewBox={`${seen.x} ${seen.y} ${seen.w} ${seen.h}`} preserveAspectRatio="xMidYMid slice" style:transform-origin={p.about && `${((p.about[0] - seen.x) / seen.w) * 100}% ${((p.about[1] - seen.y) / seen.h) * 100}%`}>
     {#each p.pieces as s, j (j)}{@const name = `${id}-${i}-${j}`}{@const paint = (f: string | Fade | undefined, end: string) => (!f ? 'none' : typeof f === 'string' ? f : `url(#${name}${end})`)}
       <defs>{@render fade(s.fill, name + 'f')}{@render fade(s.stroke, name + 's')}</defs>
