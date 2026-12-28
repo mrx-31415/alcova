@@ -66,10 +66,8 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     const still = async () => (await ask('/new-scenes')).scenes.filter((s: { state: string }) => s.state === 'new').length; expect(await still()).toBe(3); await page.getByRole('radio', { name: /^Ask me first/ }).click(); await expect(page.getByRole('radio', { name: /^Ask me first/ })).toBeChecked()
     // Without any tags of its own a library would get none, so they are added, unless one says no.
     const tags = page.getByRole('switch', { name: "Add tags you don't have yet" }); await expect(tags).toBeChecked(); await tags.click(); await expect(page.getByText("You have no tags yet, so videos won't get any.")).toBeVisible(); await tags.click(); await expect(tags).toBeChecked()
-    // The practice: a wrong answer says why it is wrong, and nothing is asked anywhere yet.
-    await press('Continue'); await title("When Alcova isn't sure"); await expect(page.getByText('Is it this one? Match 1 of 2')).toBeVisible(); await fits()
-    await press('Show the other match'); await press('Yes, use it'); await expect(page.getByRole('status').filter({ hasText: 'Look again' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Skip the practice' })).toBeVisible(); expect(await still()).toBe(3)
-    await press('Back'); await title('When a new video is found'); await press('Continue'); await press('Yes, use it'); await expect(page.getByRole('heading', { name: "That's it" })).toBeVisible(); await fits()
+    // Nothing is asked anywhere before this page is left.
+    expect(await still()).toBe(3); await fits()
     await press('Continue'); await expect.poll(still).toBe(0); expect(await ask('/settings')).toMatchObject({ new_files: 'ask', new_tags: true })
     await title('What Alcova makes'); await page.getByRole('switch', { name: 'Timeline pictures' }).click(); await press('5 s'); await fits()
     expect((await ask('/libraries'))[0].folders).toHaveLength(1)
@@ -95,7 +93,7 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     // This address means nothing on a phone, so there is no code for it, and on a phone nothing about it.
     await expect(page.getByText("use this computer's address")).toBeHidden(); await page.setViewportSize({ width: 1440, height: 844 }); await expect(page.getByText("use this computer's address")).toBeVisible(); await expect(page.getByRole('img', { name: /^QR code/ })).toHaveCount(0); await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: /^Change: 3 videos/ }).click(); await title('Add your folders')
-    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue', 'Continue', 'Open my library']) await press(next)
+    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue', 'Continue', 'Open my library']) await press(next)
     await expect(page.getByRole('dialog', { name: 'Take a quick look around?' })).toContainText('Five stops'); await press('Skip'); await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.locator('#main .card')).toHaveCount(3); await page.reload(); await expect(page.locator('#main .card')).toHaveCount(3)
     expect(await ask('/settings')).toMatchObject({ check: 'hourly', sprites: false, moment_seconds: 5, power: 'low' })
@@ -160,7 +158,7 @@ test('a new server brings a Stash library along: found, copied while the setup g
     expect(answers.length).toBeGreaterThan(0); expect(answers.join()).not.toMatch(/made-up-key|old-key/)
     await press('Continue'); await title('When a new video is found'); await expect(page.getByRole('switch', { name: "Add tags you don't have yet" })).not.toBeChecked(); await expect(page.getByText('Videos only get the tags you had in Stash.').or(page.getByText(/^You have \d+ tags?\. Videos only get those\.$/))).toBeVisible()
     await helperPlugin(page)
-    for (const next of ['Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue without', 'Continue']) await press(next)
+    for (const next of ['Continue', 'Continue', 'Start making my library', 'Continue without', 'Continue']) await press(next)
     await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('What is certain is filled in'); await expect(page.locator('.step')).toContainText('150 videos from Stash. Kept up to date from Stash, every hour'); await press('Open my library'); await press('Skip')
     // The covers are there, and none was copied.
     await expect.poll(() => page.locator('#main .card img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
