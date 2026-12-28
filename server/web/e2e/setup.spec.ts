@@ -276,7 +276,8 @@ test('a new folder is read by itself, and shows up without reloading', async ({ 
   await expect.poll(order).toEqual(['http://127.0.0.1:8651/graphql?second', 'http://127.0.0.1:8651/graphql'])
   await grips.nth(0).focus(); await page.keyboard.press('ArrowDown')
   await expect.poll(order).toEqual(['http://127.0.0.1:8651/graphql', 'http://127.0.0.1:8651/graphql?second'])
-  await page.getByRole('button', { name: 'Remove key for 127.0.0.1' }).nth(1).click(); await expect(grips).toHaveCount(0)
+  // By its address: the page may still show the order from before.
+  await page.locator('[data-keyed$="?second"]').getByRole('button', { name: 'Remove key for 127.0.0.1' }).click(); await expect(grips).toHaveCount(0); expect(await order()).toEqual(['http://127.0.0.1:8651/graphql'])
   // Its file goes. The made-up library has another one like that, which other tests need, so nothing is removed here.
   unlinkSync(more + '/deeper/Fresh start.mp4')
   await page.goto('/#/settings/libraries')
