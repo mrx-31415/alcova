@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api } from './lib/api'
   import { num, time } from './lib/format'
-  import { again, certain, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spoken, turned, without, word, type Group, type Item, type Job, type Pack, type Says, type Tally, type View } from './lib/answering'
+  import { again, certain, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spoken, turned, undressed, without, word, type Group, type Item, type Job, type Pack, type Says, type Tally, type View } from './lib/answering'
   import type { Block } from './lib/screens'
   import { app } from './lib/state.svelte'
   import { byId, load } from './lib/tags.svelte'
@@ -46,6 +46,10 @@
   async function dress(p: Pack, face: NonNullable<Pack['pictures']>[number] | null) {
     await ask(block.ask.picture!, { request: word(), button: Object.keys(p.says), picture: face })
     const next = new Map(faces); if (face) next.set(keyOf(p), face); else next.delete(keyOf(p)); faces = next
+    if (face) return
+    // The plugin finds one again. What came with the old one must not show it.
+    const k = keyOf(p); queue = queue.map(i => undressed(i, k)); groups = groups.map(g => ({ ...g, choices: g.choices.map(c => (keyOf(alone(c.id)) === k ? { ...c, pictures: undefined } : c)) }))
+    const was = about; try { const c = await ask<{ groups: never[] }>(block.ask.choices, block.with); if (was === about) groups = groupsOf(c.groups, block.key) } catch { /* It comes with the next ones. */ }
   }
   let tally = $state.raw<Tally | undefined>()
   const told = (r: Record<string, unknown>) => { const t = block.tally ? (r[block.tally] as Tally | undefined) : undefined; if (t) tally = t }
@@ -148,7 +152,7 @@
   function back(j: Job) { queue = [j.item, ...queue.filter(i => i.views[0].scene !== j.item.views[0].scene)]; view = j.view; says = j.says; broken = '' }
   function give(name: string, what?: Says) {
     if (!item || !now) return
-    wrong = ''
+    wrong = ''; given = performance.now()
     jobs = [...jobs, { ask: name, input: inputOf(block.with, now, what), item, view, says: what ?? {}, about }]
     remember(); on(); send()
   }
@@ -174,8 +178,11 @@
     try { const r = await ask<{ rating?: View['rating'] }>(block.ask.undo, { request: word(), receipt: last.receipt }); if (was === about) { told(r); done = done.slice(0, -1); back({ ...last.job, item: rated(last.job.item, last.job.view, r.rating) }) } } catch (e) { if (was === about) wrong = (e as Error).message } finally { undoing = false }
   }
   const skip = () => { if (block.ask.skip) give(block.ask.skip); else on() }
+  // A second tap right after an answer was meant for the picture before.
+  const TWICE = 350
+  let given = -Infinity
   /** With something chosen already, a set is added to it. Else it is the whole answer. */
-  const pack = (p: Pack) => { if (!ready) return; if (said.length) says = { ...says, ...p.says }; else give(block.ask.save, p.says) }
+  const pack = (p: Pack) => { if (!ready) return; if (said.length) says = { ...says, ...p.says }; else if (performance.now() - given > TWICE) give(block.ask.save, p.says) }
   const toggle = (id: string) => (says = says[id] ? without(says, id) : { ...says, [id]: 'yes' })
   // One that is nearly certain is saved by the same button, so the thumb stays where it is. Not at once after the last: that would be a second
   // tap on the one before.
@@ -185,7 +192,7 @@
   // The few answers to what is asked stay under the thumb, by their word alone. Others have a place of their own.
   const brief = (p: Pack) => { const k = Object.keys(p.says); return k.length === 1 && k[0] === block.with[block.key] ? spoken(p.says[k[0]]) : '' }, quick = $derived(packs.length > 0 && packs.length <= 4 && packs.every(brief))
   const called = (p: Pack) => (p.name.includes(brief(p)) ? p.name : `${brief(p)}, ${p.name}`), sureOf = $derived(sure && packs.find(p => keyOf(p) === keyOf(sure)))
-  const save = () => { if (ready && said.length) give(block.ask.save, says); else if (ready && sure && performance.now() - since > 350) give(block.ask.save, sure.says) }
+  const save = () => { if (ready && said.length) give(block.ask.save, says); else if (ready && sure && performance.now() - since > TWICE) give(block.ask.save, sure.says) }
   function key(e: KeyboardEvent) {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat || !item || /INPUT|SELECT|TEXTAREA/.test((e.target as Element)?.tagName ?? '') || document.querySelector('dialog[open]')) return
     const p = /^[1-9]$/.test(e.key) ? packs[+e.key - 1] : undefined

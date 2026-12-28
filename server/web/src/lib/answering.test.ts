@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { again, certain, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spanned, spoken, turned, without, word } from './answering'
+import { again, certain, face, fresh, groupsOf, inputOf, keyOf, left, lit, picture, placed, pressed, rated, spanned, spoken, turned, undressed, without, word } from './answering'
 test('a word for one time is new each time', () => { expect(word()).toMatch(/^[0-9a-f]{24}$/); expect(word()).not.toBe(word()) })
 test('pressed again, an answer goes round', () => { expect(['yes', 'no', 'unsure', 'lookalike'].map(turned)).toEqual(['no', 'unsure', 'yes', 'yes']); expect([spoken('man-only'), spoken('')]).toEqual(['Man only', '']); expect(without({ a: 'yes', b: 'no' }, 'a')).toEqual({ b: 'no' }) })
 test('choices go by one name, and empty groups are left out', () => expect(groupsOf([{ name: 'Red', choices: [{ class: 'c-1', name: 'Kite' }] }, { name: 'Blue', choices: [] }], 'class')).toEqual([{ name: 'Red', choices: [{ id: 'c-1', name: 'Kite' }] }]))
@@ -38,4 +38,10 @@ test('a button shows a part of a picture, or all of it', () => { expect(face({ s
 test('a part for a button has its shape and stays in the picture', () => {
   expect(spanned(.5, .5, 1, 16 / 9)).toEqual([.125, 0, .875, 1]); expect(spanned(.5, .5, .5, 4 / 3)).toEqual([.25, .25, .75, .75])
   expect(spanned(0, 1, .5, 4 / 3)).toEqual([0, .5, .5, 1]); expect(spanned(1, 0, 1, .75)).toEqual([0, 0, 1, .5625])
+})
+
+test('a button loses its small picture and the others keep theirs', () => {
+  const pictures = [{ scene: 1, at: 2 }], a = { name: 'A', says: { a: 'yes' }, pictures }, b = { name: 'B', says: { b: 'yes' }, pictures }
+  const i = undressed({ views: [{ scene: 5, at: 1, likely: [a, b] }, { scene: 5, at: 9 }], how: 'x' }, keyOf(a))
+  expect(i.views[0].likely!.map(p => p.pictures)).toEqual([undefined, pictures]); expect(i.views[1]).toEqual({ scene: 5, at: 9 }); expect(i.how).toBe('x')
 })
