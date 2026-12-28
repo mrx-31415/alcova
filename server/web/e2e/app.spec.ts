@@ -3262,3 +3262,52 @@ test('the menu says in how many scenes a plugin’s moments wait, counted when i
   total = 0; await page.keyboard.press('Escape'); await expect(menu).toBeHidden(); await press(); await expect(menu.getByRole('link', { name: 'Finder' })).not.toContainText('to check')
   await page.goto('/#/settings/taste/lists'); await expect(page.locator('#s-lists')).toContainText('Lister makes them'); await noSideScroll(page)
 })
+
+test('a small photo is made sharper, compared in its place, and can go back', async ({ page }) => {
+  // The made-up library has no plugin, so what the server says about sharper pictures is played here.
+  const real = await page.request.get('/api/v1/performers/1').then(r => r.json()), src = `/api/v1/pictures/${real.picture}`
+  let state = 'small', asked = 0; const sent: unknown[] = []
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }] } }) })
+  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && ++asked > 1) state = 'ready'; return route.fulfill({ json: { state, src: state === 'ready' ? src : null } }) })
+  await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; sent.push(route.request().postDataJSON()); return route.fulfill({ json: { queued: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/answer$/, route => { state = 'kept'; sent.push(route.request().postDataJSON()); return route.fulfill({ json: { run: 1, kept: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/1\/original$/, route => { state = 'small'; return route.fulfill({ json: { run: 2, kept: 0 } }) })
+  await page.goto('/#/performer/1')
+  await page.getByRole('button', { name: 'Improve photo' }).click()
+  await page.mouse.move(2, 2) // The line follows a mouse that rests where the photo comes.
+  await expect(page.getByText('Making it sharper')).toBeVisible()
+  const line = page.getByRole('slider', { name: /^Compare/ })
+  await expect(line).toHaveAttribute('aria-valuenow', '50'); await noSideScroll(page)
+  await line.focus(); await page.keyboard.press('ArrowRight'); await expect(line).toHaveAttribute('aria-valuenow', '55')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-one-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: 'Keep the sharper one' }).click(); await expect(line).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back to the original photo' }).click()
+  await expect(page.getByRole('button', { name: 'Improve photo' })).toBeVisible()
+  expect(sent).toEqual([{ ids: [1] }, { keep: [1] }])
+})
+
+test('many small photos are made sharper, looked through, and only the good ones kept', async ({ page }) => {
+  const people = ((await page.request.get('/api/v1/performers').then(r => r.json())).items as { id: number; name: string; picture: string | null }[]).filter(p => p.picture).slice(0, 6) as { id: number; name: string; picture: string }[]
+  expect(people.length).toBeGreaterThan(1)
+  let items = people.map(p => ({ id: p.id, name: p.name, picture: p.picture, src: `/api/v1/pictures/${p.picture}`, width: 900, height: 1200 })), made = false, asks = 0, answered: { keep: number[]; leave: number[] } | null = null
+  await page.route('**/api/v1/better-pictures', route => { const making = made && ++asks < 2; return route.fulfill({ json: { by: 'Sharp', unknown: 0, performers: { small: made ? 0 : items.length, making: making ? items.length : 0, ready: made && !making ? items.length : 0 }, scenes: { small: 0, making: 0, ready: 0 } } }) })
+  await page.route(/\/better-pictures\/performer(\/answer)?$/, route => {
+    const r = route.request()
+    if (r.url().endsWith('/answer')) { answered = r.postDataJSON(); items = []; return route.fulfill({ json: { run: 5, kept: answered!.keep.length } }) }
+    if (r.method() === 'POST') { made = true; return route.fulfill({ json: { queued: items.length } }) }
+    return route.fulfill({ json: { items, total: items.length } })
+  })
+  await page.goto('/#/results/sharper')
+  await expect(page.getByText('No small covers')).toBeVisible()
+  await page.getByRole('button', { name: 'Improve them' }).click()
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible()
+  await page.getByRole('button', { name: 'Look through' }).click()
+  await expect(page.locator('.shrev article')).toHaveCount(people.length); await noSideScroll(page)
+  await page.getByRole('button', { name: `Leave out ${people[1].name}` }).click()
+  await expect(page.getByText('1 left as it is')).toBeVisible()
+  const bar = (await page.locator('.shbar').boundingBox())!, dock = await page.locator('#dock').boundingBox(); if (dock) expect(bar.y + bar.height, 'the menu covers nothing of it').toBeLessThanOrEqual(dock.y)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-many-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: `Keep ${people.length - 1}` }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'kept' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+  expect(answered).toEqual({ keep: people.filter((_, i) => i !== 1).map(p => p.id), leave: [people[1].id] })
+})

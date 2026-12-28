@@ -10,12 +10,19 @@
   import { steady } from './lib/steady'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
+  import Compare from './Compare.svelte'
+  import Improve from './Improve.svelte'
   import SceneCard from './SceneCard.svelte'
   /** One performer: who they are, and their scenes. */
   let { id }: { id: number } = $props()
   let editing = $state(false), saved = $state<number[]>([])
   async function unsave() { for (const r of [...saved].reverse()) await api.post(`/runs/${r}/undo`, {}); saved = []; p = await api.get<Schemas['Performer']>('/performers/' + id) }
   let p = $state<Schemas['Performer'] | null>(null), scenes = $state<Schemas['Card'][]>([]), total = $state(0), wrong = $state(''), end = $state<HTMLElement>(), busy = false
+  // A small photo can be made sharper, where a plugin does that. It is compared in the photo's own place.
+  let better = $state<Schemas['BetterOne'] | null>(null)
+  const makes = $derived(!!app.me?.can_edit && !!app.me.made_by.some(m => m.kind === 'better-picture'))
+  const picture = $derived(p?.picture)
+  $effect(() => { better = null; if (!makes || !picture) return; let off = false; api.get<Schemas['BetterOne']>(`/better-pictures/performer/${id}`).then(r => { if (!off) better = r }, () => {}); return () => { off = true } })
   const land = new Intl.DisplayNames(['en'], { type: 'region' })
   const country = (c: string) => { try { return /^[A-Z]{2}$/.test(c) ? land.of(c) ?? c : c } catch { return c } }
   const query = () => ({ filter: { field: 'performers', op: 'any', value: [id] }, sort: 'date', desc: true })
@@ -37,6 +44,7 @@
     const o = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, { rootMargin: '1200px' })
     o.observe(end); return () => o.disconnect()
   })
+  const again = async () => { p = await api.get<Schemas['Performer']>('/performers/' + id) }
   async function rate(r: number | null) {
     if (!p) return
     const old = p.my.rating
@@ -66,7 +74,9 @@
 {:else if p}
   <Wash hash={p.picture} />
   <div class="hero">
-    <Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />
+    {#if makes}<div>{#if better?.state === 'ready' && better.src && p.picture}<Compare before={`/api/v1/pictures/${p.picture}`} after={better.src} alt={p.name} />{:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
+      <Improve bind:one={better} id={p.id} place="photo" changed={again} /></div>
+    {:else}<Photo name={p.name} hash={p.picture} clip={p.clip} sizes="(max-width:760px) 94vw, 380px" />{/if}
     <div class="id">
       <button class="back" onclick={() => (history.length > 1 ? history.back() : (location.hash = '#/performers'))}><Icon name="back" />Back</button>
       <h1>{p.name}</h1>
@@ -74,7 +84,7 @@
       {#if aka}<p class="aka">Also {aka}</p>{/if}
       <p class="quick">{#if p.age != null}<b>{p.death_date ? `${p.age} at death` : `${p.age} years`}</b>{/if}{#if p.country}<span>{country(p.country)}</span>{/if}{#if p.height_cm}<span>{p.height_cm} cm</span>{/if}<span>{num(p.scenes)} {p.scenes === 1 ? 'scene' : 'scenes'}</span></p>
       {#if sizes.length}<div class="sizes">{#each sizes as [v, k] (k)}<div><b>{v}</b><span>{k}</span></div>{/each}</div>{/if}
-      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if saved.length}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={unsave}>Undo</button></span>{/if}{/if}</div>
+      <div class="rrow"><div class="mine"><Rating value={p.my.rating} set={rate} /><button class="heart" aria-label="Favourite" aria-pressed={p.my.favorite} onclick={like}>{p.my.favorite ? '♥' : '♡'}</button></div>{#if app.me?.can_edit}<button class="do edit1" onclick={() => (editing = true)}><Icon name="pen" /><span class="say">Edit</span></button>{#if makes}<Improve bind:one={better} id={p.id} place="button" changed={again} />{/if}{#if saved.length}<span class="strip" role="status"><span>Saved</span><button class="do" onclick={unsave}>Undo</button></span>{/if}{/if}</div>
       {#if about.length || looks.length}<div class="groups">
         {#each [['About', about], ['Looks', looks]] as const as [t, rows] (t)}{#if rows.length}<section class="facts"><h4>{t}</h4><dl>{#each rows as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}</dl></section>{/if}{/each}
       </div>{/if}

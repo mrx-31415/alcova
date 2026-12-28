@@ -13,8 +13,9 @@ Alcova never runs what a plugin returns: it only stores and plays it.
 | Kind | Item | Shown | Who makes it |
 |---|---|---|---|
 | `portrait-clip` | Performer | Where the photo is: cards and the performer page | A worker plugin ([X11](https://github.com/mrx-31415/alcova/issues/100) is the first) |
+| `better-picture` | Performer or scene | Nowhere until someone keeps it. Then it is the photo or cover | A worker plugin, see [below](#sharper-pictures) |
 
-That is the only kind for now. Scene covers stay in the cover slot. A later kind gets its own row with its own
+Those are the kinds for now. A later kind gets its own row with its own
 limits, and a plugin can only add kinds its manifest names.
 
 ## Format and limits
@@ -48,6 +49,22 @@ metadata and, for MP4, puts the index first for quick starts. What is kept is th
 
 The codec string a browser needs (such as `avc1.64001e`) is read from the file, never taken from the plugin. A file
 that fails a check is deleted, and the log says why and which plugin made it.
+
+## Sharper pictures
+
+A plugin with `adds = ["better-picture"]` and `reads = ["picture"]` makes a small photo or cover larger. Its job is
+
+```json
+{"type":"start","job":"job-8","input":{"kind":"better-picture","picture":"/abs/photo","picture_hash":"9e10…","out":"/abs/out/job-8/"},"settings":{}}
+```
+
+It answers with `{"media": {"file": "picture.webp"}}`, or `{"media": null}` when it has nothing better.
+
+- WebP, JPEG or PNG, at most 20 MB, larger than the original on both sides, and of the same shape within 2%.
+- Alcova asks only when someone does: one performer's photo, or all photos or covers whose longest side is below 700 pixels.
+- What it makes waits. Someone who may edit compares it with the original and keeps it or leaves it out.
+- Keeping is an ordinary change: it shows under Changes and can be undone. The original file stays.
+- One that was left out isn't offered again with the others. It can still be asked for by itself.
 
 ## How a plugin hands it over
 
@@ -161,8 +178,8 @@ For this kind of plugin the list grows:
 
 | Permission | Example in the manifest | Says |
 |---|---|---|
-| Read | `reads = ["performer.photo"]`, `["scene.video"]`, `["person.library"]` | What the job's input may hold |
-| Add | `adds = ["portrait-clip"]`, `["moments"]` ([plugin moments](plugin-moments.md)), `["recommendations"]` ([lists](plugin-recommendations.md)) | Which kinds it may add |
+| Read | `reads = ["performer.photo"]`, `["picture"]`, `["scene.video"]`, `["person.library"]` | What the job's input may hold |
+| Add | `adds = ["portrait-clip"]`, `["better-picture"]`, `["moments"]` ([plugin moments](plugin-moments.md)), `["recommendations"]` ([lists](plugin-recommendations.md)) | Which kinds it may add |
 | Store | `store = "50 GB"` | That it keeps a store, and its most |
 | Sites | `sites = ["models.example.org"]` | Which sites it may reach, and only those. None by default |
 | Graphics card | `gpu = true` | That it may use one when there is one |
