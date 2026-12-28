@@ -34,6 +34,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'name', name: 'Name', words: 'username rename' },
       { id: 'password', name: 'Password', words: 'change choose old new security sign in login' },
       { id: 'devices', name: 'Signed-in devices', words: 'my devices sessions sign out phone computer tv log out' },
+      { id: 'tour', name: 'Quick tour', words: 'help guide start introduction look around where things are' },
       { id: 'sign-out', name: 'Sign out', words: 'log out logout leave', needs: 'signing-in' },
     ] },
     { id: 'api', name: 'API', icon: 'out', about: 'Keys for scripts and other apps', words: 'developer requests', settings: [
@@ -56,6 +57,7 @@ export const PARTS: { name: string; sections: Section[] }[] = [
       { id: 'new-files', name: 'When a scan finds new files', words: 'fill in ask me do nothing automatic look up details' },
       { id: 'file-names', name: 'If only the name of the file fits', words: 'filename suggest search match' },
       { id: 'add-performers', name: 'Add performers who are', words: 'gender women men trans intersex non-binary leave out' },
+      { id: 'new-tags', name: "Add tags you don't have yet", words: 'new missing create stashdb labels' },
       { id: 'lookups', name: 'Look up scenes', words: 'library details automatic', sometimes: true },
       { id: 'icons', name: 'Show the icons of linked sites', words: 'links favicon privacy' },
     ] },

@@ -10218,6 +10218,7 @@
           "performers",
           "tags",
           "other_tags",
+          "new_tags",
           "more"
         ],
         "properties": {
@@ -10246,9 +10247,16 @@
             "$ref": "#/components/schemas/More",
             "description": "Everything else it knows, for the editor"
           },
+          "new_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of them that are added when this match is used"
+          },
           "other_tags": {
             "type": "integer",
-            "description": "How many it doesn't have. Those aren't added",
+            "description": "How many it doesn't have",
             "minimum": 0
           },
           "page": {
@@ -19721,6 +19729,11 @@
             "description": "What happens to the details of new files",
             "default": "no"
           },
+          "new_tags": {
+            "type": "boolean",
+            "description": "Tags of a scene that aren't in the library yet are added when its details are filled in",
+            "default": false
+          },
           "night_only": {
             "type": "boolean",
             "description": "Make pictures only between 1 and 7 at night",
@@ -19800,6 +19813,7 @@
           "arrivals",
           "details",
           "files",
+          "plugins",
           "look",
           "ready"
         ]

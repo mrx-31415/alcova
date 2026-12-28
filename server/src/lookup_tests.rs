@@ -875,3 +875,26 @@ async fn linking_remembers_what_was_not_found() {
     assert!(v["items"].as_array().unwrap().iter().any(|i| i["id"] == linked));
     assert_eq!(t.ok("POST", "/scenes/query", q("nothing")).await["total"], nothing);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tags_that_are_missing_are_added_if_that_was_chosen_and_go_again_with_an_undo() {
+    let t = setup().await;
+    t.key().await;
+    t.ok("PATCH", "/settings", json!({"new_tags": true})).await;
+    let v = t.look(json!([2])).await;
+    let m = &of(&v, 2)["matches"][0];
+    assert_eq!(m["new_tags"].as_array().map(Vec::len), m["other_tags"].as_u64().map(|n| n as usize), "what will be added is told before: {m}");
+    assert!(m["other_tags"].as_u64().unwrap() > 0, "{m}");
+    let v = t.look(json!([1])).await;
+    let (tags, on) = (t.n("SELECT count(*) FROM tags"), t.n("SELECT count(*) FROM scene_tags WHERE scene_id=1"));
+    assert!(tags > 1 && on > 1, "{tags} {on}");
+    assert_eq!(t.n("SELECT count(*) FROM tags g WHERE g.id>1 AND NOT EXISTS(SELECT 1 FROM external_ids WHERE kind='tag' AND item=g.id)"), 0, "each is tied to the service, so it is known again");
+    let name = t.a.db.read(|c| Ok(c.query_row("SELECT name FROM tags WHERE id>1 LIMIT 1", [], |r| r.get::<_, String>(0))?)).unwrap();
+    t.ok("POST", &format!("/runs/{}/undo", v["last"]["run"]), json!({})).await;
+    assert_eq!((t.n("SELECT count(*) FROM tags"), t.n("SELECT count(*) FROM scene_tags")), (1, 0), "the library is as it was");
+    // Two tags here go by that name: nobody knows which it is, so neither is used and none is made.
+    let q = name.replace('\'', "''");
+    t.sql(&format!("INSERT INTO tags(id,name,created_at,updated_at) VALUES(50,'One',0,0),(51,'Other',0,0); INSERT INTO aliases(kind,item,alias) VALUES('tag',50,'{q}'),('tag',51,'{q}')"));
+    t.look(json!([1])).await;
+    assert_eq!(t.n(&format!("SELECT count(*) FROM tags WHERE name='{q}'")) + t.n("SELECT count(*) FROM scene_tags WHERE tag_id IN (50,51)"), 0);
+}

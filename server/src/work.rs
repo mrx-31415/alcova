@@ -56,6 +56,8 @@ pub struct Settings {
     pub names: ByName,
     /// People of these genders are left out of scenes, and not filled in, also when they are in the library already
     pub leave_out: Vec<Gender>,
+    /// Tags of a scene that aren't in the library yet are added when its details are filled in
+    pub new_tags: bool,
     /// Load the icons of sites that scenes link to. The server asks each site once
     pub link_icons: bool,
     /// Files that can go may be moved to a trash folder. While it is off, no video file is ever touched
@@ -76,7 +78,7 @@ pub enum NewFiles { /** Look them up, and fill in what is certain */ Auto, /** L
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum ByName { /** A scene that fits the name and has the same length is certain */ Add, /** Only suggest */ Ask, /** Don't search by name */ No }
-impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), skip_patterns: vec![], previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], link_icons: true, trash: false } } }
+impl Default for Settings { fn default() -> Self { Self { check: Check::Often, skip: String::new(), skip_patterns: vec![], previews: true, moment_seconds: crate::media::MOMENT_SECONDS as u16, whole_moments: false, sprites: true, power: Power::All, night_only: false, paused: false, new_files: NewFiles::No, names: ByName::Add, leave_out: vec![], new_tags: false, link_icons: true, trash: false } } }
 impl Settings {
     /// What a type alone can't say, for the file and for Alcova's own pages.
     pub fn check(&self) -> Result<()> {

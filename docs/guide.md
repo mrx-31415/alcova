@@ -157,9 +157,11 @@ An undo can't be undone itself.
 1. Type a name and password, and press **Get started**.
 2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to [bring your library along](#start-with-your-stash-library). **Add videos later** skips this.
 3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos.
-4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. Or press **Skip for now**.
+4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. **Add tags you don't have yet** lets the videos bring their tags along. Then try choosing a match with an example, or press **Skip the practice**. Without a key, press **Skip for now**.
 5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
-6. Pick a look for this device, and press **Open my library**.
+6. Turn on Auto Seek if you want help with moments and tags, look at **What it may do**, and press **Allow and install**. Choose **On this server** or **On another computer**, which gives you a line to run there. **Try the speed** finds what suits your hardware while you go on. **Continue without** leaves it out.
+7. Pick a look for this device, and press **Open my library**. The code beside **Open it on your phone** holds this server's address and nothing else.
+8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** in Settings, under **Account**, shows it again.
 
 You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
 
@@ -213,7 +215,7 @@ Small pictures are what lists show, so they are quickest on a disk in the comput
 *Needs an administrator. This asks other sites:* they get fingerprints of your new files, and words from a file's name if the file isn't known.
 
 1. Go to Settings → **Metadata**. Beside a database press **Add key**, paste the key from your account page there, and press **Save key**.
-2. Under **When a scan finds new files**, choose what happens: **Fill in** what is certain, **Ask me** first, or **Do nothing**.
+2. Under **When a scan finds new files**, choose what happens: **Fill in** what is certain, **Ask me** first, or **Do nothing**. Scenes only get tags your library has already, unless you turn on **Add tags you don't have yet**.
 3. For scenes you have already, go to **Scenes**, press **Select several**, choose some, and press **Find details**, then **Start**.
 
 You should see how far it is above the list, and then what was found.
