@@ -42,6 +42,8 @@ pub struct App {
     pub db: db::Db,
     /// Where the files it makes are.
     pub folders: crate::folders::Folders,
+    /// Stash's folder with pictures, while Alcova shows them from there.
+    pub stash_pictures: std::sync::RwLock<Option<PathBuf>>,
     pub index: Index,
     pub cache: scenes::Cache,
     /// Names of custom fields in use, until the library changes.
@@ -63,8 +65,12 @@ pub struct App {
     pub frames: crate::frames::Frames,
     pub converting: Arc<Semaphore>,
     pub drawing: Arc<Semaphore>,
-    /// Files Stash made, by name, with their size.
-    pub made: std::sync::OnceLock<HashMap<String, u64>>,
+    /// Stash's folder of previews and timeline pictures, from `config.toml` or the connection.
+    pub generated: std::sync::RwLock<Option<PathBuf>>,
+    /// Files Stash made, by name, with their size. Empty until they were listed.
+    pub made: std::sync::RwLock<Arc<HashMap<String, u64>>>,
+    /// The folder they were listed from. Held while listing, so whoever needs them can wait for it.
+    pub listed: Mutex<Option<PathBuf>>,
     pub work: work::Work,
     /// The files with the vectors of videos.
     pub visual: crate::visual::Store,
@@ -101,9 +107,13 @@ impl App {
         index.load(&db)?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
-        Ok(Arc::new(Self { data: data.into(), config, config_file, db, folders, index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), custom_names: Default::default(), made: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() }))
+        let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
+            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() });
+        crate::stash_pictures::changed(&app)?;
+        Ok(app)
     }
+    pub fn generated(&self) -> Option<PathBuf> { self.generated.read().unwrap().clone() }
+    pub fn made(&self) -> Arc<HashMap<String, u64>> { self.made.read().unwrap().clone() }
     /// Call it after a change to these scenes was saved.
     pub fn library_changed(&self, scenes: &[i64]) -> Result<()> {
         self.index.changed(&self.db, scenes)?;
@@ -186,6 +196,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
     crate::system::give_memory_back();
     let app = App::open(data, config, set_up_again)?;
     crate::sources::tidy(&app);
+    if let Err(e) = crate::stash_copy::tidy(&app) { tracing::warn!("tidying what was read from Stash: {e:#}"); }
     if let Err(e) = crate::visual::tidy(&app) { tracing::warn!("tidying the vectors of videos: {e:#}"); }
     tokio::runtime::Runtime::new()?.block_on(async move {
         let l = listen_at(app.config.listen).await?;

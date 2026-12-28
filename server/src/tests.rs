@@ -534,7 +534,8 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("get", "/scenes/{id}/frame", "/scenes/S/frame?at=1", ""),
     ("get", "/media/{ticket}", "/media/none", ""), ("get", "/pictures/{hash}", "/pictures/P", ""), ("get", "/scenes/{id}/preview", "/scenes/S/preview", ""), ("get", "/scenes/{id}/sprites", "/scenes/S/sprites", ""),
     ("put", "/server/sign-in", "", r#"{"required":true}"#),
-    ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"),
+    ("get", "/stash", "", ""), ("put", "/stash", "", r#"{"address":"127.0.0.1:1","key":"hidden"}"#), ("delete", "/stash/key", "", ""), ("post", "/stash/preview", "", "{}"), ("post", "/stash/pictures", "", "{}"), ("delete", "/stash/copy", "", ""),
+    ("post", "/stash/find", "", "{}"), ("post", "/stash/read", "", r#"{"folders":[{"stash":"/hidden","here":"/hidden"}]}"#), ("put", "/stash/then", "", r#"{"then":"follow"}"#),
     ("post", "/stash/copy", "", r#"{"folders":[{"stash":"/hidden","here":"/hidden"}],"library":"hidden"}"#),
     ("put", "/stash/sync", "", r#"{"on":true,"every_minutes":60}"#), ("post", "/stash/sync", "", ""), ("get", "/stash/choices", "", ""),
     ("post", "/stash/choices", "", r#"{"kind":"scene","item":1,"field":"title","keep":"stash"}"#), ("get", "/stash/gone", "", ""), ("get", "/stash/leave", "", ""), ("post", "/stash/leave", "", r#"{"files":false}"#), ("delete", "/stash/leave", "", ""), ("get", "/stash/send", "", ""), ("put", "/stash/send", "", r#"{"on":false}"#),
@@ -1629,8 +1630,8 @@ fn stash_files_it_may_not_read_are_missing() {
     let check = || { let ((p, k), own) = ask(); assert_eq!((p.is_some(), k.is_some() || root, own), (true, root, true)); };
     check();
     crate::scenes::list_made(&a);
-    assert!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.jpg"));
-    assert_eq!(a.made.get().unwrap().contains_key("markers/0123456789abcdef/30.mp4"), root);
+    assert!(a.made().contains_key("markers/0123456789abcdef/30.jpg"));
+    assert_eq!(a.made().contains_key("markers/0123456789abcdef/30.mp4"), root);
     check();
     assert!(crate::scenes::preview_file(&a, "0123456789abcdef").is_some());
 }

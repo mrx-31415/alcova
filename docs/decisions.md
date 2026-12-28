@@ -312,3 +312,48 @@ copying everything twice. Syncing is off then, because Stash may have changed a 
 someone who is done with Stash may not care. Clips of moments are the exception to copying: Alcova makes its own unless told to copy, so
 the library ends up as if it had been set up without Stash, with one length for all. Stash's play until each new one is ready. Moving in one step during setup, from Stash's database file, is still done from the
 command line.
+
+## Stash's covers and photos stay where they are until Alcova moves for good (2026-12-27)
+The copy used to ask Stash for a backup with every picture in it. Stash says nothing until such a file is ready, which takes a large
+library very long, and nothing could be used before. Now the copy asks for the database alone, and is done in the time that takes.
+Stash names a picture after what is in it, as Alcova does, so while the two are connected Alcova shows it from Stash's `blobs` folder.
+Only small versions are kept. The folder is looked for in likely places and told from an old copy by Stash's newest pictures. Where
+it can't be read, pictures are fetched one by one after the copy. The price is that a picture is gone here when Stash deletes it, or
+its disk is off, so copies can be chosen from the start, and moving for good always makes them before the connection ends. A picture
+Stash answers it doesn't have is cleared on both sides of the comparison, so it is never sent back as a change; a refusal or a lost
+answer clears nothing. A connection from before this keeps its copies. Sending both ways can be chosen before the copy only for an
+empty library: everything in it then came from Stash, so there is nothing for a dry run to show.
+
+## What Stash skips is skipped here too, as names where that says the same (2026-12-28)
+A library copied from Stash was looked through right away, and every file Stash had been told to skip showed up as new, such as the
+originals kept beside converted videos. The copy now takes Stash's patterns along before the folders are here. Most only look at the
+end of a name, so they become names in Alcova's own list, which people can read and change. A pattern is turned into names only if
+they leave out the same files: what looks at the whole path stays a regular expression, in a setting of its own shown below the
+list. Those are tried on the path as Stash knows it, because a pattern may start with a folder that is called something else here.
+Names also fit folders, where a pattern for the end of a file's name doesn't; a folder named like that holds the same kind of files.
+Stash's database file doesn't have the patterns, so that way asks to name them by hand.
+
+## What Stash made is found and used from the start (2026-12-27)
+Stash's `generated` folder could only be named in `config.toml`, so a library set up in the browser queued every scene to be made
+again, though Stash had nearly all of it. The folder is now looked for beside Stash's pictures and under the name Stash gives it,
+and told by a few scenes' files being in it: one is enough, as Stash doesn't make them for each. After the copy it is listed once,
+many files at a time, and only the scenes that lack something are queued. That, and asking for the size of each cover, can take
+minutes on a network disk that has other things to do, so both are work of their own while the library is in use; the copy itself
+tries a few covers. Stash names what it makes of a moment by the whole second. For a moment from Stash that starts in between,
+those files count too, if it is the only one in that second. Any other gets its own, so two moments never show the same picture.
+`config.toml` still goes first. The folder keeps being used after moving for good without copying, as the one in `config.toml`
+was.
+
+## Stash is read while its owner still looks at what was found (2026-12-28)
+Reading and checking a large library takes most of the time of a copy, and depends only on which folders come along and what they
+are called here. So that starts as soon as every folder is known. Nothing of it is in the library before **Copy my library** is
+pressed. Another choice throws it away, and so do five minutes without one, as Stash goes on meanwhile. What happens after the copy
+doesn't change the copy, so it is asked while that runs, and arranged whenever both are there. Moving for good chosen afterwards
+first syncs once more, so what changed in Stash in between isn't left behind.
+
+## A Stash nearby is found by asking, not by scanning everything (2026-12-28)
+Stash doesn't announce itself, but it answers one harmless question on its usual port, or refuses it in a way of its own. The setup
+asks this computer, the names Stash has where containers run, and the addresses this computer talked to already. Looking further
+waits for a press, because trying a whole network can set off alarms. Even then only the 254 addresses around each known one are
+tried, at most eight times: a computer remembers about a thousand neighbours, and trying a large network at once would push out
+those it needs. Only private addresses are tried, and none can be given from outside.

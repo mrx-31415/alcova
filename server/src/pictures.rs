@@ -68,7 +68,7 @@ fn make_all(app: &App, from: &Path, mut want: Vec<(u32, PathBuf)>) -> Result<boo
     Ok(true)
 }
 /// The file a cover or photo came as, if it is there.
-pub fn original(app: &App, hash: &str) -> Option<PathBuf> { Some(crate::stash::picture(&app.folders.path("pictures"), hash)).filter(|p| p.is_file()) }
+pub fn original(app: &App, hash: &str) -> Option<PathBuf> { crate::stash_pictures::original(app, hash) }
 /// The same for a cover or photo.
 pub fn make_cover_sizes(app: &App, hash: &str) -> Result<bool> {
     let Some(from) = original(app, hash) else { return Ok(false) };

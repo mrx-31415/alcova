@@ -2287,6 +2287,24 @@ export interface paths {
         put?: never;
         /** Copy all of Stash, in the background. A copy that runs already is not started again */
         post: operations["start"];
+        /** Stop the copy. Nothing of it stays, and nothing in Stash changes */
+        delete: operations["cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for a Stash on this computer and nearby, on Stash's usual port */
+        post: operations["find"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2352,6 +2370,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stash/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for the folder with Stash's covers and photos, so they can be shown from there instead of copied. A few of
+         *     Stash's newest pictures tell whether it is the right one. Nothing is kept: give the folder to `POST /stash/copy`
+         */
+        post: operations["find_pictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stash/preview": {
         parameters: {
             query?: never;
@@ -2363,6 +2401,26 @@ export interface paths {
         put?: never;
         /** What a copy would bring, and what would stay in Stash. Nothing is written. */
         post: operations["preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read and check Stash while someone still looks at what was found. Nothing is added to the library: a copy started within
+         *     five minutes with the same choices uses it, and otherwise it is thrown away
+         */
+        post: operations["read_ahead"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2402,6 +2460,26 @@ export interface paths {
         put: operations["sync_settings"];
         /** Sync now, also when syncing by itself is off */
         post: operations["sync_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stash/then": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose what happens after the copy, also while it runs or when it is done. `move` ends the connection as soon as
+         *     everything is here
+         */
+        put: operations["choose_then"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3188,6 +3266,13 @@ export interface components {
             new_clip_bytes?: number | null;
             /**
              * Format: int64
+             * @description How large those are, as far as known
+             */
+            picture_bytes: number;
+            /** @description Covers and photos shown from Stash's folder, or still to come from its web address. They are always copied */
+            pictures: number;
+            /**
+             * Format: int64
              * @description Bytes the disk with Alcova's previews has left
              */
             room: number;
@@ -3458,6 +3543,20 @@ export interface components {
             keep: string;
             kind: string;
         };
+        /**
+         * @example {
+         *       "every_minutes": 60,
+         *       "then": "follow"
+         *     }
+         */
+        ChooseThen: {
+            /**
+             * Format: int64
+             * @description How often Alcova keeps in step, in minutes
+             */
+            every_minutes?: number | null;
+            then: components["schemas"]["Then"];
+        };
         /** @description A clip to play where the photo is. */
         Clip: {
             /**
@@ -3630,6 +3729,11 @@ export interface components {
              * @description For `/runs/{id}/undo`
              */
             run?: number | null;
+            /**
+             * Format: int64
+             * @description When it started what it does now
+             */
+            since?: number;
             /** @description `waiting`, `running`, `done` or `failed` */
             state: string;
         };
@@ -4016,6 +4120,26 @@ export interface components {
             query?: components["schemas"]["PeopleQuery"] | null;
             want?: components["schemas"]["WantPeople"];
         };
+        /**
+         * @example {
+         *       "folder": "/srv/stash/blobs"
+         *     }
+         */
+        FindPictures: {
+            /** @description A folder to try. Left out, Alcova looks in the likely places */
+            folder?: string | null;
+            /** @description Stash's `generated` folder to try. The likely ones if left out */
+            generated?: string | null;
+        };
+        /**
+         * @example {
+         *       "network": false
+         *     }
+         */
+        FindStash: {
+            /** @description Also try the addresses around those this server knows. Takes some seconds */
+            network?: boolean;
+        };
         FindState: {
             last?: components["schemas"]["LastFind"] | null;
             now?: components["schemas"]["Finding"] | null;
@@ -4165,6 +4289,27 @@ export interface components {
             plugin?: string | null;
             /** @description Tags for the whole scene that wait for one */
             tags: components["schemas"]["FoundTag"][];
+        };
+        /** @description Whether Alcova can show Stash's pictures from their folder. */
+        FoundPictures: {
+            /** @description Stash keeps its pictures in a folder. If not, they come along with its database */
+            apart: boolean;
+            /** @description The folder here, if it is the right one */
+            folder?: string | null;
+            /** @description Of those, how many are there */
+            found: number;
+            /** @description Stash's `generated` folder here, with previews and timeline pictures it made. None if it has none of the scenes tried */
+            generated?: string | null;
+            /** @description What Stash calls that folder */
+            generated_in_stash?: string | null;
+            /** @description What Stash calls that folder, which may be another name than it has here */
+            in_stash?: string | null;
+            /** @description Of those, how many have a preview or timeline there */
+            scenes_found: number;
+            /** @description Scenes looked for in it */
+            scenes_tried: number;
+            /** @description Pictures looked for in it */
+            tried: number;
         };
         FoundTag: {
             /** @description The plugin's own word for it */
@@ -6007,6 +6152,25 @@ export interface components {
              */
             rating: number;
         };
+        /**
+         * @example {
+         *       "folders": [
+         *         {
+         *           "copy": true,
+         *           "here": "/srv/videos",
+         *           "stash": "/data"
+         *         }
+         *       ]
+         *     }
+         */
+        ReadAhead: {
+            /** @description As for the copy */
+            folders: components["schemas"]["Mapping"][];
+            /** @description As for the copy */
+            leave?: string[];
+            /** @description As for the copy */
+            pictures?: string | null;
+        };
         Recommender: {
             /**
              * Format: int64
@@ -6642,6 +6806,14 @@ export interface components {
              */
             skip: string;
             /**
+             * @description Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows
+             * @default []
+             * @example [
+             *       "-sample\\.mp4$"
+             *     ]
+             */
+            skip_patterns: string[];
+            /**
              * @description Make the pictures for the timeline
              * @default true
              */
@@ -6764,12 +6936,24 @@ export interface components {
          *     }
          */
         StartCopy: {
+            /**
+             * Format: int64
+             * @description How often Alcova keeps in step, in minutes
+             */
+            every_minutes?: number | null;
             /** @description How Stash's folders are called here, and which come along */
             folders: components["schemas"]["Mapping"][];
+            /** @description Stash's `generated` folder here, from `POST /stash/pictures`. Left out, the one of the connection */
+            generated?: string | null;
             /** @description Tags whose description has one of these are left behind */
             leave?: string[];
             /** @description The name of the library for folders that aren't in one here yet */
             library: string;
+            /** @description Keep copies of covers and photos from the start. Moving for good always makes them */
+            own_pictures?: boolean;
+            /** @description Stash's `blobs` folder here, from `POST /stash/pictures`. Covers and photos are shown from there. Left out, the one of the connection; without any they are fetched from Stash's web address */
+            pictures?: string | null;
+            then?: components["schemas"]["Then"] | null;
         };
         /** @example {} */
         StartScan: {
@@ -6806,6 +6990,8 @@ export interface components {
             /** @description Stash's database file, when Alcova can read it */
             database?: string | null;
             folders: components["schemas"]["Mapping"][];
+            /** @description Stash's `generated` folder. Previews and timeline pictures it made are shown from there, and only the others are made */
+            generated?: string | null;
             /** @description The key itself is never told */
             has_key: boolean;
             /** @description Text in tags' descriptions that leaves them behind */
@@ -6813,11 +6999,13 @@ export interface components {
             leaving?: components["schemas"]["Leaving"] | null;
             left?: components["schemas"]["Left"] | null;
             library: string;
+            own?: components["schemas"]["StashPictures"] | null;
             /** @description Stash's `blobs` folder */
             pictures?: string | null;
             /** @description `file`: read from Stash's database file. `download`: Stash makes a backup of its database and Alcova downloads it, or reads it through the web API if Stash can't */
             route?: string | null;
             sync?: components["schemas"]["SyncState"] | null;
+            then?: components["schemas"]["Then"] | null;
             /** @description Alcova may show previews and pictures from Stash's `generated` folder, also without a copy: a library moved from Stash's database file does */
             uses_folder: boolean;
         };
@@ -6825,6 +7013,14 @@ export interface components {
             /** Format: int64 */
             count: number;
             what: string;
+        };
+        StashFound: {
+            /** @description For `PUT /stash` */
+            address: string;
+            /** @description It runs on the same computer as Alcova */
+            here: boolean;
+            /** @description It wants an API key */
+            needs_key: boolean;
         };
         /** @description Something linked to Stash that isn't there any more. */
         StashGone: {
@@ -6834,6 +7030,24 @@ export interface components {
             item: number;
             kind: string;
             name: string;
+        };
+        /** @description Where the covers and photos that came from Stash are. */
+        StashPictures: {
+            /** @description While they are copied or fetched: how many are done */
+            done: number;
+            /** @description Stash's folder they are shown from. None if Alcova doesn't know one */
+            folder?: string | null;
+            /** @description Of how many. 0 while nothing is copied or fetched */
+            of: number;
+            /** @description Alcova keeps copies of its own */
+            own: boolean;
+            /** @description Whether that folder can be read now */
+            there: boolean;
+            /**
+             * Format: int64
+             * @description Pictures still to get from Stash's web address
+             */
+            waiting: number;
         };
         StashPreview: {
             /**
@@ -6849,6 +7063,8 @@ export interface components {
             plugin_tags: components["schemas"]["PluginTags"][];
             /** @description `file` or `download`, as for the connection */
             route: string;
+            /** @description What Stash skips, as names where that says the same and as patterns otherwise. Alcova skips it too from the copy on. None if Stash can't be asked, as with its database file */
+            skips?: string[] | null;
             warnings: string[];
         };
         Status: {
@@ -7217,6 +7433,11 @@ export interface components {
             id: string;
             name: string;
         };
+        /**
+         * @description How the two live on once Stash is copied.
+         * @enum {string}
+         */
+        Then: "follow" | "both" | "move";
         /**
          * @example {
          *       "scenes": [
@@ -13128,6 +13349,65 @@ export interface operations {
             };
         };
     };
+    cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped, or it wasn't going on */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    find: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindStash"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashFound"][];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     gone: {
         parameters: {
             query?: never;
@@ -13270,6 +13550,38 @@ export interface operations {
             };
         };
     };
+    find_pictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindPictures"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundPictures"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     preview: {
         parameters: {
             query?: never;
@@ -13290,6 +13602,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StashPreview"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    read_ahead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAhead"];
+            };
+        };
+        responses: {
+            /** @description It is being read, or was */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {
@@ -13409,6 +13752,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncState"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    choose_then: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseThen"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StashConnection"];
                 };
             };
             /** @description It didn't work. `code` says why */

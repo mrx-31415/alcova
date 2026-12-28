@@ -641,7 +641,7 @@ fn portrait_job(a: &App, performer: i64, options: &Value) -> Result<Option<Prepa
     let Some((photo, pw, ph)) = photo else { return Ok(None) };
     let current = a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM plugin_media WHERE item_kind='performer' AND item_id=?1 AND plugin=?2 AND kind=?3 AND photo=?4 AND base=?5")?.exists(params![performer, id, PORTRAIT, photo, base])?))?;
     if current { return Ok(None) }
-    let original = crate::stash::picture(&a.folders.path("pictures"), &photo);
+    let Some(original) = crate::stash_pictures::original(a, &photo) else { return Ok(None) };
     let Ok(meta) = std::fs::metadata(&original) else { return Ok(None) };
     let fields = json!({"kind": PORTRAIT, "photo_hash": photo}).as_object().cloned().unwrap_or_default();
     // A picture is kept under the hash of its bytes already.

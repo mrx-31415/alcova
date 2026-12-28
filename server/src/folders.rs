@@ -152,7 +152,7 @@ fn prepare(a: &App, base: &Path, kinds: &[Kind]) -> Result<()> {
     ensure!(!within(&real, &a.data), "This is in Alcova’s data folder, where files are already when no folder is chosen");
     let roots: Vec<String> = a.db.read(|c| Ok(c.prepare("SELECT path FROM roots")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
     ensure!(!roots.iter().any(|r| within(&real, Path::new(r))), "This is in a library. Alcova doesn’t write there");
-    ensure!(!a.config.stash_generated.as_ref().is_some_and(|g| within(&real, g)), "This is Stash’s folder. Alcova doesn’t write there");
+    ensure!(!a.generated().is_some_and(|g| within(&real, &g)), "This is Stash’s folder. Alcova doesn’t write there");
     match std::fs::read_to_string(base.join(MARK)) {
         Ok(t) => ensure!(t.trim() == a.folders.id, "Another Alcova keeps its files here"),
         Err(e) if e.kind() == ErrorKind::NotFound => {

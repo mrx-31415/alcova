@@ -7142,6 +7142,71 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Stop the copy. Nothing of it stays, and nothing in Stash changes",
+        "operationId": "cancel",
+        "responses": {
+          "204": {
+            "description": "Stopped, or it wasn't going on"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/find": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for a Stash on this computer and nearby, on Stash's usual port",
+        "operationId": "find",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindStash"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashFound"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/stash/gone": {
@@ -7291,6 +7356,46 @@
         }
       }
     },
+    "/api/v1/stash/pictures": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for the folder with Stash's covers and photos, so they can be shown from there instead of copied. A few of\nStash's newest pictures tell whether it is the right one. Nothing is kept: give the folder to `POST /stash/copy`",
+        "operationId": "find_pictures",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindPictures"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundPictures"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/preview": {
       "post": {
         "tags": [
@@ -7317,6 +7422,40 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/read": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Read and check Stash while someone still looks at what was found. Nothing is added to the library: a copy started within\nfive minutes with the same choices uses it, and otherwise it is thrown away",
+        "operationId": "read_ahead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadAhead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is being read, or was"
           },
           "default": {
             "description": "It didn't work. `code` says why",
@@ -7450,6 +7589,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SyncState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stash/then": {
+      "put": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Choose what happens after the copy, also while it runs or when it is done. `move` ends the connection as soon as\neverything is here",
+        "operationId": "choose_then",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseThen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashConnection"
                 }
               }
             }
@@ -9626,6 +9805,8 @@
         "required": [
           "files",
           "bytes",
+          "pictures",
+          "picture_bytes",
           "clips",
           "clip_bytes",
           "room"
@@ -9660,6 +9841,17 @@
             ],
             "format": "int64",
             "description": "About how large they are if Alcova makes its own. None while it makes no previews",
+            "minimum": 0
+          },
+          "picture_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How large those are, as far as known",
+            "minimum": 0
+          },
+          "pictures": {
+            "type": "integer",
+            "description": "Covers and photos shown from Stash's folder, or still to come from its web address. They are always copied",
             "minimum": 0
           },
           "room": {
@@ -10367,6 +10559,30 @@
           "kind": "scene"
         }
       },
+      "ChooseThen": {
+        "type": "object",
+        "required": [
+          "then"
+        ],
+        "properties": {
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often Alcova keeps in step, in minutes"
+          },
+          "then": {
+            "$ref": "#/components/schemas/Then"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "every_minutes": 60,
+          "then": "follow"
+        }
+      },
       "Clip": {
         "type": "object",
         "description": "A clip to play where the photo is.",
@@ -10794,6 +11010,11 @@
             ],
             "format": "int64",
             "description": "For `/runs/{id}/undo`"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it started what it does now"
           },
           "state": {
             "type": "string",
@@ -11915,6 +12136,42 @@
           }
         }
       },
+      "FindPictures": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A folder to try. Left out, Alcova looks in the likely places"
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder to try. The likely ones if left out"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "folder": "/srv/stash/blobs"
+        }
+      },
+      "FindStash": {
+        "type": "object",
+        "properties": {
+          "network": {
+            "type": "boolean",
+            "description": "Also try the addresses around those this server knows. Takes some seconds"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "network": false
+        }
+      },
       "FindState": {
         "type": "object",
         "properties": {
@@ -12284,6 +12541,71 @@
               "$ref": "#/components/schemas/FoundTag"
             },
             "description": "Tags for the whole scene that wait for one"
+          }
+        }
+      },
+      "FoundPictures": {
+        "type": "object",
+        "description": "Whether Alcova can show Stash's pictures from their folder.",
+        "required": [
+          "apart",
+          "tried",
+          "found",
+          "scenes_tried",
+          "scenes_found"
+        ],
+        "properties": {
+          "apart": {
+            "type": "boolean",
+            "description": "Stash keeps its pictures in a folder. If not, they come along with its database"
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder here, if it is the right one"
+          },
+          "found": {
+            "type": "integer",
+            "description": "Of those, how many are there",
+            "minimum": 0
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder here, with previews and timeline pictures it made. None if it has none of the scenes tried"
+          },
+          "generated_in_stash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What Stash calls that folder"
+          },
+          "in_stash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What Stash calls that folder, which may be another name than it has here"
+          },
+          "scenes_found": {
+            "type": "integer",
+            "description": "Of those, how many have a preview or timeline there",
+            "minimum": 0
+          },
+          "scenes_tried": {
+            "type": "integer",
+            "description": "Scenes looked for in it",
+            "minimum": 0
+          },
+          "tried": {
+            "type": "integer",
+            "description": "Pictures looked for in it",
+            "minimum": 0
           }
         }
       },
@@ -17561,6 +17883,45 @@
           "rating": 80
         }
       },
+      "ReadAhead": {
+        "type": "object",
+        "required": [
+          "folders"
+        ],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mapping"
+            },
+            "description": "As for the copy"
+          },
+          "leave": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As for the copy"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As for the copy"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "folders": [
+            {
+              "copy": true,
+              "here": "/srv/videos",
+              "stash": "/data"
+            }
+          ]
+        }
+      },
       "Recommender": {
         "type": "object",
         "required": [
@@ -19194,6 +19555,17 @@
             "default": "",
             "example": "*.part, sample*"
           },
+          "skip_patterns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files and folders whose whole path fits one of these regular expressions are left out too. A copy from Stash adds what Stash skips, and the path is then the one Stash knows",
+            "example": [
+              "-sample\\.mp4$"
+            ],
+            "default": []
+          },
           "sprites": {
             "type": "boolean",
             "description": "Make the pictures for the timeline",
@@ -19484,12 +19856,27 @@
           "library"
         ],
         "properties": {
+          "every_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often Alcova keeps in step, in minutes"
+          },
           "folders": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Mapping"
             },
             "description": "How Stash's folders are called here, and which come along"
+          },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder here, from `POST /stash/pictures`. Left out, the one of the connection"
           },
           "leave": {
             "type": "array",
@@ -19501,6 +19888,28 @@
           "library": {
             "type": "string",
             "description": "The name of the library for folders that aren't in one here yet"
+          },
+          "own_pictures": {
+            "type": "boolean",
+            "description": "Keep copies of covers and photos from the start. Moving for good always makes them"
+          },
+          "pictures": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `blobs` folder here, from `POST /stash/pictures`. Covers and photos are shown from there. Left out, the one of the connection; without any they are fetched from Stash's web address"
+          },
+          "then": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Then",
+                "description": "What happens once the copy is done. Left out, it is kept in step until that is turned off"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -19626,6 +20035,13 @@
               "$ref": "#/components/schemas/Mapping"
             }
           },
+          "generated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's `generated` folder. Previews and timeline pictures it made are shown from there, and only the others are made"
+          },
           "has_key": {
             "type": "boolean",
             "description": "The key itself is never told"
@@ -19662,6 +20078,17 @@
           "library": {
             "type": "string"
           },
+          "own": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StashPictures",
+                "description": "Covers and photos that came from Stash, once it is copied"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pictures": {
             "type": [
               "string",
@@ -19681,6 +20108,17 @@
               {
                 "$ref": "#/components/schemas/SyncState",
                 "description": "Keeping in step, once Stash is copied"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "then": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Then",
+                "description": "What happens once the copy is done, as chosen when it started"
               },
               {
                 "type": "null"
@@ -19709,6 +20147,28 @@
           }
         }
       },
+      "StashFound": {
+        "type": "object",
+        "required": [
+          "address",
+          "needs_key",
+          "here"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "For `PUT /stash`"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "It runs on the same computer as Alcova"
+          },
+          "needs_key": {
+            "type": "boolean",
+            "description": "It wants an API key"
+          }
+        }
+      },
       "StashGone": {
         "type": "object",
         "description": "Something linked to Stash that isn't there any more.",
@@ -19732,6 +20192,49 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "StashPictures": {
+        "type": "object",
+        "description": "Where the covers and photos that came from Stash are.",
+        "required": [
+          "there",
+          "own",
+          "waiting",
+          "done",
+          "of"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "description": "While they are copied or fetched: how many are done",
+            "minimum": 0
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stash's folder they are shown from. None if Alcova doesn't know one"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Of how many. 0 while nothing is copied or fetched",
+            "minimum": 0
+          },
+          "own": {
+            "type": "boolean",
+            "description": "Alcova keeps copies of its own"
+          },
+          "there": {
+            "type": "boolean",
+            "description": "Whether that folder can be read now"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pictures still to get from Stash's web address"
           }
         }
       },
@@ -19783,6 +20286,16 @@
           "route": {
             "type": "string",
             "description": "`file` or `download`, as for the connection"
+          },
+          "skips": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What Stash skips, as names where that says the same and as patterns otherwise. Alcova skips it too from the copy on. None if Stash can't be asked, as with its database file"
           },
           "warnings": {
             "type": "array",
@@ -20864,6 +21377,15 @@
             "type": "string"
           }
         }
+      },
+      "Then": {
+        "type": "string",
+        "description": "How the two live on once Stash is copied.",
+        "enum": [
+          "follow",
+          "both",
+          "move"
+        ]
       },
       "These": {
         "type": "object",

@@ -21,6 +21,8 @@ impl Db {
         let mut c = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA cache_size=-32000;")?;
         upgrade(&mut c, Some(path))?;
+        // Going through many things field by field takes more than the usual 16 at once, and then none would ever be ready.
+        c.set_prepared_statement_cache_capacity(128);
         Ok(Self { path: path.into(), writer: Mutex::new(c), readers: Mutex::default(), timed: false })
     }
     /// Tells `timing` how long every question takes.
@@ -47,9 +49,11 @@ impl Db {
         let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         let at = crate::system::in_address(other.to_str().context("a folder name that isn't readable text")?);
         c.execute("ATTACH ?1 AS n", [format!("file:{at}?mode=ro")])?;
+        // It may write a whole library, which otherwise goes to disk and back again and again.
+        let _ = c.execute_batch("PRAGMA main.cache_size=-128000");
         let out = (|| { let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?; let out = f(&tx)?; tx.commit()?; Ok(out) })();
         c.flush_prepared_statement_cache();
-        let _ = c.execute_batch("DETACH n");
+        let _ = c.execute_batch("DETACH n; PRAGMA main.cache_size=-32000; PRAGMA shrink_memory;");
         out
     }
     /// Everything in `f` happens, or nothing does.

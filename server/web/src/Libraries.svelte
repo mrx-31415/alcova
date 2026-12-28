@@ -69,7 +69,8 @@
     <div class="sets">
       {#if set.check === 'never'}<p class="first-look">Alcova isn't looking for new files yet. If Stash was told to skip some, name those first. Then choose how often to look.</p>{/if}
       <div class="set1 tall" id="s-check"><div><h3>Look for new files</h3><p>Looking is quick, also with a large library.</p></div><div class="seg wrap" role="group" aria-label="Look for new files">{#each CHECK as [v, t] (v)}<button aria-pressed={set.check === v} onclick={() => save(() => settings({ check: v }))}>{t}</button>{/each}</div></div>
-      <form class="set1 tall" id="s-skip" onsubmit={e => { e.preventDefault(); save(() => settings({ skip }), 'Saved. It counts from the next time Alcova looks.') }}><div><h3>Skip files and folders named</h3><p>Separate them with commas. * stands for anything.</p></div><label class="fld"><input aria-label="Skip files and folders named" placeholder="*.part, sample*" bind:value={skip} autocapitalize="off" spellcheck="false" /></label><button class="do add" disabled={skip === set.skip}>Save</button></form>
+      <form class="set1 tall" id="s-skip" onsubmit={e => { e.preventDefault(); save(() => settings({ skip }), 'Saved. It counts from the next time Alcova looks.') }}><div><h3>Skip files and folders named</h3><p>Separate them with commas. * stands for anything.</p></div><label class="fld"><textarea class="names" aria-label="Skip files and folders named" placeholder="*.part, sample*" bind:value={skip} rows={Math.min(8, Math.ceil(skip.length / 60) || 1)} autocapitalize="off" spellcheck="false"></textarea></label><button class="do add" disabled={skip === set.skip}>Save</button>
+        {#if set.skip_patterns.length}<div class="more" role="group" aria-label="Skipped by where they are"><p>These rules from Stash look at the whole path, which a name can’t say. Alcova keeps to them too.</p><ul class="rules">{#each set.skip_patterns as p (p)}<li><code>{p}</code><button class="do" type="button" aria-label={`Stop skipping ${p}`} onclick={() => save(() => settings({ skip_patterns: set!.skip_patterns.filter(x => x !== p) }), 'Saved. Those files are found the next time Alcova looks through all folders.')}>Stop</button></li>{/each}</ul></div>{/if}</form>
       <div class="set1" id="s-look"><div><h3>Look now</h3>{#if counting}<p><b class="count">{num(Math.round(count.current))}</b> files checked</p><p>Looking…</p>
         {:else if running}<p>Looking…</p>{:else if !last}<p>Not looked yet</p>{:else if last.error}<p>{last.error}</p><p class="result">{ago(last.started_at)}</p>
         {:else}<p><b class="count">{num(last.mode === 'quick' ? last.found.folders : last.found.files)}</b> {last.mode === 'quick' ? 'folders' : 'files'} checked in {took(last.took_ms)}</p><p class="result">{ago(last.started_at)}: {found(last.found)}</p>{/if}{#if failed}<p>{num(failed)} {failed === 1 ? 'file' : 'files'} didn't work. <a href="#/settings/work">See why</a></p>{/if}</div>
@@ -80,3 +81,9 @@
     </div>
   {/if}
 {/if}
+
+<style>
+  .names { width: 100%; min-height: 42px; padding: 9px 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); resize: vertical; line-height: 1.5; field-sizing: content; } .more { grid-column: 1/-1; } .more p { margin: 0 0 4px; }
+  .rules { grid-column: 1/-1; margin: 0; padding: 0; list-style: none; } .rules li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 0; } .rules li + li { border-top: 1px solid var(--line); }
+  code { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+</style>

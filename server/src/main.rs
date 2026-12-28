@@ -50,11 +50,13 @@ mod services;
 mod sources;
 mod stash;
 mod stash_live;
+mod stash_find;
 mod stash_api;
 mod stash_copy;
 mod stash_sync;
 mod stash_send;
 mod stash_leave;
+mod stash_pictures;
 mod system;
 mod studios;
 mod tags;
@@ -94,6 +96,8 @@ mod stash_copy_tests;
 mod stash_sync_tests;
 #[cfg(test)]
 mod stash_leave_tests;
+#[cfg(test)]
+mod stash_pictures_tests;
 #[cfg(test)]
 mod stash_send_tests;
 #[cfg(test)]
@@ -203,7 +207,7 @@ fn main() -> Result<()> {
         Command::Look => return media::helper(),
         Command::Frames => return media::frames(),
         Command::MoveFromStash { database, pictures, map, leave_tags, owner, start } => {
-            let o = stash::Options { database, pictures, map, leave: leave_tags, owner };
+            let o = stash::Options { database, pictures, keep: Default::default(), known: Default::default(), map, leave: leave_tags, owner };
             let l = stash::look(&o)?;
             println!("In Stash:");
             for (what, n) in &l.counts { println!("  {n:>8} {what}"); }

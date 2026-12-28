@@ -9,10 +9,10 @@ use crate::stash_copy::{self, Brought, Copying, Mode, Synced, Unchanged};
 use crate::stash_live::Saved;
 use crate::{App, db, work};
 use anyhow::{Context, Result};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params, functions::FunctionFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use utoipa::ToSchema;
@@ -48,7 +48,7 @@ pub struct SyncState {
 /// The sync that runs now, by data folder: tests run several servers in one program.
 static NOW: Mutex<BTreeMap<PathBuf, Copying>> = Mutex::new(BTreeMap::new());
 fn show(a: &App, f: impl FnOnce(&mut Copying)) {
-    let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { f(n); (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
+    let Some(share) = NOW.lock().unwrap().get_mut(&a.data).map(|n| { let was = n.phase.clone(); f(n); if n.phase != was { n.since = db::now(); } (n.of > 0).then(|| n.done as f64 / n.of as f64) }) else { return };
     for x in a.work.now.lock().unwrap().values_mut().filter(|x| x.kind == "stash") { x.done = share; }
     let _ = a.work.events.send(work::Event::Work);
 }
@@ -65,6 +65,10 @@ pub fn schedule(a: &App, delay_s: i64) -> Result<()> {
     a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: JOB(), priority: 40, delay_s }).map(drop))?;
     a.work.changed();
     Ok(())
+}
+/// One more sync before the connection ends, ahead of that.
+pub fn last(a: &App) -> Result<()> {
+    a.db.write(|c| work::add(c, &work::NewJob { kind: "stash", item: 0, options: JOB(), priority: 70, delay_s: 0 }).map(drop))
 }
 /// No sync starts by itself any more; what came stays.
 pub fn stop(a: &App) -> Result<()> {
@@ -159,12 +163,13 @@ fn sync(a: &Arc<App>, job: i64, saved: &Saved) -> Result<Option<(i64, Brought, S
     };
     work::step(a, job, "bringing changes", Some(took.elapsed().as_secs_f64()), Some(&format!("{} fields, {} new scenes, {} gone, {} to choose", synced.updated, brought.scenes.new, synced.gone, synced.choices)));
     a.names_changed()?;
-    a.db.write(|c| {
-        let new: Vec<i64> = c.prepare("SELECT item FROM stash_links WHERE run_id=?1 AND kind='scene' AND made ORDER BY item DESC")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        for i in new { work::add(c, &work::pictures(i, 10))?; }
-        Ok(())
+    let new = a.db.read(|c| {
+        let new: std::collections::HashSet<i64> = c.prepare("SELECT item FROM stash_links WHERE run_id=?1 AND kind='scene' AND made ORDER BY item DESC")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(new)
     })?;
+    work::make_for(a, &new)?;
     a.work.changed();
+    if !saved.own_pictures { crate::stash_pictures::schedule(a)?; }
     Ok(Some((run, brought, synced)))
 }
 
@@ -214,6 +219,33 @@ fn set_agreed(c: &Connection, stash: &str, kind: &str, item: i64, field: &str, v
     c.prepare_cached("INSERT OR REPLACE INTO stash_agreed(stash,kind,item,field,value) VALUES(?1,?2,?3,?4,?5)")?.execute(params![stash, kind, item, field, v.to_string()])?;
     Ok(())
 }
+/// What both sides agree on about things that just came, all at once: they are as Stash has them, which `stash_copy::check`
+/// makes sure of before anything is kept. Answers the fields this did; the others may differ here.
+fn agree_on_new(c: &Connection, stash: &str, kind: &str, table: &str, map: &str, names: &[String]) -> Result<HashSet<String>> {
+    let list = |t: &str, of: &str, get: &str| format!("(SELECT json_group_array({get}) FROM (SELECT {get} FROM main.{t} WHERE {of}=x.id ORDER BY 1))");
+    let (mut done, mut each, mut values) = (HashSet::new(), String::new(), vec![]);
+    for f in names {
+        let get = match (kind, f.as_str()) {
+            ("scene", "tags") => list("scene_tags", "scene_id", "tag_id"),
+            ("scene", "performers") => list("scene_performers", "scene_id", "performer_id"),
+            ("moment", "tags") => list("marker_tags", "marker_id", "tag_id"),
+            (_, "tags" | "parents" | "links" | "services" | "aliases") => continue,
+            (_, f) if f.contains('@') => continue,
+            (_, f) => format!("as_json(x.{f})"),
+        };
+        each += &format!(" WHEN '{f}' THEN {get}");
+        values.push(format!("('{f}')"));
+        done.insert(f.clone());
+    }
+    c.create_scalar_function("as_json", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |x| Ok(match x.get_raw(0) {
+        rusqlite::types::ValueRef::Null => Value::Null, rusqlite::types::ValueRef::Integer(i) => json!(i), rusqlite::types::ValueRef::Real(r) => json!(r), v => json!(v.as_str()?),
+    }.to_string()))?;
+    // Sorted as the table keeps them, so each goes in behind the last.
+    values.sort();
+    c.execute(&format!("INSERT OR REPLACE INTO main.stash_agreed(stash,kind,item,field,value) SELECT ?1,'{kind}',x.id,f.column1,CASE f.column1{each} END
+        FROM temp.{map} m CROSS JOIN main.{table} x ON x.id=m.new CROSS JOIN (VALUES {}) f WHERE m.made", values.join(",")), [stash])?;
+    Ok(done)
+}
 type Choice = (String, String);
 fn choice(c: &Connection, stash: &str, kind: &str, item: i64, field: &str) -> Result<Option<Choice>> {
     Ok(c.prepare_cached("SELECT ours,theirs FROM stash_choices WHERE stash=?1 AND kind=?2 AND item=?3 AND field=?4")?.query_row(params![stash, kind, item, field], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
@@ -228,17 +260,20 @@ fn note(c: &Connection, run: i64, what: &str, key: Value) -> Result<()> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn agree(c: &Connection, r: &Run, a: &App, who: &Viewer, stash: &str, part: &Path, owner: i64, out: &mut Synced) -> Result<()> {
     let cs = db::read_only(part)?;
+    cs.set_prepared_statement_cache_capacity(128);
     let mut maps: Maps = HashMap::new();
     for (kind, map) in [("tag", "m_tag"), ("studio", "m_studio"), ("performer", "m_performer"), ("scene", "m_scene"), ("moment", "m_moment")] {
         maps.insert(kind, c.prepare(&format!("SELECT old,new FROM temp.{map} WHERE new IS NOT NULL"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?);
     }
-    for (kind, map) in [("tag", "m_tag"), ("studio", "m_studio"), ("performer", "m_performer"), ("scene", "m_scene"), ("moment", "m_moment")] {
-        let rows: Vec<(i64, i64, bool)> = c.prepare(&format!("SELECT old,new,how IS 'link' FROM temp.{map} WHERE new IS NOT NULL"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (kind, map, table) in [("tag", "m_tag", "tags"), ("studio", "m_studio", "studios"), ("performer", "m_performer", "performers"), ("scene", "m_scene", "scenes"), ("moment", "m_moment", "markers")] {
+        let rows: Vec<(i64, i64, bool, bool)> = c.prepare(&format!("SELECT old,new,how IS 'link',made FROM temp.{map} WHERE new IS NOT NULL"))?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
         let names = fields(kind, owner);
-        for (old, item, linked) in rows {
+        let done = if rows.iter().any(|r| r.3) { agree_on_new(c, stash, kind, table, map, &names)? } else { HashSet::new() };
+        for (old, item, linked, made) in rows {
             // New scenes aren't in the index yet; ones found here were checked when they were found.
             if linked && kind == "scene" && !a.index.can_see(who, item) { continue; }
             for field in &names {
+                if made && done.contains(field) { continue; }
                 let theirs = theirs(&cs, &maps, kind, old, field)?;
                 if !linked {
                     set_agreed(c, stash, kind, item, field, &theirs)?;

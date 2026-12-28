@@ -276,7 +276,7 @@ mod tests {
         assert_eq!((&l["files"][0]["id"], &l["files"][0]["name"], &l["size"], &l["files"][0]["scene"]), (&json!(901), &json!("one again.mp4"), &json!(7), &json!(1)));
         assert_eq!(me.ask("GET", "/duplicates/extra", None).await.json()["files"], json!([]));
         // A scan doesn't bring it back, and doesn't forget it.
-        scan::run(&a.db, &scan::Options { mode: scan::Mode::Full, path: None, skip: vec![], force: true, settle_s: 0 }, &|_, _| {}).unwrap();
+        scan::run(&a.db, &scan::Options { mode: scan::Mode::Full, path: None, skip: vec![], patterns: Default::default(), force: true, settle_s: 0 }, &|_, _| {}).unwrap();
         assert_eq!(a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM files WHERE id=901 AND missing_since IS NOT NULL", [], |r| r.get::<_, i64>(0))?)).unwrap(), 1);
         assert_eq!(ask(&me, "/trash/restore", &[901]).await["files"], json!([901]));
         assert!(other.exists() && inside(t.path()) == 0);

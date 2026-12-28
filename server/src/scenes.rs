@@ -235,30 +235,39 @@ pub fn oshash(c: &Connection, scene: i64) -> Result<Option<String>> {
 }
 /// The names of everything Stash has made, listed once in the background.
 pub fn list_made(a: &App) {
-    let Some(g) = &a.config.stash_generated else { return };
+    use rayon::prelude::*;
+    let mut listed = a.listed.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(g) = a.generated().filter(|g| listed.as_ref() != Some(g)) else { return };
     let started = std::time::Instant::now();
-    let (mut all, mut locked) = (std::collections::HashMap::new(), 0);
     // A file this program may not read is as good as missing: it is made again instead.
-    let mut take = |e: std::fs::DirEntry, wanted: &dyn Fn(&str) -> bool, prefix: &str| {
-        let Ok(n) = e.file_name().into_string() else { return };
-        if !wanted(&n) { return; }
-        match e.metadata() { Ok(m) if crate::system::readable(&m) => { all.insert(format!("{prefix}{n}"), m.len()); } _ => locked += 1 }
+    let look = |folder: std::path::PathBuf, wanted: &(dyn Fn(&str) -> bool + Sync), prefix: &str| -> Vec<(String, Option<u64>)> {
+        let all: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| Some((e.file_name().into_string().ok().filter(|n| wanted(n))?, e))).collect();
+        all.into_par_iter().map(|(n, e)| (format!("{prefix}{n}"), e.metadata().ok().filter(crate::system::readable).map(|m| m.len()))).collect()
     };
-    for f in ["screenshots", "vtt"] { for e in std::fs::read_dir(g.join(f)).into_iter().flatten().flatten() { take(e, &|n| n.ends_with(".mp4") || n.ends_with("_sprite.jpg"), ""); } }
-    // Moments are in a folder for each scene.
-    for d in std::fs::read_dir(g.join("markers")).into_iter().flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()) {
-        for e in std::fs::read_dir(g.join("markers").join(&d)).into_iter().flatten().flatten() { take(e, &|n| n.ends_with(".jpg") || n.ends_with(".mp4"), &format!("markers/{d}/")); }
-    }
+    let of_scene = |n: &str| n.ends_with(".mp4") || n.ends_with("_sprite.jpg");
+    let work = || {
+        let mut all = look(g.join("screenshots"), &of_scene, "");
+        all.extend(look(g.join("vtt"), &of_scene, ""));
+        // Moments are in a folder for each scene.
+        let dirs: Vec<String> = std::fs::read_dir(g.join("markers")).into_iter().flatten().filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+        all.par_extend(dirs.into_par_iter().flat_map(|d| look(g.join("markers").join(&d), &|n| n.ends_with(".jpg") || n.ends_with(".mp4"), &format!("markers/{d}/"))));
+        all
+    };
+    // On a network disk this is mostly waiting, so many at once.
+    let all = match rayon::ThreadPoolBuilder::new().num_threads(32).build() { Ok(p) => p.install(work), Err(_) => work() };
+    let locked = all.iter().filter(|x| x.1.is_none()).count();
+    let all: std::collections::HashMap<String, u64> = all.into_iter().filter_map(|(n, size)| Some((n, size?))).collect();
     let took = started.elapsed().as_secs_f64();
     if locked > 0 { tracing::warn!("Stash's files: {} found, {locked} that this program may not read, which are made again ({took:.1} s)", all.len()); }
     else { tracing::info!("Stash's files: {} found ({took:.1} s)", all.len()); }
-    let _ = a.made.set(all);
+    // Another folder may have been chosen meanwhile.
+    if a.generated().as_ref() == Some(&g) { *a.made.write().unwrap() = std::sync::Arc::new(all); *listed = Some(g); }
 }
 /// How large a file Stash made is, from the list made at start if it is in there.
 pub fn made_size(a: &App, p: &std::path::Path) -> u64 {
     let listed = || {
-        let parts: Vec<&str> = p.strip_prefix(a.config.stash_generated.as_ref()?).ok()?.iter().filter_map(|x| x.to_str()).collect();
-        a.made.get()?.get(&if parts[0] == "markers" { parts.join("/") } else { parts[parts.len() - 1].to_string() }).copied()
+        let parts: Vec<&str> = p.strip_prefix(a.generated()?).ok()?.iter().filter_map(|x| x.to_str()).collect();
+        a.made().get(&if parts[0] == "markers" { parts.join("/") } else { parts[parts.len() - 1].to_string() }).copied()
     };
     listed().unwrap_or_else(|| std::fs::metadata(p).map_or(0, |m| m.len()))
 }
@@ -279,9 +288,9 @@ pub fn words_changed(c: &Connection, scene: i64) -> Result<()> {
 fn from_stash(a: &App, hash: &str, folder: &str, end: &str) -> Option<PathBuf> {
     if !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
     let name = format!("{hash}{end}");
-    let path = a.config.stash_generated.as_ref()?.join(folder).join(&name);
+    let path = a.generated()?.join(folder).join(&name);
     // Asking a network disk about every card in a list is slow, so what is known to be there isn't asked again.
-    let known = a.made.get().is_some_and(|m| m.contains_key(&name));
+    let known = a.made().contains_key(&name);
     (known || usable(&path)).then_some(path)
 }
 fn our_own(a: &App, what: &str, hash: &str, end: &str) -> Option<PathBuf> { if hash.len() < 2 || !hash.is_ascii() { return None; } Some(crate::work::made_file(a, what, hash, end)).filter(|p| p.is_file()) }
@@ -290,7 +299,7 @@ pub fn sprite_file(a: &App, hash: &str) -> Option<PathBuf> { our_own(a, "sprites
 
 /// Pictures have no owner of their own: someone sees one if they see something that uses it.
 pub fn sees_picture(a: &App, who: &Who, hash: &str) -> Result<bool> {
-    if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.folders.path("pictures"), hash).exists()); }
+    if who.viewer.libraries.is_none() { return Ok(stash::picture(&a.folders.path("pictures"), hash).exists() || a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM pictures WHERE hash=?1")?.exists([hash])?))?); }
     a.db.read(|c| {
         let mut q = c.prepare_cached("SELECT 'scene',id FROM scenes WHERE cover=?1 UNION ALL SELECT 'performers',id FROM performers WHERE picture=?1 UNION ALL SELECT 'studio',id FROM studios WHERE picture=?1 UNION ALL SELECT 'tags',id FROM tags WHERE picture=?1")?;
         let used: Vec<(String, i64)> = q.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;

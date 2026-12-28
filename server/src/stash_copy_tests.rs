@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 pub(crate) struct Fake { child: std::process::Child, pub(crate) at: String }
 impl Drop for Fake { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
-pub(crate) fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake { fake_backing_up(database, blobs, key, "zip") }
-/// `backup` is how it makes a backup: `zip` as Stash since 0.31, `sqlite` as an older one, or `none`.
+pub(crate) fn fake(database: &Path, blobs: Option<&Path>, key: &str) -> Fake { fake_backing_up(database, blobs, key, "sqlite") }
+/// `backup` is how it makes a backup: `sqlite`, `slow` or `none`.
 pub(crate) fn fake_backing_up(database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake { fake_on(0, database, blobs, key, backup) }
 /// On a given port, to start it again where it was.
 pub(crate) fn fake_on(port: u16, database: &Path, blobs: Option<&Path>, key: &str, backup: &str) -> Fake {
@@ -39,7 +39,7 @@ fn contents(path: &Path) -> Vec<(String, Vec<String>)> {
     let qs = ["SELECT id,title,date,production_date,code,director,details,studio_id,organized,cover,file_id,created_at,updated_at FROM scenes", "SELECT * FROM performers", "SELECT * FROM studios",
         "SELECT id,name,sort_name,details,picture,created_at,updated_at FROM tags", "SELECT * FROM tag_parents", "SELECT * FROM scene_tags", "SELECT * FROM scene_performers", "SELECT * FROM performer_tags",
         "SELECT * FROM markers", "SELECT * FROM marker_tags", "SELECT * FROM aliases", "SELECT * FROM links", "SELECT * FROM external_ids", "SELECT kind,item,field,value,typeof(value) FROM custom_fields",
-        "SELECT hash,bytes FROM pictures", "SELECT * FROM fingerprints", "SELECT * FROM scene_files",
+        "SELECT hash,bytes FROM pictures WHERE bytes>0", "SELECT * FROM fingerprints", "SELECT * FROM scene_files",
         "SELECT f.id,r.path||'/'||iif(d.path='','',d.path||'/')||f.name,f.size,f.mtime_ns,f.added_at,f.duration,f.container,f.video_codec,f.audio_codec,f.width,f.height,f.frame_rate,f.bit_rate FROM files f JOIN folders d ON d.id=f.folder_id JOIN roots r ON r.id=d.root_id",
         "SELECT scene_id,what,at FROM history", "SELECT scene_id,resume_at,watched,updated_at FROM progress", "SELECT kind,item,rating FROM ratings", "SELECT kind,item FROM favorites",
         "SELECT page,name,query FROM saved_filters", "SELECT kind,item,field,source FROM sources", "SELECT rowid,title,performers,studio,path,details FROM scenes_fts"];
@@ -89,12 +89,12 @@ async fn a_copy_by_backup_through_the_api_or_from_the_file_is_the_same_as_the_mo
     stash::run(&o, &t.path().join("moved"), &|_| ()).unwrap();
     let videos = t.path().join("videos");
 
-    // Stash's own backup, with its pictures in it or read one by one; or, from a Stash that makes none, everything through the web API.
-    for (backup, route) in [("zip", "download"), ("sqlite", "download")] {
+    // Stash's own backup, with its pictures shown from their folder; or, from a Stash that makes none, everything through the web API.
+    for (backup, route) in [("sqlite", "download")] {
         let f = fake_backing_up(&o.database, o.pictures.as_deref(), "made-up-key", backup);
         let dir = t.path().join(backup);
         let a = fresh(&dir);
-        let v = copy(&a, json!({"address": f.at, "key": "made-up-key"}), &videos).await;
+        let v = copy(&a, json!({"address": f.at, "key": "made-up-key", "pictures": o.pictures}), &videos).await;
         assert_eq!((&v["preview"]["route"], &v["state"]["copy"]["route"]), (&json!("download"), &json!(route)), "{backup}: {v}");
         assert_eq!(v["state"]["copy"]["counts"]["scenes"], json!({"new": 3, "existing": 0, "skipped": 0}));
         same(&t.path().join("moved/alcova.db"), &dir.join("alcova.db"));
@@ -115,7 +115,7 @@ async fn a_copy_by_backup_through_the_api_or_from_the_file_is_the_same_as_the_mo
     let state = &v["state"];
     assert_eq!(state["copy"]["route"], "api");
     let queued: i64 = api.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='pictures' AND state='waiting'", [], |r| r.get(0))?)).unwrap();
-    assert_eq!(queued, 3, "pictures are made for the new scenes, and only those");
+    assert_eq!(queued, 2, "pictures are made for the new scenes with a file, and only those");
     assert_eq!(state["copy"]["counts"]["scenes"], json!({"new": 3, "existing": 0, "skipped": 0}));
     assert!(state["copy"]["left_out"].to_string().contains("1 tags made by plugins"), "{state}");
     assert!(!state.to_string().contains("made-up-key"), "the key is never told");
