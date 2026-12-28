@@ -75,6 +75,51 @@ pub struct Name { pub id: i64, pub name: String, pub picture: Option<String>, pa
 /// A folder with something in it, itself or below it.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub struct FolderCount { /** For the condition `folder`: the number of the library's folder, then the path in it */ #[schema(example = "2/films/new")] pub id: String, #[schema(example = "new")] pub name: String, /** The folders it is in, from the library's own */ #[schema(example = "videos/films")] pub within: String, pub count: u64 }
+/// One of the lists of the filter panel. `scene.tags` are the tags of the scenes moments are in.
+#[derive(serde::Deserialize, utoipa::ToSchema, Clone, Copy, PartialEq, Debug)]
+pub enum ListKind { #[serde(rename = "tags")] Tags, #[serde(rename = "scene.tags")] SceneTags, #[serde(rename = "performers")] Performers, #[serde(rename = "performers.tags")] PerformerTags, #[serde(rename = "studio")] Studio, #[serde(rename = "collections")] Collections, #[serde(rename = "folder")] Folder }
+/// A folder is known by the number of its library's folder and the path in it, all else by a number.
+#[derive(serde::Serialize, serde::Deserialize, utoipa::ToSchema, Clone, PartialEq, Debug)]
+#[serde(untagged)]
+pub enum ListId { Number(i64), Text(String) }
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListWant {
+    pub list: ListKind, /** At most this many, up to 100 */ #[schema(example = 7)] pub limit: usize,
+    /** Only names with this in them, capitals or not */ #[serde(default)] pub find: String, /** After those, also the others */ #[serde(default)] pub fill: bool,
+    /** Answered apart, in `kept`, and not counted: those that are chosen already */ #[serde(default)] pub keep: Vec<ListId>,
+}
+#[derive(serde::Serialize, utoipa::ToSchema, Debug)]
+pub struct ListItem { pub id: ListId, /** Of a folder whose name others have too, also where it is */ pub name: String, pub count: u64 }
+#[derive(serde::Serialize, utoipa::ToSchema, Debug)]
+pub struct FilterList { /** Most scenes or moments first */ pub items: Vec<ListItem>, pub kept: Vec<ListItem>, /** How many fit `find`; all of them without it */ pub fits: usize, /** How many there are whatever they are called */ pub all: usize }
+impl ListWant {
+    fn cut<'a>(&self, l: impl Iterator<Item = (ListId, &'a str, u64)>) -> FilterList {
+        let (find, most) = (self.find.trim().to_lowercase(), self.limit.min(100));
+        let item = |(id, name, count): (ListId, &str, u64)| ListItem { id, name: name.into(), count };
+        let (mut out, mut rest) = (FilterList { items: vec![], kept: vec![], fits: 0, all: 0 }, vec![]);
+        for x in l {
+            if self.keep.contains(&x.0) { out.kept.push(item(x)); continue }
+            out.all += 1;
+            if find.is_empty() || x.1.to_lowercase().contains(&find) { out.fits += 1; if out.items.len() < most { out.items.push(item(x)); } }
+            else if self.fill && rest.len() < most { rest.push(item(x)); }
+        }
+        rest.truncate(most - out.items.len());
+        out.items.extend(rest);
+        out
+    }
+}
+/// Folders by the names they are shown with. One name can be used in many places, such as "new", and those also say
+/// where they are: the folder they are in, or the whole way there if that is not enough.
+fn told_apart(all: Vec<FolderCount>) -> Vec<(String, String, u64)> {
+    let near = |f: &FolderCount| if f.within.is_empty() { f.name.clone() } else { format!("{} in {}", f.name, f.within.rsplit('/').next().unwrap_or_default()) };
+    let (mut same, mut still): (HashMap<String, usize>, HashMap<String, usize>) = Default::default();
+    for f in &all { *same.entry(f.name.to_lowercase()).or_default() += 1; }
+    let many = |f: &FolderCount| same[&f.name.to_lowercase()] > 1;
+    for f in all.iter().filter(|f| many(f)) { *still.entry(near(f).to_lowercase()).or_default() += 1; }
+    let names: Vec<String> = all.iter().map(|f| if !many(f) { f.name.clone() } else { let n = near(f); if still[&n.to_lowercase()] > 1 && !f.within.is_empty() { format!("{} in {}", f.name, f.within) } else { n } }).collect();
+    all.into_iter().zip(names).map(|(f, n)| (f.id, n, f.count)).collect()
+}
 /// A studio in the list of all of them; `newest` are scene ids.
 pub struct StudioRow { pub id: i64, pub name: String, pub picture: Option<String>, pub parent: Option<i64>, pub scenes: u64, pub own: u64, pub below: usize, pub newest: Vec<i64> }
 /// A studio with those above it, top first, and those right below it: id, name, picture and scenes seen.
@@ -463,6 +508,30 @@ impl Ask<'_> {
         out.truncate(limit);
         Ok(out)
     }
+    /// Folders with what is below them, most first. A scene that is given twice counts twice.
+    fn folders(&self, slots: impl Iterator<Item = u32>) -> Result<Vec<FolderCount>> {
+        let (d, c) = (self.d, self.c);
+        let mut direct = vec![0u64; d.folders.len().max(1)];
+        for s in slots { direct[d.folder[s as usize] as usize] += 1; }
+        let mut all: HashMap<(i64, &str), u64> = HashMap::new();
+        for ((root, path), n) in d.folders.iter().zip(&direct).skip(1).filter(|x| *x.1 > 0) {
+            let mut p: &str = path;
+            loop {
+                *all.entry((*root, p)).or_default() += n;
+                if p.is_empty() { break; }
+                p = p.rsplit_once('/').map_or("", |x| x.0);
+            }
+        }
+        // Of a library's folder only its own name is told, never where it is on the server.
+        let roots: HashMap<i64, String> = c.prepare_cached("SELECT id,path FROM roots")?.query_map([], |r| { let (id, p): (i64, String) = (r.get(0)?, r.get(1)?); Ok((id, p.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_string())) })?.collect::<rusqlite::Result<_>>()?;
+        let mut out: Vec<FolderCount> = all.into_iter().map(|((root, path), count)| {
+            let top = roots.get(&root).map_or("", |s| s.as_str());
+            let (within, name) = match path.rsplit_once('/') { _ if path.is_empty() => (String::new(), top), Some((up, name)) => (format!("{top}/{up}"), name), None => (top.to_string(), path) };
+            FolderCount { id: if path.is_empty() { root.to_string() } else { format!("{root}/{path}") }, name: name.to_string(), within, count }
+        }).collect();
+        out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| (&a.within, &a.name, &a.id).cmp(&(&b.within, &b.name, &b.id))));
+        Ok(out)
+    }
     fn leaf(&self, o: &Map<String, Value>) -> Result<Bits> {
         let (d, n) = (self.d, self.n());
         if let Some(k) = o.keys().find(|k| !["field", "op", "value", "children"].contains(&k.as_str())) { bail!("unknown key {k:?} in a condition"); }
@@ -848,28 +917,39 @@ impl Index {
     pub fn folders(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, moments: bool, limit: usize) -> Result<Vec<FolderCount>> {
         let d = self.data();
         let ask = Ask { d: &d, c, who };
-        let mut direct = vec![0u64; d.folders.len().max(1)];
-        if moments { for m in ask.matching_moments(filter, words)?.slots() { direct[d.folder[d.moments[m as usize].slot as usize] as usize] += 1; } }
-        else { for s in ask.matching(filter, words)?.slots() { direct[d.folder[s as usize] as usize] += 1; } }
-        let mut all: HashMap<(i64, &str), u64> = HashMap::new();
-        for ((root, path), n) in d.folders.iter().zip(&direct).skip(1).filter(|x| *x.1 > 0) {
-            let mut p: &str = path;
-            loop {
-                *all.entry((*root, p)).or_default() += n;
-                if p.is_empty() { break; }
-                p = p.rsplit_once('/').map_or("", |x| x.0);
-            }
-        }
-        // Of a library's folder only its own name is told, never where it is on the server.
-        let roots: HashMap<i64, String> = c.prepare_cached("SELECT id,path FROM roots")?.query_map([], |r| { let (id, p): (i64, String) = (r.get(0)?, r.get(1)?); Ok((id, p.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_string())) })?.collect::<rusqlite::Result<_>>()?;
-        let mut out: Vec<FolderCount> = all.into_iter().map(|((root, path), count)| {
-            let top = roots.get(&root).map_or("", |s| s.as_str());
-            let (within, name) = match path.rsplit_once('/') { _ if path.is_empty() => (String::new(), top), Some((up, name)) => (format!("{top}/{up}"), name), None => (top.to_string(), path) };
-            FolderCount { id: if path.is_empty() { root.to_string() } else { format!("{root}/{path}") }, name: name.to_string(), within, count }
-        }).collect();
-        out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| (&a.within, &a.name, &a.id).cmp(&(&b.within, &b.name, &b.id))));
+        let mut out = if moments { ask.folders(ask.matching_moments(filter, words)?.slots().map(|m| d.moments[m as usize].slot))? } else { ask.folders(ask.matching(filter, words)?.slots())? };
         out.truncate(limit);
         Ok(out)
+    }
+
+    /// The lists of the filter panel: of each the first few, how many there are, and those chosen in it with their numbers.
+    /// With words, only names that have them, and then the others too if `fill`. In a large library a list has thousands,
+    /// and a few of them are shown.
+    pub fn lists(&self, c: &Connection, who: &Viewer, filter: Option<&Value>, words: &str, moments: bool, want: &[ListWant]) -> Result<Vec<FilterList>> {
+        let d = self.data();
+        let ask = Ask { d: &d, c, who };
+        // How often each scene counts: once, or as often as it has a moment that fits.
+        let (scenes, found) = if moments { (None, ask.matching_moments(filter, words)?) } else { (Some(ask.matching(filter, words)?), Bits::new(0, false)) };
+        let mut each = vec![0u32; d.ids.len()];
+        match &scenes { Some(b) => for s in b.slots() { each[s as usize] = 1; }, None => for m in found.slots() { each[d.moments[m as usize].slot as usize] += 1; } }
+        let each = &each[..];
+        let slots = || (0..each.len() as u32).filter(|s| each[*s as usize] > 0);
+        let set: Option<RoaringBitmap> = scenes.as_ref().map(|b| b.slots().collect());
+        let sum = |sets: &HashMap<i64, RoaringBitmap>| -> HashMap<i64, u64> { sets.par_iter().map(|(id, s)| (*id, match &set { Some(set) => s.intersection_len(set), None => s.iter().map(|s| u64::from(each[s as usize])).sum() })).filter(|x| x.1 > 0).collect() };
+        let named = |kind: &str, n: HashMap<i64, u64>, w: &ListWant| {
+            let mut v: Vec<(&Name, u64)> = d.names[kind].iter().filter_map(|x| Some((x, *n.get(&x.id)?))).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.said[0].cmp(&b.0.said[0])));
+            w.cut(v.into_iter().map(|(x, n)| (ListId::Number(x.id), x.name.as_str(), n)))
+        };
+        want.iter().map(|w| Ok(match w.list {
+            ListKind::Tags if moments => { let mut n = HashMap::new(); for m in found.slots() { for t in d.moments[m as usize].tags.iter() { *n.entry(*t).or_default() += 1; } } named("tags", n, w) }
+            ListKind::Tags | ListKind::SceneTags => named("tags", sum(&d.tags), w),
+            ListKind::Performers => named("performers", sum(&d.people), w),
+            ListKind::PerformerTags => named("tags", d.people_tags(c, slots().flat_map(|s| std::iter::repeat_n(s, each[s as usize] as usize)))?, w),
+            ListKind::Studio => { let mut n = HashMap::new(); for s in slots() { let i = d.studio[s as usize]; if i != 0 { *n.entry(i).or_default() += u64::from(each[s as usize]); } } named("studio", n, w) }
+            ListKind::Collections => { let l = ask.collections(|s| u64::from(each[s as usize]), usize::MAX)?; w.cut(l.iter().map(|x| (ListId::Number(x.id), x.name.as_str(), x.count))) }
+            ListKind::Folder => { let l = told_apart(ask.folders(slots().flat_map(|s| std::iter::repeat_n(s, each[s as usize] as usize)))?); w.cut(l.iter().map(|x| (ListId::Text(x.0.clone()), x.1.as_str(), x.2))) }
+        })).collect()
     }
 
     /// Ids of the matching moments, in order: `created_at` (when added), `date` and `title` of the scene, `seconds` into it,

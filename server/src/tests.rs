@@ -525,7 +525,7 @@ const CALLS: &[(&str, &str, &str, &str)] = &[
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
     ("post", "/me/plays", "", r#"{"scene":S,"position":30,"watched":5}"#), ("get", "/me/continue", "/me/continue?limit=100", ""), ("get", "/me/history", "/me/history?limit=100", ""),
     ("get", "/me/filters", "", ""), ("post", "/me/filters", "", r#"{"page":"scenes","name":"f","query":{"sort":"date"}}"#), ("delete", "/me/filters/{id}", "/me/filters/999", ""),
-    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/places", "", r#"{"sort":"date"}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
+    ("post", "/scenes/query", "", r#"{"limit":500}"#), ("post", "/scenes/facets", "", r#"{"limit":500}"#), ("post", "/scenes/places", "", r#"{"sort":"date"}"#), ("post", "/scenes/folders", "", r#"{"limit":500}"#), ("post", "/scenes/filter-lists", "", r#"{"lists":[{"list":"tags","limit":7}]}"#), ("post", "/moments/filter-lists", "", r#"{"lists":[{"list":"folder","limit":7}]}"#), ("post", "/moments/folders", "", r#"{"limit":500}"#), ("get", "/scenes/{id}", "/scenes/S", ""), ("patch", "/scenes/{id}", "/scenes/S", r#"{"title":"x"}"#), ("post", "/scenes/find-details", "/scenes/find-details", r#"{"scenes":[1]}"#), ("get", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/log", "/log", ""), ("get", "/runs", "/runs", ""), ("get", "/runs/{id}", "/runs/1", ""), ("get", "/performers", "/performers", ""), ("get", "/performers/{id}", "/performers/1", ""), ("patch", "/performers/{id}", "/performers/1", ""), ("put", "/performers/{id}/picture", "/performers/1/picture", ""), ("post", "/performers/{id}/look-up", "/performers/1/look-up", "{}"), ("post", "/performers/query", "/performers/query", "{}"), ("get", "/config", "", ""), ("get", "/tags", "", ""), ("get", "/tags/{id}", "/tags/X", ""), ("get", "/studios", "", ""), ("get", "/studios/{id}", "/studios/X", ""), ("patch", "/tags/{id}", "/tags/X", r#"{"details":"x"}"#), ("delete", "/tags/{id}", "/tags/X", ""), ("post", "/tags/merge", "", r#"{"into":1,"tags":[2]}"#), ("post", "/tags/merge-many", "", r#"{"merges":[{"into":1,"tags":[2]}]}"#), ("post", "/tags/change", "", r#"{"tags":[1],"category":"c"}"#), ("get", "/tags/tidy", "", ""), ("post", "/moments/query", "", "{}"), ("post", "/moments/facets", "", "{}"), ("get", "/moments/{id}/picture", "/moments/M/picture", ""), ("get", "/moments/{id}/clip", "/moments/M/clip", ""), ("post", "/moments", "", "{\"scene\": S, \"seconds\": 1}"), ("get", "/moments/{id}", "/moments/M", ""), ("put", "/moments/{id}", "/moments/M", "{\"seconds\": 1}"), ("delete", "/moments/{id}", "/moments/M", ""), ("post", "/tags/link", "", r#"{"links":[{"tag":1,"endpoint":"x","id":"y"}]}"#), ("put", "/config", "", ""), ("get", "/config/file", "", ""), ("post", "/performers/find-details", "/performers/find-details", "{}"), ("get", "/performers/find-details", "/performers/find-details", ""), ("delete", "/performers/find-details", "/performers/find-details", ""), ("get", "/performers/facets", "/performers/facets", ""), ("delete", "/scenes/find-details", "/scenes/find-details", ""), ("get", "/fields", "", ""),
     ("get", "/collections", "", ""), ("post", "/collections", "", r#"{"name":"kept","scenes":[S]}"#), ("get", "/collections/{id}", "/collections/X", ""), ("get", "/collections/{id}/scenes", "/collections/X/scenes", ""),
     ("patch", "/collections/{id}", "/collections/X", r#"{"details":"b"}"#), ("post", "/collections/{id}/add", "/collections/X/add", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/remove", "/collections/X/remove", r#"{"scenes":[S]}"#), ("post", "/collections/{id}/move", "/collections/X/move", r#"{"scene":S,"to":1}"#), ("delete", "/collections/{id}", "/collections/X", ""),
     ("get", "/custom/{kind}", "/custom/scene", ""), ("patch", "/custom/{kind}", "/custom/scene", r#"{"field":"shelf"}"#), ("get", "/custom/{kind}/removed", "/custom/scene/removed", ""), ("post", "/custom/{kind}/removed", "/custom/scene/removed", r#"{"fields":["shelf"],"do":"remove"}"#), ("get", "/custom/{kind}/{id}", "/custom/scene/S", ""), ("patch", "/custom/{kind}/{id}", "/custom/performer/X", r#"{"fields":{"shelf":1}}"#),
@@ -962,6 +962,7 @@ async fn keys_sessions_and_other_websites() {
     let key = Client { key: Some(made["key"].as_str().unwrap().into()), ..Client::new(&a) };
     // Counting folders only reads, but adding one to a library doesn't.
     for path in ["/scenes/folders", "/moments/folders"] { assert_eq!(key.ask("POST", path, Some(json!({}))).await.status, StatusCode::OK, "{path}"); }
+    for path in ["/scenes/filter-lists", "/moments/filter-lists"] { assert_eq!(key.ask("POST", path, Some(json!({"lists": [{"list": "tags", "limit": 7}]}))).await.status, StatusCode::OK, "{path}"); }
     assert_eq!(key.ask("POST", "/libraries/1/folders", Some(json!({"path": t.path().join("a")}))).await.code(), "forbidden");
     assert_eq!(key.ask("POST", "/scenes/query", Some(json!({}))).await.status, 200);
     for (m, p, b) in [("PUT", "/me/ratings/scene/1", json!({"rating": 5})), ("POST", "/me/keys", json!({"name": "x", "scope": "admin"})), ("PATCH", "/me", json!({"name": "x"}))] { assert_eq!(key.ask(m, p, Some(b)).await.code(), "forbidden", "{m} {p}"); }
@@ -1777,6 +1778,46 @@ async fn folders_with_what_is_below_them() {
     a.db.write(|c| Ok(c.execute("UPDATE files SET folder_id=13 WHERE id=1", [])?)).unwrap();
     a.library_changed(&[1]).unwrap();
     assert_eq!((find(&one, within(&["1/films"], true)).await, find(&one, within(&["1/films old"], true)).await), (vec![2, 3, 4], vec![1, 6]));
+}
+
+/// The filter panel gets the start of the same lists that are answered whole elsewhere, for scenes and moments, whoever asks.
+#[tokio::test]
+async fn filter_lists_are_the_start_of_the_whole_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 40);
+    a.db.write(|c| Ok(c.execute_batch("INSERT INTO folders VALUES(10,1,'films',NULL),(11,1,'films/new',NULL),(12,1,'Films/more',NULL),(13,1,'more/new',NULL),(14,1,'old/more/new',NULL),(15,1,'odd',NULL);
+        UPDATE files SET folder_id=9+id WHERE id BETWEEN 1 AND 4; UPDATE files SET folder_id=14 WHERE id=6; UPDATE files SET folder_id=15 WHERE id=7;
+        INSERT INTO collections(id,name,created_at,updated_at) VALUES(70,'Mixed',0,0); INSERT INTO collection_scenes(collection_id,scene_id,place) SELECT 70,id,id FROM scenes WHERE id<12; INSERT OR IGNORE INTO performer_tags SELECT id,1+id%3 FROM performers")?)).unwrap();
+    a.names_changed().unwrap();
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    const LISTS: [(&str, &str); 6] = [("tags", "tags"), ("performers", "performers"), ("performers.tags", "performer_tags"), ("studio", "studios"), ("collections", "collections"), ("scene.tags", "scene_tags")];
+    for who in [&one, &two] { for of in ["scenes", "moments"] { for filter in [Value::Null, json!({"field": "id", "op": "any", "value": (1..15).collect::<Vec<_>>()})] {
+        let ask = async |lists: Value| { let r = who.ask("POST", &format!("/{of}/filter-lists"), Some(json!({"filter": filter, "lists": lists}))).await; assert_eq!(r.status, 200, "{}", r.json()); r.json() };
+        let whole = who.ask("POST", &format!("/{of}/facets"), Some(json!({"filter": filter, "limit": 500}))).await.json();
+        let l = ask(LISTS.iter().map(|(l, _)| json!({"list": l, "limit": 100})).collect()).await;
+        for (i, (_, k)) in LISTS.iter().enumerate() {
+            // Scenes have no tags of the scene they are in: there it is the same as their tags.
+            let all = whole.get(k).unwrap_or(&whole["tags"]);
+            assert_eq!((&l[i]["items"], &l[i]["fits"], &l[i]["all"]), (all, &json!(all.as_array().unwrap().len()), &json!(all.as_array().unwrap().len())), "{of} {k} {filter}");
+        }
+        let folders = who.ask("POST", &format!("/{of}/folders"), Some(json!({"filter": filter, "limit": 500}))).await.json();
+        let l = ask(json!([{"list": "folder", "limit": 100}])).await;
+        let ids = |v: &Value| v.as_array().unwrap().iter().map(|f| (f["id"].clone(), f["count"].clone())).collect::<Vec<_>>();
+        assert_eq!(ids(&l[0]["items"]), ids(&folders), "{of} {filter}");
+    } } }
+    let ask = async |lists: Value| one.ask("POST", "/scenes/filter-lists", Some(json!({"lists": lists}))).await;
+    // A folder says where it is only if another has the same name, and all the way only if that isn't enough.
+    let l = ask(json!([{"list": "folder", "limit": 100, "find": " NEW"}, {"list": "folder", "limit": 100, "find": "odd"}])).await.json();
+    let mut names: Vec<&str> = l[0]["items"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect(); names.sort();
+    assert_eq!((names, &l[1]["items"][0]["name"]), (vec!["new in a/more", "new in a/old/more", "new in films"], &json!("odd")));
+    // Found by name, filled up with the others, and what is chosen apart.
+    let all = ask(json!([{"list": "tags", "limit": 100}])).await.json()[0]["items"].as_array().unwrap().clone();
+    let (last, name) = (all.last().unwrap(), all.last().unwrap()["name"].as_str().unwrap().to_uppercase());
+    let l = ask(json!([{"list": "tags", "limit": 1, "find": name}, {"list": "tags", "limit": 3, "find": name, "fill": true}, {"list": "tags", "limit": 2, "keep": [last["id"], 9999]}])).await.json();
+    assert_eq!((&l[0]["items"][0], l[0]["items"].as_array().unwrap().len(), &l[0]["all"]), (last, 1, &json!(all.len())));
+    assert_eq!((l[1]["items"].as_array().unwrap().len(), &l[1]["items"][0]), (3, last));
+    assert_eq!((&l[2]["kept"], &l[2]["fits"], &l[2]["items"]), (&json!([last]), &json!(all.len() - 1), &json!(all[..2])));
+    for bad in [json!([{"list": "nothing", "limit": 1}]), Value::Array(vec![json!({"list": "tags", "limit": 1}); 21])] { assert!(ask(bad).await.status.is_client_error()); }
 }
 
 /// Copies are found among what someone sees and what is there, and what they don't see never makes another a copy.

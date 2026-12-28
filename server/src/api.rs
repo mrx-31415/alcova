@@ -47,7 +47,7 @@ pub fn routes() -> (axum::Router<Arc<App>>, openapi::OpenApi) {
         .routes(routes!(me, change_me)).routes(routes!(keys, make_key)).routes(routes!(remove_key))
         .routes(routes!(rate, unrate)).routes(routes!(favorite, unfavorite)).routes(routes!(watched)).routes(routes!(unfinished)).routes(routes!(history))
         .routes(routes!(filters, save_filter)).routes(routes!(remove_filter)).merge(crate::captions::routes())
-        .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(scene)).routes(routes!(fields))
+        .routes(routes!(find_scenes)).routes(routes!(count_scenes)).routes(routes!(places_of_scenes)).routes(routes!(count_folders)).routes(routes!(filter_lists)).routes(routes!(scene)).routes(routes!(fields))
         .routes(routes!(search)).routes(routes!(names))
         .routes(routes!(playback)).routes(routes!(require_sign_in)).merge(crate::admin::routes()).merge(crate::stash_live::routes()).merge(crate::plugins::routes()).merge(crate::sources::routes()).merge(crate::trial::routes()).merge(crate::found::routes()).merge(crate::visual_api::routes()).merge(crate::visual_many::routes()).merge(crate::results::routes()).merge(crate::unsure::routes()).merge(crate::tracks::routes()).merge(crate::for_you::routes()).merge(crate::pages::routes()).merge(crate::themes::routes()).merge(crate::remote::routes()).merge(crate::news::routes()).merge(crate::icons::routes()).merge(crate::edit::routes()).merge(crate::people_find::routes()).merge(crate::moments::routes()).merge(crate::config::routes()).merge(crate::folders::routes()).merge(crate::tags::routes()).merge(crate::duplicates::routes()).merge(crate::trash::routes()).merge(crate::merge::routes()).merge(crate::studios::routes()).merge(crate::collections::routes()).merge(crate::log::routes()).merge(crate::timing::routes()).merge(crate::runs::routes()).merge(crate::custom::routes()).merge(crate::performers::routes())
         .layer(tower_http::compression::CompressionLayer::new());
@@ -475,6 +475,12 @@ async fn count_scenes(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Jso
 /// Count the folders scenes are in, each with what is below it, within a filter
 #[utoipa::path(post, path = "/scenes/folders", tag = "Scenes", request_body(content = SceneQuery, example = json!({"filter": {"field": "studio", "op": "is_null"}, "limit": 20})), responses((status = 200, body = Vec<crate::index::FolderCount>)))]
 async fn count_folders(State(a): S, who: Who, Json(q): Json<SceneQuery>) -> R<Json<Vec<crate::index::FolderCount>>> { blocking(move || scenes::folders(&a, &who, &q, false)).await.map(Json) }
+
+/// Start of the lists to filter by, with how many scenes each thing in them is on, within a filter
+///
+/// `/scenes/facets` and `/scenes/folders` answer with whole lists. This one is for showing a few of each, and finding others by name.
+#[utoipa::path(post, path = "/scenes/filter-lists", tag = "Scenes", request_body(content = scenes::ListQuery, example = json!({"lists": [{"list": "tags", "limit": 7}, {"list": "studio", "limit": 20, "find": "north"}]})), responses((status = 200, description = "One for each list asked for, in that order", body = Vec<crate::index::FilterList>)))]
+async fn filter_lists(State(a): S, who: Who, Json(q): Json<scenes::ListQuery>) -> R<Json<Vec<crate::index::FilterList>>> { blocking(move || scenes::lists(&a, &who, &q, false)).await.map(Json) }
 
 /// Everything about one scene
 #[utoipa::path(get, path = "/scenes/{id}", tag = "Scenes", params(("id" = i64, Path)), responses((status = 200, body = Scene)))]
