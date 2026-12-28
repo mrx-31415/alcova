@@ -46,6 +46,8 @@ pub struct App {
     pub stash_pictures: std::sync::RwLock<Option<PathBuf>>,
     pub index: Index,
     pub cache: scenes::Cache,
+    /// Names of custom fields in use, until the library changes.
+    pub custom_names: crate::custom::Names,
     /// Goes up when the library changes.
     pub revision: AtomicU64,
     mine: Mutex<HashMap<i64, u64>>,
@@ -106,7 +108,7 @@ impl App {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         // Until it is set up nobody gets in, so sign-in counts as on.
         let app = Arc::new(Self { data: data.into(), config, config_file, db, folders, stash_pictures: Default::default(), index, cache: Default::default(), revision: AtomicU64::new(1), mine: Default::default(), for_you: Default::default(), recommend: Default::default(), sign_in: AtomicBool::new(sign_in.unwrap_or(true)), setup: Mutex::new(setup), guesses: Default::default(),
-            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() });
+            passwords: Semaphore::new(2), tickets: Default::default(), machines: Default::default(), load: Default::default(), timings: Default::default(), programs: Default::default(), plays: Default::default(), helpers: Default::default(), frames: Default::default(), converting: Arc::new(Semaphore::new(8)), drawing: Arc::new(Semaphore::new(cores)), generated: Default::default(), made: Default::default(), listed: Default::default(), custom_names: Default::default(), work, visual: Default::default(), plugins: Default::default(), waking: Default::default() });
         crate::stash_pictures::changed(&app)?;
         Ok(app)
     }
@@ -178,6 +180,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
     config.timings |= timings;
     if config.timings { tracing::info!("Keeping where the time of each request goes: see Settings, System, Log"); }
     let t = Instant::now();
+    crate::system::give_memory_back();
     let app = App::open(data, config, set_up_again)?;
     crate::sources::tidy(&app);
     if let Err(e) = crate::stash_copy::tidy(&app) { tracing::warn!("tidying what was read from Stash: {e:#}"); }
@@ -190,6 +193,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
             scenes::list_made(&a);
             // After Stash's files are known, so it doesn't look for each one.
             match work::make_moment_cards(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} scenes get their moment pictures made small for cards"), Err(e) => tracing::warn!("making moment cards: {e:#}") }
+            match work::make_covers(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} covers and photos are made small ahead"), Err(e) => tracing::warn!("making covers small: {e:#}") }
             if let Err(e) = crate::stash_sync::resume(&a) { tracing::warn!("planning the next sync with Stash: {e:#}"); }
         });
         if let Err(e) = crate::folders::follow(&app) { tracing::warn!("moving files to the folders in config.toml: {e:#}"); }

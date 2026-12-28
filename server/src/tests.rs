@@ -2070,6 +2070,33 @@ async fn custom_fields_are_managed_for_everyone() {
     assert_eq!(n("SELECT count(*) FROM custom_removed WHERE field='rack'"), left);
 }
 
+/// Covers and photos are made small before someone looks, those that can't be are left alone, and ready ones wait for nobody.
+#[tokio::test]
+async fn covers_are_made_small_ahead() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 10);
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::new_rgb8(1920, 1080).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let k = crate::pictures::Kept::new(&a, png.get_ref()).unwrap();
+    let broken = "0123456789abcdef0123456789abcdef";
+    let file = crate::stash::picture(&a.folders.path("pictures"), broken);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "not a picture").unwrap();
+    a.db.write(|c| { k.note(c)?; c.execute("INSERT INTO pictures(hash) VALUES(?1)", [broken])?; c.execute("DELETE FROM jobs", [])?; c.execute("UPDATE scenes SET cover=iif(id=1,?1,?2)", [k.hash.as_str(), broken])?; Ok(c.execute("UPDATE performers SET picture=NULL", [])?) }).unwrap();
+    let jobs = || a.db.read(|c| Ok(c.query_row("SELECT count(*) FROM jobs WHERE kind='pictures'", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    assert!(crate::work::make_covers(&a).unwrap() >= 2);
+    assert_eq!((crate::work::make_covers(&a).unwrap(), jobs()), (0, 1), "asked twice, still one");
+    assert!(crate::pictures::ready(&a, &k.hash, 480).is_none());
+    assert!(crate::work::one(&a, "pictures"));
+    assert_eq!((jobs(), crate::work::make_covers(&a).unwrap()), (0, 0), "what can't be read isn't tried again");
+    assert_eq!([480, 960, 1440].map(|w| crate::pictures::ready(&a, &k.hash, w).is_some()), [true, true, false]);
+    // One that is ready doesn't wait for those being made.
+    let one = Client::signed_in(&a, "One").await;
+    let _all = a.drawing.clone().acquire_many_owned(a.drawing.available_permits() as u32).await.unwrap();
+    let r = tokio::time::timeout(std::time::Duration::from_secs(5), one.ask("GET", &format!("/pictures/{}?w=480", k.hash), None)).await.expect("it waited");
+    assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 480);
+}
+
 /// Custom fields as conditions on scenes, moments and performers: text without capitals, numbers as numbers, and only what is seen.
 #[tokio::test]
 async fn custom_fields_can_be_filtered_on() {

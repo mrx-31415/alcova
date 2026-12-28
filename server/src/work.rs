@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, Ordering::Relaxed}};
+use std::sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use utoipa::ToSchema;
@@ -103,6 +103,8 @@ pub fn read(file: i64) -> NewJob { NewJob { kind: "read", item: file, options: j
 pub fn pictures(scene: i64, priority: i64) -> NewJob { NewJob { kind: "pictures", item: scene, options: json!({}), priority, delay_s: 0 } }
 /// Only the moment pictures made small for cards: quick, and never sets off heavier work.
 fn moment_cards(scene: i64) -> NewJob { NewJob { kind: "pictures", item: scene, options: json!({"only": "cards"}), priority: 5, delay_s: 0 } }
+/// Covers and photos made small ahead, all in one piece of work. It makes way for any other work on pictures.
+fn covers() -> NewJob { NewJob { kind: "pictures", item: 0, options: json!({"only": "covers"}), priority: 2, delay_s: 0 } }
 #[derive(Serialize, Deserialize)]
 pub struct Scan { pub mode: Mode, #[serde(default)] pub path: Option<PathBuf>, #[serde(default)] pub force: bool }
 pub fn scan(s: &Scan, delay_s: i64) -> Result<NewJob> { Ok(NewJob { kind: "scan", item: 0, options: serde_json::to_value(s)?, priority: if s.path.is_some() || s.force { 80 } else { 50 }, delay_s }) }
@@ -158,13 +160,13 @@ pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, pub events: broadcast::Sender<Event> }
+pub struct Work { wake: (Mutex<u64>, Condvar), /** Covers that couldn't be made small, not to be tried again until the server starts anew */ skipped: Mutex<HashSet<String>>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, /** The guided setup hasn't asked yet which pictures to make */ pub choosing: AtomicBool, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
-        Ok(Self { wake: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), events: broadcast::channel(64).0 })
+        Ok(Self { wake: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -242,7 +244,7 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     })?;
     // Counted towards its batch, which ends when none of it is left.
     let left = a.db.read(|c| Ok(c.prepare_cached("SELECT EXISTS(SELECT 1 FROM jobs WHERE kind=?1 AND options=?2 AND state IN ('waiting','running'))")?.query_row(params![kind, j.options.to_string()], |r| r.get::<_, bool>(0))?))?;
-    { let mut b = a.work.batches.lock().unwrap(); let k = (kind.to_string(), only); if left { *b.entry(k).or_default() += 1; } else { b.remove(&k); } }
+    { let mut b = a.work.batches.lock().unwrap(); let k = (kind.to_string(), only); if left && k.1.as_deref() == Some("covers") { /* It made way, and is the same piece of work later */ } else if left { *b.entry(k).or_default() += 1; } else { b.remove(&k); } }
     let _ = a.work.events.send(Event::Work);
     // Its pictures have a fingerprint now, or never will.
     if j.kind == "pictures" { lookup::pictures_done(a, j.item)?; }
@@ -314,6 +316,8 @@ pub fn start(a: &Arc<App>) {
     std::thread::spawn(move || for round in 0u64.. {
         if let Err(e) = look_for_files(&a) { tracing::error!("{e:#}"); }
         a.plugins.rest_after(crate::worker::REST);
+        // Covers change in many ways too. At start this waits until Stash's files are known.
+        if round % 120 == 119 && let Err(e) = make_covers(&a) { tracing::error!("covers: {e:#}"); }
         // Photos change in many ways, so plugins catch up now and then: a pass only queues what isn't current.
         if round % 10 == 0 { if let Err(e) = crate::plugins::passes(&a) { tracing::error!("plugins: {e:#}"); } }
         else if let Err(e) = crate::recommend::passes(&a) { tracing::error!("recommendations: {e:#}"); }
@@ -415,6 +419,7 @@ pub fn made_file(a: &App, what: &str, hash: &str, end: &str) -> PathBuf { a.fold
 
 /// What a scene still lacks: fingerprint, cover, timeline pictures and preview, whichever are wanted.
 fn do_pictures(a: &Arc<App>, j: &Job) -> Result<()> {
+    if j.options["only"] == "covers" { return do_covers(a, j); }
     type Row = (String, i64, Option<f64>, Option<String>, bool, bool);
     let Some((path, file, duration, hash, phash, cover)): Option<Row> = a.db.read(|c| Ok(c.prepare_cached(&format!("SELECT {},f.id,f.duration,(SELECT value FROM fingerprints WHERE file_id=f.id AND type='oshash'),EXISTS(SELECT 1 FROM fingerprints WHERE file_id=f.id AND type='phash'),s.cover IS NOT NULL {} AND f.missing_since IS NULL", scenes::PATH, scenes::FILE))?
         .query_row([j.item], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?))? else { return Ok(()) };
@@ -488,6 +493,76 @@ fn card_sizes(a: &Arc<App>, j: &Job, hash: &str) -> Result<()> {
     step(a, j.id, "moment cards", Some(start.elapsed().as_secs_f64()), Some(&format!("{made} of {}", todo.len())));
     Ok(())
 }
+/// What `make_covers` asked for. The first look at a cover otherwise makes it small while someone waits.
+fn do_covers(a: &Arc<App>, j: &Job) -> Result<()> {
+    let todo = covers_to_make(a)?;
+    let (all, start) = (todo.1, Instant::now());
+    let todo = todo.0;
+    let ready = all - todo.len();
+    let (next, tried, made, over) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicBool::new(false));
+    // One that fails is one thing. Several in a row mean a disk is away, and that is no fault of theirs.
+    let (failed, told) = (Mutex::new(vec![]), Mutex::new(None::<Instant>));
+    let skip = |f: &mut Vec<(String, anyhow::Error)>| for (h, e) in f.drain(..) { tracing::warn!("making a cover small: {e:#}"); a.work.skipped.lock().unwrap().insert(h); };
+    let tell = || {
+        let mut t = told.lock().unwrap();
+        if t.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) { return; }
+        *t = Some(Instant::now());
+        let n = ready + tried.load(Relaxed);
+        if let Some(x) = a.work.now.lock().unwrap().get_mut(&j.id) { x.done = Some(n as f64 / all.max(1) as f64); }
+        let _ = a.work.events.send(Event::Work);
+        // Something else may want to be done first, or nothing may be done now. What is left is asked for again.
+        if gives_way(a, j).unwrap_or(true) { over.store(true, Relaxed); }
+    };
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let turn = |i: usize| {
+        crate::system::thread_steps_back();
+        while !over.load(Relaxed) {
+            // One is enough while someone watches something.
+            if i > 0 && playing(a) { std::thread::sleep(Duration::from_secs(1)); if next.load(Relaxed) >= todo.len() { return } continue }
+            let Some(h) = todo.get(next.fetch_add(1, Relaxed)) else { return };
+            match crate::pictures::make_cover_sizes(a, h) {
+                Ok(yes) => {
+                    if yes { made.fetch_add(1, Relaxed); } else { a.work.skipped.lock().unwrap().insert(h.clone()); }
+                    skip(&mut failed.lock().unwrap());
+                }
+                Err(e) => { let mut f = failed.lock().unwrap(); f.push((h.clone(), e)); if f.len() >= 10 { over.store(true, Relaxed); } }
+            }
+            tried.fetch_add(1, Relaxed);
+            tell();
+        }
+    };
+    tell();
+    let threads = if a.work.settings().power == Power::Low { cores / 4 } else { cores / 2 }.max(1);
+    std::thread::scope(|s| { for i in 0..threads { let turn = &turn; s.spawn(move || turn(i)); } });
+    step(a, j.id, "covers", Some(start.elapsed().as_secs_f64()), Some(&format!("{} made small", made.load(Relaxed))));
+    let mut failed = failed.into_inner().unwrap();
+    if failed.len() >= 10 && let Some((_, e)) = failed.pop() { return Err(e); }
+    skip(&mut failed);
+    if next.load(Relaxed) < todo.len() && !a.work.stops.lock().unwrap().contains(&j.id) { a.db.write(|c| add(c, &covers()).map(drop))?; }
+    Ok(())
+}
+/// Those that lack a small one and could have it, and how many there are in all.
+fn covers_to_make(a: &App) -> Result<(Vec<String>, usize)> {
+    let (mut l, n) = crate::pictures::covers_without(a)?;
+    let skipped = a.work.skipped.lock().unwrap().clone();
+    // Those with a size were there already. A disk with thousands of them isn't asked about each.
+    let known: HashSet<String> = a.db.read(|c| Ok(c.prepare("SELECT hash FROM pictures WHERE bytes>0")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
+    l.retain(|h| !skipped.contains(h) && (known.contains(h) || crate::pictures::original(a, h).is_some()));
+    Ok((l, n))
+}
+/// Whether a long piece of work on pictures should stop for now.
+fn gives_way(a: &App, j: &Job) -> Result<bool> {
+    let s = a.work.settings();
+    if s.paused || !a.folders.can_make() || a.work.choosing.load(Relaxed) || a.work.stops.lock().unwrap().contains(&j.id) { return Ok(true); }
+    a.db.read(|c| Ok(s.night_only && !(1..7).contains(&hour(c)?) || c.prepare_cached("SELECT 1 FROM jobs WHERE state='waiting' AND kind='pictures' AND run_after<=?1 AND id<>?2")?.exists([now(), j.id])?))
+}
+/// Has covers and photos made small ahead, if any lack it.
+pub fn make_covers(a: &App) -> Result<usize> {
+    if !a.folders.can_make() || a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM jobs WHERE kind='pictures' AND item=0 AND state<>'failed'")?.exists([])?))? { return Ok(0); }
+    let n = covers_to_make(a)?.0.len();
+    if n > 0 { a.db.write(|c| add(c, &covers()).map(drop))?; a.work.changed(); }
+    Ok(n)
+}
 fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
     let k = crate::pictures::Kept::new(a, &std::fs::read(from)?)?;
     a.db.write(|c| {
@@ -495,7 +570,10 @@ fn save_cover(a: &App, scene: i64, from: &std::path::Path) -> Result<()> {
         // Someone may have chosen one while this was being made.
         if c.execute("UPDATE scenes SET cover=?2 WHERE id=?1 AND cover IS NULL", params![scene, k.hash])? > 0 { c.execute("INSERT OR REPLACE INTO sources VALUES('scene',?1,'cover','file',?2)", [scene, now()])?; }
         Ok(())
-    })
+    })?;
+    // Its first look shouldn't wait. Without a small one it is only slower.
+    if let Err(e) = crate::pictures::make_cover_sizes(a, &k.hash) { tracing::warn!("making a cover small: {e:#}"); }
+    Ok(())
 }
 
 /// Makes what is missing for scenes that were here before Alcova could, after everything newer.

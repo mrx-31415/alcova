@@ -79,7 +79,7 @@
         {#each [['About', about], ['Looks', looks]] as const as [t, rows] (t)}{#if rows.length}<section class="facts"><h4>{t}</h4><dl>{#each rows as [k, v] (k)}<div><dt>{k}</dt><dd>{v}</dd></div>{/each}</dl></section>{/if}{/each}
       </div>{/if}
       {#if p.details}<p class="bio">{p.details}</p>{/if}
-      {#if links.length}<p class="links">{#each links as [h, u] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if p.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host(u)!)}" alt="" loading="lazy" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p>{/if}
+      {#if links.length}<p class="links">{#each links as [h, u] (h)}<a href={u} target="_blank" rel="noreferrer noopener">{#if p.link_icons}<img src="/api/v1/link-icon?host={encodeURIComponent(host(u)!)}" alt="" loading="lazy" fetchpriority="low" onerror={e => e.currentTarget.remove()} />{/if}{h}</a>{/each}</p>{/if}
     </div>
   </div>
   <Custom kind="performer" id={p.id} />

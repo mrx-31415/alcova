@@ -292,9 +292,12 @@ async fn picture(State(a): S, who: Who, Path(id): Path<i64>, Query(w): Query<cra
         return crate::api::send(p, Some("image/jpeg"), req, "private, max-age=86400").await;
     };
     if !crate::pictures::WIDTHS.contains(&w) { return Err(Problem::field("w", "The width is 480, 960 or 1440")); }
+    let b = a.clone();
+    let (f, ready) = blocking(move || { let f = file_of(&b, &who, id, false)?; let r = crate::pictures::sized_ready(&b, &f, w)?; Ok((f, r)) }).await?;
+    if let Some(p) = ready { return crate::api::send(p.path, Some(p.kind), req, "private, max-age=86400").await; }
     // Made small one at a time, like covers. Scrolled past, the request is dropped while it waits.
     let turn = crate::timing::turn(a.drawing.clone().acquire_owned()).await.map_err(anyhow::Error::from)?;
-    let p = blocking(move || { let _turn = turn; let f = file_of(&a, &who, id, false)?; crate::pictures::sized(&a, &f, w) }).await?;
+    let p = blocking(move || { let _turn = turn; crate::pictures::sized(&a, &f, w) }).await?;
     crate::api::send(p.path, Some(p.kind), req, "private, max-age=86400").await
 }
 /// A few silent seconds from the moment, if they were made

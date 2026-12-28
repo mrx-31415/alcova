@@ -611,11 +611,15 @@ fn w960() -> u32 { 960 }
 async fn picture(State(a): S, who: Who, Path(hash): Path<String>, Query(w): Query<Width>, req: Request) -> R<Response> {
     if hash.len() != 32 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(Problem::not_found()); }
     if !pictures::WIDTHS.contains(&w.w) { return Err(Problem::field("w", "The width is 480, 960 or 1440")); }
-    let b = a.clone();
-    let turn = a.drawing.clone();
-    // If someone scrolls past, the browser drops the request, and it's cancelled while it still waits for its turn.
-    let turn = crate::timing::turn(turn.acquire_owned()).await.map_err(anyhow::Error::from)?;
-    let p = blocking(move || { let _turn = turn; found(scenes::sees_picture(&b, &who, &hash)?.then_some(()))?; found(pictures::get(&b, &hash, w.w)?) }).await?;
+    let (b, h) = (a.clone(), hash.clone());
+    let p = match blocking(move || { found(scenes::sees_picture(&b, &who, &h)?.then_some(()))?; Ok(pictures::ready(&b, &h, w.w)) }).await? {
+        Some(p) => p,
+        None => {
+            // If someone scrolls past, the browser drops the request, and it's cancelled while it still waits for its turn.
+            let turn = crate::timing::turn(a.drawing.clone().acquire_owned()).await.map_err(anyhow::Error::from)?;
+            blocking(move || { let _turn = turn; found(pictures::get(&a, &hash, w.w)?) }).await?
+        }
+    };
     send(p.path, Some(p.kind), req, FOREVER).await
 }
 async fn made_by_stash(a: Arc<App>, who: Who, id: i64, req: Request, f: fn(&App, &str) -> Option<std::path::PathBuf>) -> R<Response> {
