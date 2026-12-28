@@ -1659,6 +1659,40 @@ async fn a_tag_that_cant_be_seen_is_nowhere_in_the_tree() {
     }
 }
 
+/// How often tags are used, and which studios have what, against plain SQL, for who sees everything and who doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn tags_and_studios_count_what_one_can_see() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = library(dir.path(), 60);
+    a.db.write(|c| Ok(c.execute_batch("INSERT OR IGNORE INTO performer_tags SELECT p.id,t.id FROM performers p JOIN tags t ON t.id%4=p.id%4;
+        INSERT INTO markers(scene_id,seconds,tag_id,created_at) SELECT id,1,1+id%5,0 FROM scenes; INSERT INTO markers(scene_id,seconds,title,created_at) SELECT id,2,'No first tag',0 FROM scenes WHERE id%3=0;
+        INSERT OR IGNORE INTO marker_tags SELECT id,3 FROM markers; UPDATE scenes SET date='2020-01-'||printf('%02d',1+id%28)")?)).unwrap();
+    a.names_changed().unwrap();
+    for name in ["One", "Two"] {
+        let who = Client::signed_in(&a, name).await;
+        let ids: Vec<String> = who.ask("POST", "/scenes/query", Some(json!({"limit": 500}))).await.json()["items"].as_array().unwrap().iter().map(|s| s["id"].to_string()).collect();
+        let seen = format!("({})", ids.join(","));
+        assert_eq!(ids.len() < 60, name == "Two");
+        let (tags, studios) = (who.ask("GET", "/tags", None).await.json(), who.ask("GET", "/studios", None).await.json());
+        let count = |sql: &str, id: &Value| a.db.read(|c| Ok(c.query_row(&sql.replace("SEEN", &seen), [id.as_i64()], |r| r.get::<_, i64>(0))?)).unwrap();
+        assert!(tags["tags"].as_array().unwrap().iter().any(|t| t["moments"] != 0 && t["performers"] != 0));
+        for t in tags["tags"].as_array().unwrap() {
+            let id = &t["id"];
+            assert_eq!((&t["moments"], &t["performers"], &t["scenes"]), (
+                &json!(count("SELECT count(*) FROM markers m WHERE scene_id IN SEEN AND (tag_id=?1 OR EXISTS(SELECT 1 FROM marker_tags WHERE marker_id=m.id AND tag_id=?1))", id)),
+                &json!(count(if name == "One" { "SELECT count(*) FROM performer_tags WHERE tag_id=?1" } else { "SELECT count(*) FROM performer_tags t WHERE tag_id=?1 AND EXISTS(SELECT 1 FROM scene_performers p WHERE p.performer_id=t.performer_id AND p.scene_id IN SEEN)" }, id)),
+                &json!(count("SELECT count(*) FROM scene_tags WHERE tag_id=?1 AND scene_id IN SEEN", id))), "{name} {t}");
+        }
+        for s in studios.as_array().unwrap() {
+            assert_eq!(s["own"], count("SELECT count(*) FROM scenes WHERE studio_id=?1 AND id IN SEEN", &s["id"]), "{name} {s}");
+            if s["below"] == 0 {
+                let newest: Vec<String> = a.db.read(|c| Ok(c.prepare(&format!("SELECT s.cover FROM scenes s WHERE s.studio_id=?1 AND s.cover IS NOT NULL AND s.id IN {seen} ORDER BY s.date DESC,s.id DESC LIMIT 3"))?.query_map([s["id"].as_i64()], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)).unwrap();
+                assert_eq!(s["covers"], json!(newest), "{name} {s}");
+            }
+        }
+    }
+}
+
 /// Gaps in scenes, before and after someone fills them, merges tags and puts it all back.
 #[tokio::test(flavor = "multi_thread")]
 async fn gaps_in_scenes_follow_every_change() {

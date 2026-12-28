@@ -41,26 +41,15 @@ fn rows(c: &Connection) -> Result<Rows> {
     for (k, n, g) in c.prepare_cached("SELECT id,name,grp FROM tag_categories")?.query_map([], |x| Ok((x.get::<_, i64>(0)?, x.get::<_, String>(1)?, x.get::<_, Option<String>>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()? { r.categories.insert(k, (n, g)); }
     Ok(r)
 }
-/// How many moments and performers each tag has, of what this person can see.
-fn uses(a: &App, c: &Connection, who: &Who) -> Result<(HashMap<i64, u64>, HashMap<i64, u64>)> {
-    let mut moments: HashMap<i64, u64> = HashMap::new();
-    let mut q = c.prepare_cached("SELECT tag_id,scene_id FROM markers WHERE tag_id IS NOT NULL UNION ALL SELECT t.tag_id,m.scene_id FROM marker_tags t JOIN markers m ON m.id=t.marker_id AND m.tag_id IS NOT t.tag_id")?;
-    let mut all = q.query([])?;
-    while let Some(r) = all.next()? { let s: i64 = r.get(1)?; if who.viewer.libraries.is_none() || a.index.can_see(&who.viewer, s) { *moments.entry(r.get(0)?).or_default() += 1; } }
-    let seen: HashSet<i64> = a.index.performers(c, &who.viewer, "").into_iter().map(|p| p.0).collect();
-    let mut people: HashMap<i64, u64> = HashMap::new();
-    for (p, t) in c.prepare_cached("SELECT performer_id,tag_id FROM performer_tags")?.query_map([], |x| Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()? { if seen.contains(&p) { *people.entry(t).or_default() += 1; } }
-    Ok((moments, people))
-}
 fn cards(a: &App, c: &Connection, who: &Who) -> Result<Tags> {
-    let r = rows(c)?;
-    let (moments, people) = uses(a, c, who)?;
+    let mut r = rows(c)?;
+    let (moments, people) = a.index.tag_uses(c, &who.viewer)?;
     let all = a.index.tags(c, &who.viewer);
     // A tag this person can't see isn't below anything either.
     let seen: HashSet<i64> = all.iter().map(|t| t.0).collect();
     let near = |m: &HashMap<i64, Vec<i64>>, id: i64| m.get(&id).map(|x| x.iter().copied().filter(|i| seen.contains(i)).collect()).unwrap_or_default();
     let tags: Vec<TagCard> = all.into_iter().map(|(id, name, picture, scenes, total)| TagCard {
-        aliases: r.aliases.get(&id).cloned().unwrap_or_default(), category: r.category.get(&id).and_then(|k| r.categories.get(k).map(|x| x.0.clone())), group: r.category.get(&id).and_then(|k| r.categories.get(k).and_then(|x| x.1.clone())), moments: moments.get(&id).copied().unwrap_or(0),
+        aliases: r.aliases.remove(&id).unwrap_or_default(), category: r.category.get(&id).and_then(|k| r.categories.get(k).map(|x| x.0.clone())), group: r.category.get(&id).and_then(|k| r.categories.get(k).and_then(|x| x.1.clone())), moments: moments.get(&id).copied().unwrap_or(0),
         performers: people.get(&id).copied().unwrap_or(0), parents: near(&r.parents, id), children: near(&r.children, id), id, name, picture, scenes, total,
     }).collect();
     let mut n: HashMap<i64, u64> = HashMap::new();
