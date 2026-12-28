@@ -38,9 +38,9 @@
     paint(g, l, brush, s, clock)
     if (!lit || held) return
     // Twenty-odd times a second is enough for something this soft, and less where even that is much.
-    let before = performance.now(), cost = 16, fresh = false, frame = requestAnimationFrame(function step(now) {
+    let before = performance.now(), cost = 16, fresh = false, late = 0, frame = requestAnimationFrame(function step(now) {
       frame = requestAnimationFrame(step)
-      if (fresh) { cost += (Math.min(400, now - before) - cost) * 0.2; fresh = false }
+      if (fresh) { const took = now - before; cost += (Math.min(400, took) - cost) * 0.2; fresh = false; late = took > 70 ? late + 1 : 0; if (late === 6) document.documentElement.classList.add('slow') }
       if (now - before < pace(cost)) return
       clock += (Math.min(250, now - before) / 1000) * untrack(() => far); before = now; fresh = true; paint(g, l, brush, s, clock)
     })
