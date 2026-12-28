@@ -441,7 +441,8 @@ async fn icons_of_linked_sites_only_when_allowed() {
     let r = icon(&hosts[0]).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(image::load_from_memory(&r.body).unwrap().width(), 32);
-    assert_eq!(icon(&hosts[1]).await.status, StatusCode::NOT_FOUND);
+    let r = icon(&hosts[1]).await;
+    assert_eq!((r.status, r.headers["cache-control"].to_str().unwrap()), (StatusCode::NOT_FOUND, "private, max-age=86400"), "the browser needn't ask at every visit");
 }
 
 #[tokio::test(flavor = "multi_thread")]
