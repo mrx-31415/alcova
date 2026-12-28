@@ -68,6 +68,10 @@ pub fn step_back() {
     unsafe extern "C" { fn nice(by: std::ffi::c_int) -> std::ffi::c_int; }
     unsafe { nice(10); }
 }
+/// The same for one thread of the server, where a system can do that: on others it would be the whole server.
+pub fn thread_steps_back() { #[cfg(target_os = "linux")] step_back(); }
+/// Gives memory back that was used for a while. Glibc keeps some for every thread that asked for much.
+pub fn tidy_memory() { #[cfg(all(target_os = "linux", target_env = "gnu"))] unsafe { libc::malloc_trim(0); } }
 #[cfg(windows)]
 pub fn step_back() {
     const BELOW_NORMAL: u32 = 0x4000;

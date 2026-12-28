@@ -3,18 +3,20 @@ use crate::App;
 use crate::folders::Kind;
 use anyhow::{Context, Result};
 use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
-use std::path::{Path, PathBuf};
+use std::{collections::HashSet, path::{Path, PathBuf}};
 
 pub const WIDTHS: [u32; 3] = [480, 960, 1440];
 
 pub struct Picture { pub path: PathBuf, pub kind: &'static str }
 
+fn small_file(app: &App, hash: &str, width: u32) -> PathBuf { app.folders.path("cache/pictures").join(&hash[..2]).join(format!("{hash}-{width}.webp")) }
+/// The one that was made before, if it was. It needs no turn: those that are ready don't wait for those that are being made.
+pub fn ready(app: &App, hash: &str, width: u32) -> Option<Picture> { Some(small_file(app, hash, width)).filter(|p| p.exists()).map(|path| Picture { path, kind: "image/webp" }) }
 /// The picture at most this wide, as WebP. One that can't be read as a picture, such as a drawing, is sent as it is.
 pub fn get(app: &App, hash: &str, width: u32) -> Result<Option<Picture>> {
-    let original = crate::stash::picture(&app.folders.path("pictures"), hash);
-    let small = app.folders.path("cache/pictures").join(&hash[..2]).join(format!("{hash}-{width}.webp"));
-    if small.exists() { return Ok(Some(Picture { path: small, kind: "image/webp" })); }
-    if !original.exists() { return Ok(None); }
+    if let Some(p) = ready(app, hash, width) { return Ok(Some(p)); }
+    let small = small_file(app, hash, width);
+    let Some(original) = original(app, hash) else { return Ok(None) };
     // Its disk is off, or it is being moved: a picture too large is better than none.
     let Some(_writing) = app.folders.try_hold(Kind::Small) else { return Ok(Some(as_it_is(original)?)) };
     match make(&original, &small, width) {
@@ -33,8 +35,8 @@ fn as_it_is(original: PathBuf) -> Result<Picture> {
 /// A picture that is a file of its own, such as a moment's, at most this wide, as WebP. It is made the first time and
 /// kept under the file's place, size and time, so a file made again is made small again. One that can't be read is sent as it is.
 pub fn sized(app: &App, from: &Path, width: u32) -> Result<Picture> {
+    if let Some(p) = sized_ready(app, from, width)? { return Ok(p); }
     let small = sized_file(app, from, width)?;
-    if small.exists() { return Ok(Picture { path: small, kind: "image/webp" }); }
     let Some(_writing) = app.folders.try_hold(Kind::Small) else { return Ok(Picture { path: from.to_path_buf(), kind: "image/jpeg" }) };
     match make(from, &small, width) {
         Ok(()) => Ok(Picture { path: small, kind: "image/webp" }),
@@ -43,6 +45,7 @@ pub fn sized(app: &App, from: &Path, width: u32) -> Result<Picture> {
     }
 }
 
+pub fn sized_ready(app: &App, from: &Path, width: u32) -> Result<Option<Picture>> { Ok(Some(sized_file(app, from, width)?).filter(|p| p.exists()).map(|path| Picture { path, kind: "image/webp" })) }
 fn sized_file(app: &App, from: &Path, width: u32) -> Result<PathBuf> {
     use md5::Digest;
     let m = std::fs::metadata(from)?;
@@ -55,13 +58,40 @@ pub const CARD: [u32; 2] = [480, 960];
 /// Whether a file of its own still lacks the widths cards ask for.
 pub fn lacks_card_sizes(app: &App, from: &Path) -> bool { CARD.iter().any(|w| sized_file(app, from, *w).is_ok_and(|p| !p.exists())) }
 /// Makes the widths cards ask for, from one reading of the file. One that can't be read as a picture is left as it is.
-pub fn make_card_sizes(app: &App, from: &Path) -> Result<bool> {
-    let want: Vec<(u32, PathBuf)> = CARD.iter().map(|w| Ok((*w, sized_file(app, from, *w)?))).collect::<Result<_>>()?;
-    if want.iter().all(|(_, p)| p.exists()) { return Ok(false); }
+pub fn make_card_sizes(app: &App, from: &Path) -> Result<bool> { make_all(app, from, CARD.iter().map(|w| Ok((*w, sized_file(app, from, *w)?))).collect::<Result<_>>()?) }
+fn make_all(app: &App, from: &Path, mut want: Vec<(u32, PathBuf)>) -> Result<bool> {
+    want.retain(|(_, p)| !p.exists());
+    if want.is_empty() { return Ok(false); }
     let im = match read(ImageReader::open(from)?) { Ok(im) => im, Err(e) if e.chain().any(|c| c.is::<image::ImageError>()) => return Ok(false), Err(e) => return Err(e) };
     let _writing = app.folders.hold(Kind::Small)?;
-    for (w, p) in want { if !p.exists() { shrink(im.clone(), &p, w)?; } }
+    for (w, p) in want { shrink(im.clone(), &p, w)?; }
     Ok(true)
+}
+/// The file a cover or photo came as, if it is there.
+pub fn original(app: &App, hash: &str) -> Option<PathBuf> { Some(crate::stash::picture(&app.folders.path("pictures"), hash)).filter(|p| p.is_file()) }
+/// The same for a cover or photo.
+pub fn make_cover_sizes(app: &App, hash: &str) -> Result<bool> {
+    let Some(from) = original(app, hash) else { return Ok(false) };
+    make_all(app, &from, CARD.iter().map(|w| (*w, small_file(app, hash, *w))).collect())
+}
+/// Covers and photos in use that lack a width cards ask for, scenes first and the newest of them, and how many are in use.
+pub fn covers_without(app: &App) -> Result<(Vec<String>, usize)> {
+    let all: Vec<String> = app.db.read(|c| {
+        let mut l = vec![];
+        for (table, column) in [("scenes", "cover"), ("performers", "picture"), ("studios", "picture"), ("tags", "picture")] {
+            l.extend(c.prepare_cached(&format!("SELECT {column} FROM {table} WHERE length({column})=32 ORDER BY id DESC"))?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        Ok(l)
+    })?;
+    // Looking through the folders is much quicker than asking for each file, above all on a network disk.
+    let mut there = HashSet::new();
+    for d in std::fs::read_dir(app.folders.path("cache/pictures")).into_iter().flatten().flatten() {
+        for f in std::fs::read_dir(d.path()).into_iter().flatten().flatten() { if let Ok(n) = f.file_name().into_string() { there.insert(n); } }
+    }
+    let mut seen = HashSet::new();
+    let all: Vec<String> = all.into_iter().filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()) && seen.insert(h.clone())).collect();
+    let n = all.len();
+    Ok((all.into_iter().filter(|h| CARD.iter().any(|w| !there.contains(&format!("{h}-{w}.webp")))).collect(), n))
 }
 
 /// A picture that was given to us, kept under its hash.

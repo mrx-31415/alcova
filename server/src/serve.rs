@@ -179,6 +179,7 @@ pub fn run(data: &Path, listen: Option<SocketAddr>, set_up_again: bool, timings:
             scenes::list_made(&a);
             // After Stash's files are known, so it doesn't look for each one.
             match work::make_moment_cards(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} scenes get their moment pictures made small for cards"), Err(e) => tracing::warn!("making moment cards: {e:#}") }
+            match work::make_covers(&a) { Ok(0) => {}, Ok(n) => tracing::info!("{n} covers and photos are made small ahead"), Err(e) => tracing::warn!("making covers small: {e:#}") }
             if let Err(e) = crate::stash_sync::resume(&a) { tracing::warn!("planning the next sync with Stash: {e:#}"); }
         });
         if let Err(e) = crate::folders::follow(&app) { tracing::warn!("moving files to the folders in config.toml: {e:#}"); }
