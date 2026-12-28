@@ -132,7 +132,7 @@ async fn set_up(State(a): S, from: auth::From, h: HeaderMap, Json(b): Json<SetUp
             c.execute("UPDATE people SET name=?2,password=?3 WHERE id=?1", params![one, name, hash])?;
             c.execute("DELETE FROM sessions WHERE person_id=?1", [one])?;
             if b.guided { crate::guide::begin(c)?; }
-            a.work.choosing.store(crate::guide::holds(c)?, Relaxed);
+            crate::guide::tell(&a.work, c)?;
             db::set_setting(c, "sign_in", &hash.is_some())?;
             hash.is_some().then(|| auth::start_session(c, one, &auth::device(&h), auth::secure(&h))).transpose()
         })?;

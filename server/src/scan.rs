@@ -206,24 +206,26 @@ fn asked(p: &Path) -> bool {
 }
 #[cfg(not(target_os = "linux"))]
 fn asked(p: &Path) -> bool { p.is_file() }
-/// Goes through these folders as a full look does, and changes nothing. How many videos there are, and whether it got to
-/// the end in the time it may take.
-pub fn try_out(folders: &[PathBuf], skip: &[Regex], most: std::time::Duration) -> Result<(usize, bool)> {
+/// What a trial look has seen so far.
+#[derive(Default)]
+pub struct Seen { pub videos: AtomicUsize, pub folders: AtomicUsize }
+/// Goes through these folders as a full look does, and changes nothing. Whether it got to the end in the time it may take.
+pub fn try_out(folders: &[PathBuf], skip: &[Regex], most: std::time::Duration, seen: &Seen) -> Result<bool> {
     let until = std::time::Instant::now() + most;
-    let videos = AtomicUsize::new(0);
-    fn visit<'s>(s: &rayon::Scope<'s>, dir: PathBuf, skip: &'s [Regex], videos: &'s AtomicUsize, until: std::time::Instant) {
+    fn visit<'s>(s: &rayon::Scope<'s>, dir: PathBuf, skip: &'s [Regex], seen: &'s Seen, until: std::time::Instant) {
         if std::time::Instant::now() > until { return; }
+        seen.folders.fetch_add(1, Relaxed);
         for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
             let Ok(name) = e.file_name().into_string() else { continue };
             if name.starts_with(['.', '@', '#', '$']) || skip.iter().any(|r| r.is_match(&name)) { continue; }
             // Links to folders aren't followed: one could lead back to where it is.
-            if e.file_type().is_ok_and(|k| k.is_dir()) { s.spawn(move |s| visit(s, e.path(), skip, videos, until)); continue; }
-            if name.rsplit_once('.').is_some_and(|x| VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) && asked(&e.path()) { videos.fetch_add(1, Relaxed); }
+            if e.file_type().is_ok_and(|k| k.is_dir()) { s.spawn(move |s| visit(s, e.path(), skip, seen, until)); continue; }
+            if name.rsplit_once('.').is_some_and(|x| VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) && asked(&e.path()) { seen.videos.fetch_add(1, Relaxed); }
         }
     }
     let pool = rayon::ThreadPoolBuilder::new().num_threads(32).build()?;
-    pool.scope(|s| for f in folders { let videos = &videos; s.spawn(move |s| visit(s, f.clone(), skip, videos, until)); });
-    Ok((videos.into_inner(), std::time::Instant::now() <= until))
+    pool.scope(|s| for f in folders { s.spawn(move |s| visit(s, f.clone(), skip, seen, until)); });
+    Ok(std::time::Instant::now() <= until)
 }
 
 fn has_captions(some: &HashSet<String>, name: &str) -> bool { !some.is_empty() && name.rsplit_once('.').is_some_and(|n| some.contains(&n.0.to_lowercase())) }

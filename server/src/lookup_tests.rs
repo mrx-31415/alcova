@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
-struct Told { questions: Vec<Value>, pictures_with_key: usize, pictures: usize, broken: bool, /** Knows the same scenes under other ids, a little differently */ other: bool }
-type Box1 = Arc<Mutex<Told>>;
+pub(crate) struct Told { questions: Vec<Value>, pictures_with_key: usize, pictures: usize, broken: bool, /** Knows the same scenes under other ids, a little differently */ other: bool }
+pub(crate) type Box1 = Arc<Mutex<Told>>;
 struct T { _t: tempfile::TempDir, a: Arc<App>, told: Box1, at: String, host: String }
 
 fn person(id: &str, name: &str, gender: &str) -> Value {
@@ -109,7 +109,7 @@ async fn setup() -> T {
     let (told, host) = made_up(false).await;
     T { _t: t, a, told, at: format!("{host}/graphql"), host }
 }
-async fn made_up(other: bool) -> (Box1, String) {
+pub(crate) async fn made_up(other: bool) -> (Box1, String) {
     let told = Box1::new(Mutex::new(Told { other, ..Default::default() }));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let host = format!("http://{}", l.local_addr().unwrap());

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
+  import { linear } from 'svelte/easing'
+  import { Tween } from 'svelte/motion'
   import { api, type Schemas } from './lib/api'
   import { bytes, num } from './lib/format'
   import { app, device } from './lib/state.svelte'
@@ -9,11 +11,12 @@
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
   import SetupArch from './SetupArch.svelte'
+  import SetupKeys from './SetupKeys.svelte'
   import StashPictures from './StashPictures.svelte'
   import { PHASES, WAYS, far, reach, type Then } from './lib/stash'
   /** The first minutes on a new server, a step at a time. The server keeps how far it is, so this can be left and opened again. */
   type Step = Schemas['SetupStep']
-  const STEPS: [Step | 'account', string][] = [['account', 'Account'], ['library', 'Library'], ['arrivals', 'New videos'], ['files', 'Files'], ['look', 'Look'], ['ready', 'Ready']]
+  const STEPS: [Step | 'account', string][] = [['account', 'Account'], ['library', 'Library'], ['arrivals', 'New videos'], ['details', 'Details'], ['files', 'Files'], ['look', 'Look'], ['ready', 'Ready']]
   const place = (s: Step | null | undefined) => Math.max(0, STEPS.findIndex(x => x[0] === s))
   let at = $state(untrack(() => place(app.me?.setup))), wrong = $state(''), busy = $state(false), box = $state<HTMLElement>(), arch = $state<HTMLElement>()
   const step = $derived(STEPS[at][0])
@@ -134,18 +137,20 @@
   // someone looks at what was found, as nothing can be looked for during the copy. Only roughly, as it depends
   // on what the disk still remembers. Trying again would be quicker than it really is, so the first answer stays.
   type Tried = Schemas['TriedScan']
-  let tried = $state.raw<Tried | null>(null), late = $state(false), of = $state('')
+  let tried = $state.raw<Tried | null>(null), late = $state(false), of = $state(''), seen = $state(0)
   async function time(folders?: string[]) {
     const asked = of = JSON.stringify(folders ?? '')
-    tried = null; late = false
+    tried = null; late = false; seen = 0
     // Nobody has to wait for it.
     setTimeout(() => { if (of === asked) late = true }, 15_000)
+    const far = setInterval(async () => { const f = await api.get<Schemas['SoFar'] | null>('/scans/try').catch(() => null); if (f && of === asked) seen = f.videos }, 200)
     try {
       // The look that found the videos is the best measure there is.
-      const first = folders ? [] : (await api.get<Schemas['PastScan'][]>('/scans')).filter(s => !s.error && s.found.files > 0 && s.found.files >= videos / 2).map(s => ({ videos: s.found.files, took_ms: s.took_ms, whole: true }))
+      const first = folders ? [] : (await api.get<Schemas['PastScan'][]>('/scans')).filter(s => !s.error && s.found.files > 0 && s.found.files >= videos / 2).map(s => ({ videos: s.found.files, folders: s.found.folders, took_ms: s.took_ms, whole: true }))
       const got = first.sort((a, b) => b.took_ms - a.took_ms)[0] ?? await api.post<Tried>('/scans/try', folders ? { folders } : {})
       if (of === asked) tried = got
     } catch { if (of === asked) late = true }
+    clearInterval(far)
   }
   const lookIn = $derived(sure ? JSON.stringify(mine.filter(f => f.copy && f.here).map(f => f.here)) : '')
   $effect(() => { const f = lookIn; if (f && f !== untrack(() => of)) untrack(() => time(JSON.parse(f))) })
@@ -157,8 +162,27 @@
   })
   const roughly = $derived(!tried ? '' : !tried.whole ? 'over a minute' : tried.took_ms < 1000 ? 'under a second' : tried.took_ms < 1500 ? 'about a second' : `about ${Math.round(tried.took_ms / 1000)} seconds`)
   const suits = $derived(!tried ? '' : !tried.whole ? 'Nightly suits a library like that.' : tried.took_ms < 15_000 ? 'Every 5 minutes is fine.' : tried.took_ms < 120_000 ? 'Hourly suits that well.' : 'Nightly suits that well.')
+  // The arch counts the files as they are gone through. A look that was over before this page opened is shown once more, at
+  // its own pace where that can be followed.
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, count = new Tween(0, { duration: 0, easing: linear })
+  const files1 = $derived(tried?.videos ?? (scan?.files || seen)), swept = $derived(tried ? count.current / Math.max(1, tried.videos) : inStash || there ? Math.min(.97, count.current / Math.max(inStash, there)) : null)
+  $effect(() => { if (step !== 'arrivals') { count.set(0, { duration: 0 }); return } const to = files1, end = tried; count.set(to, { duration: still ? 0 : end ? Math.min(2500, Math.max(1100, end.took_ms)) : 250 }) })
   const choosable = $derived(!!tried || late || !folders.length && !of)
   const LOOK = { often: 'A new video is here within 5 minutes.', hourly: 'A new video is here within the hour.', nightly: 'New videos are here in the morning.', never: 'Only when you press Look now, in Settings.' }
+
+  // Details: which databases are asked, and what happens with what they say.
+  let services = $state.raw<Schemas['Known'][]>([]), waiting = $state(0)
+  const keyed = $derived(services.filter(s => s.has_key)), asked1 = $derived(keyed.map(s => s.name).join(keyed.length === 2 ? ' and ' : ', '))
+  const readKeys = async () => { try { services = await api.get<Schemas['Known'][]>('/services'); const n = await api.get<Schemas['NewScenes']>('/new-scenes'); waiting = n.scenes.length + n.more } catch (e) { wrong = (e as Error).message } }
+  $effect(() => { if (step === 'details' || step === 'ready') untrack(readKeys) })
+  const FILLS = [['auto', 'check', 'Fill in what is certain', 'That is when the file itself is recognised, or its name and length both fit. The rest waits for you.'], ['ask', 'people', 'Ask me first', 'Alcova looks the details up, and they wait until you say yes.'], ['no', 'minus', 'Do nothing', 'New videos are only listed. You look them up when you like.']] as const
+
+  // Whoever adds a key wants it used, so that is chosen at first. Nobody is asked anything before the next step.
+  let decided = false
+  const toFill = () => doing(async () => {
+    if (!decided && set?.new_files === 'no' && place(app.me?.setup) <= at) set = await api.change<Schemas['Settings']>('/settings', { new_files: 'auto' })
+    decided = true; await go(at, 'fill')
+  })
 
   // The files Alcova makes. What one takes was measured on a large library: a preview, the timeline and the small pictures.
   const made = $derived(set ? videos * ((set.previews ? 940_000 : 0) + (set.sprites ? 340_000 : 0) + 200_000) + (set.previews ? moments * set.moment_seconds * 60_000 : 0) : 0)
@@ -171,9 +195,10 @@
   const list = $derived<[string, number][]>([
     [coming ? copy?.state === 'failed' ? 'The copy from Stash didn’t finish' : `${videos ? num(videos) : 'Your'} videos from Stash. ${chosen.short}` : videos ? `${num(videos)} ${videos === 1 ? 'video' : 'videos'} in ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : folders.length ? 'No videos found yet' : 'No videos yet. Add a folder whenever you like', 1],
     [set ? { often: 'New videos are looked for every 5 minutes', hourly: 'New videos are looked for every hour', nightly: 'New videos are looked for every night', never: 'New videos are only looked for when you ask' }[set.check] : '', 2],
-    [(set?.previews && set.sprites ? 'Previews and timeline pictures' : set?.previews ? 'Previews' : set?.sprites ? 'Timeline pictures' : 'No previews') + (home?.chosen || storage?.set.all ? `, kept in ${storage?.set.all ?? home?.path}` : ''), 3],
+    [keyed.length && set ? `Details from ${asked1}. ${{ auto: 'What is certain is filled in', ask: 'Nothing is filled in before you say so', no: 'Only when you ask' }[set.new_files]}` : 'No databases for details yet', 3],
+    [(set?.previews && set.sprites ? 'Previews and timeline pictures' : set?.previews ? 'Previews' : set?.sprites ? 'Timeline pictures' : 'No previews') + (home?.chosen || storage?.set.all ? `, kept in ${storage?.set.all ?? home?.path}` : ''), 4],
   ])
-  const back = () => { if (step === 'library' && page in BEFORE) go(at, BEFORE[page]); else if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : '') }
+  const back = () => { if (step === 'library' && page in BEFORE) go(at, BEFORE[page]); else if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : STEPS[at - 1][0] === 'details' && keyed.length ? 'fill' : '') }
   // The account is made once, and a library's folders are where it began.
   const first = $derived(at === 1 && !(page && (!folders.length || page in BEFORE)))
 </script>
@@ -270,6 +295,21 @@
           {@render problem()}
         </div>
         {@render nav('Continue', on)}
+      {:else if step === 'details' && set && !page}
+        <h1 tabindex="-1">Fill in the details</h1><p class="lead">Databases such as StashDB know many scenes by a fingerprint of the file. Alcova can ask them for titles, performers, studios and tags. You need a free account there and its API key.</p>
+        <div class="body"><SetupKeys bind:services stash={!!stash?.address} />
+          <p class="note">They get the fingerprints of your new files, and words from a file's name if it isn't known. Keys stay on this server.</p>
+          {@render problem()}
+        </div>
+        {@render nav(keyed.length ? 'Continue' : 'Skip for now', () => keyed.length ? toFill() : on())}
+      {:else if step === 'details' && set}
+        <h1 tabindex="-1">When a new video is found</h1><p class="lead">Alcova asks {asked1} about it. What should happen with the answer?</p>
+        <div class="body"><div class="fills" role="radiogroup" aria-label="When a new video is found">{#each FILLS as [v, icon, title, says] (v)}<div class="sort1" class:on={set.new_files === v}><button class="opt" role="radio" aria-checked={set.new_files === v} onclick={() => change({ new_files: v })}><Icon name={icon} /><span><b>{title}</b><span>{says}</span></span></button></div>{/each}</div>
+          {#if waiting}<p class="note">{num(waiting)} {waiting === 1 ? 'video was' : 'videos were'} found already that {waiting === 1 ? 'has' : 'have'} no details yet. {set.new_files === 'no' ? 'They wait' : 'Alcova starts with them when you continue'}{set.new_files === 'no' ? ' under Library, New scenes.' : '.'}</p>{/if}
+          <p class="note">What you filled in yourself is never replaced, and everything Alcova fills in can be undone.</p>
+          {@render problem()}
+        </div>
+        {@render nav('Continue', on)}
       {:else if step === 'files' && set && !page}
         <h1 tabindex="-1">What Alcova makes</h1><p class="lead">Small files that make browsing nice. These choices suit most libraries, so you can just continue.{stash?.generated ? ' What Stash made already is used, so only the rest is made.' : ''}</p>
         <div class="body">
@@ -313,8 +353,8 @@
     </div>{/key}</main>
   </div>
   <div class="right">
-    <div bind:this={arch}><SetupArch shows={step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : at > 3 ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
-      big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && tried?.whole ? tried.took_ms < 1000 ? '< 1 s' : `${Math.round(tried.took_ms / 1000)} s` : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && tried?.whole ? 'to go through all your videos' : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
+    <div bind:this={arch}><SetupArch facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} shows={step === 'details' ? 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
+      big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && files1 ? num(Math.round(count.current)) : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && files1 ? tried && swept === 1 ? `videos in ${num(tried.folders)} ${tried.folders === 1 ? 'folder' : 'folders'} checked` : 'videos checked' : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
     {#if at > 1 && copy && (copying || copy.state === 'failed' && !copied)}<div class="doing">{#if copying}<b>Copying from Stash</b><small>{far(copy) == null ? '' : `${Math.round(far(copy)! * 100)}%`}</small><span class="phase">{[PHASES[copy.phase ?? ''] ?? 'Waiting to start', reach(copy, now)].filter(Boolean).join(', ')}</span>{@render meter(copy)}{:else}<b role="alert">The copy didn't finish</b><button class="link" onclick={() => go(1, 'coming')}>See why</button>{/if}</div>
     {:else if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}
   </div>
@@ -352,7 +392,7 @@
   details summary { cursor: pointer; min-height: 32px; } details ul { margin: 4px 0; padding-left: 20px; } label small { color: var(--dim); font-weight: 400; }
   .more { display: inline-flex; align-items: center; gap: 8px; }
   .note { color: var(--dim); font-size: 14.5px; } .warn { color: var(--warn); }
-  .waits { opacity: .5; }
+  .waits { opacity: .5; } .fills { display: grid; gap: 10px; }
   .trying { display: flex; align-items: center; gap: 10px; min-height: 84px; color: var(--dim); } .trying i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s infinite alternate; } @keyframes pulse { to { opacity: .2; } }
   .set1 p b { color: var(--ink); } .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .moments { position: relative; padding-bottom: 46px; } .film { display: flex; height: 46px; border-radius: calc(9px * var(--rs)); overflow: hidden; } .film i { flex: 1; background-size: 340% 200%; }

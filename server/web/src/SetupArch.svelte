@@ -1,9 +1,11 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { bytes } from './lib/format'
+  import type { Schemas } from './lib/api'
   import type { Then } from './lib/stash'
   /** The arch beside the guided setup: what the choices on the left do. Nothing in it has to be read or pressed. */
-  let { shows, big = '', small = '', room = null }: { shows: 'wall' | 'room' | 'library' | 'link' | Then; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null } = $props()
+  let { shows, big = '', small = '', room = null, sweep, facts = { on: false } }: { shows: 'wall' | 'facts' | 'room' | 'library' | 'link' | Then; /** Over the wall */ big?: string; small?: string; room?: { made: number; free: number; size: number } | null; /** How much of the wall was gone through, from 0 to 1. Null if nobody knows how much there is */ sweep?: number | null; /** What a database fills in, and what happens with it */ facts?: { on: boolean; then?: Schemas['NewFiles'] } } = $props()
+  const FACTS = [['Title', 'Harbour light'], ['Studio', 'Tidewater'], ['With', 'Ada Moss, Kit Rowe'], ['Tags', 'Sea, Storm, Night']]
   const covers = Object.entries(import.meta.glob<string>('./covers/*.webp', { eager: true, query: '?url', import: 'default' })).filter(([f]) => !f.includes('concert')).map(([, url]) => url)
   // Spread out by name, so those that look alike aren't together. Each column goes round, so it holds everything twice.
   const spread = covers.map((_, i) => covers[(i * 11) % covers.length])
@@ -15,8 +17,11 @@
 </script>
 <div class="arch" aria-hidden="true">
   {#if shows === 'wall'}
-    <div class="wall">{#each wall as column, c (c)}<div>{#each column as url, i (i)}<i style="background-image:url({url})"></i>{/each}</div>{/each}</div><div class="veil"></div>
+    <div class="wall">{#each wall as column, c (c)}<div>{#each column as url, i (i)}<i style="background-image:url({url})"></i>{/each}</div>{/each}</div>{#if sweep !== undefined}<div class="unseen" class:loops={sweep === null} class:over={sweep === 1} style="--p:{(sweep ?? 0) * 100}%"></div>{/if}<div class="veil"></div>
     {#if big || small}<div class="cap">{#if big}<b>{big}</b>{/if}{small}</div>{/if}
+  {:else if shows === 'facts'}{@const known = facts.on && facts.then !== 'no'}
+    <div class="facts1" class:waits={facts.then === 'ask'}><i style="background-image:url({covers.find(f => /harbo|light/.test(f)) ?? spread[0]})"></i>{#key known}{#each FACTS as [a, b], i (a)}<p class:in={known} style="--d:{i * .18 + .2}s"><span>{a}</span><b>{known ? b : ''}</b></p>{/each}{/key}
+      {#if facts.then}<em>{#if facts.then === 'auto'}<Icon name="check" />Filled in{:else if facts.then === 'ask'}Ready, waits for your yes{:else}New, no details yet{/if}</em>{/if}</div>
   {:else if shows === 'room' && room}
     <div class="fill" style="height:{used}%"></div><div class="fill own" style="bottom:{used}%;height:{added}%"></div>
     <div class="says"><span>About</span><b>{bytes(room.made)}</b><span>of {bytes(room.free)} free</span></div>
@@ -37,6 +42,13 @@
   .wall > div:nth-child(2) { animation-duration: 88s; animation-direction: reverse; }
   .wall i { aspect-ratio: 16/10; border-radius: 10px; background: var(--up) center/cover; }
   @keyframes drift { to { transform: translateY(calc(-50% - 5px)); } }
+  /* What wasn't gone through yet is dark, with the line where it is now. */
+  .unseen { position: absolute; inset: 0; clip-path: inset(var(--p) 0 0); background: linear-gradient(var(--accent), var(--accent)) 0 var(--p)/100% 3px no-repeat, linear-gradient(color-mix(in srgb, var(--accent) 45%, transparent), transparent) 0 var(--p)/100% 60px no-repeat, color-mix(in srgb, var(--bg2) 78%, transparent); transition: opacity .5s; } .unseen.over { opacity: 0; }
+  .unseen.loops { animation: goes 2.4s linear infinite; clip-path: none; background: linear-gradient(transparent, color-mix(in srgb, var(--accent) 45%, transparent)) 0 0/100% 60px no-repeat, linear-gradient(var(--accent), var(--accent)) 0 60px/100% 3px no-repeat; } @keyframes goes { from { transform: translateY(-63px); } to { transform: translateY(100%); } }
+  .facts1 { position: absolute; inset: 0; padding: 31% 34px 0; display: grid; align-content: start; background: var(--bg); } .facts1 > i { aspect-ratio: 16/9; border-radius: var(--r); background: var(--up) center/cover; margin-bottom: 12px; }
+  .facts1 p { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 10px; min-height: 40px; margin: 0; border-top: 1px solid var(--line); font-size: 15px; } .facts1 p:first-of-type { border: 0; } .facts1 p span { color: var(--dim); }
+  .facts1 b { height: 10px; border-radius: 5px; background: var(--up); width: 70%; } .facts1 .in b { height: auto; width: auto; background: none; animation: comes .5s var(--d) both; } .facts1.waits b { color: var(--dim); } @keyframes comes { from { opacity: 0; transform: translateX(-8px); } }
+  .facts1 em { justify-self: center; display: flex; align-items: center; gap: 6px; margin-top: 12px; padding: 5px 13px; border-radius: 15px; background: var(--up); color: var(--ink); font-style: normal; font-weight: 620; font-size: 14px; } .facts1 em :global(svg) { width: 15px; height: 15px; color: var(--good); }
   .veil { position: absolute; inset: 0; background: linear-gradient(#0002 30%, color-mix(in srgb, var(--bg2) 92%, transparent)); }
   .cap { position: absolute; inset: auto 0 0; padding: 0 34px 30px; text-align: center; font-weight: 600; text-wrap: balance; }
   .cap b, .says b { display: block; font-stretch: var(--tight); font-weight: 800; font-size: 34px; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -69,7 +81,8 @@
     .side1.stash1, .side1.own1 { top: auto; bottom: 22px; font-size: 14px; } .stash1 { left: 30%; } .own1 { left: 70%; } .side1 span { width: 64px; height: 64px; border-radius: 16px; } .own1 span { border-radius: 32px 32px 12px 12px; } .side1 span :global(svg) { width: 28px; height: 28px; }
     .lane, .lane.left1, .lane.back1 { left: 41%; top: auto; bottom: 92px; width: 18%; height: 2px; } .lane.left1 { bottom: 104px; } .lane.back1 { bottom: 74px; } .lane i { top: -9px; left: auto; width: 28px; height: 18px; animation-name: right; } .lane.back1 i { animation-name: left; }
     @keyframes right { 0% { left: 0; opacity: 0; } 20%, 80% { opacity: 1; } 100% { left: calc(100% - 28px); opacity: 0; } } @keyframes left { 0% { left: calc(100% - 28px); opacity: 0; } 20%, 80% { opacity: 1; } 100% { left: 0; opacity: 0; } }
+    .facts1 { grid-template-columns: 38% 1fr; column-gap: 16px; padding: 26px 13% 0; align-content: center; } .facts1 > i { grid-row: 1/5; align-self: center; margin: 0; } .facts1 p { min-height: 28px; font-size: 13px; grid-template-columns: 44px 1fr; gap: 6px; } .facts1 p b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .facts1 em { grid-column: 1/-1; margin-top: 8px; font-size: 13px; }
     .mini { padding: 26px 24% 0; } .cards { gap: 8px; }
   }
-  @media (prefers-reduced-motion: reduce) { .wall > div, .lane i { animation: none; } .lane i:not(:first-child) { display: none; } .lane i { top: 40%; } .fill { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .wall > div, .lane i, .facts1 .in b, .unseen.loops { animation: none; } .lane i:not(:first-child) { display: none; } .lane i { top: 40%; } .fill { transition: none; } }
 </style>

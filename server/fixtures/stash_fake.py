@@ -23,6 +23,8 @@ LATE = float(os.environ.get('STASH_FAKE_LATE', '3'))
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
 
 # What it was told to skip, on the paths it knows.
+# One that the browser tests run, and one that is gone.
+BOXES = [dict(name='Made-up database', endpoint='http://127.0.0.1:8651/graphql', api_key='made-up-key'), dict(name='Gone database', endpoint='http://127.0.0.1:1/graphql', api_key='old-key')]
 EXCLUDES = [r'~Orig.(?:mp4|mkv)$', r'^/data/private/', r'^/stash/private/', r'(?!no)thing']
 
 def db():
@@ -208,6 +210,7 @@ def answer(q, base):
         roots = [r[0] for r in c.execute('select path from folders where parent_folder_id is null and zip_file_id is null order by path')]
         return {'stats': dict(scene_count=count('scenes'), performer_count=count('performers'), studio_count=count('studios'), tag_count=count('tags'), image_count=0, gallery_count=0, group_count=count('groups')),
                 'findSavedFilters': [dict(name=f['name'], mode=f['mode']) for f in filters(c)], 'configuration': {'general': {'excludes': EXCLUDES, 'stashes': [dict(path=r, excludeVideo=False) for r in roots]}}}
+    if 'AlcovaServices' in t: return {'configuration': {'general': {'stashBoxes': control.get('boxes', BOXES)}}}
     if 'AlcovaSkips' in t: return {'configuration': {'general': {'excludes': EXCLUDES}}}
     if 'AlcovaMade' in t: return {'configuration': {'general': {'generatedPath': '/generated'}}, 'findScenes': scenes(c, base, {'page': 1, 'per': 24})}
     if 'AlcovaPictures' in t: return {'configuration': {'general': dict(blobsStorage='FILESYSTEM' if blobs else 'DATABASE', blobsPath='/blobs')}}
@@ -274,6 +277,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == '/_control':
             with lock:
                 if q.get('clear'): control.update(fault=None, n=0, failing=False)
+                if 'boxes' in q: control['boxes'] = q['boxes']
                 if 'fault' in q: control.update(fault=q['fault'], n=q.get('n', 0))
                 if 'key' in q: key = q['key']
             return self.send(200, b'{}', 'application/json')
