@@ -5004,6 +5004,46 @@
         }
       }
     },
+    "/api/v1/scans/try": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Try how long it takes to go through every video, to choose how often to look. Nothing is added or changed",
+        "operationId": "try_scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryScan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriedScan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/facets": {
       "post": {
         "tags": [
@@ -21830,6 +21870,45 @@
           }
         },
         "additionalProperties": false
+      },
+      "TriedScan": {
+        "type": "object",
+        "required": [
+          "videos",
+          "took_ms",
+          "whole"
+        ],
+        "properties": {
+          "took_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "videos": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "whole": {
+            "type": "boolean",
+            "description": "False if it was stopped after a minute, before it had seen everything"
+          }
+        }
+      },
+      "TryScan": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Folders on the server, also ones that are in no library yet. Without them, those of all libraries"
+          }
+        },
+        "additionalProperties": false,
+        "example": {}
       },
       "Trying": {
         "type": "string",

@@ -186,7 +186,7 @@ Turn on **Keep copies in Alcova** if Stash or its disk is often off.
 
 1. Go to Settings → **Folders and files**, and press **Add folder**.
 2. Open the folders until you see the right one, and press **Use this folder**.
-3. Choose how often to **Look for new files**, or press **Look now**.
+3. Choose how often to **Look for new files**, or press **Look now**. The setup of a new server tries how long that takes with your videos before it asks.
 4. If some files shouldn't be in Alcova, name them under **Skip files and folders named**. What Stash was told to skip came along with the copy, so it is there already. Take a name out to have those files after all. Rules about folders that a name can't say are listed below it, each with a **Stop** button.
 
 You should see the number of scenes grow while the files are read. Pictures come a little later; **Background work** in Settings shows how

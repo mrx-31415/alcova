@@ -196,6 +196,36 @@ impl Walk<'_> {
     }
 }
 
+/// Whether this is a file, by asking its disk. The system otherwise remembers what a network disk said a moment ago.
+#[cfg(target_os = "linux")]
+fn asked(p: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
+    let mut s: libc::statx = unsafe { std::mem::zeroed() };
+    unsafe { libc::statx(libc::AT_FDCWD, path.as_ptr(), libc::AT_STATX_FORCE_SYNC, libc::STATX_BASIC_STATS, &mut s) == 0 && u32::from(s.stx_mode) & libc::S_IFMT == libc::S_IFREG }
+}
+#[cfg(not(target_os = "linux"))]
+fn asked(p: &Path) -> bool { p.is_file() }
+/// Goes through these folders as a full look does, and changes nothing. How many videos there are, and whether it got to
+/// the end in the time it may take.
+pub fn try_out(folders: &[PathBuf], skip: &[Regex], most: std::time::Duration) -> Result<(usize, bool)> {
+    let until = std::time::Instant::now() + most;
+    let videos = AtomicUsize::new(0);
+    fn visit<'s>(s: &rayon::Scope<'s>, dir: PathBuf, skip: &'s [Regex], videos: &'s AtomicUsize, until: std::time::Instant) {
+        if std::time::Instant::now() > until { return; }
+        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let Ok(name) = e.file_name().into_string() else { continue };
+            if name.starts_with(['.', '@', '#', '$']) || skip.iter().any(|r| r.is_match(&name)) { continue; }
+            // Links to folders aren't followed: one could lead back to where it is.
+            if e.file_type().is_ok_and(|k| k.is_dir()) { s.spawn(move |s| visit(s, e.path(), skip, videos, until)); continue; }
+            if name.rsplit_once('.').is_some_and(|x| VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) && asked(&e.path()) { videos.fetch_add(1, Relaxed); }
+        }
+    }
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(32).build()?;
+    pool.scope(|s| for f in folders { let videos = &videos; s.spawn(move |s| visit(s, f.clone(), skip, videos, until)); });
+    Ok((videos.into_inner(), std::time::Instant::now() <= until))
+}
+
 fn has_captions(some: &HashSet<String>, name: &str) -> bool { !some.is_empty() && name.rsplit_once('.').is_some_and(|n| some.contains(&n.0.to_lowercase())) }
 
 /// What was found, and the scenes that look different because of it.
