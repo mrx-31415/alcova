@@ -19813,6 +19813,7 @@
           "arrivals",
           "details",
           "files",
+          "plugins",
           "look",
           "ready"
         ]

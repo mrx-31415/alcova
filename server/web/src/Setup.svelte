@@ -13,16 +13,23 @@
   import SetupArch from './SetupArch.svelte'
   import SetupMatch from './SetupMatch.svelte'
   import SetupKeys from './SetupKeys.svelte'
+  import SetupPlugins from './SetupPlugins.svelte'
   import StashPictures from './StashPictures.svelte'
+  import { local } from './lib/machines'
+  import { inWords, takes } from './lib/plugins'
+  import { drawn, qr } from './lib/qr'
+  import { startTour } from './lib/tour.svelte'
   import { PHASES, WAYS, far, reach, type Then } from './lib/stash'
   /** The first minutes on a new server, a step at a time. The server keeps how far it is, so this can be left and opened again. */
   type Step = Schemas['SetupStep']
-  const STEPS: [Step | 'account', string][] = [['account', 'Account'], ['library', 'Library'], ['arrivals', 'New videos'], ['details', 'Details'], ['files', 'Files'], ['look', 'Look'], ['ready', 'Ready']]
+  const STEPS: [Step | 'account', string][] = [['account', 'Account'], ['library', 'Library'], ['arrivals', 'New videos'], ['details', 'Details'], ['files', 'Files'], ['plugins', 'Plugins'], ['look', 'Look'], ['ready', 'Ready']]
   const place = (s: Step | null | undefined) => Math.max(0, STEPS.findIndex(x => x[0] === s))
   let at = $state(untrack(() => place(app.me?.setup))), wrong = $state(''), busy = $state(false), box = $state<HTMLElement>(), arch = $state<HTMLElement>()
   const step = $derived(STEPS[at][0])
   // Pages of a step. Coming back starts at its first one, which asks nothing twice.
   let page = $state('')
+
+  const PLUGINS = STEPS.findIndex(s => s[0] === 'plugins')
 
   // The account
   let name = $state(''), password = $state(''), open = $state(false)
@@ -81,11 +88,11 @@
         for (const end = performance.now() + 600; performance.now() < end && !document.querySelector('#main .card img, #main .empty');) await new Promise(r => setTimeout(r, 30))
       }
       const r = arch?.getBoundingClientRect(), root = document.documentElement
-      if (!r || to !== '#/scenes' || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return show()
+      if (!r || to !== '#/scenes' || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { await show(); if (to === '#/scenes') startTour(0); return }
       root.style.setProperty('--arch', `${Math.max(0, r.top)}px ${Math.max(0, innerWidth - r.right)}px ${Math.max(0, innerHeight - r.bottom)}px ${Math.max(0, r.left)}px`)
       root.classList.add('arch-opens')
       const t = document.startViewTransition(show)
-      t.finished.finally(() => { root.classList.remove('arch-opens'); root.style.removeProperty('--arch') })
+      t.finished.finally(() => { root.classList.remove('arch-opens'); root.style.removeProperty('--arch'); startTour(0) })
       await t.updateCallbackDone
     })
   }
@@ -192,19 +199,35 @@
   const keep = async (all?: string) => { storage = await api.put<Schemas['Storage']>('/folders', all ? { all } : {}); choosing = false }
   const POWER = { low: ['Uses at most a quarter of the processor.', 'Quiet, but takes the longest. For a server that does a lot else.'], half: ['Uses at most half of the processor.', 'A middle way, if the fans get loud with Fully.'], all: ['Uses the whole processor while nothing else needs it.', 'Done soonest. You may hear the fans until it is.'] }
 
+  // The plugin that finds moments. A test of its speed goes on while the setup does, and what suits this hardware is taken when it ends.
+  let plugin = $state.raw<Schemas['Plugin'] | null>(null), trial = $state<Schemas['Trial'] | null>(null), wanted = $state(false), machine = $state.raw<Schemas['Worker'] | null>(null), before = { state: 'no', at: 0 }
+  const uses = $derived(plugin?.state === 'on'), newest = $derived(trial?.tried[0]), best = $derived(newest?.options[newest.suggested])
+  const readPlugin = async () => { try { plugin = (await api.get<Schemas['Plugin'][]>('/plugins')).find(p => p.asks?.adds.includes('moments')) ?? null; wanted ||= plugin?.state === 'on'
+    if (uses && plugin!.trial) trial = await api.get<Schemas['Trial']>(`/plugins/${plugin!.id}/trial`); if (plugin?.place === 'away') machine = (await api.get<Schemas['Worker'][]>('/workers')).find(w => plugin!.workers.includes(w.id)) ?? null } catch (e) { wrong = (e as Error).message } }
+  let ready1 = $state(false)
+  $effect(() => { if (at >= PLUGINS) untrack(async () => { if (!ready1) { await readPlugin(); ready1 = true } }) })
+  $effect(() => { if (!uses || !trial || trial.state === 'no' || step === 'plugins' && page === 'test') return; const id = plugin!.id, t = setInterval(async () => { try { trial = await api.get<Schemas['Trial']>(`/plugins/${id}/trial`) } catch { /* the next one asks again */ } }, 2500); return () => clearInterval(t) })
+  $effect(() => { const t = trial; if (!t) return; untrack(async () => {
+    const ended = before.state !== 'no' && t.state === 'no' && !t.error && t.tried[0] && t.tried[0].at !== before.at
+    before = { state: t.state, at: t.state === 'no' || !before.at ? t.tried[0]?.at ?? 0 : before.at }
+    if (ended && plugin) try { plugin = await api.put<Schemas['Plugin']>('/plugins/' + plugin.id, { settings: t.tried[0].options[t.tried[0].suggested].settings }) } catch (e) { wrong = (e as Error).message }
+  }) })
+  const code = local ? null : qr(location.origin)
+
   const SHOWN = ['alcova', 'midnight', 'nightfall', 'lapis', 'sprout', 'ember', 'blossom', 'outrun'], themes = THEMES.filter(t => SHOWN.includes(t.id))
   const list = $derived<[string, number][]>([
     [coming ? copy?.state === 'failed' ? 'The copy from Stash didn’t finish' : `${videos ? num(videos) : 'Your'} videos from Stash. ${chosen.short}` : videos ? `${num(videos)} ${videos === 1 ? 'video' : 'videos'} in ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}` : folders.length ? 'No videos found yet' : 'No videos yet. Add a folder whenever you like', 1],
     [set ? { often: 'New videos are looked for every 5 minutes', hourly: 'New videos are looked for every hour', nightly: 'New videos are looked for every night', never: 'New videos are only looked for when you ask' }[set.check] : '', 2],
     [keyed.length && set ? `Details from ${asked1}. ${{ auto: 'What is certain is filled in', ask: 'Nothing is filled in before you say so', no: 'Only when you ask' }[set.new_files]}` : 'No databases for details yet', 3],
     [(set?.previews && set.sprites ? 'Previews and timeline pictures' : set?.previews ? 'Previews' : set?.sprites ? 'Timeline pictures' : 'No previews') + (home?.chosen || storage?.set.all ? `, kept in ${storage?.set.all ?? home?.path}` : ''), 4],
+    [uses ? `${plugin!.name}, on ${plugin!.place === 'away' ? machine?.name ?? 'another computer' : 'this server'}` + (trial && trial.state !== 'no' ? '. Its speed test goes on' : '') : 'No plugins for now', PLUGINS],
   ])
-  const back = () => { if (step === 'library' && page in BEFORE) go(at, BEFORE[page]); else if (page === 'match') go(at, 'fill'); else if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : STEPS[at - 1][0] === 'details' && keyed.length ? set?.new_files === 'no' ? 'fill' : 'match' : '') }
+  const back = () => { if (step === 'library' && page in BEFORE) go(at, BEFORE[page]); else if (page === 'match') go(at, 'fill'); else if (step === 'plugins' && page === 'test') go(at, 'where'); else if (page && !(step === 'library' && folders.length)) go(at); else go(at - 1, STEPS[at - 1][0] === 'files' ? 'making' : STEPS[at - 1][0] === 'details' && keyed.length ? set?.new_files === 'no' ? 'fill' : 'match' : '') }
   // The account is made once, and a library's folders are where it began.
   const first = $derived(at === 1 && !(page && (!folders.length || page in BEFORE)))
 </script>
-{#snippet nav(next: string, press: () => unknown, skip?: [string, () => unknown])}
-  <div class="nav"><button class="go" disabled={busy} onclick={press}>{next}</button>{#if skip}<button class="quiet" disabled={busy} onclick={skip[1]}>{skip[0]}</button>{/if}{#if at && !first}<button class="quiet" disabled={busy} onclick={back}>Back</button>{/if}</div>
+{#snippet nav(next: string, press: () => unknown, skip?: [string, () => unknown], off = false)}
+  <div class="nav"><button class="go" disabled={busy || off} onclick={press}>{next}</button>{#if skip}<button class="quiet" disabled={busy} onclick={skip[1]}>{skip[0]}</button>{/if}{#if at && !first}<button class="quiet" disabled={busy} onclick={back}>Back</button>{/if}</div>
 {/snippet}
 {#snippet choice(icon: string, title: string, says: string, press: () => unknown)}<button class="opt" onclick={press}><Icon name={icon} /><span><b>{title}</b><span>{says}</span></span></button>{/snippet}
 {#snippet meter(c: Schemas['Copying'])}{@const s = far(c)}<progress max={1} value={s ?? undefined} aria-label="Copying from Stash"></progress>{/snippet}
@@ -345,6 +368,7 @@
           {@render problem()}
         </div>
         {#if !choosing}{@render nav(videos ? 'Start making my library' : 'Continue', on)}{/if}
+      {:else if step === 'plugins'}{#if ready1}<SetupPlugins {page} {videos} bind:plugin bind:trial bind:wanted bind:machine {nav} to={p => go(at, p)} {on} />{/if}
       {:else if step === 'look'}
         <h1 tabindex="-1">Make it yours</h1><p class="lead">Pick a look for this device. Your phone or TV can have another one.</p>
         <div class="body">
@@ -356,13 +380,16 @@
         {@render nav('Continue', on)}
       {:else if step === 'ready'}
         <h1 tabindex="-1">Ready, {app.me?.name}</h1><p class="lead">{videos ? 'Your library fills up while you look around. You can close this page: the server carries on.' : 'Your library is empty for now. Everything here can be changed in Settings.'}</p>
-        <div class="body"><ul class="sets list">{#each list as [t, to] (to)}<li><span class="ok"><Icon name="check" /></span><div>{t}</div><button class="link" aria-label="Change: {t}" onclick={() => go(to)}>Change</button></li>{/each}</ul>{@render problem()}</div>
+        <div class="body"><ul class="sets list">{#each list as [t, to] (to)}<li><span class="ok"><Icon name="check" /></span><div>{t}</div><button class="link" aria-label="Change: {t}" onclick={() => go(to)}>Change</button></li>{/each}</ul>
+          {#if code}<div class="sets qr1"><svg viewBox="-3 -3 {code.length + 6} {code.length + 6}" role="img" aria-label="QR code with the address of this server"><path d={drawn(code)} /></svg><div><h3>Open it on your phone</h3><p>Point its camera at this code, on the same network. {app.me?.has_password ? 'It only holds the address, so you sign in there as here.' : 'It holds the address, and nothing else.'}</p></div></div>
+          {:else if local}<p class="note qr1">To open Alcova on your phone, use this computer's address on your network instead of {location.hostname}.</p>{/if}
+          {@render problem()}</div>
         {@render nav('Open my library', () => done())}
       {/if}
     </div>{/key}</main>
   </div>
   <div class="right">
-    <div bind:this={arch}><SetupArch facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} match={{ shown: film ? 'surfer' : 'train', yes: said === 'yes' }} shows={step === 'details' ? page === 'match' ? 'match' : 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
+    <div bind:this={arch}><SetupArch facts={{ on: !!keyed.length, then: page === 'fill' ? set?.new_files : undefined }} sweep={step === 'arrivals' && (tried || !late && (of || scans)) ? swept : undefined} match={{ shown: film ? 'surfer' : 'train', yes: said === 'yes' }} plug={{ on: wanted, there: machine?.name ?? (page === 'where' && plugin?.place === 'away' ? 'Other computer' : ''), state: trial && trial.state !== 'no' ? 'run' : best ? 'done' : 'no', part: trial?.done ?? 0, time: best ? takes(best.seconds) : '', with: best ? inWords(best.settings as Record<string, unknown>) : '' }} shows={step === 'plugins' ? page === 'where' ? 'where' : page === 'test' ? 'test' : 'plug' : step === 'details' ? page === 'match' ? 'match' : 'facts' : step === 'library' && page in BEFORE && page && page !== 'found' ? page === 'after' ? way : 'link' : step === 'files' ? home?.room != null && home.size && videos ? 'room' : 'wall' : step === 'look' || step === 'ready' ? 'library' : 'wall'} room={home?.room != null && home.size ? { made, free: home.room, size: home.size } : null}
       big={page === 'found' && inStash ? num(inStash) : step === 'arrivals' && files1 ? num(Math.round(count.current)) : at > 0 && at < 3 && videos ? num(videos) : ''} small={page === 'found' && inStash ? 'videos in Stash' : step === 'arrivals' && files1 ? tried && swept === 1 ? `videos in ${num(tried.folders)} ${tried.folders === 1 ? 'folder' : 'folders'} checked` : 'videos checked' : at > 0 && at < 3 && videos ? `${videos === 1 ? 'video' : 'videos'} found` : ''} /></div>
     {#if at > 1 && copy && (copying || copy.state === 'failed' && !copied)}<div class="doing">{#if copying}<b>Copying from Stash</b><small>{far(copy) == null ? '' : `${Math.round(far(copy)! * 100)}%`}</small><span class="phase">{[PHASES[copy.phase ?? ''] ?? 'Waiting to start', reach(copy, now)].filter(Boolean).join(', ')}</span>{@render meter(copy)}{:else}<b role="alert">The copy didn't finish</b><button class="link" onclick={() => go(1, 'coming')}>See why</button>{/if}</div>
     {:else if at > 1 && left && !(step === 'arrivals' && scans)}{@const all = (reads?.done ?? 0) + left}<div class="doing"><b>Reading your videos</b><small>{num(all - left)} of {num(all)}</small><progress max={all} value={all - left} aria-label="Reading your videos"></progress></div>{/if}
@@ -379,10 +406,10 @@
   .step { flex: 1; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 540px; margin: 0 auto; padding: 36px 0; }
   .in > :global(*) { animation: in .5s cubic-bezier(.2, .8, .2, 1) both; } .in > :global(:nth-child(2)) { animation-delay: .05s; } .in > :global(:nth-child(n + 3)) { animation-delay: .1s; }
   @keyframes in { from { opacity: 0; transform: translateY(12px); } }
-  h1 { font-stretch: var(--tight); font-weight: 800; font-size: clamp(38px, 4.4vw, 58px); line-height: .98; text-wrap: balance; overflow-wrap: anywhere; outline: 0; }
-  .lead { margin-top: 14px; color: var(--dim); font-size: 17px; max-width: 48ch; text-wrap: pretty; }
-  .body, form { margin-top: 28px; display: grid; gap: 12px; } form { gap: 16px; }
-  .body > :global(*), form > * { min-width: 0; }
+  .in > :global(h1) { font-stretch: var(--tight); font-weight: 800; font-size: clamp(38px, 4.4vw, 58px); line-height: .98; text-wrap: balance; overflow-wrap: anywhere; outline: 0; }
+  .in > :global(.lead) { margin-top: 14px; color: var(--dim); font-size: 17px; max-width: 48ch; text-wrap: pretty; }
+  .in > :global(.body), form { margin-top: 28px; display: grid; gap: 12px; } form { gap: 16px; }
+  .in > :global(.body > *), form > * { min-width: 0; }
   label { display: grid; gap: 6px; font-weight: 600; }
   input { width: 100%; height: 50px; padding: 0 15px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); font-size: 16px; }
   .sets { box-shadow: inset 0 0 0 1px var(--line); } .sets.lit { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -403,6 +430,7 @@
   .note { color: var(--dim); font-size: 14.5px; } .warn { color: var(--warn); }
   .waits { opacity: .5; } .fills { display: grid; gap: 10px; }
   .trying { display: flex; align-items: center; gap: 10px; min-height: 84px; color: var(--dim); } .trying i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s infinite alternate; } @keyframes pulse { to { opacity: .2; } }
+  .qr1 { display: flex; align-items: center; gap: 18px; padding: 16px 18px; } .qr1 svg { flex: none; width: 116px; height: 116px; color: #000; fill: currentColor; stroke: none; border-radius: calc(10px * var(--rs)); background: #fff; } .qr1 p { color: var(--dim); font-size: 15px; } p.qr1 { padding: 0; }
   .set1 p b { color: var(--ink); } .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .moments { position: relative; padding-bottom: 46px; } .film { display: flex; height: 46px; border-radius: calc(9px * var(--rs)); overflow: hidden; } .film i { flex: 1; background-size: 340% 200%; }
   .moments span { position: absolute; top: 0; padding: 50px 0 0 7px; border-left: 2px solid var(--ink); font-size: 14px; line-height: 1.25; white-space: nowrap; } .moments span :is(b, small) { display: block; } .moments small { color: var(--dim); } .moments .on { border-color: var(--accent); } .moments .on b { color: var(--accent); }
@@ -414,6 +442,7 @@
   :global(.arch-opens::view-transition-new(root)) { animation: arch-opens 1.1s cubic-bezier(.7, 0, .2, 1) both; mix-blend-mode: normal; }
   @keyframes -global-arch-opens { from { clip-path: inset(var(--arch) round 300px 300px 26px 26px); } to { clip-path: inset(0 round 0); } }
   @media (max-width: 900px) {
+    .qr1 { display: none; }
     .setup { display: flex; flex-direction: column; } .left { display: contents; } .where1 { order: 0; padding: 20px 24px 14px; }
     .right { order: 1; position: static; height: auto; padding: 0 24px; display: block; } .right > div:first-child { width: 100%; max-width: none; justify-self: auto; } .doing { margin: 10px auto 0; max-width: 560px; }
     .step { order: 2; flex: none; justify-content: flex-start; max-width: 600px; padding: 26px 24px 120px; }

@@ -23,6 +23,7 @@
   import { learnPlugins, plugged } from './lib/plugged.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import { startTour } from './ReviewTour.svelte'
+  import { startTour as startLook } from './lib/tour.svelte'
   // Shown only while a plugin that makes them is on, and only once if several do.
   const portraitMakers = $derived((app.me?.made_by ?? []).filter(m => m.kind === 'portrait-clip').slice(0, 1))
   const shown = $derived(PARTS.map(p => ({ name: p.name, sections: p.sections.filter(s => !s.unlisted && allowed(s, app.rights)) })).filter(p => p.sections.length)), here = $derived(app.path[1] || 'look')
@@ -127,6 +128,7 @@
         {#if app.me?.has_password}<label class="fld"><input type="password" placeholder="Old password" aria-label="Old password" autocomplete="current-password" bind:value={old} required /></label>{/if}
         <label class="fld"><input type="password" placeholder="New password" aria-label="New password" autocomplete="new-password" bind:value={fresh} required minlength="8" /></label><button class="do add">Save password</button></div></form>
       <br /><div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div></div>
+      <br /><div class="sets"><div class="set1" id="s-tour"><div><h3>Quick tour</h3><p>Shows where things are, in less than a minute.</p></div><button class="do" onclick={() => startLook()}>Start the tour</button></div></div>
       {#if app.status?.sign_in}<br /><button class="do danger" id="s-sign-out" onclick={leave}>Sign out</button>{/if}
     {:else if here === 'api'}<h2>API</h2><p class="scope">On all your devices</p>
       {#if made}<div class="newkey"><b>Copy this key now. It isn't shown again.</b><code>{made.key}</code></div>{/if}

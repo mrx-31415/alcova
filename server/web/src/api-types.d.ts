@@ -6896,7 +6896,7 @@ export interface components {
             step?: components["schemas"]["SetupStep"] | null;
         };
         /** @enum {string} */
-        SetupStep: "library" | "arrivals" | "details" | "files" | "look" | "ready";
+        SetupStep: "library" | "arrivals" | "details" | "files" | "plugins" | "look" | "ready";
         Shared: {
             /** @description Whether the machine finds it. Null: it hasn't said yet */
             found?: boolean | null;

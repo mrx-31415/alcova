@@ -17,7 +17,7 @@ same field, nothing is overwritten: the person chooses. Nothing writes to Stash 
 |---|---|---|
 | Done | Browse, filter, play and repair a library, copy it from Stash and keep both in sync, and add plugins such as Auto Seek | In 0.3.0 |
 | Now | Leave Stash for good, and run plugins on a Windows or Mac computer | Leaving is being tried. Workers run on Linux |
-| Next | Get recommendations as in Curator, with matchups and Expand. Set Alcova up without a guide | The places for plugins are there. Setup has no guided path yet |
+| Next | Get recommendations as in Curator, with matchups and Expand | The places for plugins are there. A new server now walks you through setting it up |
 | Later | Find scenes by a picture, use dedicated phone and TV apps, and install plugins by others | Search by picture works for programs, without a page. Others' plugins wait for confinement |
 
 Performance and release quality apply throughout. Start measurements before changing loading or card layout.
@@ -31,8 +31,8 @@ Do not block unrelated work on an experiment. A negative result with measurement
    computer silently replaces the first worker, and should warn.
 3. **Curator as a plugin**, from the trial in [X4](https://github.com/mrx-31415/alcova/issues/40): recommendation lanes, then matchups, Expand and insights.
    One plugin at a time. Interactive pages by plugins are being designed first.
-4. **[H3](https://github.com/mrx-31415/alcova/issues/19) Guided setup**, together with the one-step move. The draft [import wizard](https://github.com/mrx-31415/alcova/pull/77)
-   predates the Stash connection: take ideas from it, not its importer.
+4. **[H3](https://github.com/mrx-31415/alcova/issues/19) Guided setup** is there: account, folders or Stash, details, files, Auto Seek, look and a tour. See how it does for
+   someone new.
 5. **A page to search by picture.** The [index and its API](v1/visual-index.md) are there. Decide what the page is for first.
 
 ## Open issues

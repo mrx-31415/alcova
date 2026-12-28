@@ -370,3 +370,18 @@ one, so there the setup turns on adding them. They come one by one with the scen
 A database's whole list would put thousands of tags in the filters that no scene has. If two tags here go by the same other name,
 nothing is added, as nobody knows which is meant. Undoing the details takes tags away again that nothing else uses. A library from
 Stash has its tags, so there it stays off.
+
+## The setup offers one plugin, and asks before anything is fetched (2026-12-28)
+Auto Seek is what most libraries gain from at once, so the setup shows it, turned off. Turning the switch only shows what the plugin
+may do. It is fetched and turned on by one press that says both, as in Settings. Where it runs comes next, because on a processor
+an hour of video can take longer than an hour. The speed test goes on while the setup does, and what it suggests is taken when it
+ends, as nobody chose anything else yet. A server without internet says that the list can't be shown, and goes on. Previews are
+made as soon as it was chosen which, so they no longer wait for the steps after that.
+
+## The tour points at the real page (2026-12-28)
+It lights up the controls themselves instead of showing pictures of them, so it can't go out of date without a test noticing. What
+is lit can be tried where that is harmless, and SFW mode is put back afterwards. It is offered once, when the setup is done.
+
+## The code for a phone holds only the address (2026-12-28)
+It is made in the page, so no other site learns the address. A picture of it lets nobody in: a phone signs in as any other device.
+Opened as `localhost`, the page has no address a phone could use, so it says that instead of showing a code that can't work.

@@ -5,8 +5,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlink
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, noSideScroll, test, total } from './base'
+import { helperPlugin } from './helper-plugin'
 test('a new server is set up with the link it printed, then asks for the password', async ({ page, context }) => {
-  await page.goto('/')
+  await helperPlugin(page); await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Almost there' })).toBeVisible()
   await page.goto('/#/setup/wrong')
   await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Get started' }).click()
@@ -16,7 +17,7 @@ test('a new server is set up with the link it printed, then asks for the passwor
   await page.getByLabel('Name').fill('Robin'); await page.getByLabel('Password').fill('made-up password'); await page.getByRole('button', { name: 'Get started' }).click()
   // Its library came from Stash, so it isn't asked for folders. Every step can be passed as it is.
   await expect(page.getByRole('heading', { name: 'When new videos arrive' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
-  for (const next of ['Continue', 'Skip for now', 'Continue', 'Start making my library', 'Continue', 'Open my library']) await page.getByRole('button', { name: next, exact: true }).click()
+  for (const next of ['Continue', 'Skip for now', 'Continue', 'Start making my library', 'Continue without', 'Continue', 'Open my library', 'Skip']) await page.getByRole('button', { name: next, exact: true }).click()
   await expect(page.locator('#main .card').first()).toBeVisible()
   await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
@@ -44,6 +45,7 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     const title = (name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible(), press = (name: string) => page.getByRole('button', { name, exact: true }).click()
     const fits = async () => { for (const width of [360, 820, 1440]) { await page.setViewportSize({ width, height: 844 }); await noSideScroll(page) } await page.setViewportSize({ width: 390, height: 844 }) }
     const ask = async (path: string) => (await page.request.get(base + '/api/v1' + path)).json()
+    const helper = await helperPlugin(page); helper.offered = false
     await page.goto(`${base}/${said.match(/#\/setup\/\S+/)![0]}`)
     await title('Welcome to Alcova'); await fits()
     await page.getByLabel('Name').fill('Robin'); await page.getByRole('switch', { name: "Don't ask me to sign in" }).click(); await expect(page.getByLabel('Password')).toHaveCount(0); await press('Get started')
@@ -75,10 +77,26 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     // Somewhere else, and then not after all.
     await press('Choose another folder'); await expect(page.getByRole('button', { name: 'Start making my library' })).toHaveCount(0); await press('Cancel')
     await press('Back'); await title('What Alcova makes'); await press('Continue')
-    await press('Start making my library'); await title('Make it yours'); await page.getByRole('button', { name: /^Midnight/ }).click(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight'); await fits()
-    await press('Continue'); await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('3 videos in 1 folder'); await expect(page.locator('.step')).toContainText('every hour'); await fits()
+    // The plugin: the list can't be read, then it is wanted, and only then installed.
+    await press('Start making my library'); await title('Want a hand with moments?'); await expect(page.getByRole('heading', { name: "Alcova's plugins can't be shown now" })).toBeVisible(); await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible()
+    helper.offered = true; await press('Look again'); const wants = page.getByRole('switch', { name: 'Auto Seek' }); await expect(wants).not.toBeChecked(); await expect(page.getByRole('button', { name: 'Continue without' })).toBeVisible(); await fits()
+    await wants.click(); await expect(page.getByRole('heading', { name: 'What it may do' })).toBeVisible(); await fits(); expect(helper.installed).toBe(false); await press('Allow and install')
+    await title('Where should Auto Seek run?'); await expect(page.getByRole('radio', { name: /^On this server/ })).toBeChecked(); await expect(page.getByRole('radio', { name: /^On this server/ })).toContainText('Python 3.12')
+    // On another computer: a line to run there, and it says when that connected.
+    await page.getByRole('radio', { name: /^On another computer/ }).click(); await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled(); await page.getByLabel('What do you call that computer?').fill('Upstairs'); await press('Connect it')
+    await expect(page.locator('.cmd')).toContainText(`curl -fsSL ${base}/api/v1/work/join/MADEUP | sh`); await press('Windows (beta)'); await expect(page.locator('.cmd')).toContainText('on=windows'); await expect(page.getByText('This page was opened as 127.0.0.1')).toBeVisible(); await fits()
+    helper.joins = true; await expect(page.getByRole('status').filter({ hasText: 'Connected' })).toBeVisible(); await fits(); expect(helper.changes).toEqual([{ on: true }, { place: 'away', workers: [1] }])
+    // The test goes on without the page, and what it suggests is taken.
+    await press('Continue'); await title('Find what suits your hardware'); await expect(page.getByRole('button', { name: 'Skip the test' })).toBeVisible(); await page.getByRole('switch', { name: 'Run on new scenes by itself' }).click(); await press('Try the speed'); await expect(page.getByText('Trying Accurate')).toBeVisible(); await fits()
+    await press('Continue'); await title('Make it yours'); await expect.poll(() => helper.changes.at(-1), { timeout: 20_000 }).toEqual({ settings: { model: 'Accurate', look_every: '10 seconds' } }); expect(helper.tests).toBe(1)
+    await press('Back'); await title('Want a hand with moments?'); await expect(wants).toBeChecked(); await press('Continue'); await press('Continue'); await expect(page.getByText('In use')).toBeVisible(); await fits()
+    await press('Continue'); await title('Make it yours'); await page.getByRole('button', { name: /^Midnight/ }).click(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight'); await fits()
+    await press('Continue'); await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('3 videos in 1 folder'); await expect(page.locator('.step')).toContainText('every hour'); await expect(page.locator('.step')).toContainText('Auto Seek, on Upstairs'); await fits()
+    // This address means nothing on a phone, so there is no code for it, and on a phone nothing about it.
+    await expect(page.getByText("use this computer's address")).toBeHidden(); await page.setViewportSize({ width: 1440, height: 844 }); await expect(page.getByText("use this computer's address")).toBeVisible(); await expect(page.getByRole('img', { name: /^QR code/ })).toHaveCount(0); await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: /^Change: 3 videos/ }).click(); await title('Add your folders')
-    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue', 'Open my library']) await press(next)
+    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue', 'Continue', 'Open my library']) await press(next)
+    await expect(page.getByRole('dialog', { name: 'Take a quick look around?' })).toContainText('Five stops'); await press('Skip'); await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.locator('#main .card')).toHaveCount(3); await page.reload(); await expect(page.locator('#main .card')).toHaveCount(3)
     expect(await ask('/settings')).toMatchObject({ check: 'hourly', sprites: false, moment_seconds: 5, power: 'low' })
     expect((await ask('/me')).setup).toBeNull(); expect(wrong).toEqual([])
@@ -141,8 +159,9 @@ test('a new server brings a Stash library along: found, copied while the setup g
     await expect(page.getByText('Works, with the key from Stash')).toBeVisible(); await expect(page.getByRole('alert')).toContainText("The key from Stash didn't work"); await expect(page.getByRole('group', { name: 'Keys in Stash' })).toHaveCount(0); await fits()
     expect(answers.length).toBeGreaterThan(0); expect(answers.join()).not.toMatch(/made-up-key|old-key/)
     await press('Continue'); await title('When a new video is found'); await expect(page.getByRole('switch', { name: "Add tags you don't have yet" })).not.toBeChecked(); await expect(page.getByText('Videos only get the tags you had in Stash.').or(page.getByText(/^You have \d+ tags?\. Videos only get those\.$/))).toBeVisible()
-    for (const next of ['Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue']) await press(next)
-    await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('What is certain is filled in'); await expect(page.locator('.step')).toContainText('150 videos from Stash. Kept up to date from Stash, every hour'); await press('Open my library')
+    await helperPlugin(page)
+    for (const next of ['Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue without', 'Continue']) await press(next)
+    await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('What is certain is filled in'); await expect(page.locator('.step')).toContainText('150 videos from Stash. Kept up to date from Stash, every hour'); await press('Open my library'); await press('Skip')
     // The covers are there, and none was copied.
     await expect.poll(() => page.locator('#main .card img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
     expect(await ask('/stash')).toMatchObject({ generated: join(lib, 'generated'), own: { own: false, there: true, waiting: 0 }, sync: { on: true, every_minutes: 60, send: { on: false } } })
