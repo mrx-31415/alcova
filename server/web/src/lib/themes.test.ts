@@ -24,6 +24,8 @@ describe('themes', () => {
     expect(backdrop('stars', 'lapis')).toBe('stars')
     expect(backdrop('theme', 'lapis')).toBe('facets')
     expect(backdrop(undefined, 'neon')).toBe('theme')
+    // No night sky on a white page, unless it is asked for.
+    expect([backdrop('theme', 'aurora'), backdrop('theme', 'aurora', undefined, true), backdrop('aurora', 'aurora', undefined, true), backdrop('theme', 'lapis', undefined, true)]).toEqual(['aurora', 'soft', 'aurora', 'facets'])
     expect(backdrop('from-a-newer-version', 'neon', 'layers')).toBe('layers')
   })
   it('has colours for every theme, in dark and in light', () => {

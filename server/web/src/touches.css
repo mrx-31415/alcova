@@ -59,7 +59,10 @@ html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]
 .behind.deep{--lit:calc(var(--deep) * var(--much,1))}.behind.mirrored{scale:-1 1}
 .behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
 /* Northern lights, drawn small and stretched. Added up in the canvas, so how strong they are is set here. */
-.behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,calc(var(--lit) * 2.2))}
+.behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,calc(var(--lit) * 1.7))}
+/* Text right on the lights gets an edge in the page's own colour, as they change behind it. On a light page there are no stars. */
+html[data-mode=dark][data-bg=aurora] :is(main,#side){text-shadow:0 0 2px var(--bg),0 0 8px var(--bg),0 0 14px var(--bg)}html[data-mode=dark][data-bg=aurora] :is(#side button,main .every){text-shadow:inherit}html[data-mode=dark][data-bg=aurora] :is(main .card,#side [aria-pressed=true],#side .go){text-shadow:none}
+[data-mode=light] .behind[data-kind=aurora] svg:nth-of-type(2){display:none}
 .behind.deep::after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 3%,transparent);-webkit-mask:var(--noise) 0 0/var(--speck);mask:var(--noise) 0 0/var(--speck)}
 .behind .sunk{filter:drop-shadow(-5px -3px 22px #0000004d)}[data-mode=light] .behind .sunk{filter:drop-shadow(-5px -3px 20px color-mix(in srgb,var(--ink) 10%,transparent))}.behind.small .sunk{filter:none}
 .behind[data-kind=bokeh] svg{filter:blur(7px)}.behind.small[data-kind=bokeh] svg{filter:blur(1.5px)}

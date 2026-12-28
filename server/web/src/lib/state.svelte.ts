@@ -62,7 +62,7 @@ class Device {
     // first.js has no list of themes, so the layout in use is kept for it to put on the page before the app starts.
     const now = this.theme === 'custom' ? cards(s.cards, this.custom!.base, this.custom!.shape.cards) : cards(s.cards, this.theme); root.dataset.cards = now; if (s.cardsNow !== now) s.cardsNow = now
     this.backdrop = backdrop(s.backdrop, 'alcova') === s.backdrop ? s.backdrop : 'theme'
-    const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop); this.behind = behind; this.tune = this.backdrop === 'theme' ? own?.tune ?? {} : unpackTunes(s.tunes)[behind] ?? {}; root.dataset.bg = this.trying?.behind ?? behind; if (s.bgNow !== behind) s.bgNow = behind
+    const own = this.theme === 'custom' ? this.custom! : null, behind = backdrop(this.backdrop, own?.base ?? (this.theme as Theme), own?.shape.backdrop, !this.dark); this.behind = behind; this.tune = this.backdrop === 'theme' ? own?.tune ?? {} : unpackTunes(s.tunes)[behind] ?? {}; root.dataset.bg = this.trying?.behind ?? behind; if (s.bgNow !== behind) s.bgNow = behind
     root.dataset.pics = this.sfwPics
     root.toggleAttribute('data-words', this.sfwWords); root.toggleAttribute('data-peek', this.sfwPeek); root.toggleAttribute('data-sfw', this.sfw)
   }

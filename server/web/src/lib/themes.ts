@@ -1,6 +1,6 @@
 /** The ready-made themes. Their colours live in themes.css; the first is Alcova's own look, and the fallback. */
 export const THEMES = [
-  { id: 'aurora', name: 'Aurora', hint: 'Night blue under green northern lights', cards: 'over', backdrop: 'aurora' },
+  { id: 'aurora', name: 'Aurora', hint: 'Night blue under green northern lights', cards: 'over', backdrop: 'aurora', morning: 'soft' },
   // The look until 0.4. Its id stays, as theme files are based on it, and people may have picked it.
   { id: 'alcova', name: 'Petrol and lilac', hint: 'Deep petrol with soft lilac', cards: 'over', backdrop: 'arches' },
   { id: 'midnight', name: 'Midnight', hint: 'True black, made for OLED screens', cards: 'over' },
@@ -48,9 +48,9 @@ export const BACKDROPS = [
 ] as const
 export type Backdrop = (typeof BACKDROPS)[number]['id']
 export type Texture = Exclude<Backdrop, 'theme'>
-export function backdrop(stored: string | null | undefined, theme: Theme, own?: Texture): Backdrop {
-  const b = BACKDROPS.find(x => x.id === stored)?.id ?? 'theme', t: { id: Theme; backdrop?: Texture } = THEMES.find(x => x.id === theme)!
-  return b === 'theme' ? own ?? t.backdrop ?? 'theme' : b
+export function backdrop(stored: string | null | undefined, theme: Theme, own?: Texture, light = false): Backdrop {
+  const b = BACKDROPS.find(x => x.id === stored)?.id ?? 'theme', t: { id: Theme; backdrop?: Texture; /** In its light version, where a night sky looks odd. */ morning?: Texture } = THEMES.find(x => x.id === theme)!
+  return b === 'theme' ? own ?? (light ? t.morning : undefined) ?? t.backdrop ?? 'theme' : b
 }
 /** A ready-made theme, or your own from a file (see custom.ts). */
 export type Choice = Theme | 'custom'
