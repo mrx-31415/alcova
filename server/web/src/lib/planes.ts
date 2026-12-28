@@ -1,7 +1,8 @@
 /** Backdrops with depth: planes behind each other, lit from one side, that shift a little as the page scrolls. Drawn on the field of backdrop.ts, from
  *  fixed seeds, in the theme's colours. Opposite colours turn grey where they mix, so a shape has one of them, and fades to nothing or the page's own. */
 import { FIELD, dice, mix, round } from './backdrop'
-/** Where along the fade, the colour, and how much of it shows as a share of --deep; without the last it is solid. */
+import { full, type Tune } from './tune'
+/** Where along the fade, the colour, and how much of it shows as a share of --lit, which is --deep at the strength set; without the last it is solid. */
 export type Stop = [at: number, colour: string, see?: number]
 /** Straight, from one point to another (in shares of the shape with `own`), or round. */
 export type Fade = { stops: Stop[]; line?: [number, number, number, number]; own?: boolean; round?: [number, number, number] }
@@ -12,8 +13,13 @@ export type Plane = { up: number; side?: number; turn?: number; about?: [number,
 export type Scene = { focus: number; planes: Plane[] }
 
 const { w: W, h: H } = FIELD, TAU = Math.PI * 2
-const A = 'var(--accent)', B = 'var(--accent2)', C = 'var(--accent3)'
-const solid = (colour: string, much: number) => `color-mix(in oklab,${colour} min(100%,calc(var(--deep) * ${much.toFixed(2)})),var(--bg))`
+const ACCENTS = ['var(--accent)', 'var(--accent2)', 'var(--accent3)']
+type Set = Required<Tune>
+const colours = (t: Set) => [0, 1, 2].map(i => ACCENTS[(i + t.colour - 1) % 3])
+/** Drawing 0 has the numbers chosen by hand; the others get some within what looks good. */
+const vary = (t: Set, salt: number) => { const r = dice(t.draw * 7919 + salt); return (hand: number, low: number, high: number) => { const v = low + r() * (high - low); return t.draw ? v : hand } }
+
+const solid = (colour: string, much: number) => `color-mix(in oklab,${colour} min(100%,calc(var(--lit) * ${much.toFixed(2)})),var(--bg))`
 const glow = (x: number, y: number, r: number, stops: Stop[]): Piece => ({ d: round(x, y, r), fill: { round: [x, y, r], stops } })
 const path = (points: (readonly [number, number])[]) => 'M' + points.map(([x, y]) => `${+x.toFixed(1)} ${+y.toFixed(1)}`).join('L')
 
@@ -23,24 +29,26 @@ function ridge(r: () => number, peaks: number): number[] {
   for (let much = 0.2; v.length < 520; much /= 2) v = v.flatMap((y, i) => (i + 1 < v.length ? [y, (y + v[i + 1]) / 2 + (r() - 0.5) * much] : [y]))
   return v
 }
-export function ridgelines(n = 6): Scene {
+export function ridgelines(t: Set): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1), n = t.amount, mx = Math.round(v0(1120, 760, 1330)), my = Math.round(v0(215, 150, 270)), mr = Math.round(v0(74, 42, 120))
   const planes: Plane[] = [
     { up: 0, pieces: [{ d: 'M-100 -100H1700V1200H-100z', fill: { line: [0, -100, 0, 1200], stops: [[0, solid(A, 0.15)], [0.5, solid(B, 0.7)], [1, solid(B, 0.5)]] } }] },
-    { up: -45, pieces: [glow(1120, 215, 560, [[0, C, 1.7], [0.4, C, 0.5], [1, C, 0]]), { d: round(1120, 215, 74), fill: solid(C, 2.7) }] },
+    { up: -45, pieces: [glow(mx, my, 560, [[0, C, 1.7], [0.4, C, 0.5], [1, C, 0]]), { d: round(mx, my, mr), fill: solid(C, 2.7) }] },
   ]
   for (let k = 0; k < n; k++) {
-    const near = k / (n - 1), v = ridge(dice(210 + k * 7), 3 + (k % 3)), base = 470 + 500 * near ** 1.1, tall = 260 - near * 40, much = 1.5 * (1 - near) ** 0.9 + 0.1
+    const near = k / (n - 1), v = ridge(dice(210 + k * 7 + t.draw * 1009), Math.round(v0(3 + (k % 3), 2, 6))), base = 470 + 500 * near ** 1.1, tall = (260 - near * 40) * (t.shape / 100), much = 1.5 * (1 - near) ** 0.9 + 0.1
     // Far ones are pale with air, near ones dark, and mist lies at the foot of each.
     const foot = k < n - 1 ? much * 0.45 + 0.55 * (1 - near) : 0.02
     planes.push({ up: 10 + 130 * near ** 1.4, pieces: [{ d: path(v.map((y, i) => [-60 + (i / (v.length - 1)) * (W + 120), base - y * tall])) + 'V1500H-60z', fill: { line: [0, base - tall, 0, base + 130], stops: [[0, solid(A, much)], [1, solid(A, foot)]] } }] })
   }
-  return { focus: 1060, planes }
+  return { focus: mx - 60, planes }
 }
-export function swell(n = 7): Scene {
-  const r = dice(9), planes: Plane[] = [{ up: 0, pieces: [glow(1250, 60, 900, [[0, B, 1.1], [1, B, 0]])] }]
+export function swell(t: Set): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1), n = t.amount, gx = Math.round(v0(1250, 200, 1400)), odd = Math.round(v0(1, 0, n - 1))
+  const tilt = v0(90, -200, 200), r = dice(9 + t.draw * 1009), planes: Plane[] = [{ up: 0, pieces: [glow(gx, 60, 900, [[0, B, 1.1], [1, B, 0]])] }]
   for (let k = 0; k < n; k++) {
-    const near = k / (n - 1), base = 170 + 730 * near ** 1.08, a = 46 + near * 44, p = r() * TAU, q = r() * TAU, long = 820 + r() * 420, lit = 0.2 + r() * 0.6, c = k === 1 ? B : A
-    const crest = path(Array.from({ length: 177 }, (_, i) => { const x = i * 10 - 80; return [x, base + Math.sin((x / long) * TAU + p) * a + Math.sin((x / (long * 0.47)) * TAU + q) * a * 0.3 - (x / W - 0.5) * 90] as const }))
+    const near = k / (n - 1), base = 170 + 730 * near ** 1.08, a = (46 + near * 44) * (t.shape / 100), p = r() * TAU, q = r() * TAU, long = 820 + r() * 420, lit = 0.2 + r() * 0.6, c = k === odd ? B : A
+    const crest = path(Array.from({ length: 177 }, (_, i) => { const x = i * 10 - 80; return [x, base + Math.sin((x / long) * TAU + p) * a + Math.sin((x / (long * 0.47)) * TAU + q) * a * 0.3 - (x / W - 0.5) * tilt] as const }))
     planes.push({ up: 20 + near * 170, side: k % 2 ? 40 : -40, pieces: [
       { d: crest + 'V1600H-80z', fill: { line: [0, base - a * 1.2, 0, base + 330], stops: [[0, solid(c, 1.45)], [0.28, solid(c, 0.75)], [1, solid(c, 0.04)]] } },
       { d: crest, stroke: { line: [0, 0, W, 0], stops: [[Math.max(0, lit - 0.3), c, 0], [lit, c, 3.6], [Math.min(1, lit + 0.3), c, 0]] }, width: 2 },
@@ -49,43 +57,60 @@ export function swell(n = 7): Scene {
   return { focus: 1000, planes }
 }
 /** An alcove: one recess in the other, with the light falling in from the left, so the right side of each step catches it. Large areas, so the faintest of them. */
-export function arches(n = 8): Scene {
-  return { focus: 1090, planes: Array.from({ length: n }, (_, k) => {
-    const s = k / (n - 1), half = Math.round(1080 * (1 - s) ** 1.12 + 105), x = Math.round(1130 + s * 80), y = Math.round(-190 + s * 560 + s * s * 60) + half, c = k === n - 1 ? C : k > n - 4 ? B : A
+export function arches(t: Set): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1), n = t.amount, cx = v0(1130, 380, 1240), go = v0(80, -240, 240), top = v0(560, 380, 660), inner = v0(105, 60, 240), wide = v0(1080, 820, 1250)
+  return { focus: Math.round(cx + go) - 120, planes: Array.from({ length: n }, (_, k) => {
+    const s = k / (n - 1), half = Math.round(wide * (1 - s) ** ((1.12 * t.shape) / 100) + inner), x = Math.round(cx + s * go), y = Math.round(-190 + s * top + s * s * 60) + half, c = k === n - 1 ? C : k > n - 1 - Math.round(n * 3 / 8) ? B : A
     return { up: -10 + 100 * s, pieces: [{ d: `M${x - half} 1500V${y}A${half} ${half} 0 0 1 ${x + half} ${y}V1500z`, sunk: k > 0, width: 1.6,
       fill: { own: true, line: [0, 0.1, 1, 0.5], stops: [[0, solid(c, 0.04 + s * 0.2)], [0.55, solid(c, 0.18 + s * 0.3)], [1, solid(c, 0.34 + s * 0.44)]] },
       stroke: { own: true, line: [0, 0.3, 1, 0.1], stops: [[0, c, 0], [0.5, c, 0.48], [1, c, 1.2 + s * 0.4]] } }] }
   }) }
 }
 /** Panes of glass. They overlap, so they are mostly the page's own raised colour with a tint, and the pure colour is only on their edges. */
-export function prism(): Scene {
+export function prism(t: Set): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1)
   const panes: [string, string, Fade['line'], number][] = [
     ['M-120 640L640 -160L980 -160L260 1160L-120 1160z', A, [0, 0, 1, 1], 0], ['M520 -160L1160 -160L1720 420L1720 760z', A, [1, 0, 0, 1], 0.2],
     ['M1720 250L1720 1160L900 1160z', A, [1, 1, 0, 0], 0.4], ['M-120 -160L420 -160L760 520L-120 900z', A, [0, 0, 1, 1], 0.55],
     ['M980 1160L1300 180L1720 40L1720 520z', C, [1, 0, 0, 1], 0.7], ['M120 1160L620 420L1180 1160z', B, [0.5, 0, 0.5, 1], 0.85],
     ['M1180 -160L1500 -160L1130 560L860 240z', A, [1, 0, 0, 1], 1],
   ]
+  // Others are triangles that come in from the sides in turn. Each point keeps away from the earlier ones, and none is a sliver.
+  if (t.draw || t.amount !== 7) {
+    const r = dice(77 + t.draw * 1009), start = Math.floor(r() * 4), tips: [number, number][] = [], own = t.draw ? [] : panes.slice(0, t.amount)
+    while (own.length < t.amount) {
+      const k = own.length, side = (start + k * (k % 8 < 4 ? 1 : 3)) % 4, away = (x: number, y: number) => Math.min(9e9, ...tips.map(p => Math.hypot(p[0] - x, p[1] - y)))
+      const [tx, ty] = Array.from({ length: 10 }, (): [number, number] => [(0.14 + r() * 0.72) * W, (0.16 + r() * 0.68) * H]).reduce((a, b) => (away(...b) > away(...a) ? b : a))
+      const deep = [ty, W - tx, H - ty, tx][side] + 160, half = deep * (0.42 + r() * 0.4), lean = (r() - 0.5) * deep * 0.9
+      const at = (off: number) => { const o = lean + off; return [`${Math.round(tx + o)} -160`, `${W + 160} ${Math.round(ty + o)}`, `${Math.round(tx + o)} ${H + 160}`, `-160 ${Math.round(ty + o)}`][side] }
+      tips.push([tx, ty]); own.push([`M${at(-half)}L${at(half)}L${Math.round(tx)} ${Math.round(ty)}z`, k % 5 === 1 ? B : k % 5 === 3 ? C : A, ([[0.5, 1, 0.5, 0], [0, 0.5, 1, 0.5], [0.5, 0, 0.5, 1], [1, 0.5, 0, 0.5]] as const)[side].slice() as Fade['line'], k / Math.max(1, t.amount - 1)])
+    }
+    panes.splice(0, panes.length, ...own)
+  }
+  // Many panes lie over each other, so each gets thinner.
+  const thin = Math.min(1, Math.sqrt(7 / t.amount))
   return { focus: 1150, planes: [{ up: 0, pieces: [glow(1250, 100, 1000, [[0, 'var(--up)', 2.5], [1, 'var(--up)', 0]])] }, ...panes.map(([d, c, line, near]): Plane => {
-    const glass = mix(c, 30, 'var(--up)')
-    return { up: 10 + 150 * near, pieces: [{ d, width: 1.6, fill: { own: true, line, stops: [[0, glass, 3.2], [0.45, glass, 1.1], [1, glass, 0.1]] }, stroke: { own: true, line, stops: [[0, c, 3.8], [0.5, c, 0.7], [1, c, 0]] } }] }
+    const glass = mix(c, Math.min(100, 0.3 * t.shape), 'var(--up)')
+    return { up: 10 + 150 * near, pieces: [{ d, width: 1.6, fill: { own: true, line, stops: [[0, glass, 3.2 * thin], [0.45, glass, 1.1 * thin], [1, glass, 0.1]] }, stroke: { own: true, line, stops: [[0, c, 3.8], [0.5, c, 0.7], [1, c, 0]] } }] }
   })] }
 }
 /** Seeds of a sunflower, each a golden angle on from the last. Two arms make them swell; gathered in rings of one colour so there are few paths. */
-export function spiral(bands = 9): Scene {
-  const x = 1210, y = 330, golden = Math.PI * (3 - Math.sqrt(5)), d = Array.from({ length: bands * 2 }, () => '')
+export function spiral(t: Set, bands = 9): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1), x = Math.round(v0(1210, 250, 1400)), y = Math.round(v0(330, 120, 880)), way = v0(1, -1, 1) < 0 ? -1 : 1, reach = v0(1250, 900, 1450), golden = Math.PI * (3 - Math.sqrt(5)), d = Array.from({ length: bands * 2 }, () => '')
   for (let i = 4; i < 3000; i++) {
-    const far = 26.5 * Math.sqrt(i), a = i * golden, arm = Math.sin(a * 2 - far / 105) * 0.5 + 0.5, big = (1.4 + 8.2 * Math.sin(Math.min(1, far / 1250) * Math.PI) ** 0.9) * (0.22 + arm * 0.9)
+    const far = 26.5 * Math.sqrt(i), a = i * golden, arm = Math.sin(a * t.amount * way - (far / 105) * (t.shape / 100)) * 0.5 + 0.5, big = (1.4 + 8.2 * Math.sin(Math.min(1, far / reach) * Math.PI) ** 0.9) * (0.22 + arm * 0.9)
     d[Math.min(bands - 1, Math.floor((far / 1455) * bands)) * 2 + (arm > 0.5 ? 1 : 0)] += round(x + Math.cos(a) * far, y + Math.sin(a) * far, big)
   }
-  return { focus: 1150, planes: [
+  return { focus: x - 60, planes: [
     { up: 0, pieces: [glow(x, y, 760, [[0, B, 1.3], [1, B, 0]])] },
     { up: 0, turn: 26, about: [x, y], pieces: d.map((all, i) => { const far = Math.floor(i / 2) / (bands - 1); return { d: all, fill: solid(far < 0.2 ? C : far < 0.45 ? B : A, (i % 2 ? 1.9 : 1) * (1.2 - far * 0.75)) } }) },
   ] }
 }
 /** The lines of a map: where a made-up land of hills and hollows crosses each height, found square by square and joined up. */
-export function contours(levels = 26): Scene {
-  const r = dice(31), step = 10, left = -80, cols = 176, rows = 136
-  const hills = Array.from({ length: 24 }, () => ({ x: r() * 1800 - 100, y: r() * 1300 - 100, wide: 130 + r() * 260, high: (r() < 0.35 ? -1 : 1) * (0.4 + r() * 0.8), long: 0.5 + r() }))
+export function contours(t: Set): Scene {
+  const [A, B, C] = colours(t), v0 = vary(t, 1), levels = t.amount, gx = Math.round(v0(1300, 200, 1400))
+  const r = dice(31 + t.draw * 1009), step = 10, left = -80, cols = 176, rows = 136
+  const hills = Array.from({ length: 24 }, () => ({ x: r() * 1800 - 100, y: r() * 1300 - 100, wide: (130 + r() * 260) * t.shape / 100, high: (r() < 0.35 ? -1 : 1) * (0.4 + r() * 0.8), long: 0.5 + r() }))
   const land = Array.from({ length: rows + 1 }, (_, j) => Array.from({ length: cols + 1 }, (_, i) => {
     const x = left + i * step, y = left + j * step
     return hills.reduce((sum, h) => sum + h.high * Math.exp(-(((x - h.x) * h.long) ** 2 + ((y - h.y) / h.long) ** 2) / (2 * h.wide ** 2)), Math.sin(x / 90 + y / 140) * 0.025)
@@ -114,14 +139,17 @@ export function contours(levels = 26): Scene {
     const s = k / levels, main = k % 5 === 0, c = s < 0.5 ? mix(B, s * 200, A) : mix(C, (s - 0.5) * 130, B)
     ;(main ? thick : thin).push({ d, stroke: solid(c, main ? 2.3 : 1.15), width: main ? 2 : 1.1 })
   }
-  return { focus: 1250, planes: [{ up: 0, pieces: [glow(1300, 150, 900, [[0, B, 0.8], [1, B, 0]]), glow(150, 900, 800, [[0, A, 0.8], [1, A, 0]])] }, { up: 60, pieces: thin }, { up: 85, pieces: thick }] }
+  return { focus: 1250, planes: [{ up: 0, pieces: [glow(gx, 150, 900, [[0, B, 0.8], [1, B, 0]]), glow(t.draw ? W - gx : 150, 900, 800, [[0, A, 0.8], [1, A, 0]])] }, { up: 60, pieces: thin }, { up: 85, pieces: thick }] }
 }
-export const SCENES: Record<string, () => Scene> = { ridgelines, swell, arches, prism, spiral, contours }
+export const SCENES: Record<string, (t: Set) => Scene> = { ridgelines, swell, arches, prism, spiral, contours }
 const drawn = new Map<string, Scene>()
-/** Drawn once, as the page and the chooser show the same. */
-export function scene(kind: string): Scene | null {
-  if (!drawn.has(kind) && SCENES[kind]) drawn.set(kind, SCENES[kind]())
-  return drawn.get(kind) ?? null
+/** The last ones drawn are kept, as the page and the chooser show the same, and a slider goes back and forth. Strength and movement don't change the drawing. */
+export function scene(kind: string, tune?: Tune): Scene | null {
+  if (!SCENES[kind]) return null
+  const t = full(kind, tune), key = [kind, t.draw, t.amount, t.shape, t.colour].join(), known = drawn.get(key) ?? SCENES[kind](t)
+  drawn.delete(key); drawn.set(key, known)
+  if (drawn.size > 40) drawn.delete(drawn.keys().next().value!)
+  return known
 }
 /** The part of the field a window of this size shows: all of its width, or, when narrower, the height with the focus in the middle. */
 export function view(focus: number, wide: number, high: number): { x: number; y: number; w: number; h: number } {
