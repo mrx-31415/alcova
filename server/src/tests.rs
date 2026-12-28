@@ -1049,6 +1049,9 @@ async fn a_guided_setup_goes_on_where_it_was_and_pictures_wait_for_it() {
     drop(a);
     let a = open(false);
     assert_eq!((step(&a).await, holds(&a)), (json!("files"), true), "it never goes back");
+    // The pictures begin as soon as it was chosen what is made. A plugin to help is asked for after that.
+    go(&a, json!("plugins")).await;
+    assert_eq!((step(&a).await, holds(&a)), (json!("plugins"), false));
     go(&a, json!("look")).await;
     assert_eq!((step(&a).await, holds(&a)), (json!("look"), false));
     go(&a, Value::Null).await;

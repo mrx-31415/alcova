@@ -159,7 +159,9 @@ An undo can't be undone itself.
 3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos.
 4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. **Add tags you don't have yet** lets the videos bring their tags along. Then try choosing a match with an example, or press **Skip the practice**. Without a key, press **Skip for now**.
 5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
-6. Pick a look for this device, and press **Open my library**.
+6. Turn on Auto Seek if you want help with moments and tags, look at **What it may do**, and press **Allow and install**. Choose **On this server** or **On another computer**, which gives you a line to run there. **Try the speed** finds what suits your hardware while you go on. **Continue without** leaves it out.
+7. Pick a look for this device, and press **Open my library**. The code beside **Open it on your phone** holds this server's address and nothing else.
+8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** in Settings, under **Account**, shows it again.
 
 You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
 
