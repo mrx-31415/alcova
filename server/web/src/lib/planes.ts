@@ -48,13 +48,13 @@ export function swell(n = 7): Scene {
   }
   return { focus: 1000, planes }
 }
-/** An alcove: one recess in the other, with the light falling in from the left, so the right side of each step catches it. */
+/** An alcove: one recess in the other, with the light falling in from the left, so the right side of each step catches it. Large areas, so the faintest of them. */
 export function arches(n = 8): Scene {
   return { focus: 1090, planes: Array.from({ length: n }, (_, k) => {
     const s = k / (n - 1), half = Math.round(1080 * (1 - s) ** 1.12 + 105), x = Math.round(1130 + s * 80), y = Math.round(-190 + s * 560 + s * s * 60) + half, c = k === n - 1 ? C : k > n - 4 ? B : A
     return { up: -10 + 100 * s, pieces: [{ d: `M${x - half} 1500V${y}A${half} ${half} 0 0 1 ${x + half} ${y}V1500z`, sunk: k > 0, width: 1.6,
-      fill: { own: true, line: [0, 0.1, 1, 0.5], stops: [[0, solid(c, 0.1 + s * 0.5)], [0.55, solid(c, 0.45 + s * 0.75)], [1, solid(c, 0.85 + s * 1.1)]] },
-      stroke: { own: true, line: [0, 0.3, 1, 0.1], stops: [[0, c, 0], [0.5, c, 1.2], [1, c, 3 + s]] } }] }
+      fill: { own: true, line: [0, 0.1, 1, 0.5], stops: [[0, solid(c, 0.04 + s * 0.2)], [0.55, solid(c, 0.18 + s * 0.3)], [1, solid(c, 0.34 + s * 0.44)]] },
+      stroke: { own: true, line: [0, 0.3, 1, 0.1], stops: [[0, c, 0], [0.5, c, 0.48], [1, c, 1.2 + s * 0.4]] } }] }
   }) }
 }
 /** Panes of glass. They overlap, so they are mostly the page's own raised colour with a tint, and the pure colour is only on their edges. */
