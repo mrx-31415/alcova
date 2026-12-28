@@ -23,7 +23,8 @@
   import { learnPlugins, plugged } from './lib/plugged.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import { startTour } from './ReviewTour.svelte'
-  import { startTour as startLook } from './lib/tour.svelte'
+  import { GUIDES, type Help } from './lib/guides'
+  import { readHelp, startTour as startLook } from './lib/tour.svelte'
   // Shown only while a plugin that makes them is on, and only once if several do.
   const portraitMakers = $derived((app.me?.made_by ?? []).filter(m => m.kind === 'portrait-clip').slice(0, 1))
   const shown = $derived(PARTS.map(p => ({ name: p.name, sections: p.sections.filter(s => !s.unlisted && allowed(s, app.rights)) })).filter(p => p.sections.length)), here = $derived(app.path[1] || 'look')
@@ -129,6 +130,7 @@
         <label class="fld"><input type="password" placeholder="New password" aria-label="New password" autocomplete="new-password" bind:value={fresh} required minlength="8" /></label><button class="do add">Save password</button></div></form>
       <br /><div class="sets"><div class="set1 tall" id="s-devices"><div><h3>Signed-in devices</h3></div><div class="lines">{#each sessions as s (s.id)}<div><span><b>{s.device}</b><small>{s.current ? 'This one' : 'Used ' + ago(s.used_at)}</small></span>{#if !s.current}<button class="do" onclick={() => save(async () => { await api.delete('/sessions/' + s.id); await read() })}>Sign out</button>{/if}</div>{:else}<p>Nobody has to sign in here, so there is nothing to list.</p>{/each}</div></div></div>
       <br /><div class="sets"><div class="set1" id="s-tour"><div><h3>Quick tour</h3><p>Shows where things are, in less than a minute.</p></div><button class="do" onclick={() => startLook()}>Start the tour</button></div></div>
+      <br /><div class="sets"><div class="set1 tall" id="s-help"><div><h3>How pages work</h3><p>Each opens the page it is about and points things out there.</p></div><div class="lines">{#each Object.entries(GUIDES).filter(([, g]) => !g.edits || app.me?.can_edit) as [k, g] (k)}<div><span><b>{g.name}</b><small>{g.about}</small></span><button class="do" style:flex="none" aria-label="Show me: {g.name}" onclick={() => readHelp(k as Help)}>Show me</button></div>{/each}</div></div></div>
       {#if app.status?.sign_in}<br /><button class="do danger" id="s-sign-out" onclick={leave}>Sign out</button>{/if}
     {:else if here === 'api'}<h2>API</h2><p class="scope">On all your devices</p>
       {#if made}<div class="newkey"><b>Copy this key now. It isn't shown again.</b><code>{made.key}</code></div>{/if}

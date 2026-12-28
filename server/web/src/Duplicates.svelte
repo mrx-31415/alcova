@@ -5,6 +5,8 @@
   import { ago, bytes, day, lines, num, time, together } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { REASONS } from './lib/unreadable'
+  import Help from './Help.svelte'
+  import { startHelp } from './lib/tour.svelte'
   import Icon from './Icon.svelte'
   /** Files that are there more than once, side by side, and which to keep. Their scenes can become one, and files that can go be moved to the trash, if an administrator turned that on. */
   type Kind = 'same' | 'alike' | 'other_length'
@@ -79,8 +81,9 @@
   const facts = (f: Schemas['DuplicateFile']) => [lines(f.height), time(f.duration), bytes(f.size), f.video_codec && word(f.video_codec), f.bit_rate ? `${(f.bit_rate / 1e6).toFixed(1)} Mbit/s` : null].filter(Boolean) as string[]
 </script>
 <div class="head"><a class="back" href="#/health"><Icon name="back" />Health</a></div>
-<div class="head"><h1>Duplicates</h1></div>
+<div class="head"><h1>Duplicates</h1><button class="help6" aria-label="How duplicates work" title="How duplicates work" onclick={() => startHelp('duplicates')}>?</button></div>
 <p class="mock dp-lead">Videos you have more than once, and which one to keep. You can make one scene of them. {trash?.on ? 'No video is deleted before you empty the trash.' : 'Your video files are never changed or deleted.'}</p>
+{#if got?.groups.length && !plain}<Help of="duplicates" title="You have some videos more than once" says="Want a quick look at how to sort them out?" />{/if}
 <div class="dp-pick">
   <div class="seg" role="group" aria-label="Which duplicates">{#each pages as [k, name] (k)}<button aria-pressed={kind === k} class:on={kind === k} onclick={() => (location.hash = '#/health/duplicates/' + k)}>{name}{#if count(k) !== undefined}<small>{num(count(k)!)}</small>{/if}</button>{/each}</div>
   {#if kind === 'alike' || kind === 'other_length'}<div class="seg dp-how" role="group" aria-label="How alike">{#each HOW as [h, name] (h)}<button aria-pressed={how === h} class:on={how === h} onclick={() => (how = h)}>{name}</button>{/each}</div>{/if}

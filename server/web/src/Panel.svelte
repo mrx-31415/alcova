@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Help from './Help.svelte'
+  import { startHelp } from './lib/tour.svelte'
   import { tick, untrack } from 'svelte'
   import { edits } from './lib/pages'
   import SavedFilters from './SavedFilters.svelte'
@@ -130,6 +132,7 @@
 <div class="top">
   <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
     {#if some}<button onclick={e => { const it = e.currentTarget; if (app.grouping) app.grouped(true); app.view = cleared(view); app.changed(); onwards(it) }}>Clear</button>{/if}
+    <button class="help6" aria-label="How filters work" title="How filters work" onclick={() => startHelp('filters')}>?</button>
     <button class="x" aria-label="Close" onclick={() => (app.panel = false)}><Icon name="close" /></button></div>
   {#if some || many}
     <div class="picked">
@@ -144,6 +147,7 @@
   {/if}
   {#if app.grouping}<div class="ging" role="status"><span>Choices go into the group</span><button class="do" onclick={e => { const it = e.currentTarget; app.grouped(false); onwards(it) }}>Cancel</button><button class="do main" onclick={e => { const it = e.currentTarget; app.grouped(true); onwards(it) }}>Done</button></div>{/if}
 </div>
+{#if some && !app.grouping}<Help of="filters" title="There is more to filters" says="Want a quick look at how to combine and save them?" />{/if}
 {#if !app.grouping}<div class="comb"><button class="addor" onclick={() => app.group()}>Add a group…</button>{#if parts(set).length}<button class="addor" onclick={() => { view.sets.push(none()); view.cur = view.sets.length - 1; app.changed() }}>Or something else…</button>{/if}</div>{/if}
 {#if app.why && some}<Why {total} {trouble} />{:else if some && !app.grouping}<button class="addor" onclick={() => app.explain(true)}>See what each part does…</button>{/if}
 {#if app.page === 'scenes' && app.me?.can_edit && total && (some || view.q) && !app.grouping}<button class="do putall" onclick={() => (collecting = true)}><Icon name="plus" />Put {total === 1 ? 'this scene' : `all ${num(total)}`} in a collection…</button>{/if}

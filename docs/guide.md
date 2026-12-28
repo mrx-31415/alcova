@@ -167,6 +167,9 @@ An undo can't be undone itself.
 7. Pick a look for this device, and press **Open my library**. The code beside **Open it on your phone** holds this server's address and nothing else.
 8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** in Settings, under **Account**, shows it again.
 
+Some pages can explain themselves, with what you have there. Press their **?**, or see all of them in Settings, under **Account**,
+in **How pages work**.
+
 You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
 
 You can close the page in between: the same address goes on where you were.

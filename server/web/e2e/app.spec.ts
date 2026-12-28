@@ -20,6 +20,28 @@ test('the review tour guides you through live pages and returns to Settings', as
   await expect(tour).toHaveCount(0)
 })
 
+for (const [name, n] of [['Filters', 5], ['Choosing a match', 5], ['Moments', 4], ['Duplicates', 5]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
+  const box = page.locator('.tour .tip3')
+  await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Show me: ' + name, exact: true }).click()
+  for (let i = 1; i <= n; i++) {
+    await expect(box).toContainText(`${i} of ${n}`); await expect(box).toBeInViewport({ ratio: 1 })
+    await box.getByRole('button', { name: i < n ? 'Next' : 'Done', exact: true }).click()
+  }
+  await expect(page.locator('.tour')).toHaveCount(0); await noSideScroll(page)
+})
+test('the help of a page is offered once, when there is something to show', async ({ page }) => {
+  let helped = {}
+  await page.route('**/api/v1/me', async r => {
+    if (r.request().method() === 'PATCH') { helped = r.request().postDataJSON().settings.helped; return r.fulfill({ status: 204 }) }
+    const got = await r.fetch(), me = await got.json(); await r.fulfill({ response: got, json: { ...me, settings: { ...me.settings, helped } } })
+  })
+  const card = page.getByRole('region', { name: 'Help', exact: true })
+  await page.goto('/#/health/duplicates/same'); await expect(card).toContainText('more than once')
+  await card.getByRole('button', { name: 'No thanks' }).click(); await expect(card).toHaveCount(0); expect(helped).toEqual({ duplicates: true })
+  await page.reload(); await expect(page.locator('.dp-group').first()).toBeVisible(); await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: 'How duplicates work' }).click(); await expect(page.locator('.tour .tip3')).toContainText('Several kinds')
+})
 test('the quick tour lights up each thing, lets SFW mode be tried, and leaves everything as it was', async ({ page }) => {
   await open(page); await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Start the tour' }).click()
   await expect(page).toHaveURL(/#\/scenes$/)
