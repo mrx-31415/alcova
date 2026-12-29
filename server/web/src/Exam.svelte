@@ -6,6 +6,7 @@
   import { num, time } from './lib/format'
   import type { Block } from './lib/screens'
   import Alike from './Alike.svelte'
+  import { uncovered } from './lib/uncovered'
   import Empty from './Empty.svelte'
   /** A plugin learns from the answers about one thing, then is examined: people say what is in pictures it never saw. What it thinks of
    * them isn't told before, not even that a picture is there for it. */
@@ -111,9 +112,9 @@
 {:else if opened && round}
   <section class="exam1" aria-label="Exam">
     <div class="ask1"><h2>{name}?</h2><p role="status">{Math.min(said + 1, round.total)} of {round.total}</p>{#if about}<p class="what1">{about}</p>{/if}<i class="meter" aria-hidden="true"><i style:width="{(said / round.total) * 100}%"></i></i></div>
-    <div class="shot1" class:ready>{#if shot}{#key src}<img {src} alt="The scene at {time(shot.at)}" onload={() => (seen = src)} onerror={() => (broken = src)} />{/key}{#if broken === src}<p>This picture can’t be shown. Say unsure to go on.</p>{/if}{/if}</div>
+    <div class="shot1" {@attach uncovered} class:ready>{#if shot}{#key src}<img {src} alt="The scene at {time(shot.at)}" onload={() => (seen = src)} onerror={() => (broken = src)} />{/key}{#if broken === src}<p>This picture can’t be shown. Say unsure to go on.</p>{/if}{/if}</div>
     {#each ahead as a (a)}<img class="ahead1" src={a} alt="" />{/each}
-    <div class="says1" role="group" aria-label="Answer">{#each WORDS as [w, text, k] (w)}<button class="do {w}1" disabled={!ready && !(broken === src && w === 'unsure')} onclick={() => say(w)}>{text}<kbd aria-hidden="true">{k.toUpperCase()}</kbd></button>{/each}
+    <div class="says1" data-bar role="group" aria-label="Answer">{#each WORDS as [w, text, k] (w)}<button class="do {w}1" disabled={!ready && !(broken === src && w === 'unsure')} onclick={() => say(w)}>{text}<kbd aria-hidden="true">{k.toUpperCase()}</kbd></button>{/each}
       <button class="do back1" disabled={!round.done || !!jobs.length || busy} onclick={undo}>Undo<kbd aria-hidden="true">Z</kbd></button></div>
   </section>
 {:else}

@@ -361,6 +361,12 @@ async fn a_plugin_suggests_scenes_for_a_tag() {
     assert_eq!(one.ask("POST", &format!("/runs/{}/undo", done["run"]), Some(json!({}))).await.status, StatusCode::OK);
     assert_eq!(tags().await, vec![json!(other)]);
     assert_eq!(ask("find-undo", json!({"request": "c", "find": find, "item": i["item"], "revision": said["revision"]})).await["counts"]["open"], 5);
+    // A second look at those that got it, and more once all were looked at.
+    for n in 1..=5 { let i = ask("find-next", json!({"find": find, "limit": 1})).await["items"][0].clone(); ask("find-decide", json!({"request": format!("d{n}"), "find": find, "item": i["item"], "revision": i["revision"], "answer": if n < 3 { "added" } else { "rejected" }})).await; }
+    assert_eq!(ask("find-added", json!({"find": find})).await["items"].as_array().unwrap().len(), 2);
+    assert_eq!(ask("finds", json!({"kind": "toys"})).await["find"]["more"], true);
+    let f = ask("find-more", json!({"request": "e", "find": find})).await;
+    assert_eq!((&f["state"], &f["counts"]["open"], &f["counts"]["added"], &f["more"]), (&json!("check"), &json!(2), &json!(2), &json!(false)));
 }
 
 /// Learning goes on when nobody has the page open, as the person who began it, and is stopped by asking the plugin.

@@ -125,7 +125,9 @@ struct Exams { /** Every time it learned, and every exam */ list: String, /** Be
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 #[schema(as = SuggestRequests)]
-struct Suggests { /** How far it is, and which tag it is for */ list: String, /** Begins to look */ start: String, /** Goes on for a moment */ step: String, stop: String, /** The next scenes */ next: String, /** Told after the tag was put on, or when it won't be */ decide: String, undo: String }
+struct Suggests { /** How far it is, and which tag it is for */ list: String, /** Begins to look */ start: String, /** Goes on for a moment */ step: String, stop: String, /** The next scenes */ next: String, /** Told after the tag was put on, or when it won't be */ decide: String, undo: String,
+    /** Those that got the tag, for a second look at which of the tags below it fits */ #[serde(default, skip_serializing_if = "Option::is_none")] added: Option<String>,
+    /** Looks for more after all were looked at. A find says in `more` whether it can */ #[serde(default, skip_serializing_if = "Option::is_none")] more: Option<String> }
 /// The requests for one comparison of two things that look alike. A run says in `answers.apart` which others it can be compared with.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -347,6 +349,8 @@ impl Screen {
                     if !takes.is_empty() { has(n, get(n)?.takes(takes))?; }
                     has(n, get(n)?.may_give(gives))?;
                 }
+                if let Some(n) = &ask.added { has(n, get(n)?.takes(&["find", "limit", "after"]))?; has(n, get(n)?.may_give(&["items[].item", "items[].revision", "items[].scene", "items[].at", "after"]))?; }
+                if let Some(n) = &ask.more { has(n, get(n)?.takes(&["request", "find"]))?; has(n, get(n)?.may_give(&find))?; has(&ask.list, get(&ask.list)?.may_give(&["find.more"]))?; }
                 continue
             }
             if let Block::Exam { ask, with, .. } = b {

@@ -4,5 +4,5 @@
   "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name"}},
   "controls": [{"block": "pick", "title": "About", "of": "$kind"}],
   "main": [{"block": "suggest", "key": "kind", "with": {"kind": "$kind"},
-    "ask": {"list": "finds", "start": "find", "step": "find-on", "stop": "find-stop", "next": "find-next", "decide": "find-decide", "undo": "find-undo"}}]
+    "ask": {"list": "finds", "start": "find", "step": "find-on", "stop": "find-stop", "next": "find-next", "decide": "find-decide", "undo": "find-undo", "added": "find-added", "more": "find-more"}}]
 }

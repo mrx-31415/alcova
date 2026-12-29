@@ -162,13 +162,16 @@ FOUND = 5
 
 
 def find_of(db, find):
-    kind, step, stopped = db.execute("SELECT kind, step, stopped FROM finds WHERE rowid=?", (find,)).fetchone()
+    kind, step, stopped, more = db.execute("SELECT kind, step, stopped, more FROM finds WHERE rowid=?", (find,)).fetchone()
     state = "ready" if step == 2 else "cancelled" if stopped else ("rank", "check")[step]
     # Only for an example: one that stands for no tag suggests the first there is.
     tag = next((t for (t,) in db.execute("SELECT tag FROM kinds WHERE request=? AND tag IS NOT NULL", (kind,))), 1)
     said = [a for (a,) in db.execute("SELECT answer FROM decided WHERE find=?", (find,))]
     counts = {**{a: said.count(a) for a in ("later", "added", "rejected")}, "gone": 0}
-    return {"find": find, "run": 1, "tag": tag, "state": state, "done": step, "total": 2, "note": "ok", "counts": {"open": (FOUND if step else 0) - sum(counts.values()), **counts}}
+    # Two more, once the first ones were looked at.
+    found = FOUND + (2 if more else 0) if step else 0
+    left = found - sum(counts.values())
+    return {"find": find, "run": 1, "tag": tag, "state": state, "done": step, "total": 2, "note": "ok", "counts": {"open": left, **counts}, "more": state == "ready" and not left and not more}
 
 
 def finds(db, name, person, q):
@@ -177,18 +180,21 @@ def finds(db, name, person, q):
         last = db.execute("SELECT max(rowid) FROM finds WHERE person=? AND kind=?", (person, q["kind"])).fetchone()[0]
         return {"why": "ok", **({"find": (f := find_of(db, last)), "tag": f["tag"]} if last else {"tag": 1})}
     if name == "find":
-        db.execute("INSERT OR IGNORE INTO finds VALUES(?, ?, ?, 0, 0)", (q["request"], person, q["kind"]))
+        db.execute("INSERT OR IGNORE INTO finds VALUES(?, ?, ?, 0, 0, 0)", (q["request"], person, q["kind"]))
         return find_of(db, db.execute("SELECT rowid FROM finds WHERE request=?", (q["request"],)).fetchone()[0])
     if name in ("find-on", "find-stop"):
         db.execute("UPDATE finds SET step=min(step+?, 2), stopped=? WHERE rowid=? AND person=? AND NOT stopped", (name == "find-on", name == "find-stop", q["find"], person))
         return find_of(db, q["find"])
     said = {i: (a, r) for i, a, r in db.execute("SELECT item, answer, revision FROM decided WHERE find=?", (q["find"],))}
     counts = lambda: find_of(db, q["find"])["counts"]
-    if name == "find-next":
-        want = "later" if q.get("later") else ""
-        got = [{"item": i, "revision": said.get(i, ("", 0))[1], "scene": 30 + i, "at": 10.5} for i in range(q.get("after", 0) + 1, FOUND + 1) if said.get(i, ("",))[0] == want] if counts()["open"] or want else []
+    if name == "find-more":
+        db.execute("UPDATE finds SET step=1, more=1 WHERE rowid=? AND person=?", (q["find"], person))
+        return find_of(db, q["find"])
+    if name in ("find-next", "find-added"):
+        want = "added" if name == "find-added" else "later" if q.get("later") else ""
+        got = [{"item": i, "revision": said.get(i, ("", 0))[1], "scene": 30 + i, "at": 10.5} for i in range(q.get("after", 0) + 1, sum(find_of(db, q["find"])["counts"].values()) + 1) if said.get(i, ("",))[0] == want] if counts()["open"] or want else []
         some = got[: q.get("limit", 6)]
-        return {"items": some, "counts": counts(), **({"after": some[-1]["item"]} if len(got) > len(some) else {})}
+        return {"items": some, **({} if want == "added" else {"counts": counts()}), **({"after": some[-1]["item"]} if len(got) > len(some) else {})}
     had, revision = said.get(q["item"], ("", 0))
     if revision == q["revision"]:
         revision += 1
@@ -273,7 +279,7 @@ db.execute("CREATE TABLE IF NOT EXISTS apart(one TEXT, other TEXT, PRIMARY KEY(o
 db.execute("CREATE TABLE IF NOT EXISTS runs(request TEXT UNIQUE, person TEXT, kind TEXT, step INTEGER, stopped INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS rounds(request TEXT UNIQUE, run INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS judged(request TEXT UNIQUE, round INTEGER, item INTEGER, answer TEXT)")
-db.execute("CREATE TABLE IF NOT EXISTS finds(request TEXT UNIQUE, person TEXT, kind TEXT, step INTEGER, stopped INTEGER)")
+db.execute("CREATE TABLE IF NOT EXISTS finds(request TEXT UNIQUE, person TEXT, kind TEXT, step INTEGER, stopped INTEGER, more INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS decided(find INTEGER, item INTEGER, answer TEXT, revision INTEGER, PRIMARY KEY(find, item))")
 db.execute("CREATE TABLE IF NOT EXISTS panels(run INTEGER PRIMARY KEY, peer TEXT, signs TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS compared(request TEXT UNIQUE, run INTEGER, item INTEGER, answer TEXT)")

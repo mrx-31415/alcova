@@ -21774,6 +21774,13 @@
           "undo"
         ],
         "properties": {
+          "added": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Those that got the tag, for a second look at which of the tags below it fits"
+          },
           "decide": {
             "type": "string",
             "description": "Told after the tag was put on, or when it won't be"
@@ -21781,6 +21788,13 @@
           "list": {
             "type": "string",
             "description": "How far it is, and which tag it is for"
+          },
+          "more": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Looks for more after all were looked at. A find says in `more` whether it can"
           },
           "next": {
             "type": "string",

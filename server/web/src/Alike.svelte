@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { uncovered } from './lib/uncovered'
   import { onMount, untrack } from 'svelte'
   import { api } from './lib/api'
   import { again, picture, word } from './lib/answering'
@@ -51,9 +52,9 @@
   {:else}
     <div class="top2"><h2>{name} or {other}?</h2><p role="status">{Math.min(panel.done + 1, panel.total)} of {panel.total}</p></div>
     <i class="meter" aria-hidden="true"><i style:width="{(panel.done / Math.max(1, panel.total)) * 100}%"></i></i>
-    <div class="pic2" class:ready={shown === src}>{#if shot}{#key src}<img {src} alt="The scene at {time(shot.at)}" onload={() => (shown = src)} onerror={() => (broken = src)} />{/key}{#if broken === src}<p>This picture can’t be shown. Say you can’t tell to go on.</p>{/if}{/if}</div>
+    <div class="pic2" {@attach uncovered} class:ready={shown === src}>{#if shot}{#key src}<img {src} alt="The scene at {time(shot.at)}" onload={() => (shown = src)} onerror={() => (broken = src)} />{/key}{#if broken === src}<p>This picture can’t be shown. Say you can’t tell to go on.</p>{/if}{/if}</div>
     {#each ahead as a (a)}<img class="ahead2" src={a} alt="" />{/each}
-    <div class="says2" role="group" aria-labelledby="ask2"><h3 id="ask2">What is in this picture?</h3>
+    <div class="says2" data-bar role="group" aria-labelledby="ask2"><h3 id="ask2">What is in this picture?</h3>
       <div>{#each SIDES as s, i (s)}<button class="do" aria-pressed={answer === s} disabled={!ready || busy} onclick={() => say(s)}><span>{said[s]}{#if sign?.[s]}<small>{sign[s]}</small>{/if}</span><kbd aria-hidden="true">{i + 1}</kbd></button>{/each}</div>
       <button class="do" disabled={!panel.done || busy} onclick={undo}>Undo<kbd aria-hidden="true">Z</kbd></button></div>
   {/if}

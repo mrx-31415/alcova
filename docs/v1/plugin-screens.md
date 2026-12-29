@@ -307,7 +307,7 @@ The two parts are shown apart, as together they would say nothing about how ofte
 
 ```json
 {"block": "suggest", "key": "kind", "with": {"kind": "$kind"},
-  "ask": {"list": "finds", "start": "find", "step": "find-on", "stop": "find-stop", "next": "find-next", "decide": "find-decide", "undo": "find-undo"}}
+  "ask": {"list": "finds", "start": "find", "step": "find-on", "stop": "find-stop", "next": "find-next", "decide": "find-decide", "undo": "find-undo", "added": "find-added", "more": "find-more"}}
 ```
 
 | Request | Takes | Gives |
@@ -319,11 +319,16 @@ The two parts are shown apart, as together they would say nothing about how ofte
 | `next` | `find`, `later`, `limit`, and `after` from the time before | `items`, each with `item`, `revision`, `scene` and `at`, `after` when there are more, and `counts` |
 | `decide` | `request`, `find`, `item`, `revision`, `answer`: `added`, `rejected` or `later` | `item`, its new `revision`, and `counts` |
 | `undo` | `request`, `find`, `item`, `revision` | The same. It can be suggested again |
+| `added` | `find`, `limit`, and `after` | Optional. `items` that got the tag, for a second look, and `after` |
+| `more` | `request`, `find` | Optional. A find that looks for more. What was said stays |
 
 - A find has `find`, `tag`, `state`, `done`, `total`, `note` and `counts`: `open`, `later`, `added`, `rejected` and `gone`. The states before it ends are `rank` and `check`. The page shows what there is while it goes on.
 - **The plugin only suggests.** The page puts the tag on with `PATCH /scenes/{id}` and `add_tags`, as the change of whoever pressed the button, so the plugin needs no permission for it and it can be undone. It tells
   the plugin after that. Undo is the other way round. A scene whose tags were changed since keeps them, and the page says so.
 - The page leaves out scenes that have the tag by now, and says nothing of how sure the plugin is.
+- Each tag right below the one it is for has a button as well, at most four and the most used first: whoever sees a red kite needn't settle for a kite. A press adds only the tag on the button. For the plugin all are `added`.
+- With `added`, someone can look again at what got the tag and say which kind it is. The first tag stays, and the plugin isn't told.
+- With `more`, a find says in `more` whether it can go on after all were looked at. When that makes sense is for the plugin to say.
 - A rejection is about the suggestion. One picture can't show that something is nowhere in a video.
 
 ## How it works

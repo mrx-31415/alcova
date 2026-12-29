@@ -7518,10 +7518,14 @@ export interface components {
          *     puts the tag on as the change of whoever said so. docs/v1/plugin-screens.md says what each takes and gives.
          */
         SuggestRequests: {
+            /** @description Those that got the tag, for a second look at which of the tags below it fits */
+            added?: string | null;
             /** @description Told after the tag was put on, or when it won't be */
             decide: string;
             /** @description How far it is, and which tag it is for */
             list: string;
+            /** @description Looks for more after all were looked at. A find says in `more` whether it can */
+            more?: string | null;
             /** @description The next scenes */
             next: string;
             /** @description Begins to look */

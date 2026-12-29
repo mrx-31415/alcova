@@ -3230,6 +3230,9 @@
          "minimum": 0
         }
        }
+      },
+      "more": {
+       "type": "boolean"
       }
      }
     }
@@ -3341,6 +3344,9 @@
        "minimum": 0
       }
      }
+    },
+    "more": {
+     "type": "boolean"
     }
    }
   }
@@ -3449,6 +3455,9 @@
        "minimum": 0
       }
      }
+    },
+    "more": {
+     "type": "boolean"
     }
    }
   }
@@ -3557,6 +3566,9 @@
        "minimum": 0
       }
      }
+    },
+    "more": {
+     "type": "boolean"
     }
    }
   }
@@ -3834,6 +3846,185 @@
        "minimum": 0
       }
      }
+    }
+   }
+  }
+ },
+ "find-added": {
+  "summary": "Those that got the tag",
+  "for": "editors",
+  "reads": true,
+  "in": {
+   "type": "object",
+   "required": [
+    "find"
+   ],
+   "properties": {
+    "find": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 24
+    },
+    "after": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "items"
+   ],
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "item",
+       "revision",
+       "scene",
+       "at"
+      ],
+      "properties": {
+       "item": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "revision": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "scene": {
+        "type": "integer",
+        "format": "scene"
+       },
+       "at": {
+        "type": "number",
+        "minimum": 0
+       }
+      }
+     }
+    },
+    "after": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ },
+ "find-more": {
+  "summary": "Look for more scenes",
+  "for": "editors",
+  "in": {
+   "type": "object",
+   "required": [
+    "request",
+    "find"
+   ],
+   "properties": {
+    "request": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "find": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  "out": {
+   "type": "object",
+   "required": [
+    "find",
+    "run",
+    "tag",
+    "state",
+    "done",
+    "total",
+    "note",
+    "counts"
+   ],
+   "properties": {
+    "find": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "run": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "tag": {
+     "type": "integer"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "rank",
+      "check",
+      "ready",
+      "blocked",
+      "cancelled"
+     ]
+    },
+    "done": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "total": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "note": {
+     "type": "string",
+     "enum": [
+      "ok",
+      "waiting",
+      "changed",
+      "model",
+      "index"
+     ]
+    },
+    "counts": {
+     "type": "object",
+     "required": [
+      "open",
+      "later",
+      "added",
+      "rejected",
+      "gone"
+     ],
+     "properties": {
+      "open": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "later": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "added": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "rejected": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "gone": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    },
+    "more": {
+     "type": "boolean"
     }
    }
   }
