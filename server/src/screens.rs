@@ -125,11 +125,14 @@ struct Exams { /** Every time it learned, and every exam */ list: String, /** Be
 #[serde(deny_unknown_fields)]
 #[schema(as = CompareRequests)]
 struct Compares { /** Chooses the pictures, or gives the comparison that was begun */ start: String, next: String, answer: String, undo: String, result: String }
-/// A choice of a review that needs another of the same list: one that can't be so together with what is asked about, to find what looks like both.
+/// A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be
+/// together with, shows what came once, and ends.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ReviewAgainst)]
-struct Against { /** What of `next_with` it goes with */ #[schema(example = "order")] by: String, /** And at which value */ #[schema(value_type = String, example = "peers")] is: Value, /** The request for the list, asked with `{}` */ #[schema(example = "classes")] ask: String, #[schema(example = "classes")] list: String, #[schema(example = "class")] id: String, #[schema(example = "name")] name: String, /** Where each has the ids of those it can't be together with */ #[schema(example = "apart")] field: String, /** Where `next` takes the other one */ #[schema(example = "against")] send: String }
+struct Against { /** What of `next_with` it goes with */ #[schema(example = "order")] by: String, /** And at which value */ #[schema(value_type = String, example = "round")] is: Value, /** The request for the list, asked with `{}` */ #[schema(example = "classes")] ask: String, #[schema(example = "classes")] list: String, #[schema(example = "class")] id: String, #[schema(example = "name")] name: String, /** Where each has the ids of those it can't be together with */ #[schema(example = "apart")] field: String,
+    /** Where each has the ids of what it is under. The tags of those are where it looks, unless someone chooses others */ #[schema(example = "parents")] parents: String, #[schema(example = "tag")] tag: String,
+    /** The request that chooses the pictures, once */ #[schema(example = "draw-round")] draw: String, /** Where it takes the other one */ #[schema(example = "against")] send: String, /** Where it takes the two tags */ #[schema(example = "tags")] tags: String }
 /// How a review says where its pictures come from, for a plugin that has little to go by at first and learns from the answers.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -271,7 +274,7 @@ impl Screen {
                     if let Some(a) = against {
                         let all = match next_with.get(&a.by).map(|v| self.kind(v)).transpose()? { Some(Kind::Choice { of, .. }) => of, _ => bail!("{} doesn't go with next", a.by) };
                         ensure!(all.iter().any(|c| c.value == a.is), "{} is none of the choices of {}", a.is, a.by);
-                        ensure!(!with.contains_key(&a.send) && !next_with.contains_key(&a.send) && start.as_ref().and_then(|s| s.tags.as_ref()) != Some(&a.send), "{} goes with next already", a.send);
+                        ensure!(!with.contains_key(&a.send) && !with.contains_key(&a.tags), "{} and {} are for the round only", a.send, a.tags);
                     }
                 }
             }
@@ -352,8 +355,9 @@ impl Screen {
             takes(&ask.next, &[&["count", "waiting"], &next_with.keys().chain(start.iter().filter_map(|s| s.tags.as_ref())).map(String::as_str).collect::<Vec<_>>()[..]].concat())?;
             if let Some(s) = start { has(&ask.next, get(&ask.next)?.may_give(&std::iter::once(&s.mode).chain(&s.tags).map(String::as_str).collect::<Vec<_>>()))?; } has(&ask.next, get(&ask.next)?.gives(&["items[].views[].scene", "items[].views[].at"]))?;
             if let Some(a) = against {
-                takes(&ask.next, &[&a.send])?; has(&a.ask, get(&a.ask)?.takes(&[]))?;
-                has(&a.ask, get(&a.ask)?.gives(&[&a.id, &a.name].map(|f| format!("{}[].{f}", a.list)).iter().map(String::as_str).collect::<Vec<_>>()))?; has(&a.ask, get(&a.ask)?.may_give(&[&format!("{}[].{}", a.list, a.field)]))?;
+                takes(&a.draw, &[&a.send, &a.tags])?; has(&a.draw, get(&a.draw)?.gives(&["items[].scene", "items[].at"]))?; has(&a.ask, get(&a.ask)?.takes(&[]))?;
+                has(&a.ask, get(&a.ask)?.gives(&[&a.id, &a.name].map(|f| format!("{}[].{f}", a.list)).iter().map(String::as_str).collect::<Vec<_>>()))?;
+                has(&a.ask, get(&a.ask)?.may_give(&[&a.field, &a.parents, &a.tag].map(|f| format!("{}[].{f}", a.list)).iter().map(String::as_str).collect::<Vec<_>>()))?;
             }
             takes(&ask.choices, &[])?; has(&ask.choices, get(&ask.choices)?.gives(&[&format!("groups[].choices[].{key}"), "groups[].choices[].name", "groups[].name", "sets[].name", "sets[].says"]))?;
             takes(&ask.save, &["request", "scene", "at", "says", "revision"])?;
@@ -483,7 +487,7 @@ enum ShownBlock {
     /// What someone answered before about one thing, as pictures. The client asks the plugin itself
     Answers { id: String, ask: Given, /** How a choice's id is called */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Where the answer to `list` has them */ #[schema(example = "ratings")] at: String, /** The words to look at, one at a time */ #[schema(example = json!(["yes", "no"]))] says: Vec<String>, #[serde(skip_serializing_if = "Option::is_none")] order: Option<Ordered>, /** Nothing was chosen yet, so there is nothing to show */ waits: bool },
     /// Pictures to answer about, one after another. The client asks the plugin itself, at `/plugins/{plugin}/api/…`
-    Review { id: String, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(skip_serializing_if = "Option::is_none")] #[schema(example = "tally")] tally: Option<String>, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Goes with `next` only. Another value means other pictures */ #[schema(value_type = Object)] next_with: BTreeMap<String, Value>, /** Something has to be chosen above first */ waits: bool, #[serde(skip_serializing_if = "Option::is_none")] start: Option<Start>, /** With what is chosen now, `next` also needs another of the list */ #[serde(skip_serializing_if = "Option::is_none")] against: Option<Against> },
+    Review { id: String, /** Where `choices`, `save`, `skip` and `undo` say how far it is */ #[serde(skip_serializing_if = "Option::is_none")] #[schema(example = "tally")] tally: Option<String>, ask: Asks, /** How a choice's id is called in `choices` */ #[schema(example = "class")] key: String, /** Goes with every request but `undo` */ with: BTreeMap<String, String>, /** Goes with `next` only. Another value means other pictures */ #[schema(value_type = Object)] next_with: BTreeMap<String, Value>, /** Something has to be chosen above first */ waits: bool, #[serde(skip_serializing_if = "Option::is_none")] start: Option<Start>, /** With what is chosen now it is one short round, and `next` isn't asked */ #[serde(skip_serializing_if = "Option::is_none")] against: Option<Against> },
 }
 /// The order of a list: a choice, of which `value` in `values` is the name, and what goes with the question as `order`
 #[derive(Serialize, ToSchema)]

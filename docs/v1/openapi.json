@@ -18408,7 +18408,7 @@
       },
       "ReviewAgainst": {
         "type": "object",
-        "description": "A choice of a review that needs another of the same list: one that can't be so together with what is asked about, to find what looks like both.",
+        "description": "A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be\ntogether with, shows what came once, and ends.",
         "required": [
           "by",
           "is",
@@ -18417,7 +18417,11 @@
           "id",
           "name",
           "field",
-          "send"
+          "parents",
+          "tag",
+          "draw",
+          "send",
+          "tags"
         ],
         "properties": {
           "ask": {
@@ -18429,6 +18433,11 @@
             "type": "string",
             "description": "What of `next_with` it goes with",
             "example": "order"
+          },
+          "draw": {
+            "type": "string",
+            "description": "The request that chooses the pictures, once",
+            "example": "draw-round"
           },
           "field": {
             "type": "string",
@@ -18442,7 +18451,7 @@
           "is": {
             "type": "string",
             "description": "And at which value",
-            "example": "peers"
+            "example": "round"
           },
           "list": {
             "type": "string",
@@ -18452,10 +18461,24 @@
             "type": "string",
             "example": "name"
           },
+          "parents": {
+            "type": "string",
+            "description": "Where each has the ids of what it is under. The tags of those are where it looks, unless someone chooses others",
+            "example": "parents"
+          },
           "send": {
             "type": "string",
-            "description": "Where `next` takes the other one",
+            "description": "Where it takes the other one",
             "example": "against"
+          },
+          "tag": {
+            "type": "string",
+            "example": "tag"
+          },
+          "tags": {
+            "type": "string",
+            "description": "Where it takes the two tags",
+            "example": "tags"
           }
         },
         "additionalProperties": false
@@ -20086,7 +20109,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/ReviewAgainst",
-                    "description": "With what is chosen now, `next` also needs another of the list"
+                    "description": "With what is chosen now it is one short round, and `next` isn't asked"
                   },
                   {
                     "type": "null"

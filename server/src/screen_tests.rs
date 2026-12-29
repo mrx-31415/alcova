@@ -376,13 +376,19 @@ fn a_review_that_its_plugin_cannot_answer_is_refused() {
         (page.replace("\"with\"", "\"key\": \"class\", \"with\""), api.clone(), "groups[].choices[].class"), (page.replace("\"review\",\n", "\"explore\",\n"), api.clone(), "of the shape review"), (page.replace("{\"kind\": \"$kind\"}", "{\"kind\": \"$other\"}"), api.clone(), "There is no value $other")] {
         let e = read(&p, &a).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }
-    // One order can need another of the list, to find what looks like both.
+    // One order can be a short round, of one thing or another that it can't be together with.
     let with = |a: Value| { let mut p: Value = serde_json::from_str(&page).unwrap(); p["main"][0]["against"] = a; p.to_string() };
-    let a = json!({"by": "last", "is": true, "ask": "things", "list": "things", "id": "choice", "name": "name", "field": "apart", "send": "against"});
-    let takes = { let mut v: Value = serde_json::from_str(&api).unwrap(); let q = if v["requests"].is_object() { &mut v["requests"] } else { &mut v }; q["next"]["in"]["properties"]["against"] = json!({"type": "string", "maxLength": 64}); v.to_string() };
-    assert_eq!(read(&with(a.clone()), &takes), Ok(4));
+    let a = json!({"by": "last", "is": true, "ask": "things", "list": "things", "id": "choice", "name": "name", "field": "apart", "parents": "under", "tag": "tag", "draw": "round", "send": "against", "tags": "tags"});
+    let edit = |f: &dyn Fn(&mut Value)| { let mut v: Value = serde_json::from_str(&api).unwrap(); f(if v["requests"].is_object() { &mut v["requests"] } else { &mut v }); v.to_string() };
+    let full = |q: &mut Value| {
+        q["round"] = json!({"summary": "One short round", "for": "editors", "reads": true, "in": {"type": "object", "required": ["kind", "against", "tags"], "properties": {"kind": {"type": "string", "maxLength": 64}, "against": {"type": "string", "maxLength": 64}, "tags": {"type": "array", "maxItems": 2, "items": {"type": "integer"}}}},
+            "out": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "maxItems": 12, "items": {"type": "object", "required": ["scene", "at"], "properties": {"scene": {"type": "integer", "format": "scene"}, "at": {"type": "number", "minimum": 0}}}}}}});
+        let of = &mut q["things"]["out"]["properties"]["things"]["items"]["properties"]; of["under"] = json!({"type": "array", "maxItems": 9, "items": {"type": "string", "maxLength": 64}}); of["tag"] = json!({"type": "integer"});
+    };
+    let (has, short) = (edit(&full), edit(&|q| { full(q); q["round"]["in"]["properties"].as_object_mut().unwrap().remove("tags"); q["round"]["in"]["required"] = json!(["kind", "against"]); }));
+    assert_eq!(read(&with(a.clone()), &has), Ok(4));
     let other = |k: &str, v: Value| { let mut b = a.clone(); b[k] = v; with(b) };
-    for (p, api, why) in [(with(a.clone()), &api, "next doesn't take against"), (other("by", json!("kind")), &takes, "kind doesn't go with next"), (other("is", json!("odd")), &takes, "none of the choices"), (other("send", json!("tags")), &takes, "tags goes with next already"), (other("field", json!("none")), &takes, "things"), (other("ask", json!("halt")), &takes, "no request halt")] {
+    for (p, api, why) in [(with(a.clone()), &api, "no request round"), (with(a.clone()), &short, "round doesn't take tags"), (other("by", json!("kind")), &has, "kind doesn't go with next"), (other("is", json!("odd")), &has, "none of the choices"), (other("send", json!("kind")), &has, "for the round only"), (other("field", json!("none")), &has, "things"), (other("ask", json!("halt")), &has, "no request halt")] {
         let e = read(&p, api).unwrap_err(); assert!(e.contains(why), "{why}: {e}");
     }
     // The same for a page of an exam.

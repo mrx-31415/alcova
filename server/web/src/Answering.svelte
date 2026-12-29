@@ -16,19 +16,37 @@
    * was said is sent behind it, and comes back when that fails. */
   let { plugin, block }: { plugin: string; block: Extract<Block, { block: 'review' }> } = $props()
   const ask = <T,>(name: string, input: object) => api.post<T>(`/plugins/${plugin}/api/${name}`, input)
-  // Another of the list that can't be so together with this one, for an order that finds what looks like both. The only one goes without asking.
+  // One short round instead of picture after picture: this or another that it can't be together with, looked for under two tags. What came is
+  // kept here, so a reload goes on with the same ones, and nothing asks for more when they are done.
+  type Of = { id: string; name: string; apart: string[]; parents: string[]; tag: number | null }
   const need = $derived(block.against), needs = $derived(need ? `${plugin} ${need.ask} ${JSON.stringify(block.with)}` : '')
-  let others = $state.raw<{ of: string; all: { id: string; name: string }[]; wrong?: string } | undefined>(), other = $state('')
-  const could = $derived(need && others?.of === needs ? others : undefined), against = $derived(could?.all.find(o => o.id === other) ?? could?.all[0])
-  $effect(() => { const n = needs; if (n) untrack(() => find(n)) })
+  let list = $state.raw<{ of: string; all: Of[]; wrong?: string } | undefined>(), other = $state(''), picks = $state.raw<{ of: string; tags: number[] } | undefined>(), round = $state.raw<{ all: number } | undefined>()
+  const could = $derived(need && list?.of === needs ? list : undefined), mine = $derived(could?.all.find(o => o.id === block.with[block.key])), others = $derived(could?.all.filter(o => mine?.apart.includes(o.id)) ?? [])
+  const against = $derived(others.find(o => o.id === other) ?? others[0])
+  // What only this one is under comes first: that is what tells the two apart.
+  const under2 = $derived(picks?.of === needs ? picks.tags : [...new Set([...(mine?.parents ?? [])].sort((a, b) => +!!against?.parents.includes(a) - +!!against?.parents.includes(b)).flatMap(p => could?.all.find(o => o.id === p)?.tag ?? []))].slice(0, 2))
+  const scope = $derived(need && against ? `round/${app.me?.id}/${plugin}/${mine?.id}/${against.id}/${under2.join()}` : '')
+  $effect(() => { const n = needs; if (n) untrack(() => { load().catch(() => {}); find(n) }) })
+  // The tags someone chose are part of which round it is, so they are kept with it.
+  const tagsAt = (of: string) => `round/tags/${app.me?.id}/${of}`
   async function find(of: string) {
-    const n = need!, id = block.with[block.key], text = (x: unknown) => String(x ?? '')
+    const n = need!, text = (x: unknown) => String(x ?? ''), ids = (x: unknown) => (Array.isArray(x) ? x.map(text) : [])
     try {
-      const all = ((await ask<Record<string, unknown>>(n.ask, {}))[n.list] ?? []) as Record<string, unknown>[], mine = (all.find(x => x[n.id] === id)?.[n.field] ?? []) as string[]
-      if (of === needs) others = { of, all: all.filter(x => mine.includes(text(x[n.id]))).map(x => ({ id: text(x[n.id]), name: text(x[n.name]) })) }
-    } catch (e) { if (of === needs) others = { of, all: [], wrong: (e as Error).message } }
+      const all = ((await ask<Record<string, unknown>>(n.ask, {}))[n.list] ?? []) as Record<string, unknown>[]
+      if (of !== needs) return
+      try { const t = JSON.parse(localStorage.getItem(tagsAt(of)) ?? 'null') as number[] | null; if (t) picks = { of, tags: t } } catch { /* Then it looks where it would at first. */ }
+      list = { of, all: all.map(x => ({ id: text(x[n.id]), name: text(x[n.name]), apart: ids(x[n.field]), parents: ids(x[n.parents]), tag: (x[n.tag] as number | null) ?? null })) }
+    } catch (e) { if (of === needs) list = { of, all: [], wrong: (e as Error).message } }
   }
-  const waits = $derived(block.waits || (!!need && !against))
+  async function draw() {
+    if (loading || !against || under2.length < 2) return
+    const n = need!, was = about; loading = true; wrong = ''
+    try { const r = await ask<{ items: { scene: number; at: number }[] }>(n.draw, { ...block.with, [n.send]: against.id, [n.tags]: under2 }); if (was === about) { queue = r.items.map(({ scene, at }) => ({ views: [{ scene, at }] })); round = { all: r.items.length }; try { localStorage.setItem(tagsAt(needs), JSON.stringify(under2)) } catch { /* As above. */ } } }
+    catch (e) { if (was === about) wrong = (e as Error).message } finally { if (was === about) loading = false }
+  }
+  function resume() { try { const r = JSON.parse(localStorage.getItem(scope) ?? 'null') as { all: number; queue: Item[] } | null; if (r) { round = { all: r.all }; queue = r.queue } } catch { /* Then it can begin again. */ } }
+  $effect(() => { if (round && scope) try { localStorage.setItem(scope, JSON.stringify({ all: round.all, queue })) } catch { /* Then a reload loses the rest. */ } })
+  const waits = $derived(block.waits || (!!need && !round))
   const more = $derived(JSON.stringify(block.with)), store = $derived(`review/${app.me?.id}/${plugin}/${block.ask.save}`)
   let queue = $state.raw<Item[]>([]), view = $state(0), says = $state.raw<Says>({}), keep = $state(false), group = $state(0)
   let groups = $state.raw<Group[]>([]), packs = $state.raw<Pack[]>([]), wrong = $state(''), stuck = $state(''), seen = $state(''), broken = $state('')
@@ -114,19 +132,21 @@
   const names = $derived(new Map(groups.flatMap(g => g.choices.map(c => [c.id, c.name] as const)))), said = $derived(Object.entries(says)), had = $derived(Object.entries(now?.rating?.says ?? {}))
   const from = $derived(item?.how ?? how), under = $derived.by(() => { const all = byId(); return (own ?? hints).flatMap(t => all.get(t) ?? []) })
   $effect(() => { if (start?.tags) load().catch(() => {}) })
+  const tagName = (t: number) => byId().get(t)?.name ?? 'A tag'
   const nameOf = (id: string) => names.get(id) ?? packs.find(p => Object.keys(p.says).length === 1 && p.says[id] === 'yes')?.name ?? likely.find(p => Object.keys(p.says).length === 1 && id in p.says)?.name ?? id
 
   // First what an earlier visit left unsent, so those pictures aren't asked for again.
   $effect(() => { const s = store; untrack(() => { try { jobs = left(localStorage.getItem(s)) } catch { jobs = [] } if (jobs.length) send() }) })
   // What to look at and what can be said, again when something else is chosen above.
   // By its text: a new address with the same in it is not something else.
-  const about = $derived(`${plugin} ${more} ${JSON.stringify(block.next_with ?? {})} ${need ? (against?.id ?? '-') : ''}`)
+  const about = $derived(`${plugin} ${more} ${JSON.stringify(block.next_with ?? {})} ${need ? scope || '-' : ''}`)
   $effect(() => { void about; untrack(begin) })
   async function begin() {
     const was = about; run++
     how = ''; hints = []; own = undefined; picking = better = false
-    queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; places = []; tally = undefined; done = []; wrong = ''; ended = loading = unavailable = false; checking = undefined
-    if (waits) return
+    queue = []; says = {}; keep = false; view = 0; group = 0; groups = []; packs = []; places = []; tally = undefined; done = []; wrong = ''; ended = loading = unavailable = false; checking = undefined; round = undefined
+    if (need) { if (scope) resume(); if (mine && against) packs = [{ name: mine.name, says: { [mine.id]: 'yes', [against.id]: 'no' } }, { name: against.name, says: { [mine.id]: 'no', [against.id]: 'yes' } }, ...(['Both', 'yes', 'Neither', 'no', 'Can’t tell', 'unsure'].flatMap((x, i, l) => (i % 2 ? [] : [{ name: x, says: { [mine.id]: l[i + 1], [against.id]: l[i + 1] } }])) as Pack[])]; return }
+    if (block.waits) return
     fill()
     try { const c = await ask<{ groups: never[]; sets: Pack[] }>(block.ask.choices, block.with); if (was === about) { told(c); groups = groupsOf(c.groups, block.key); packs = c.sets } } catch (e) { if (was === about) wrong = (e as Error).message }
   }
@@ -134,11 +154,12 @@
   function look(tags: number[]) { run++; own = tags; picking = loading = ended = better = false; queue = []; says = {}; view = 0; wrong = ''; checking = undefined; fill() }
   const AGAIN = 4
   async function fill() {
+    if (need) { ended = true; return }
     if (loading || waits) return
     const mine = run, instead = better, waiting = [...(instead ? queue.slice(0, 1) : queue).map(i => i.views[0]), ...jobs.map(j => j.input), ...done.slice(-20).map(d => d.job.input)].slice(0, 50)
     loading = true
     try {
-      const r = await ask<{ items: Item[]; unavailable?: boolean; checking?: typeof checking } & Record<string, unknown>>(block.ask.next, { ...block.with, ...block.next_with, ...(need && against ? { [need.send]: against.id } : {}), ...(start?.tags && own ? { [start.tags]: own } : {}), count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
+      const r = await ask<{ items: Item[]; unavailable?: boolean; checking?: typeof checking } & Record<string, unknown>>(block.ask.next, { ...block.with, ...block.next_with, ...(start?.tags && own ? { [start.tags]: own } : {}), count: 6, waiting: waiting.map(v => ({ scene: v.scene, at: v.at })) })
       if (mine !== run) return
       if (start) { how = String(r[start.mode] ?? ''); if (start.tags) hints = (r[start.tags] as number[] | undefined) ?? [] }
       // Better ones take the place of what waited. The one being looked at stays.
@@ -229,16 +250,22 @@
       {#if under.length < 20}<button class="adds1" aria-expanded={picking} onclick={() => (picking = !picking)}>{under.length ? 'Another tag' : 'Start from a tag'}</button>{/if}</div>
       {#if picking}<TagPick label="A tag to look under" not={under.map(t => t.id)} pick={t => look([...under.map(u => u.id), t])} />{/if}{/if}</div>
 {/if}
-{#if could && could.all.length > 1}<label class="other1"><span>That look like</span><select value={against?.id} onchange={e => (other = e.currentTarget.value)}>{#each could.all as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>{/if}
 {#if block.waits}<Empty text="Choose something above to begin." />
-{:else if waits}{#if could}<Empty text={could.wrong ?? 'Say first what this can’t be together with. That is on the page with the whole list.'} />{#if could.wrong}<button class="do" onclick={() => find(needs)}>Try again</button>{/if}{/if}
+{:else if need && could && !against}<Empty text={could.wrong ?? 'Say first what this can’t be together with. That is on the page with the whole list.'} />{#if could.wrong}<button class="do" onclick={() => find(needs)}>Try again</button>{/if}
+{:else if waits}{#if need && against}<section class="round1" aria-label="One round"><h2>{mine?.name} or {against.name}?</h2><p>One round of up to 12 pictures from scenes with these two tags. Then it stops, so that you can see first what came of it.</p>
+    {#if others.length > 1}<label><span>Or which</span><select value={against.id} onchange={e => (other = e.currentTarget.value)}>{#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>{/if}
+    <div class="seeds1" role="group" aria-label="Look under these tags">{#each under2 as t (t)}<button aria-label="Don’t look under {tagName(t)}" onclick={() => (picks = { of: needs, tags: under2.filter(x => x !== t) })}>{tagName(t)}<Icon name="close" /></button>{/each}</div>
+    {#if under2.length < 2}<TagPick label="A tag to look under" not={under2} pick={t => (picks = { of: needs, tags: [...under2, t] })} />{/if}
+    <button class="do main" disabled={loading || under2.length < 2} onclick={draw}>{loading ? 'Looking' : 'Begin'}</button></section>{/if}
+{:else if round && !item}<Empty text={round.all ? `That was all of this round: ${round.all === 1 ? '1 picture' : `${round.all} pictures`}.` : 'Nothing new was found under these tags.'} />
 {:else if item && now}
   <div class="rv">
     <section class="look" aria-label="Picture">
+      {#if round}<p class="had" role="status">{round.all - queue.length + 1} of {round.all}</p>{/if}
       <div class="pic" class:ready>{#key src}<img {src} alt="The scene at {time(now.at)}" onload={() => { seen = src; broken = '' }} onerror={() => (broken = src)} />{/key}
         {#if broken === src}<p>This picture can’t be shown. {item.views.length > 1 ? 'Try another one of the scene, or skip it.' : 'Skip it for now.'}</p>{/if}<a class="len" href="#/scene/{now.scene}/{Math.floor(now.at)}" aria-label="Open the scene at {time(now.at)}">{time(now.at)}</a></div>
       {#if item.views.length > 1}<div class="views" role="group" aria-label="Pictures of this scene">{#each item.views as v, i (v.at)}<button class="pic" aria-pressed={view === i} aria-label="At {time(v.at)}" onclick={() => (view = i)}><img src="/api/v1/scenes/{v.scene}/frame?at={v.at}&exact=true" alt="" /></button>{/each}</div>{/if}
-      {#if block.ask.picture}<button class="frame2" disabled={!ready} onclick={frame}><Icon name="full" />Use on a button</button>{/if}
+      {#if block.ask.picture && !need}<button class="frame2" disabled={!ready} onclick={frame}><Icon name="full" />Use on a button</button>{/if}
       {#if had.length}<p class="had">You said before: {had.map(([k, v]) => `${nameOf(k)}: ${spoken(v).toLowerCase()}`).join(', ')}</p>{/if}
     </section>
     <section class="say" aria-label="Your answer">
@@ -265,7 +292,7 @@
   {#if !(quick && said.length)}{#if block.ask.undo}<button class="do" disabled={!done.at(-1)?.receipt || !!jobs.length || undoing} onclick={undo}>Undo</button>{/if}
   <button class="do" disabled={!item} onclick={skip}>Skip</button>{/if}
   {#if quick}{#each packs as p, i (i)}<button class="do quick1" class:main={!!sure && p === sureOf} disabled={!ready} aria-label={called(p)} use:hold={() => besides(p)} onclick={() => pack(p)}>{#if said.length}<span aria-hidden="true">+&nbsp;</span>{/if}{brief(p)}<kbd aria-hidden="true">{i + 1}</kbd></button>{/each}{/if}
-  {#if !quick || said.length || (sure && !sureOf)}<button class="do main" class:wide1={quick && !!sure} disabled={!ready || !(said.length || sure)} onclick={save}>{#if sure}Save: {sure.name}{:else}Save{#if said.length}&nbsp;{said.length}{/if}{/if}</button>{/if}
+  {#if !round && (!quick || said.length || (sure && !sureOf))}<button class="do main" class:wide1={quick && !!sure} disabled={!ready || !(said.length || sure)} onclick={save}>{#if sure}Save: {sure.name}{:else}Save{#if said.length}&nbsp;{said.length}{/if}{/if}</button>{/if}
 </div>{/if}
 
 {#snippet wheels()}{#if kinds.length}<h3><span id="kinds1">Groups</span> <small>Hold one and slide, or tap it</small></h3>
@@ -274,7 +301,7 @@
 {#if framing}<ButtonPicture {...framing} has={wears} give={dress} close={() => (framing = undefined)} />{/if}
 
 <style>
-  .other1 { display: grid; gap: 6px; max-width: 420px; margin-bottom: 14px; font-weight: 600; font-size: 15px; } .other1 select { min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font: inherit; font-size: 16px; }
+  .round1 { display: grid; gap: 12px; justify-items: start; max-width: 520px; } .round1 h2 { margin: 0; font-size: 20px; } .round1 label { display: grid; gap: 6px; width: 100%; font-weight: 600; font-size: 15px; } .round1 select { min-height: 44px; padding: 0 12px; border: 0; border-radius: calc(12px * var(--rs)); background: var(--up); color: var(--ink); font: inherit; font-size: 16px; }
   .rv { display: grid; gap: 14px; } .look, .say { display: grid; gap: 10px; align-content: start; min-width: 0; }
   .look > .pic { position: relative; display: grid; place-items: center; width: 100%; height: min(40dvh, 62vw); overflow: hidden; border-radius: calc(14px * var(--rs)); background: var(--up); }
   .look > .pic img { grid-area: 1/1; width: 100%; height: 100%; object-fit: contain; opacity: 0; } .look > .pic.ready img { opacity: 1; } .look > .pic p { grid-area: 1/1; z-index: 1; padding: 16px; text-align: center; }

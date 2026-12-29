@@ -153,9 +153,10 @@ The answer has the values as they are then and the blocks to draw. `more` with a
 
 - `next_with` names choices of the page that go with `next` only, such as `"next_with": {"last": "$order"}`. When one changes, the pictures that
   waited are dropped and asked for again.
-- One of those choices can need another of the list, to find pictures that look like both: `"against": {"by": "order", "is": "peers", "ask": "classes", "list": "classes", "id": "class",
-  "name": "name", "field": "apart", "send": "against"}`. While `order` is `peers`, `next` also gets `against`: the id of one that this can't be together with, from `apart` in the answer to `classes`.
-  With several of them the page asks which.
+- One of those choices can be a short round instead of picture after picture, for something rare that is taken for something else: `"against": {"by": "order", "is": "round", "ask": "classes",
+  "list": "classes", "id": "class", "name": "name", "field": "apart", "parents": "parents", "tag": "tag", "draw": "draw-round", "send": "against", "tags": "tags"}`. While `order` is `round`, `next` isn't asked.
+  `draw-round` gets what is in `with`, `against`: one that this can't be together with, from `apart` in the answer to `classes`, and two `tags` to look under. Those are the tags of its `parents` at first, and people can
+  choose others. It gives `items` with `scene` and `at`, once. The page keeps them through a reload, asks which of the two each is, both, neither or can't tell, saves that with `save` as an answer about both, and ends.
 - `"checking": {"done": 17, "left": 31}` says that more may pass. The page shows how far it is and asks again every two seconds until it has
   enough, so `items` holds only what passed. A `note` of one line may say why nothing comes, such as that no model is on.
 - `says` is an object with an answer for each choice: `yes`, `no`, `unsure` or a word of the plugin's. What isn't in it

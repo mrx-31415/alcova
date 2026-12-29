@@ -6281,7 +6281,10 @@ export interface components {
             /** @description The words there are, those in most scenes first */
             words: components["schemas"]["WordCount"][];
         };
-        /** @description A choice of a review that needs another of the same list: one that can't be so together with what is asked about, to find what looks like both. */
+        /**
+         * @description A choice of a review that is one short round instead of picture after picture: it looks under two tags for one thing or another that it can't be
+         *     together with, shows what came once, and ends.
+         */
         ReviewAgainst: {
             /**
              * @description The request for the list, asked with `{}`
@@ -6294,6 +6297,11 @@ export interface components {
              */
             by: string;
             /**
+             * @description The request that chooses the pictures, once
+             * @example draw-round
+             */
+            draw: string;
+            /**
              * @description Where each has the ids of those it can't be together with
              * @example apart
              */
@@ -6302,7 +6310,7 @@ export interface components {
             id: string;
             /**
              * @description And at which value
-             * @example peers
+             * @example round
              */
             is: string;
             /** @example classes */
@@ -6310,10 +6318,22 @@ export interface components {
             /** @example name */
             name: string;
             /**
-             * @description Where `next` takes the other one
+             * @description Where each has the ids of what it is under. The tags of those are where it looks, unless someone chooses others
+             * @example parents
+             */
+            parents: string;
+            /**
+             * @description Where it takes the other one
              * @example against
              */
             send: string;
+            /** @example tag */
+            tag: string;
+            /**
+             * @description Where it takes the two tags
+             * @example tags
+             */
+            tags: string;
         };
         /** @description The requests of a plugin that a review uses. docs/v1/plugin-screens.md says what each takes and gives. */
         ReviewRequests: {
