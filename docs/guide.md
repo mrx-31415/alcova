@@ -47,6 +47,7 @@ Press **Tags**, **Performers** or another line to open it. A number on it says h
 1. Press a tag, performer or studio to see only scenes with it. The minus beside it leaves those scenes out instead.
 2. Choose more. Everything has to fit, and the numbers show how many scenes each choice would leave.
 3. To say "or", press **Or something else…** and choose again: a scene now has to fit the first choices or the second.
+   For "or" inside a filter, press **Add a group…**: one of the choices in the group is enough, and the group has to fit with the rest.
 4. To find anything by name, such as the codec of the file or a tag, type it in **Find a filter** at the top.
 
 What you chose is shown above the list. Press one to change it. If nothing is left, **See why** shows which choice keeps the most away.
@@ -165,7 +166,12 @@ An undo can't be undone itself.
 5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
 6. Turn on Auto Seek if you want help with moments and tags, look at **What it may do**, and press **Allow and install**. Choose **On this server** or **On another computer**, which gives you a line to run there. **Try the speed** finds what suits your hardware while you go on. **Continue without** leaves it out.
 7. Pick a look for this device, and press **Open my library**. The code beside **Open it on your phone** holds this server's address and nothing else.
-8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** in Settings, under **Account**, shows it again.
+8. Press **Show me** for a quick tour, or **Skip**. **Start the tour** under **Help** in the menu shows it again.
+
+Some pages can explain themselves, with what you have there. Press their **?**, or see all of them under **Help** in the menu,
+in **How pages work**. **Next** shows what to press on the way. Press it again if you don't want to wait for that.
+
+Help also has this guide, and **Open GitHub**, where you can report a problem or ask for something.
 
 You should see your videos under **Scenes**. Alcova looks for them from the moment you choose a folder, and makes previews once you said which.
 

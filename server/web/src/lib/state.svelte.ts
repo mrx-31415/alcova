@@ -214,7 +214,19 @@ class Shown {
     this.changed()
   }
   applyFilter(v: View) { this.#whole = null; this.why = false; if (this.page === 'scenes') this.#before = null; this.view = v; this.changed() }
-  changed() { tidy(this.view); sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
+  /** One's own filter, while the help shows an example in its place. */
+  #own: { page: 'scenes' | 'moments'; view: View; whole: View | null; why: boolean } | null = null
+  /** Shows an example, which is never kept, or puts one's own filter back. */
+  example(v: View | null, why = false) {
+    if (v) {
+      this.#own ??= { page: this.page === 'moments' ? 'moments' : 'scenes', view: $state.snapshot(this.view) as View, whole: this.#whole, why: this.why }
+      this.#whole = null; this.why = why; this[this.#own.page] = structuredClone(v)
+    } else if (this.#own) {
+      const { page, view, whole, why } = this.#own
+      this.#own = null; this[page] = view; this.#whole = whole; this.why = why; this.changed()
+    }
+  }
+  changed() { tidy(this.view); if (this.#own) return; sessionStorage[KEPT] = JSON.stringify({ ...this.scenes, before: this.#before }); sessionStorage[KEPT_MOMENTS] = JSON.stringify(this.moments) }
   /** A quick look at the scenes with just this. */
   look(c: Omit<Chip, 'not'>) {
     const before = this.#before ?? $state.snapshot(this.scenes)

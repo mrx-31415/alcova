@@ -945,11 +945,12 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await one.getByRole('textbox', { name: /^Other words for/ }).fill('golden kites'); await press('Search', one)
     await expect(one).toContainText('Match 1 of 2'); if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
     // Help is offered with the first match there is, once, and stays behind the question mark.
-    const help = page.getByRole('region', { name: 'Help', exact: true }), says = (name: string) => expect(page.getByRole('dialog', { name })).toBeVisible()
-    await press('Show me', help); await says('This is your file'); await expect(help).toHaveCount(0)
-    for (const name of ['This may be it', 'Do you know them already?', "If it's the one", "If it isn't"]) { await press('Next', page.locator('.tour')); await says(name) }
-    await press('Done', page.locator('.tour')); await expect(page.locator('.tour')).toHaveCount(0); await page.reload(); await expect(one).toBeVisible(); await expect(help).toHaveCount(0)
-    await press('How choosing a match works'); await says('This is your file'); await page.keyboard.press('Escape'); await expect(page.locator('.tour')).toHaveCount(0); await expect(page.getByRole('button', { name: 'How choosing a match works' })).toBeFocused()
+    const help = page.getByRole('region', { name: 'Help', exact: true })
+    const tour = page.locator('.tour'), first = /Say this just came in|This is your file/, before = await one.locator('.fn').textContent()
+    await page.emulateMedia({ reducedMotion: 'reduce' }); await press('Show me', help); await expect(tour).toContainText(first, { timeout: 15000 }); await expect(help).toHaveCount(0)
+    for (const n = +(await tour.locator('small').textContent())!.split(' of ')[1], i = { at: 2 }; i.at <= n; i.at++) { await press('Next', tour); await expect(tour).toContainText(`${i.at} of ${n}`, { timeout: 15000 }) }
+    await press('Done', tour); await expect(tour).toHaveCount(0); await expect(one.locator('.fn')).toHaveText(before!); await page.reload(); await expect(one).toBeVisible(); await expect(help).toHaveCount(0)
+    await press('Help with choosing a match'); await expect(tour).toContainText(first, { timeout: 15000 }); await page.keyboard.press('Escape'); await expect(page.locator('.tour')).toHaveCount(0); await expect(page.getByRole('button', { name: 'Help with choosing a match' })).toBeFocused()
     if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
     await expect(one.getByRole('button', { name: 'Yes, use it' })).toBeDisabled(); await expect(one.getByRole('button', { name: 'Keep it without details' })).toBeVisible()
     const at = (await one.locator('a.nfile').getAttribute('href'))!, file = (await one.locator('.fn').textContent())!

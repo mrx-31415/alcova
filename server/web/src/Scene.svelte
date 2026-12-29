@@ -3,10 +3,14 @@
   import { sceneMatches } from './lib/find-details'
   import Compare from './Compare.svelte'
   import Improve from './Improve.svelte'
+  import { untrack } from 'svelte'
+  import Help from './Help.svelte'
+  import { demo, EXAMPLE } from './lib/demo.svelte'
+  import { startHelp, tried } from './lib/tour.svelte'
   import MomentPicture from './MomentPicture.svelte'
   import Wash from './Wash.svelte'
   import Rating from './Rating.svelte'
-  import { api, poster, type Schemas } from './lib/api'
+  import { api, only, poster, type Schemas } from './lib/api'
   import { captions } from './lib/captions'
   import { player, type Player } from './lib/player'
   import { ask } from './lib/pages'
@@ -71,7 +75,15 @@
   /** Reads it again after a change, without taking the page down meanwhile. */
   // Adding a moment starts where the video is; the video waits meanwhile.
   let marking = $state<{ id?: number; at: number; first?: number[] } | null>(null), gone1 = $state<Schemas['MomentEdit'] | null>(null)
-  function mark(id?: number) { const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
+  // Help shows an example among them, also on the line.
+  const moments = $derived(demo.moments ?? s?.moments_list ?? []); let shown1 = false, was: { at: number; paused: boolean } | null = null
+  $effect(() => { const l = demo.moments, v = view; untrack(() => { if (v && s && (l || shown1)) {
+    v.marks(l ?? s.moments_list); shown1 = !!l
+    // Afterwards the video is where it was, as trying the example isn't watching.
+    if (l) was ??= { at: v.video.currentTime, paused: v.video.paused }
+    else if (was) { if (was.paused) v.video.pause(); v.video.currentTime = was.at; was = null }
+  } }) })
+  function mark(id?: number) { if (demo.moments) { if (!id) { demo.adding = { at: view?.video.currentTime ?? 0, tag: null }; tried() } return } const v = view?.video; if (v && !v.paused) v.pause(); marking = { id, at: v?.currentTime ?? 0 } }
   // A quick one asks only for its tag, and the video goes on afterwards if it was playing.
   let quick = $state<{ at: number; playing: boolean } | null>(null)
   function quickly() { const v = view?.video; if (!v || quick || marking || editing) return; quick = { at: v.currentTime, playing: !v.paused }; v.pause() }
@@ -90,12 +102,13 @@
 
   /** Puts the player in the page, and tells the server what is watched. */
   function stage(box: HTMLElement, x: S) {
-    const f = x.file, p = player({ title: x.title, poster: x.cover ? poster(x.cover) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: x.moments_list, sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
+    const f = x.file, p = player({ title: x.title, poster: x.cover ? poster(x.cover) : null, duration: x.duration ?? null, ratio: f?.width && f.height ? f.width / f.height : 16 / 9, markers: [...x.moments_list], sprite: x.sprites && sheet ? { url: x.sprites, ...sheet } : null, back, frame: x.missing ? null : (at, exact, near) => `/api/v1/scenes/${x.id}/frame?at=${at}${exact ? '&exact=true' : near ? '&near=true' : ''}` })
     const v = p.video
     box.prepend(p.box); view = p
     let watched = 0, at = 0, started = true, stop = () => {}, silent = () => {}, saved = Promise.resolve()
     const tell = (last = false) => {
-      if (!watched && !last || started && !watched) return
+      // What was watched before help opened is told after it.
+      if (only.looking || !watched && !last || started && !watched) return
       // A short look from the start doesn't lose where one was.
       if (started && x.my.resume_at > 0 && watched < 10) return
       p.resume(null)
@@ -103,7 +116,7 @@
       watched = 0; started = false
       saved = api.post('/me/plays', b, last).then(() => {}, () => {})
     }
-    const clock = setInterval(() => { const n = performance.now(); if (!v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
+    const clock = setInterval(() => { const n = performance.now(); if (!only.looking && !v.paused && !v.seeking && v.readyState > 2) watched += (n - at) / 1000; at = n; if (watched >= 10) tell() }, 1000)
     at = performance.now()
     v.addEventListener('pause', () => tell())
     // Only while going through a collection: elsewhere a scene that ends has simply ended.
@@ -175,11 +188,12 @@
       {#if maker}
         <div role="tabpanel" id="part-plugin" aria-labelledby="tab-plugin" hidden={shown !== 'plugin'}><section class="inside">{#if app.me?.can_edit}<Found scene={s.id} length={s.duration ?? null} gone={!s.file || s.missing} open={shown === 'plugin'} bind:waits bind:far frame={s.sprites ? frame : undefined} rows={seen} bind:looking bind:lit seek={t => { view?.seek(t); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }} ended={done => { made = done; looked++ }} changed={async () => { await again(); if (s) view?.marks(s.moments_list) }}>{@render more()}</Found>{:else}{@render more()}{/if}</section></div>
       {/if}
-      {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button></div>{/if}
-        {#if s.moments_list.length}<div class="mgrid">{#each s.moments_list as m, i (m.id)}<div class="mk" class:now={i === now}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
+      {#if shown === 'moments'}<div role="tabpanel" id="part-moments" aria-labelledby="tab-moments"><section class="marks">{#if app.me?.can_edit}<div class="mhead mtop"><button class="do" onclick={() => mark()}><Icon name="plus" />Add a moment</button><button class="help6" aria-label="Help with moments" title="Help with moments" onclick={() => startHelp('moments')}>?</button></div>{/if}
+        {#if s.moments_list.length}<Help of="moments" title="This video has moments" says="Want a quick look at what you can do with them?" />{/if}
+        {#if moments.length}<div class="mgrid">{#each moments as m, i (m.id)}<div class="mk" class:now={i === now} class:example={m.id === EXAMPLE}><button class="mkgo" onclick={() => { view?.seek(m.seconds); if (!demo.moments && innerWidth > 760) scrollTo({ top: 0, behavior: 'smooth' }) }}><span class="pic"><MomentPicture id={m.id} at={m.seconds} near={s.sprites ? frame(m.seconds) : undefined} /><span class="len">{time(m.seconds)}{#if m.end_seconds}–{time(m.end_seconds)}{/if}</span></span><span class="what">{m.title || 'Moment'}</span></button>{#if app.me?.can_edit}<button class="mkedit" aria-label="Edit {m.title || 'moment'} at {time(m.seconds)}" onclick={() => mark(m.id)}><Icon name="pen" /></button>{/if}</div>{/each}</div>
         {:else}<p class="hint2">Mark a time in this scene to find it again: play to it and add a moment.</p>{/if}</section></div>{/if}
       {#if gone1}<div class="strip" role="status"><span>Moment removed</span><button class="do" onclick={putBack}>Undo</button><button class="ex" aria-label="Close" onclick={() => (gone1 = null)}><Icon name="close" /></button></div>{/if}
-      {#if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
+      {#if demo.adding}<MomentEditor scene={s.id} at={demo.adding.at} length={s.duration ?? null} close={() => (demo.adding = null)} />{:else if marking}<MomentEditor scene={s.id} id={marking.id} at={marking.at} first={marking.first} length={s.duration ?? null} close={() => (marking = null)} done={marked} />{/if}
       {#if quick}<QuickMoment scene={s.id} at={quick.at} close={goOn} done={m => { goOn(); marked(m) }} more={first => { marking = { at: quick!.at, first }; quick = null }} />{/if}
       {#if shown === 'about'}<div role="tabpanel" id="part-about" aria-labelledby="tab-about">
       {#if s.details}<section><p class="about" class:cut={s.details.length > 420 && !long}>{s.details}</p>{#if s.details.length > 420 && !long}<button class="every" onclick={() => (long = true)}>Read more</button>{/if}</section>{/if}

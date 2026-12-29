@@ -20,8 +20,87 @@ test('the review tour guides you through live pages and returns to Settings', as
   await expect(tour).toHaveCount(0)
 })
 
+/** What help presses on the way to its next step has been pressed. */
+const arrived = (page: Page) => expect(page.locator('.tour.busy')).toHaveCount(0, { timeout: 60_000 })
+for (const [name, n] of [['Filters', 8], ['Choosing a match', 8], ['Moments', 7], ['Duplicates', 9]] as const) test(`the help "${name}" is in Settings, and points at what is there`, async ({ page }) => {
+  // Without the presses in between, which have a test of their own.
+  test.slow(); await page.emulateMedia({ reducedMotion: 'reduce' })
+  const box = page.locator('.tour .tip3')
+  await page.route('**/api/v1/me', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204 }) : r.fallback())
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: ' + name, exact: true }).click()
+  for (let i = 1; i <= n; i++) {
+    await expect(box).toContainText(`${i} of ${n}`, { timeout: 15000 }); await expect(box).toBeInViewport({ ratio: 1 })
+    await box.getByRole('button', { name: i < n ? 'Next' : 'Done', exact: true }).click()
+  }
+  await expect(page.locator('.tour')).toHaveCount(0); await noSideScroll(page)
+})
+test('the help for filters builds an example, draws it, and puts your own filter back', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.goto('/#/scenes'); await filters(page); const side = page.locator('#side'), box = page.locator('.tour .tip3'), next = async () => { await box.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }
+  await side.getByLabel('Not watched yet').evaluate((x: HTMLElement) => { x.closest('details')!.open = true; x.click() })
+  await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet'])
+  const own = await page.evaluate(() => JSON.stringify(Object.values(sessionStorage)))
+  await side.getByRole('button', { name: 'Help with filters' }).click()
+  await expect(box).toContainText('1 of 8', { timeout: 15000 }); await expect(side.locator('.picked .chip')).toHaveCount(1); await expect(side.locator('.picked')).not.toContainText('Not watched yet'); await next()
+  await expect(side.locator('.picked .chip')).toHaveCount(2); await next()
+  await expect(side.locator('.why .venn').first()).toBeInViewport(); await next()
+  await expect(side.locator('.why .wl .bar').first()).toBeInViewport()
+  await side.locator('.why .wl input').first().click(); await expect(side.locator('.why .wsay')).toContainText('one part off'); await next()
+  await expect(side.locator('.picked .grp')).toBeInViewport(); await expect(side.getByRole('button', { name: 'Any of', exact: true })).toHaveAttribute('aria-pressed', 'true'); await next()
+  await expect(side.locator('.picked .set')).toHaveCount(2)
+  // An example is never kept, so even leaving in the middle loses nothing.
+  expect(await page.evaluate(() => JSON.stringify(Object.values(sessionStorage)))).toBe(own)
+  await next(); await next(); await next()
+  await expect(page.locator('.tour')).toHaveCount(0); await expect(side.locator('.picked .chip')).toHaveText(['Not watched yet']); await expect(side.locator('.why')).toHaveCount(0)
+})
+test('help shows its examples live, and whatever is pressed there changes nothing', async ({ page }) => {
+  test.setTimeout(240_000)
+  const sent: string[] = [], tour = page.locator('.tour'), press = (name: string | RegExp) => page.getByRole('button', { name }).first().click(), next = async () => { await tour.getByRole('button', { name: /^(Next|Done)$/ }).click(); await arrived(page) }, at = (title: string) => expect(tour).toContainText(title, { timeout: 15000 })
+  page.on('request', r => { if (r.method() !== 'GET' && !/\/(query|facets|filter-lists|names|places|folders|playback|me)$/.test(new URL(r.url()).pathname)) sent.push(r.method() + ' ' + r.url()) })
+  const start = async (name: string) => { await page.goto('/#/settings/help'); await press('Show me: ' + name) }
+  await start('Choosing a match'); await at('Say this just came in'); const file = page.locator('.iti-one .fn'); await expect(file).toHaveText(/\.mp4$/); const name = (await file.textContent())!; await next()
+  await at('Is it this one?'); await next(); await at('Then look at the next'); await next()
+  await page.locator('.whois').getByRole('button').first().click(); await next()
+  await at('This is the one'); await press('Yes, use it'); await at('All filled in'); await expect(page.locator('.newp>.strip')).toContainText('1 scene filled in'); await next()
+  await expect(page.locator('.iti .lookup')).toBeInViewport(); await expect(page.locator('.iti .lookup input')).not.toHaveValue(''); await page.locator('.iti .lookup .do').click(); await at('Found it'); await next(); await expect(tour).toHaveCount(0); await expect(file.filter({ hasText: name })).toHaveCount(0)
+  await start('Duplicates'); await at('One video, two files'); await expect(page.locator('.dp-group')).toHaveCount(1); await noSideScroll(page); await next(); await next(); await next()
+  await press('Make one scene'); await at('One scene now'); await expect(page.locator('.dp-group')).toHaveCount(0); await next()
+  await at('Remove the one'); await expect(page.locator('.dp-can li')).toContainText('Downloads'); await noSideScroll(page); await page.locator('.dp-can').getByRole('button', { name: 'to the trash' }).click(); await at('It waits in the trash'); await expect(page.locator('.dp-can li')).toContainText('moved'); await next()
+  await at('Gone for good'); await expect(page.locator('.dp-acts')).toContainText('Delete 1 file for good'); await next(); await at('More than one kind'); await expect(page.locator('.dp-can')).toHaveCount(0); await next(); await expect(tour).toHaveCount(0); await expect(page).toHaveURL(/duplicates\/same$/); await expect(page.locator('.dp-file', { hasText: 'Downloads' })).toHaveCount(0)
+  await start('Moments'); await at('A moment is a time'); const v = page.locator('.player video'), was = await v.evaluate((x: HTMLVideoElement) => x.currentTime); await expect(page.locator('.player')).not.toContainText('only an example'); const all = page.locator('.marks .mk'), n = await all.count(); await next(); await next()
+  await page.locator('.marks').getByRole('button', { name: 'Add a moment' }).click(); const box = page.locator('dialog.medit'); await at('Say what it is'); await expect(box).toBeVisible(); await expect(box.locator('.ec')).toHaveCount(0); await next()
+  await at('And save it'); await expect(box.locator('.ec')).toHaveCount(1); const tag = (await box.locator('.ec>span').textContent())!; await box.getByRole('button', { name: 'Save' }).click(); await at('There it is'); await expect(box).toHaveCount(0); await expect(all).toHaveCount(n + 1); await expect(page.locator('.marks .example')).toContainText(tag); await next(); await next()
+  await expect(tour).toHaveCount(0); await expect(page.locator('.marks .example')).toHaveCount(0)
+  // The video is back where it was, and trying the example wasn't watching it.
+  await expect.poll(() => v.evaluate((x: HTMLVideoElement) => [x.paused, Math.round(x.currentTime)])).toEqual([true, Math.round(was)])
+  expect(sent).toEqual([])
+})
+test('help presses what one would press, and a second press does not wait for it', async ({ page }) => {
+  test.setTimeout(180_000)
+  const tour = page.locator('.tour'), next = tour.getByRole('button', { name: /^(Next|Done)$/ }), hand = tour.locator('.hand')
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Show me: Filters', exact: true }).click(); await expect(tour).toContainText('1 of 8', { timeout: 15000 })
+  await next.click(); await expect(hand).toBeVisible(); await expect(tour).toContainText('2 of 8', { timeout: 40_000 }); await arrived(page); await expect(hand).toHaveCount(0)
+  // What was typed to find it is gone, and the choice is made.
+  await expect(page.locator('#side .picked .chip')).toHaveCount(2); expect(await page.locator('#side details input[type=search]').evaluateAll(l => l.map(x => (x as HTMLInputElement).value).join(''))).toBe('')
+  for (const i of [3, 4]) { await next.click(); await expect(tour).toContainText(`${i} of 8`, { timeout: 40_000 }); await arrived(page) }
+  await next.click(); await expect(hand).toBeVisible(); await page.keyboard.press('Enter'); await expect(tour).toContainText('5 of 8', { timeout: 2500 }); await expect(page.locator('#side .picked .grp')).toBeVisible()
+  // Leaving in the middle of it leaves nothing behind.
+  await next.click(); await expect(hand).toBeVisible(); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0); await expect(page.locator('#side .picked')).toHaveCount(0)
+})
+test('the help of a page is offered once, when there is something to show', async ({ page }) => {
+  let helped = {}
+  await page.route('**/api/v1/me', async r => {
+    if (r.request().method() === 'PATCH') { helped = r.request().postDataJSON().settings.helped; return r.fulfill({ status: 204 }) }
+    const got = await r.fetch(), me = await got.json(); await r.fulfill({ response: got, json: { ...me, settings: { ...me.settings, helped } } })
+  })
+  const card = page.getByRole('region', { name: 'Help', exact: true })
+  await page.goto('/#/health/duplicates/same'); await expect(card).toContainText('more than once')
+  await card.getByRole('button', { name: 'No thanks' }).click(); await expect(card).toHaveCount(0); expect(helped).toEqual({ duplicates: true })
+  await page.reload(); await expect(page.locator('.dp-group').first()).toBeVisible(); await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: 'Help with duplicates' }).click(); await expect(page.locator('.tour .tip3')).toContainText('One video, two files', { timeout: 15000 })
+})
 test('the quick tour lights up each thing, lets SFW mode be tried, and leaves everything as it was', async ({ page }) => {
-  await open(page); await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Start the tour' }).click()
+  await open(page); await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click()
   await expect(page).toHaveURL(/#\/scenes$/)
   const tour = page.getByRole('dialog'), hole = page.locator('.tour .hole'), next = tour.getByRole('button', { name: 'Next' }), root = page.locator('html')
   // What is lit is where the thing is, and what is said doesn't cover it.
@@ -39,7 +118,7 @@ test('the quick tour lights up each thing, lets SFW mode be tried, and leaves ev
   await expect(tour).toContainText('Library and Settings'); await expect(tour.getByRole('button', { name: 'Skip' })).toHaveCount(0); await lights('#menu .mline'); await expect(page.locator('#menu .sfwb')).toHaveAttribute('aria-pressed', 'false')
   await tour.getByRole('button', { name: 'Done' }).click(); await expect(tour).toHaveCount(0); await expect(page.locator('#menu')).toBeHidden(); await expect(root).toHaveAttribute('data-page', 'scenes')
   // The menu closes at a press outside it again, and Escape ends the tour at any stop.
-  await page.goto('/#/settings/account'); await page.getByRole('button', { name: 'Start the tour' }).click(); await next.click(); await expect(tour).toContainText('Narrow it down'); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
+  await page.goto('/#/settings/help'); await page.getByRole('button', { name: 'Start the tour' }).click(); await next.click(); await expect(tour).toContainText('Narrow it down'); await page.keyboard.press('Escape'); await expect(tour).toHaveCount(0)
   expect(await page.locator('#menu').getAttribute('popover')).toBe('auto')
 })
 
@@ -1045,7 +1124,7 @@ test('while the server keeps timings, pages say how long they took, and the log 
 
 test('every settings page fits, and colours change', async ({ page }) => {
   await open(page)
-  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
+  for (const p of ['look', 'playback', 'sfw', 'taste', 'account', 'help', 'api', 'libraries', 'metadata', 'fields', 'stash', 'work', 'plugins', 'system', 'system/config', 'system/log']) { await page.goto('/#/settings/' + p); await expect(page.locator('.sbody h2').first()).toBeVisible(); await noSideScroll(page) }
   await page.goto('/#/settings/look')
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   await page.getByRole('button', { name: 'Light' }).first().click()
@@ -3465,7 +3544,7 @@ test('quick settings in the menu change colours and SFW mode, and leave it open'
   if (phone(page)) await page.setViewportSize({ width: 360, height: 640 })
   expect(await menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0)
   // Settings is a line like the others, right under Library.
-  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings'])
+  await expect(menu.getByRole('region', { name: 'Library and settings' }).getByRole('link')).toHaveText([/^Library/, 'Settings', 'Help'])
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/menu2-${test.info().project.name}.png` })
   await menu.getByRole('link', { name: 'Settings' }).click(); await expect(menu).toBeHidden()
 })
@@ -3489,7 +3568,7 @@ test('settings that moved open by their old address, and System has tabs', async
 test('someone who isn’t an administrator only has their own settings', async ({ page }) => {
   await page.route(/\/api\/v1\/me$/, async route => { const r = await route.fetch(); await route.fulfill({ json: { ...await r.json(), administrator: false } }) })
   await open(page); await page.goto('/#/settings'); const menu = page.locator('.snav')
-  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(6)
+  await expect(menu.getByRole('heading')).toHaveText(['Yours']); await expect(menu.locator('div a')).toHaveCount(7)
 })
 
 test('the menu says in how many scenes a plugin’s moments wait, counted when it opens', async ({ page }) => {
