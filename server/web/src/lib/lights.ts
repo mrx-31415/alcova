@@ -1,8 +1,8 @@
 /** Northern lights that move: each curtain is a line seen from below that waves, folds over itself and curls, with light standing up from it. Where it folds
  *  more of it lies in one place, so it is brighter there, as in the sky. Drawn small and stretched, which is cheap and makes it soft. */
 import { FIELD, dice } from './backdrop'
-/** `rays` from 0, an even glow, to 1. */
-export type Light = { rays: number; curtains: Curtain[] }
+/** `rays` from 0, an even glow, to 1. `solid` for clouds, which cover what is behind them; light adds up. */
+export type Light = { rays: number; solid?: boolean; curtains: Curtain[] }
 export type Curtain = { foot: number; tall: number; tilt: number; fold: number; much: number; phases: number[]; grain: number[] }
 export type Strip = { x: number; y: number; tall: number; see: number }
 const TAU = Math.PI * 2, MANY = 130, WIDE = 96, STEP = (FIELD.w + 240) / (MANY - 1), NEAR = WIDE / 2
@@ -54,6 +54,6 @@ export const pace = (cost: number) => Math.min(250, Math.max(40, cost * 4 - 40))
 export function paint(g: CanvasRenderingContext2D, l: Light, look: CanvasImageSource, seen: { x: number; y: number; w: number; h: number }, time: number) {
   const k = g.canvas.width / seen.w
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height); g.setTransform(k, 0, 0, k, -seen.x * k, -seen.y * k)
-  g.globalCompositeOperation = 'lighter'
+  g.globalCompositeOperation = l.solid ? 'source-over' : 'lighter'
   for (const c of l.curtains) for (const s of strips(c, l.rays, time, seen)) { g.globalAlpha = s.see; g.drawImage(look, s.x - WIDE / 2, s.y - s.tall * 0.86, WIDE, s.tall) }
 }

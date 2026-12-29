@@ -1290,6 +1290,8 @@ test('the northern lights move, but not on a TV, when asked for less motion, or 
   await expect(sky).toBeAttached()
   // What is written right on it has an edge in the page's own colour.
   await expect.poll(() => page.locator('main').evaluate(e => getComputedStyle(e).textShadow)).not.toBe('none')
+  // How strong they are can be set.
+  expect(await sky.evaluate(c => { const b = c.closest<HTMLElement>('.behind')!, all = getComputedStyle(c).opacity; b.style.setProperty('--much', '0.5'); const half = getComputedStyle(c).opacity; b.style.removeProperty('--much'); return [all, half] })).toEqual(['1', '0.5'])
   // Something is drawn, also where it stands still.
   await expect.poll(() => sky.evaluate(c => (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, (c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height).data.some(x => x > 60))).toBe(true)
   if (info.project.name === 'tv') { expect(await moves()).toBe(false); return }
@@ -1301,9 +1303,12 @@ test('the northern lights move, but not on a TV, when asked for less motion, or 
   await expect.poll(moves).toBe(true)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(moves).toBe(false)
-  // No night sky on a light page.
+  // No night sky on a light page, but a sunrise, with clouds that drift as slowly.
   await page.evaluate(() => { localStorage.mode = 'light'; dispatchEvent(new StorageEvent('storage')) })
-  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'soft'); await expect(sky).toHaveCount(0)
+  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'sunrise')
+  await expect.poll(moves).toBe(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect.poll(moves).toBe(true)
 })
 
 test('a backdrop is adjusted, and kept', async ({ page }) => {

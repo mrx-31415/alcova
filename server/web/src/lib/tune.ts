@@ -7,6 +7,7 @@ export type Numbered = keyof typeof RANGES
 type Knob = { name: string; range: Range; ours: number }
 export const KNOBS: Record<string, { amount: Knob; shape: Knob }> = {
   aurora: { amount: { name: 'Curtains', range: [1, 5], ours: 2 }, shape: { name: 'Rays', range: [0, 100], ours: 10 } },
+  sunrise: { amount: { name: 'Clouds', range: [1, 7], ours: 4 }, shape: { name: 'Thickness', range: [40, 220], ours: 100 } },
   window: { amount: { name: 'Steps', range: [1, 7], ours: 2 }, shape: { name: 'Stars', range: [40, 200], ours: 90 } },
   arches: { amount: { name: 'Arches', range: [3, 14], ours: 8 }, shape: { name: 'Spacing', range: [50, 200], ours: 100 } },
   ridgelines: { amount: { name: 'Ridges', range: [2, 10], ours: 6 }, shape: { name: 'Height', range: [30, 200], ours: 100 } },
