@@ -5,7 +5,7 @@
   import { ENDED, FEW, last, LEAVE, NONE, learns, pause, PAUSED, STEPS, told, VERDICTS, why, type Panel, type Result, type Round, type Run, type Shot } from './lib/exam'
   import { num, time } from './lib/format'
   import type { Block } from './lib/screens'
-  import Compare from './Compare.svelte'
+  import Alike from './Alike.svelte'
   import Empty from './Empty.svelte'
   /** A plugin learns from the answers about one thing, then is examined: people say what is in pictures it never saw. What it thinks of
    * them isn't told before, not even that a picture is there for it. */
@@ -107,7 +107,7 @@
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if block.waits}<Empty text="Choose something above to begin." />
 {:else if !there}<div class="box1" aria-busy="true"></div>
-{:else if comparing && run?.panel && against && block.ask.compare}<Compare {plugin} ask={block.ask.compare} run={run.run} panel={run.panel} {name} other={against.name} put={panelled} /><button class="do leave1" onclick={() => (comparing = false)}>{run.panel.state === 'done' ? 'Close' : 'Go on later'}</button>
+{:else if comparing && run?.panel && against && block.ask.compare}<Alike {plugin} ask={block.ask.compare} run={run.run} panel={run.panel} {name} other={against.name} put={panelled} /><button class="do leave1" onclick={() => (comparing = false)}>{run.panel.state === 'done' ? 'Close' : 'Go on later'}</button>
 {:else if opened && round}
   <section class="exam1" aria-label="Exam">
     <div class="ask1"><h2>{name}?</h2><p role="status">{Math.min(said + 1, round.total)} of {round.total}</p>{#if about}<p class="what1">{about}</p>{/if}<i class="meter" aria-hidden="true"><i style:width="{(said / round.total) * 100}%"></i></i></div>
