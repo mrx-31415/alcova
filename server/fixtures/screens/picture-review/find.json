@@ -1,0 +1,8 @@
+{
+  "id": "find", "name": "Find scenes", "shape": "review",
+  "about": "It suggests scenes for a tag. You say which get it.",
+  "values": {"kind": {"kind": "listed", "ask": "kinds", "list": "kinds", "id": "id", "name": "name"}},
+  "controls": [{"block": "pick", "title": "About", "of": "$kind"}],
+  "main": [{"block": "suggest", "key": "kind", "with": {"kind": "$kind"},
+    "ask": {"list": "finds", "start": "find", "step": "find-on", "stop": "find-stop", "next": "find-next", "decide": "find-decide", "undo": "find-undo"}}]
+}

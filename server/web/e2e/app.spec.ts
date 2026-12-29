@@ -3656,6 +3656,53 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
   const result = page.getByRole('region', { name: 'Result' }); await expect(result.getByRole('heading')).toHaveText('Passed'); await expect(result).toContainText('right in 21 of 24 pictures'); await expect(result).toContainText('between 70% and 95%'); await expect(result).toContainText('sure about 312 of the videos'); expect(sent).toEqual(['yes', 'no', 'yes', 'unsure', 'yes']); await shot('exam-result')
 })
 
+test('a plugin suggests scenes for a tag, and only who looks at them puts it on', async ({ page }, info) => {
+  await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
+  const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
+  const ask = { list: 'finds', start: 'find', step: 'on', stop: 'halt', next: 'next', decide: 'decide', undo: 'undo' }, headers = { origin: new URL(page.url()).origin }
+  // Real scenes, so the tag really goes on and comes off again.
+  const q = async (body: object) => (await (await page.request.post('/api/v1/scenes/query', { headers, data: body })).json()).items as { id: number; title: string }[]
+  // The clients share a library and run side by side, so each has a tag and scenes of its own.
+  const mine = ['desktop-chromium', 'desktop-firefox', 'android-phone', 'iphone', 'tablet', 'tv'].indexOf(info.project.name), tag = (await (await page.request.get('/api/v1/tags')).json()).tags[mine] as { id: number; name: string }
+  const ids = (await q({ filter: { not: { field: 'tags', op: 'any', value: [tag.id] } }, sort: 'title', limit: 200 })).map(s => s.id).filter(i => i % 6 === mine).slice(0, 4); expect(ids).toHaveLength(4)
+  const has = async (id: number) => ((await (await page.request.get(`/api/v1/scenes/${id}`)).json()).tags as { id: number }[]).some(t => t.id === tag.id)
+  let state = '', why = 'exam', looked = 0, lost = false; const said = new Map<number, string>(), sent: string[] = [], words = new Set<string>(), goes: object[] = []
+  const counts = () => { const n = (w: string) => [...said.values()].filter(x => x === w).length; return { open: (state === 'rank' ? 0 : 4) - n('later') - n('added') - n('rejected'), later: n('later'), added: n('added'), rejected: n('rejected'), gone: 0 } }
+  const find = () => ({ find: 7, run: 4, tag: tag.id, state, done: 3, total: 9, note: 'ok', counts: counts() })
+  await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'find', name: 'Find scenes', offers: [] }] } }) })
+  await page.route('**/api/v1/screens/sorter/find/learn', route => { goes.push(route.request().postDataJSON()); return route.fulfill({ json: { paused: false } }) })
+  await page.route('**/api/v1/screens/sorter/find/query', route => route.fulfill({ json: { id: 'find', name: 'Find scenes', about: '', by: 'Sorter', shape: 'review', values: { thing: 'kite' }, controls: [{ block: 'pick', id: 'controls.0', title: 'About', value: 'thing', from: { ask: 'things', list: 'things', id: 'thing', name: 'name' }, now: 'kite' }], main: [{ block: 'suggest', id: 'main.0', ask, key: 'thing', with: { thing: 'kite' }, waits: false }] } }))
+  await page.route('**/api/v1/scenes/*/frame?**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#668"/></svg>' }))
+  await page.route('**/api/v1/plugins/sorter/api/*', route => {
+    const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON(), give = (json: object) => route.fulfill({ json })
+    if (name === 'things') return give({ things: [{ thing: 'kite', name: 'Kites' }] })
+    if (name === 'finds') { if (state === 'rank' && ++looked > 1) state = 'check'; else if (state === 'check') state = 'ready'; return give({ why, tag: tag.id, find: state ? find() : null }) }
+    if (name === 'find') { state = 'rank'; looked = 0; said.clear(); return give(find()) }
+    if (name === 'next') { const all = state === 'rank' ? [] : [1, 2, 3, 4].filter(i => i > (b.after ?? 0) && said.get(i) === (b.later ? 'later' : undefined)), some = all.slice(0, 2); return give({ items: some.map(item => ({ item, revision: 0, scene: ids[item - 1], at: 10 })), after: all.length > 2 ? some.at(-1) : null, counts: counts() }) }
+    if (name === 'undo') { said.delete(b.item); sent.push('undo'); return give({ item: b.item, revision: 0, counts: counts() }) }
+    if (!words.has(b.request)) { words.add(b.request); said.set(b.item, b.answer); sent.push(b.answer) }
+    if (lost) { lost = false; return route.fulfill({ status: 502, json: { error: { code: 'plugin_failed', message: 'The plugin didn’t answer' } } }) }
+    return give({ item: b.item, revision: 1, counts: counts() })
+  })
+  const main = page.getByRole('main'), one = page.getByRole('region', { name: 'Suggestion' }), says = page.getByRole('group', { name: 'Answer' }), button = (n: string) => says.getByRole('button', { name: n }), left = one.getByRole('status')
+  await page.goto(`/#/screen/sorter/find/${encodeURIComponent('{"thing":"kite"}')}`); await page.reload()
+  // Before its exam it suggests nothing.
+  await expect(main.getByText('It has to pass an exam first')).toBeVisible(); await expect(main.getByRole('button', { name: 'Find scenes' })).toHaveCount(0)
+  why = 'ok'; await page.reload(); await expect(main.getByText('No scene gets the tag until you say so')).toBeVisible(); await shot('find-start')
+  await press(main.getByRole('button', { name: 'Find scenes' })); await expect(page.getByRole('region', { name: 'Looking' })).toBeVisible(); expect(goes[0]).toEqual({ run: 7 }); await shot('find-looks')
+  await expect(one.getByRole('heading')).toHaveText(`${tag.name}?`, { timeout: 15000 }); await expect(left).toHaveText('4 to look at'); await expect(one.getByRole('link')).toHaveAttribute('href', `#/scene/${ids[0]}/10`); await expect(button('Add tag')).toBeEnabled(); await expect(button('Undo')).toBeDisabled(); await shot('find-asks')
+  // The tag goes on, and off again.
+  await press(button('Add tag')); await expect(left).toHaveText('3 to look at'); await expect.poll(() => has(ids[0])).toBe(true)
+  await expect(button('Undo')).toBeEnabled(); await press(button('Undo')); await expect(left).toHaveText('4 to look at'); expect(await has(ids[0])).toBe(false); await expect(one.getByRole('link')).toHaveAttribute('href', `#/scene/${ids[0]}/10`)
+  // An answer whose reply was lost is sent again, and counts once. Rejected, the scene stays as it is.
+  await page.waitForTimeout(400); lost = true; await press(button('Reject')); await expect(page.getByRole('alert')).toContainText('Trying again'); await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 10000 }); expect(await has(ids[0])).toBe(false)
+  await expect(left).toHaveText('3 to look at'); await expect(button('Later')).toBeEnabled(); await page.waitForTimeout(400); await press(button('Later')); await expect(left).toHaveText('2 to look at'); await page.waitForTimeout(400); await page.keyboard.press('n'); await expect(left).toHaveText('1 to look at'); await page.waitForTimeout(400); await press(button('Reject'))
+  const over = page.getByRole('region', { name: 'Find scenes' }); await expect(over).toContainText('You looked at all of them'); await expect(over).toContainText('3 rejected, 1 for later'); await shot('find-done')
+  await press(main.getByRole('button', { name: /^Look at those for later/ })); await expect(left).toHaveText('1 for later'); await expect(button('Later')).toBeDisabled(); await expect(button('Add tag')).toBeEnabled(); await press(button('Add tag')); await expect(over).toContainText('Nothing is left for later'); await expect.poll(() => has(ids[1])).toBe(true)
+  expect(sent).toEqual(['added', 'undo', 'rejected', 'later', 'rejected', 'rejected', 'added'])
+  await expect(button('Undo')).toBeEnabled(); await press(button('Undo')); await expect.poll(() => has(ids[1])).toBe(false); await expect(left).toHaveText('1 to look at')
+})
+
 test('someone tells two things apart that look alike, without hearing why a picture is there', async ({ page }, info) => {
   await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }

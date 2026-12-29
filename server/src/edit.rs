@@ -38,6 +38,8 @@ pub struct SceneEdit {
     #[serde(default, deserialize_with = "given")] #[schema(value_type = Option<Pick>)] pub studio: Option<Option<Pick>>,
     /** Everyone in it: the list replaces the one there is */ #[serde(default)] pub performers: Option<Vec<Pick>>,
     #[serde(default)] pub tags: Option<Vec<Pick>>,
+    /// Tags to put on it beside those it has, whatever someone else changed meanwhile
+    #[serde(default)] pub add_tags: Vec<i64>,
     #[serde(default)] pub links: Option<Vec<String>>,
     #[serde(default)] pub organized: Option<bool>,
     /// The match from `/scenes/{id}/look-up` these come from, if any. The scene is then tied to it, and `found` picks come from it
@@ -56,7 +58,7 @@ async fn edit_scene(State(a): S, who: Who, Path(id): Path<i64>, Json(b): Json<Sc
         found(a.index.can_see(&who.viewer, id).then_some(()))?;
         // Nobody learns what is hidden by sending its id.
         let seen = |kind: &str, p: &[Pick]| a.db.read(|c| Ok(p.iter().all(|x| !matches!(x, Pick::Here(i) if a.index.name(c, &who.viewer, kind, *i).is_none()))));
-        found((seen("performers", b.performers.as_deref().unwrap_or_default())? && seen("tags", b.tags.as_deref().unwrap_or_default())? && seen("studio", b.studio.clone().flatten().as_slice())?).then_some(()))?;
+        found((seen("performers", b.performers.as_deref().unwrap_or_default())? && seen("tags", b.tags.as_deref().unwrap_or_default())? && seen("tags", &b.add_tags.iter().map(|i| Pick::Here(*i)).collect::<Vec<_>>())? && seen("studio", b.studio.clone().flatten().as_slice())?).then_some(()))?;
         if let Some(m) = b.r#match { found(a.db.read(|c| Ok(c.prepare_cached("SELECT 1 FROM matches WHERE id=?1 AND kind='scene' AND item=?2")?.exists(params![m, id])?))?.then_some(()))?; }
         let run = save(&a, who.id, id, b)?;
         Ok(Json(Edited { run, scene: found(scenes::one(&a, &who, id)?)? }))
@@ -123,6 +125,13 @@ pub fn save(a: &App, who: i64, scene: i64, b: SceneEdit) -> Result<Option<i64>> 
             for p in &list { let i = pick(c, &mine, theirs.as_ref(), m.as_ref().map(|x| &x.2), field, p, &pics)?; if !ids.contains(&i) { ids.push(i); } }
             ids.sort();
             mine.set("scene", scene, field, json!(ids))?;
+        }
+        if !b.add_tags.is_empty() {
+            ensure_size("add_tags", b.add_tags.len(), 50)?;
+            let mut all: std::collections::BTreeSet<i64> = c.prepare_cached("SELECT tag_id FROM scene_tags WHERE scene_id=?1")?.query_map([scene], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let had = all.len();
+            all.extend(&b.add_tags);
+            if all.len() > had { mine.set("scene", scene, "tags", json!(all))?; }
         }
         if let Some(links) = b.links {
             ensure_size("links", links.len(), 50)?;

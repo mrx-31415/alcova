@@ -301,6 +301,31 @@ With `compare` in `ask`, someone can also tell apart two things that look alike,
 
 The two parts are shown apart, as together they would say nothing about how often the plugin is right. It should learn nothing from these answers.
 
+### Scenes for a tag
+
+`suggest` is for a plugin that finds scenes for a tag, for someone to say about each whether it gets it. It is alone on a page of the shape `review`:
+
+```json
+{"block": "suggest", "key": "kind", "with": {"kind": "$kind"},
+  "ask": {"list": "finds", "start": "find", "step": "find-on", "stop": "find-stop", "next": "find-next", "decide": "find-decide", "undo": "find-undo"}}
+```
+
+| Request | Takes | Gives |
+|---|---|---|
+| `list` | `with` | `tag`: the tag's id, `find`: the newest one or nothing, and `why` nothing can begin: `ok`, `tag`, `exam`, `definition`, `index` or `model` |
+| `start` | `with`, `request` | A find |
+| `step` | `request`, `find` | The find, a little further. Alcova asks for the next step until it is `ready`, `blocked` or `cancelled`, also when the page is closed |
+| `stop` | `request`, `find` | The find |
+| `next` | `find`, `later`, `limit`, and `after` from the time before | `items`, each with `item`, `revision`, `scene` and `at`, `after` when there are more, and `counts` |
+| `decide` | `request`, `find`, `item`, `revision`, `answer`: `added`, `rejected` or `later` | `item`, its new `revision`, and `counts` |
+| `undo` | `request`, `find`, `item`, `revision` | The same. It can be suggested again |
+
+- A find has `find`, `tag`, `state`, `done`, `total`, `note` and `counts`: `open`, `later`, `added`, `rejected` and `gone`. The states before it ends are `rank` and `check`. The page shows what there is while it goes on.
+- **The plugin only suggests.** The page puts the tag on with `PATCH /scenes/{id}` and `add_tags`, as the change of whoever pressed the button, so the plugin needs no permission for it and it can be undone. It tells
+  the plugin after that. Undo is the other way round. A scene whose tags were changed since keeps them, and the page says so.
+- The page leaves out scenes that have the tag by now, and says nothing of how sure the plugin is.
+- A rejection is about the suggestion. One picture can't show that something is nowhere in a video.
+
 ## How it works
 
 1. The page's description is a file beside the manifest. It is checked when the plugin is found.

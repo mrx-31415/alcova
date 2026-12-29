@@ -23,7 +23,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub const KIND: &str = "api";
 /// Requests a plugin may have, and bytes in its file and in one question or answer.
-const MOST: usize = 40;
+const MOST: usize = 64;
 const MOST_FILE: u64 = 256 << 10;
 const MOST_BYTES: usize = 1 << 20;
 /// How deep a description of a value goes.
