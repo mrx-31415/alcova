@@ -1,29 +1,10 @@
 /** Backdrops with depth: planes behind each other, lit from one side, that shift a little as the page scrolls. Drawn on the field of backdrop.ts, from
  *  fixed seeds, in the theme's colours. Opposite colours turn grey where they mix, so a shape has one of them, and fades to nothing or the page's own. */
-import { FIELD, dice, mix, round } from './backdrop'
-import { curtain, type Light } from './lights'
+import { dice, mix, round } from './backdrop'
+import { curtain } from './lights'
+import { H, TAU, W, colours, glow, path, solid, vary, type Fade, type Piece, type Plane, type Scene, type Set } from './pieces'
+import { NAMED } from './scenes'
 import { full, type Tune } from './tune'
-/** Where along the fade, the colour, and how much of it shows as a share of --lit, which is --deep at the strength set; without the last it is solid. */
-export type Stop = [at: number, colour: string, see?: number]
-/** Straight, from one point to another (in shares of the shape with `own`), or round. */
-export type Fade = { stops: Stop[]; line?: [number, number, number, number]; own?: boolean; round?: [number, number, number] }
-export type Piece = { d: string; fill?: string | Fade; stroke?: string | Fade; width?: number; sunk?: boolean }
-/** How far it goes over a long scroll: up and sideways in pixels, or turning in degrees about a point of the field. */
-export type Plane = { up: number; side?: number; turn?: number; about?: [number, number]; pieces: Piece[]; light?: Light & { colours: string[] } }
-/** `focus` is the part a narrow screen shows: how far from the left. */
-export type Scene = { focus: number; planes: Plane[] }
-
-const { w: W, h: H } = FIELD, TAU = Math.PI * 2
-const ACCENTS = ['var(--accent)', 'var(--accent2)', 'var(--accent3)']
-type Set = Required<Tune>
-const colours = (t: Set) => [0, 1, 2].map(i => ACCENTS[(i + t.colour - 1) % 3])
-/** Drawing 0 has the numbers chosen by hand; the others get some within what looks good. */
-const vary = (t: Set, salt: number) => { const r = dice(t.draw * 7919 + salt); return (hand: number, low: number, high: number) => { const v = low + r() * (high - low); return t.draw ? v : hand } }
-
-const solid = (colour: string, much: number) => `color-mix(in oklab,${colour} min(100%,calc(var(--lit) * ${much.toFixed(2)})),var(--bg))`
-const glow = (x: number, y: number, r: number, stops: Stop[]): Piece => ({ d: round(x, y, r), fill: { round: [x, y, r], stops } })
-const path = (points: (readonly [number, number])[]) => 'M' + points.map(([x, y]) => `${+x.toFixed(1)} ${+y.toFixed(1)}`).join('L')
-
 /** Long slopes with finer and finer breaks: halve every stretch and move its middle, less each time. */
 function ridge(r: () => number, peaks: number): number[] {
   let v = Array.from({ length: peaks * 2 + 1 }, (_, i) => (i % 2 ? 0.62 + r() * 0.38 : r() * 0.4))
@@ -191,7 +172,7 @@ export function contours(t: Set): Scene {
   }
   return { focus: 1250, planes: [{ up: 0, pieces: [glow(gx, 150, 900, [[0, B, 0.8], [1, B, 0]]), glow(t.draw ? W - gx : 150, 900, 800, [[0, A, 0.8], [1, A, 0]])] }, { up: 60, pieces: thin }, { up: 85, pieces: thick }] }
 }
-export const SCENES: Record<string, (t: Set) => Scene> = { aurora, sunrise, window, ridgelines, swell, arches, prism, spiral, contours }
+export const SCENES: Record<string, (t: Set) => Scene> = { aurora, sunrise, window, ridgelines, swell, arches, prism, spiral, contours, ...NAMED }
 const drawn = new Map<string, Scene>()
 /** The last ones drawn are kept, as the page and the chooser show the same, and a slider goes back and forth. Strength and movement don't change the drawing. */
 export function scene(kind: string, tune?: Tune): Scene | null {
