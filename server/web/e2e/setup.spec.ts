@@ -460,6 +460,32 @@ test('find details can retry and reviews an intervening edit before saving', asy
   }
 })
 
+test('finds details from a tag page and undoes the description and other name together', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: 'test-results/signed-in.json', viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  const read = async () => (await page.request.get('/api/v1/tags/2')).json()
+  const tag = page.locator('.tagtop:visible'), d = page.getByRole('dialog', { name: 'Find details' })
+  try {
+    await page.goto('/#/tag/2')
+    await expect(tag.getByRole('heading', { name: 'Beach' })).toBeVisible()
+    const before = await read()
+    expect(before.details).toBeNull()
+    await tag.getByRole('button', { name: 'Find details' }).click()
+    await expect(d.getByRole('checkbox', { name: 'Description', exact: true })).toBeChecked()
+    await d.getByRole('checkbox', { name: 'Other names: Shore', exact: true }).check()
+    const category = d.getByRole('checkbox', { name: 'Category', exact: true })
+    if (await category.isVisible()) await category.uncheck()
+    await noSideScroll(page)
+    await d.getByRole('button', { name: 'Take changes' }).click()
+    await expect(tag.locator('.about1')).toHaveText('Where the sand meets the water.')
+    await expect(tag.locator('.aka')).toContainText('Shore')
+    await expect.poll(read).toMatchObject({ name: before.name, aliases: [...before.aliases, 'Shore'], category: before.category, parents: before.parents, children: before.children })
+    await page.locator('.strip:visible').getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(tag.locator('.about1')).toHaveCount(0)
+    await expect.poll(read).toEqual(before)
+  } finally { await context.close() }
+})
+
 test('a performer is changed by hand, with a new photo, and it can all be undone', async ({ browser }) => {
   const context = await browser.newContext({ storageState: 'test-results/signed-in.json' }), page = await context.newPage()
   await page.goto('/#/performer/4'); await expect(page.locator('.id h1')).toHaveText('Dora Vale')

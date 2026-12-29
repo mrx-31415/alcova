@@ -32,6 +32,13 @@ it('keeps a performer’s name and takes a selected photo in the same patch as t
   expect(personDetails({ ...p, eye_color: ' green ', aliases: ['D. Vale'] }, { ...m, has_picture: false })).toEqual([])
 })
 
+it('confirms a tag merge only when its proposed name is selected', () => {
+  const [name] = compareText('name', 'Name', 'Waterfront', 'Beach')
+  const fields = [{ ...name, mergeInto: 2 }, ...compareText('details', 'Description', null, 'Where the sand meets the water.')]
+  expect(matchChanges(fields, [[false], [true]])).toEqual({ details: 'Where the sand meets the water.' })
+  expect(matchChanges(fields, [[true], [true]])).toEqual({ name: 'Beach', merge_into: 2, details: 'Where the sand meets the water.' })
+})
+
 it('ignores a scene’s filename fallback and leaves the cover opt-in even when empty', () => {
   const s = { title: 'The Ferry', file: { path: '/made-up/The Ferry.mp4' }, cast: [], tags: [], links: [] } as unknown as Schemas['Scene']
   const m = { id: 9, title: 'Morning Ferry', has_picture: true, more: { tags: [], links: [] }, performers: [] } as unknown as Schemas['Candidate']

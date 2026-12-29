@@ -4,8 +4,9 @@
   import { matchChanges, type DetailMatch, type Field } from './lib/find-details'
   import Icon from './Icon.svelte'
 
-  let { available = true, search, save, close }: {
+  let { available = true, wordsOnly = false, search, save, close }: {
     available?: boolean; search: (words: string) => Promise<DetailMatch[]>;
+    wordsOnly?: boolean;
     save: (body: { match: number } & ReturnType<typeof matchChanges>) => Promise<void>; close: () => void
   } = $props()
 
@@ -100,7 +101,7 @@
   <div class="ebody">
     {#if maySearch}
       <form class="lookup" onsubmit={e => { e.preventDefault(); void look() }}>
-        <input aria-label="Look up" placeholder="Other words, or a link" bind:value={words} maxlength="300" autocomplete="off" disabled={saving} />
+        <input aria-label="Look up" placeholder={wordsOnly ? 'Other names' : 'Other words, or a link'} bind:value={words} maxlength="300" autocomplete="off" disabled={saving} />
         <button class="do" disabled={busy || saving}>Search</button>
       </form>
     {:else}<p class="mock">{noKey}</p>{/if}
@@ -122,7 +123,7 @@
                       checked={picked[i][j]} disabled={saving || (f.picture && (!sizes[x.label] || sizes[x.label] === 'Picture unavailable'))}
                       onchange={e => toggle(i, j, e.currentTarget.checked)}
                       onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.click() } }} />
-                    <span>{#if f.picture}{@render image(x.label, 'Their ' + f.label.toLowerCase())}{:else}{x.label}{/if}</span>
+                    <span>{#if f.picture}{@render image(x.label, 'Their ' + f.label.toLowerCase())}{:else}{x.label}{#if f.mergeInto}<small>Merge with the existing tag</small>{/if}{/if}</span>
                   </label>
                 {/each}</div>
               </div>
@@ -133,18 +134,18 @@
     {:else if matches?.length}
       <div class="cands">
         {#each matches as m (m.id)}
-          <div class="cand">
-            <span class="pic">{#if m.picture}<img src={m.picture} alt="" />{/if}</span>
+          <div class="cand" class:wordsOnly>
+            {#if !wordsOnly}<span class="pic">{#if m.picture}<img src={m.picture} alt="" />{/if}</span>{/if}
             <div><b>{m.title}</b><small>{m.byline}</small></div>
             <button class="do" aria-label={'Compare ' + m.title} disabled={busy} onclick={() => select(m)}>Compare</button>
           </div>
         {/each}
       </div>
-    {:else if matches && !busy}<p class="hint2" role="status">Nothing found. Try other words, or paste a link.</p>{/if}
+    {:else if matches && !busy}<p class="hint2" role="status">{wordsOnly ? 'Nothing found. Try another name.' : 'Nothing found. Try other words, or paste a link.'}</p>{/if}
   </div>
   <div class="efoot">
     <button class="do" onclick={close} disabled={saving}>Cancel</button>
-    {#if match && fields.length}<button class="do main" onclick={take} disabled={saving || !Object.keys(selected).length}>{saving ? 'Saving…' : 'Take changes'}</button>{/if}
+    {#if match && fields.length}<button class="do main" onclick={take} disabled={saving || !Object.keys(selected).length}>{saving ? 'Saving…' : selected.merge_into ? 'Merge and take changes' : 'Take changes'}</button>{/if}
   </div>
 </dialog>
 
@@ -152,6 +153,7 @@
   .efoot { justify-content: flex-end }
   .lookup input { min-width: 0 }
   .cand > div { min-width: 0; overflow-wrap: anywhere }
+  .cand.wordsOnly { grid-template-columns: minmax(0, 1fr) auto }
   .comparison { margin-top: 16px; overflow-wrap: anywhere }
   .labels, .values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
   .labels { color: var(--dim) }

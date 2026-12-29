@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
-pub(crate) struct Told { questions: Vec<Value>, pictures_with_key: usize, pictures: usize, broken: bool, /** Knows the same scenes under other ids, a little differently */ other: bool }
+pub(crate) struct Told { questions: Vec<Value>, pictures_with_key: usize, pictures: usize, broken: bool, no_categories: bool, /** Knows the same scenes under other ids, a little differently */ other: bool }
 pub(crate) type Box1 = Arc<Mutex<Told>>;
 struct T { _t: tempfile::TempDir, a: Arc<App>, told: Box1, at: String, host: String }
 
@@ -53,10 +53,11 @@ async fn answer(State(b): State<Box1>, h: HeaderMap, q: axum::Json<Value>) -> Re
         else if text.contains("findScenesBySceneFingerprints") { json!({"findScenesBySceneFingerprints": v["f"].as_array().unwrap().iter().map(|f| give(scenes().into_iter().filter(|s| f.as_array().unwrap().iter().any(|p| s["fingerprints"].as_array().unwrap().iter().any(|x| x["algorithm"] == p["algorithm"] && (x["hash"] == p["hash"] || p["algorithm"] == "PHASH" && near(x["hash"].as_str().unwrap(), p["hash"].as_str().unwrap()))))).collect())).collect::<Vec<_>>()}) }
         else if text.contains("queryTags") {
             // A hundred and fifty tags, so it takes two pages; the one with a category is on the second.
-            let all: Vec<Value> = (0..150).map(|i| match i {
-                120 => json!({"id": "t1", "name": "Beach", "aliases": ["Seaside"], "category": {"id": "c1", "name": "Place", "group": "SCENE", "description": null}}),
+            let mut all: Vec<Value> = (0..150).map(|i| match i {
+                120 => json!({"id": "t1", "name": "Beach", "aliases": ["Seaside", "Shore"], "description": "Where the sand meets the water.", "category": {"id": "c1", "name": "Place", "group": "SCENE", "description": null}}),
                 7 => json!({"id": "x7", "name": "Goth", "aliases": ["Gothic"], "category": {"id": "c2", "name": "Style", "group": "PEOPLE", "description": null}}),
                 _ => json!({"id": format!("x{i}"), "name": format!("Made-up {i}"), "aliases": [], "category": null}) }).collect();
+            if told.no_categories { for tag in &mut all { tag["category"] = Value::Null; } }
             let p = v["p"].as_u64().unwrap() as usize;
             json!({"queryTags": {"count": 150, "tags": all.iter().skip((p - 1) * 100).take(100).collect::<Vec<_>>()}})
         }
@@ -805,6 +806,71 @@ async fn tags_are_matched_with_a_services_own_and_linked() {
     t.ok("POST", "/tags/link", json!({"links": [to(5, "x3")], "names": true})).await;
     assert_eq!(t.n("SELECT count(*) FROM tags WHERE id=5 AND name='made-up 3'"), 1);
     assert!(!t.ok("GET", "/tags/tidy", json!(null)).await["found"].as_array().unwrap().iter().any(|x| x["tags"] == json!([5]) && x["kind"] == "also"), "linked once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tag_details_use_links_or_other_names_and_undo_selected_changes() {
+    let t = setup().await;
+    t.sql("INSERT INTO tags(id,name,created_at,updated_at) VALUES(2,'Waterfront',0,0),(3,'Outdoors',0,0);
+        INSERT INTO aliases VALUES('tag',2,'Seaside'),('tag',2,'Gothic');
+        INSERT INTO tag_parents VALUES(3,2); INSERT INTO scene_tags VALUES(1,2)");
+    t.a.names_changed().unwrap();
+    let look = "/tags/2/look-up";
+    assert_eq!(t.ask("POST", look, json!({})).await.1["error"]["code"], "no_service");
+    t.key().await;
+    t.finish().await;
+    let before = t.ok("GET", "/tags/2", Value::Null).await;
+    let questions = t.told.lock().unwrap().questions.len();
+    let matches = t.ok("POST", look, json!({})).await;
+    assert_eq!(matches.as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Beach", "Goth"]);
+    assert_eq!(t.told.lock().unwrap().questions.len(), questions, "used the cached list");
+
+    let hit = &matches[0];
+    let changed = t.ok("PATCH", "/tags/2", json!({"details": hit["description"], "aliases": ["Seaside", "Gothic", hit["aliases"][1]]})).await;
+    let after = t.ok("GET", "/tags/2", Value::Null).await;
+    for field in ["name", "category", "parents", "children"] { assert_eq!(after[field], before[field], "{field}"); }
+    assert_eq!(after["details"], hit["description"]);
+    assert_eq!(after["aliases"], json!(["Gothic", "Seaside", "Shore"]));
+    t.ok("POST", &format!("/runs/{}/undo", changed["run"]), json!({})).await;
+    assert_eq!(t.ok("GET", "/tags/2", Value::Null).await, before);
+
+    let hit = &matches[1];
+    let renamed = t.ok("PATCH", "/tags/2", json!({"name": hit["name"], "keep_old_name": true})).await;
+    let after = t.ok("GET", "/tags/2", Value::Null).await;
+    assert_eq!(after["name"], "Goth");
+    assert_eq!(after["aliases"], json!(["Gothic", "Seaside", "Waterfront"]));
+    assert_eq!(after["parents"], before["parents"]);
+    t.ok("POST", &format!("/runs/{}/undo", renamed["run"]), json!({})).await;
+    assert_eq!(t.ok("GET", "/tags/2", Value::Null).await, before);
+
+    assert_eq!(t.ask("PATCH", "/tags/2", json!({"name": "Beach", "merge_into": 3})).await.0, StatusCode::BAD_REQUEST);
+    let beach = t.ok("GET", "/tags/1", Value::Null).await;
+    let merged = t.ok("PATCH", "/tags/2", json!({"name": "Beach", "merge_into": 1, "aliases": ["Shore"], "details": matches[0]["description"], "category": matches[0]["category"]})).await;
+    let after = t.ok("GET", "/tags/1", Value::Null).await;
+    assert_eq!(after["aliases"], json!(["Gothic", "Seaside", "Shore", "Waterfront"]));
+    assert_eq!(after["category"], "Place");
+    assert_eq!(after["details"], matches[0]["description"]);
+    assert_eq!(after["parents"], before["parents"]);
+    assert_eq!(t.ask("GET", "/tags/2", Value::Null).await.0, StatusCode::NOT_FOUND);
+    t.ok("POST", &format!("/runs/{}/undo", merged["run"]), json!({})).await;
+    assert_eq!(t.ok("GET", "/tags/1", Value::Null).await, beach);
+    assert_eq!(t.ok("GET", "/tags/2", Value::Null).await, before);
+
+    t.ok("POST", "/tags/link", json!({"links": [{"tag": 2, "endpoint": t.at, "id": "t1"}]})).await;
+    t.told.lock().unwrap().no_categories = true;
+    t.sql("DELETE FROM service_tags; DELETE FROM service_lists");
+    let linked = t.ok("POST", look, json!({})).await;
+    assert_eq!(linked.as_array().unwrap().len(), 1);
+    assert_eq!(linked[0]["id"], "t1");
+    assert_eq!(linked[0]["category"], Value::Null);
+    assert_eq!(linked[0]["description"], matches[0]["description"]);
+    assert_eq!(t.ok("POST", look, json!({"words": "gothic"})).await[0]["name"], "Goth");
+    let many = t.ok("POST", look, json!({"words": "a"})).await;
+    assert!((2..=50).contains(&many.as_array().unwrap().len()), "{}", many.as_array().unwrap().len());
+    assert_eq!(t.ok("POST", look, json!({"words": "SHORE"})).await[0]["name"], "Beach");
+    t.sql("INSERT INTO external_ids(kind,item,service,id) SELECT kind,item,service,'x4' FROM external_ids WHERE kind='tag' AND item=2");
+    let linked = t.ok("POST", look, json!({})).await;
+    assert_eq!(linked.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["t1", "x4"]);
 }
 
 /// How far looking up got can be filtered on, per service, without asking anyone, and only by those who may edit.

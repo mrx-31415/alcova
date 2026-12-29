@@ -520,6 +520,7 @@ impl Client<'_> {
 
 /// One call for every operation in the description. `S` becomes a scene, `P` a picture, `X` the number of something.
 const CALLS: &[(&str, &str, &str, &str)] = &[
+    ("post", "/tags/{id}/look-up", "/tags/X/look-up", "{}"),
     ("get", "/status", "", ""), ("post", "/setup", "", r#"{"code":"no","name":"x"}"#), ("post", "/sessions", "", r#"{"name":"x","password":"y"}"#), ("get", "/sessions", "", ""), ("delete", "/sessions/{id}", "/sessions/none", ""),
     ("put", "/me/for-you", "", r#"{"on":false}"#), ("get", "/me/for-you", "", ""), ("get", "/me/pages/{plugin}/{page}", "/me/pages/lister/none", ""), ("get", "/me", "", ""), ("patch", "/me", "", r#"{"settings":{"a":1}}"#), ("get", "/me/keys", "", ""), ("post", "/me/keys", "", r#"{"name":"k","scope":"read"}"#), ("delete", "/me/keys/{id}", "/me/keys/999", ""),
     ("put", "/me/ratings/{kind}/{id}", "/me/ratings/scene/S", r#"{"rating":50}"#), ("delete", "/me/ratings/{kind}/{id}", "/me/ratings/tag/X", ""), ("put", "/me/favorites/{kind}/{id}", "/me/favorites/performer/X", ""), ("delete", "/me/favorites/{kind}/{id}", "/me/favorites/studio/X", ""),
@@ -854,6 +855,8 @@ async fn nobody_sees_anything_from_a_library_that_is_not_theirs() {
     let total = |r: Answer| r.json()["total"].as_i64().unwrap();
     assert_eq!((total(one.ask("POST", "/scenes/query", Some(json!({}))).await), total(two.ask("POST", "/scenes/query", Some(json!({}))).await)), (60, 48));
     assert!(one.ask("GET", "/search?q=hidden", None).await.json()["tags"][0]["name"] == "hidden tag", "person one does see it");
+    let merge = two.ask("PATCH", "/tags/1", Some(json!({"name": "hidden tag", "merge_into": 11}))).await;
+    assert_eq!((merge.status, merge.code().as_str()), (StatusCode::NOT_FOUND, "not_found"));
     assert_eq!(one.ask("GET", "/scenes/5", None).await.status, 200);
     assert_eq!(one.ask("GET", &format!("/pictures/{}", PIC[1]), None).await.status, 200);
     assert_eq!(two.ask("GET", &format!("/pictures/{}", PIC[0]), None).await.status, 200);
