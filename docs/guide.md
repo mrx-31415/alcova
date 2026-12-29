@@ -108,7 +108,7 @@ The pen on a moment changes it later.
 
 *Needs someone who may edit, and a key that an administrator [has added](#let-alcova-look-up-details). This asks other sites.*
 
-**Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**.
+**Alcova isn't sure what a file is.** Open **Library** in the menu, then **New scenes**. The first time, Alcova offers to show how it works, with your own file. The **?** beside **Is this it?** shows it again.
 
 1. Under **Is this it?** you see your file, and what it may be. If that is right, press **Yes, use it**.
 2. If a name could be someone you already have, say so first. The button waits for your answer.
@@ -157,7 +157,7 @@ An undo can't be undone itself.
 1. Type a name and password, and press **Get started**.
 2. Choose **In folders** and press **Use this folder** at the right one, or **In Stash** to [bring your library along](#start-with-your-stash-library). **Add videos later** skips this.
 3. Choose how often to **Look for new files**. Alcova tries how long that takes with your videos, and draws your folders as a tree while it goes through them: the thicker a branch, the more videos are in it. Folders that couldn't be read, or have no videos in them, are named.
-4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. **Add tags you don't have yet** lets the videos bring their tags along. Then try choosing a match with an example, or press **Skip the practice**. Without a key, press **Skip for now**.
+4. Add a key for StashDB or another database if you have one, and choose what happens **When a new video is found**. **Add tags you don't have yet** lets the videos bring their tags along. Without a key, press **Skip for now**.
 5. Choose what Alcova makes, how hard the server may work on it, and where the files go. Then press **Start making my library**.
 6. Turn on Auto Seek if you want help with moments and tags, look at **What it may do**, and press **Allow and install**. Choose **On this server** or **On another computer**, which gives you a line to run there. **Try the speed** finds what suits your hardware while you go on. **Continue without** leaves it out.
 7. Pick a look for this device, and press **Open my library**. The code beside **Open it on your phone** holds this server's address and nothing else.

@@ -66,10 +66,8 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     const still = async () => (await ask('/new-scenes')).scenes.filter((s: { state: string }) => s.state === 'new').length; expect(await still()).toBe(3); await page.getByRole('radio', { name: /^Ask me first/ }).click(); await expect(page.getByRole('radio', { name: /^Ask me first/ })).toBeChecked()
     // Without any tags of its own a library would get none, so they are added, unless one says no.
     const tags = page.getByRole('switch', { name: "Add tags you don't have yet" }); await expect(tags).toBeChecked(); await tags.click(); await expect(page.getByText("You have no tags yet, so videos won't get any.")).toBeVisible(); await tags.click(); await expect(tags).toBeChecked()
-    // The practice: a wrong answer says why it is wrong, and nothing is asked anywhere yet.
-    await press('Continue'); await title("When Alcova isn't sure"); await expect(page.getByText('Is it this one? Match 1 of 2')).toBeVisible(); await fits()
-    await press('Show the other match'); await press('Yes, use it'); await expect(page.getByRole('status').filter({ hasText: 'Look again' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Skip the practice' })).toBeVisible(); expect(await still()).toBe(3)
-    await press('Back'); await title('When a new video is found'); await press('Continue'); await press('Yes, use it'); await expect(page.getByRole('heading', { name: "That's it" })).toBeVisible(); await fits()
+    // Nothing is asked anywhere before this page is left.
+    expect(await still()).toBe(3); await fits()
     await press('Continue'); await expect.poll(still).toBe(0); expect(await ask('/settings')).toMatchObject({ new_files: 'ask', new_tags: true })
     await title('What Alcova makes'); await page.getByRole('switch', { name: 'Timeline pictures' }).click(); await press('5 s'); await fits()
     expect((await ask('/libraries'))[0].folders).toHaveLength(1)
@@ -95,7 +93,15 @@ test('an empty server is set up with a folder, goes on where it was after a relo
     // This address means nothing on a phone, so there is no code for it, and on a phone nothing about it.
     await expect(page.getByText("use this computer's address")).toBeHidden(); await page.setViewportSize({ width: 1440, height: 844 }); await expect(page.getByText("use this computer's address")).toBeVisible(); await expect(page.getByRole('img', { name: /^QR code/ })).toHaveCount(0); await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: /^Change: 3 videos/ }).click(); await title('Add your folders')
-    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue', 'Continue', 'Open my library']) await press(next)
+    for (const next of ['Continue', 'Continue', 'Continue', 'Continue', 'Continue', 'Start making my library', 'Continue', 'Continue', 'Continue']) await press(next)
+    // The made-up covers give way to one's own, but not where others may look on.
+    // The three videos here are the same film with the same cover, so each gets another.
+    await page.route('**/api/v1/scenes/query', async r => { const page = await (await r.fetch()).json(); page.items.forEach((s: { cover: string }, i: number) => { s.cover = `own${i}` }); await r.fulfill({ json: page }) })
+    await page.route('**/api/v1/pictures/own*', r => r.fulfill({ path: 'test-library/sprite.jpg' }))
+    const covers = page.locator('.arch .cards u[style*="/api/v1/pictures/"]')
+    await title('Make it yours'); await page.getByRole('switch', { name: 'Start in SFW mode' }).click(); await press('Continue'); await page.waitForTimeout(3000); await expect(covers).toHaveCount(0)
+    await press('Back'); await page.getByRole('switch', { name: 'Start in SFW mode' }).click(); await press('Continue'); await expect(covers).toHaveCount(3, { timeout: 30_000 }); await page.unrouteAll({ behavior: 'wait' })
+    await press('Open my library')
     await expect(page.getByRole('dialog', { name: 'Take a quick look around?' })).toContainText('Five stops'); await press('Skip'); await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.locator('#main .card')).toHaveCount(3); await page.reload(); await expect(page.locator('#main .card')).toHaveCount(3)
     expect(await ask('/settings')).toMatchObject({ check: 'hourly', sprites: false, moment_seconds: 5, power: 'low' })
@@ -160,7 +166,7 @@ test('a new server brings a Stash library along: found, copied while the setup g
     expect(answers.length).toBeGreaterThan(0); expect(answers.join()).not.toMatch(/made-up-key|old-key/)
     await press('Continue'); await title('When a new video is found'); await expect(page.getByRole('switch', { name: "Add tags you don't have yet" })).not.toBeChecked(); await expect(page.getByText('Videos only get the tags you had in Stash.').or(page.getByText(/^You have \d+ tags?\. Videos only get those\.$/))).toBeVisible()
     await helperPlugin(page)
-    for (const next of ['Continue', 'Skip the practice', 'Continue', 'Start making my library', 'Continue without', 'Continue']) await press(next)
+    for (const next of ['Continue', 'Continue', 'Start making my library', 'Continue without', 'Continue']) await press(next)
     await title('Ready, Robin'); await expect(page.locator('.step')).toContainText('What is certain is filled in'); await expect(page.locator('.step')).toContainText('150 videos from Stash. Kept up to date from Stash, every hour'); await press('Open my library'); await press('Skip')
     // The covers are there, and none was copied.
     await expect.poll(() => page.locator('#main .card img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
@@ -381,6 +387,17 @@ test('details are found for many performers at once, and undone one by one', asy
   // It can be closed, and stays closed.
   await page.getByRole('status').getByRole('button', { name: 'Close' }).click(); await expect(page.getByRole('status')).toHaveCount(0)
   await page.reload(); await expect(page.locator('.person').first()).toBeVisible(); await expect(page.getByRole('status')).toHaveCount(0)
+  // Also in another browser, which has none of what this one keeps.
+  const cookies = (await context.storageState()).cookies, elsewhere = await browser.newContext({ storageState: { cookies, origins: [] } }), other = await elsewhere.newPage(), told = other.waitForResponse(r => r.url().endsWith('/performers/find-details'))
+  await other.goto('/#/performers'); await expect(other.locator('.person').first()).toBeVisible(); expect((await (await told).json()).last.performers).toBe(6); await expect(other.getByRole('status')).toHaveCount(0)
+  // Closed in this browser before the account knew of it: it stays closed, and the account learns it.
+  const last = (await (await other.request.get('/api/v1/performers/find-details')).json()).last.run as number
+  const site = { Origin: new URL(other.url()).origin }
+  expect((await other.request.patch('/api/v1/me', { headers: site, data: { settings: { closed: null } } })).ok()).toBe(true)
+  await other.reload(); await expect(other.getByRole('status')).toContainText('Details found for 1 of 6')
+  const learnt = other.waitForRequest(r => r.method() === 'PATCH' && r.url().endsWith('/me'))
+  await other.evaluate(run => { localStorage['alcova.closed-runs'] = JSON.stringify([run]) }, last); await other.reload()
+  expect((await learnt).postDataJSON()).toEqual({ settings: { closed: { performers: last } } }); await expect(other.getByRole('status')).toHaveCount(0); await elsewhere.close()
   await page.goto('/#/changes'); await page.locator('main a', { hasText: 'Found performer details' }).first().click()
   await expect(page.locator('main h1:visible')).toHaveText('Found performer details')
   const dora = page.locator('.chc', { hasText: 'Dora Vale' }); await expect(dora).toContainText('Hair'); await expect(dora).toContainText('Red')
@@ -762,6 +779,13 @@ for (const who of ['the administrator', 'someone who can only look'] as const) t
     await page.goto('/#/new'); const one = page.getByRole('region', { name: /^Review / }); await expect(page.getByText(/^(Is this it\?|Nothing found)/).first()).toBeVisible()
     await one.getByRole('textbox', { name: /^Other words for/ }).fill('golden kites'); await press('Search', one)
     await expect(one).toContainText('Match 1 of 2'); if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
+    // Help is offered with the first match there is, once, and stays behind the question mark.
+    const help = page.getByRole('region', { name: 'Help', exact: true }), says = (name: string) => expect(page.getByRole('dialog', { name })).toBeVisible()
+    await press('Show me', help); await says('This is your file'); await expect(help).toHaveCount(0)
+    for (const name of ['This may be it', 'Do you know them already?', "If it's the one", "If it isn't"]) { await press('Next', page.locator('.tour')); await says(name) }
+    await press('Done', page.locator('.tour')); await expect(page.locator('.tour')).toHaveCount(0); await page.reload(); await expect(one).toBeVisible(); await expect(help).toHaveCount(0)
+    await press('How choosing a match works'); await says('This is your file'); await page.keyboard.press('Escape'); await expect(page.locator('.tour')).toHaveCount(0); await expect(page.getByRole('button', { name: 'How choosing a match works' })).toBeFocused()
+    if ((await one.locator('.cand').textContent())!.includes('part two')) await press('Show the other match', one)
     await expect(one.getByRole('button', { name: 'Yes, use it' })).toBeDisabled(); await expect(one.getByRole('button', { name: 'Keep it without details' })).toBeVisible()
     const at = (await one.locator('a.nfile').getAttribute('href'))!, file = (await one.locator('.fn').textContent())!
     await press(/Ada Birch/, one); await press('Yes, use it', one); await expect(page.locator('.npart', { hasText: 'Filled in' }).locator(`a[href="${at}"]`)).toBeVisible()

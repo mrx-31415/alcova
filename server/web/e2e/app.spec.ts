@@ -1246,6 +1246,13 @@ test('someone without a photo gets initials that fit their tile, hidden with nam
   await expect.poll(grain).not.toBe('rgba(0, 0, 0, 0)')
 })
 
+test('on Aurora only text that lies on the backdrop has a shadow, not what is written on a button', async ({ page }) => {
+  await open(page); await page.goto('/#/health/duplicates/alike'); const button = page.getByRole('button', { name: 'Not duplicates' }).first(); await expect(button).toBeVisible()
+  await page.evaluate(() => { const d = document.documentElement.dataset; d.mode = 'dark'; d.bg = 'aurora' })
+  await expect(page.locator('main .dp-lead:visible')).not.toHaveCSS('text-shadow', 'none'); await expect(button).toHaveCSS('text-shadow', 'none')
+  await button.hover(); await expect(button).toHaveCSS('text-shadow', 'none')
+})
+
 test('a backdrop follows the theme until one is picked, and is kept', async ({ page }) => {
   await open(page)
   await page.goto('/#/settings/look')
@@ -1290,6 +1297,8 @@ test('the northern lights move, but not on a TV, when asked for less motion, or 
   await expect(sky).toBeAttached()
   // What is written right on it has an edge in the page's own colour.
   await expect.poll(() => page.locator('main').evaluate(e => getComputedStyle(e).textShadow)).not.toBe('none')
+  // How strong they are can be set.
+  expect(await sky.evaluate(c => { const b = c.closest<HTMLElement>('.behind')!, all = getComputedStyle(c).opacity; b.style.setProperty('--much', '0.5'); const half = getComputedStyle(c).opacity; b.style.removeProperty('--much'); return [all, half] })).toEqual(['1', '0.5'])
   // Something is drawn, also where it stands still.
   await expect.poll(() => sky.evaluate(c => (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, (c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height).data.some(x => x > 60))).toBe(true)
   if (info.project.name === 'tv') { expect(await moves()).toBe(false); return }
@@ -1301,9 +1310,12 @@ test('the northern lights move, but not on a TV, when asked for less motion, or 
   await expect.poll(moves).toBe(true)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(moves).toBe(false)
-  // No night sky on a light page.
+  // No night sky on a light page, but a sunrise, with clouds that drift as slowly.
   await page.evaluate(() => { localStorage.mode = 'light'; dispatchEvent(new StorageEvent('storage')) })
-  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'soft'); await expect(sky).toHaveCount(0)
+  await expect(page.locator('.behind:not(.small)')).toHaveAttribute('data-kind', 'sunrise')
+  await expect.poll(moves).toBe(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect.poll(moves).toBe(true)
 })
 
 test('a backdrop is adjusted, and kept', async ({ page }) => {
@@ -1747,6 +1759,57 @@ test('some scenes are chosen from any number on, and all between two', async ({ 
     await cards.nth(3).dispatchEvent('pointerup', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true }); await cards.nth(3).dispatchEvent('click'); await expect(bar).toContainText('4 selected')
   } else await cards.nth(3).click({ modifiers: ['Shift'] })
   await expect(on).toHaveCount(4); await expect(bar).toContainText('4 selected')
+})
+
+test('performers can be selected in the displayed order or from any number on', async ({ page }) => {
+  const people = Array.from({ length: 642 }, (_, i) => ({
+    id: i + 1, name: `Example ${String([3, 1, 4, 2][i] ?? i + 1).padStart(3, '0')}`, died: false, my: {}, scenes: 0,
+  }))
+  const byName = [...people].sort((a, b) => a.name.localeCompare(b.name))
+  const portions: [number, number][] = []
+  await page.route('**/api/v1/performers/query', async route => {
+    const { sort, offset = 0, limit = 60 } = route.request().postDataJSON()
+    if (limit !== 60) portions.push([offset, limit])
+    await route.fulfill({ json: { total: people.length, items: (sort === 'name' ? byName : people).slice(offset, offset + limit) } })
+  })
+  await page.goto('/#/performers')
+  const select = page.getByRole('button', { name: 'Select several' })
+  const bar = page.getByRole('region', { name: 'Selected' })
+  const cards = page.locator('main .person[data-id]'), picked = page.locator('main .person.picked1')
+  const card = (id: number) => cards.and(page.locator(`[data-id="${id}"]`))
+  const touch = test.info().project.use.hasTouch
+  const hold = async (id: number) => {
+    await card(id).scrollIntoViewIfNeeded()
+    await card(id).dispatchEvent('pointerdown', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  }
+  const release = (id: number) => card(id).dispatchEvent('pointerup', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  await expect(cards.first()).toHaveAttribute('data-id', '1')
+  await select.click(); await card(1).click()
+  await expect(bar).toContainText('another for all between'); await noSideScroll(page)
+  await page.locator('.head .sel select:visible').selectOption('name')
+  await expect(cards.first()).toHaveAttribute('data-id', '2')
+  if (touch) await hold(5)
+  else await card(5).click({ modifiers: ['Shift'] })
+  await expect(bar).toContainText('3 selected')
+  await expect(card(3)).toHaveClass(/picked1/); await expect(card(2)).not.toHaveClass(/picked1/)
+  if (touch) { await release(5); await hold(2) }
+  else await card(2).click({ modifiers: ['Shift'] })
+  await expect(picked).toHaveCount(5)
+  if (touch) { await release(2); await card(2).tap(); await expect(picked).toHaveCount(4) }
+  await bar.getByRole('button', { name: 'Stop selecting' }).click()
+  await expect(picked).toHaveCount(0)
+  await select.click()
+
+  const some = bar.getByRole('button', { name: 'Some…' }), submit = bar.getByRole('button', { name: 'Select', exact: true })
+  const from = bar.getByLabel('From number'), count = bar.getByLabel('How many')
+  await some.click(); await noSideScroll(page)
+  await count.fill('40'); await from.fill('100'); await submit.click()
+  await expect(bar).toContainText('40 selected')
+  await some.click(); await expect(from).toHaveValue('140'); await expect(count).toHaveValue('40'); await submit.click()
+  await expect(bar).toContainText('80 selected')
+  await some.click(); await expect(from).toHaveValue('180'); await from.fill('640'); await submit.click()
+  await expect(bar).toContainText('83 selected')
+  expect(portions).toEqual([[99, 40], [139, 40], [639, 3]])
 })
 
 test('a handle beside a long list goes anywhere in it, and what is in sight stays put', async ({ page }) => {
@@ -3325,4 +3388,96 @@ test('the cover in the player is as sharp as the window is wide', async ({ page 
   await page.goto('/#/scene/1'); await expect.poll(() => asked.length).toBeGreaterThan(0)
   const want = await page.evaluate(() => (innerWidth * devicePixelRatio > 1200 ? '2560' : '960'))
   await expect.poll(() => asked).toContain(want)
+})
+
+test('a small photo is made sharper, compared in its place, and can go back', async ({ page }) => {
+  test.slow()
+  // The made-up library has no plugin, so what the server says about sharper pictures is played here.
+  const real = await page.request.get('/api/v1/performers/1').then(r => r.json()), src = `/api/v1/pictures/${real.picture}`
+  let state = 'small', asked = 0; const sent: unknown[] = []
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [{ kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }] } }) })
+  await page.route(/\/better-pictures\/performer\/1$/, route => { if (state === 'making' && ++asked > 3) state = 'ready'; return route.fulfill({ json: { state, waits: state === 'making' ? 'The computer that makes it is setting up the plugin' : null, src: state === 'ready' ? src : null } }) })
+  await page.route(/\/better-pictures\/performer$/, route => { state = 'making'; sent.push(route.request().postDataJSON()); return route.fulfill({ json: { queued: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/answer$/, route => { state = 'kept'; sent.push(route.request().postDataJSON()); return route.fulfill({ json: { run: 1, kept: 1 } }) })
+  await page.route(/\/better-pictures\/performer\/1\/original$/, route => { state = 'small'; return route.fulfill({ json: { run: 2, kept: 0 } }) })
+  await page.goto('/#/performer/1')
+  const edit = page.getByRole('button', { name: 'Edit', exact: true }), box = page.getByRole('dialog', { name: 'Edit performer' })
+  await expect(edit).toBeVisible(); await expect(page.getByRole('button', { name: 'Improve photo' })).toHaveCount(0)
+  await edit.click(); if (process.env.SHOT) { await expect(box.getByRole('button', { name: 'Improve photo' })).toBeVisible(); await page.screenshot({ path: `${process.env.SHOT}/sharper-edit-${test.info().project.name}.png` }) }
+  await box.getByRole('button', { name: 'Improve photo' }).click(); await expect(box).toHaveCount(0)
+  await page.mouse.move(2, 2) // The line follows a mouse that rests where the photo comes.
+  await expect(page.getByText('is setting up the plugin')).toBeVisible(); await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  const line = page.getByRole('slider', { name: /^Compare/ })
+  await expect(line).toHaveAttribute('aria-valuenow', '50'); await noSideScroll(page)
+  await line.focus(); await page.keyboard.press('ArrowRight'); await expect(line).toHaveAttribute('aria-valuenow', '55')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-one-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: 'Keep the sharper one' }).click(); await expect(line).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Back to the original photo' })).toHaveCount(0)
+  await edit.click(); await box.getByRole('button', { name: 'Back to the original photo' }).click()
+  await expect(box.getByRole('button', { name: 'Improve photo' })).toBeVisible()
+  expect(sent).toEqual([{ ids: [1], again: true }, { keep: [1] }])
+})
+
+test('many small photos are made sharper, looked through, and only the good ones kept', async ({ page }) => {
+  const people = ((await page.request.get('/api/v1/performers').then(r => r.json())).items as { id: number; name: string; picture: string | null }[]).filter(p => p.picture).slice(0, 6) as { id: number; name: string; picture: string }[]
+  expect(people.length).toBeGreaterThan(1)
+  let items = people.map(p => ({ id: p.id, name: p.name, picture: p.picture, src: `/api/v1/pictures/${p.picture}`, width: 900, height: 1200 })), made = false, asks = 0, answered: { keep: number[]; leave: number[] } | null = null
+  await page.route('**/api/v1/better-pictures', route => { const making = made && ++asks < 2; return route.fulfill({ json: { by: 'Sharp', unknown: 0, waits: null, performers: { small: made ? 0 : items.length, making: making ? items.length : 0, ready: made && !making ? items.length : 0 }, scenes: { small: 0, making: 0, ready: 0 } } }) })
+  await page.route(/\/better-pictures\/performer(\/answer)?$/, route => {
+    const r = route.request()
+    if (r.url().endsWith('/answer')) { answered = r.postDataJSON(); items = []; return route.fulfill({ json: { run: 5, kept: answered!.keep.length } }) }
+    if (r.method() === 'POST') { made = true; return route.fulfill({ json: { queued: items.length } }) }
+    return route.fulfill({ json: { items, total: items.length } })
+  })
+  await page.goto('/#/results/sharper')
+  await expect(page.getByText('No small covers')).toBeVisible()
+  await page.getByRole('button', { name: 'Improve them' }).click()
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible()
+  await page.getByRole('button', { name: 'Look through' }).click()
+  await expect(page.locator('.shrev article')).toHaveCount(people.length); await noSideScroll(page)
+  await page.getByRole('button', { name: `Leave out ${people[1].name}` }).click()
+  await expect(page.getByText('1 left as it is')).toBeVisible()
+  const bar = (await page.locator('.shbar').boundingBox())!, dock = await page.locator('#dock').boundingBox(); if (dock) expect(bar.y + bar.height, 'the menu covers nothing of it').toBeLessThanOrEqual(dock.y)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-many-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: `Keep ${people.length - 1}` }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'kept' })).toBeVisible(); await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+  expect(answered).toEqual({ keep: people.filter((_, i) => i !== 1).map(p => p.id), leave: [people[1].id] })
+})
+
+test('covers are made sharper on a scene and for a selection, whatever their size', async ({ page }) => {
+  test.slow() // Three pages and four windows, one after the other.
+  const sharp = { kind: 'better-picture', plugin: 'sharp', name: 'Sharp' }, asked: Record<string, unknown>[] = []
+  let state = 'fine'
+  await page.route('**/api/v1/me', async route => { if (route.request().method() !== 'GET') return route.continue(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, made_by: [sharp] } }) })
+  const scene = await page.request.get('/api/v1/scenes/1').then(r => r.json())
+  await page.route(/\/better-pictures\/scene\/1$/, route => route.fulfill({ json: { state, waits: null, note: null, src: state === 'ready' ? `/api/v1/pictures/${scene.cover}` : null } }))
+  let made = false
+  await page.route(/\/better-pictures\/(scene|performer)$/, route => { const b = route.request().postDataJSON(); asked.push(b); if (b.again && b.ids) state = 'ready'; return route.fulfill({ json: { queued: made && !b.again ? 0 : b.small ? 1 : 2, small: 1, before: made ? 2 : 0, kept: made ? 1 : 0, without: 0 } }) })
+  await page.goto('/#/scene/1')
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click(); await expect(page.getByRole('button', { name: 'Improve cover' })).toBeVisible(); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-row-${test.info().project.name}.png` })
+  await page.getByRole('button', { name: 'Improve cover' }).click()
+  await expect(page.getByRole('slider', { name: /^Compare the cover/ })).toBeVisible(); await expect(page.getByRole('button', { name: 'Keep the sharper one' })).toBeVisible(); await noSideScroll(page)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-scene-${test.info().project.name}.png` })
+  expect(asked.pop()).toEqual({ ids: [1], again: true })
+  for (const [at, what] of [['scenes', 'covers'], ['performers', 'photos']]) {
+    await page.goto(`/#/${at}`); await page.getByRole('button', { name: 'Select several' }).click()
+    const cards = page.locator(at === 'scenes' ? '.grid .card' : '.people .person'); await cards.nth(0).click(); await cards.nth(1).click()
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-bar-${at}-${test.info().project.name}.png` })
+    await page.locator('#bulk').getByRole('button', { name: `Improve ${what}` }).click()
+    const box = page.getByRole('dialog', { name: `Improve ${what}` }); await expect(box.getByText(`Make 2 ${what} sharper`)).toBeVisible()
+    await box.getByRole('checkbox', { name: 'smaller than 700 pixels' }).check(); expect((await box.boundingBox())!.height, 'no taller than what it says').toBeLessThan(420); await expect(box.getByText(`Make 1 of 2 ${what} sharper`)).toBeVisible(); await noSideScroll(page)
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/sharper-ask-${at}-${test.info().project.name}.png` })
+    await box.getByRole('button', { name: 'Start' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'being made sharper' }).getByRole('link', { name: 'Look through' })).toBeVisible()
+    const last = asked.pop()!; expect((last.ids as number[]).length).toBe(2); expect(last).toMatchObject({ small: true, again: false }); expect(last.count).toBeUndefined()
+  }
+  // Those made before can be chosen and made again, without having to find a setting for it.
+  made = true
+  await page.goto('/#/scenes'); await page.goto('/#/performers'); await page.getByRole('button', { name: 'Select several' }).click()
+  await page.locator('.people .person').nth(0).click(); await page.locator('.people .person').nth(1).click()
+  await page.locator('#bulk').getByRole('button', { name: 'Improve photos' }).click()
+  const box = page.getByRole('dialog', { name: 'Improve photos' }); await expect(box.getByText('Make 2 photos sharper')).toBeVisible()
+  await expect(box.getByRole('checkbox', { name: 'from before again' })).toBeChecked(); await expect(box.getByText('One you kept goes back')).toBeVisible(); await noSideScroll(page)
+  await box.getByRole('button', { name: 'Start' }).click(); await expect(box).toHaveCount(0); expect(asked.pop()).toMatchObject({ again: true })
 })

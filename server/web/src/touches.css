@@ -60,7 +60,11 @@ html{--quiet:var(--dim)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain]
 .behind.deep{--lit:calc(var(--deep) * var(--much,1))}.behind.mirrored{scale:-1 1}
 .behind .plane{position:absolute;inset:0;overflow:visible}.behind.moves .plane{will-change:transform}
 /* Northern lights, drawn small and stretched. Added up in the canvas, so how strong they are is set here. */
-.behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,calc(var(--lit) * 1.7))}
+.behind canvas{display:block;width:100%;height:100%;object-fit:cover;opacity:min(1,var(--much,1))}
+/* Sunrise has a sky of its own: early morning, or in dark mode late dusk, so that what is written on it can be read. */
+.behind[data-kind=sunrise]{--sky-top:#101a33;--sky-high:#262649;--sky-low:#46304f;--sky-foot:#5a3645;--sky-ground:#5c3f37;--sky-sun:#8a4540;--sky-core:#8f4f3a;--cloud1:#8c4654;--cloud2:#6d4668;--cloud3:#4a4470}
+[data-mode=light] .behind[data-kind=sunrise]{--sky-top:#b3cbf1;--sky-high:#d5dcf4;--sky-low:#f7dbe1;--sky-foot:#ffd8bd;--sky-ground:#ffe6c4;--sky-sun:#ffb27d;--sky-core:#fff1cf;--cloud1:#ffa693;--cloud2:#ffd0c4;--cloud3:#fff}
+.behind[data-kind=sunrise] canvas{opacity:min(1,calc(.7 * var(--much,1)))}[data-mode=light] .behind[data-kind=sunrise] canvas{opacity:min(1,calc(.82 * var(--much,1)))}
 /* Over a backdrop, panels are glass: some of it shows through, a little blurred, so that no star lies between the letters. Not the tiles, of which there can be hundreds, nor on a
    device that is slow with it (.slow, set by Backdrop.svelte).
    A blurred panel holds what opens from it, so the one in use lies over the next. Text that has no panel gets a small edge in the page's own colour over the lights,
@@ -72,8 +76,10 @@ html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]):
 html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) :is(.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.whobox){box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent)}
 html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .tabs{padding:0 4px;border:0;border-radius:calc(14px * var(--rs));background:var(--pane)}html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) #side .whobox{background:var(--pane)}
 @media(min-width:761px){html:not([data-bg=theme],[data-bg=grain],[data-bg=plain],[data-theme=contrast]) .snav{padding:12px 8px;margin:-12px -8px 0;border-radius:calc(16px * var(--rs));background:var(--pane)}}
-html[data-mode=dark][data-bg=aurora]{:is(main,#side){text-shadow:0 1px 4px var(--bg)}:is(main,#side) button:not([aria-pressed=true],.main,.go){text-shadow:inherit}
-  :is(.card,.person,.tile,.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.tabs,.snav,.whobox,.stars5,.stars5 *){text-shadow:none}}
+html[data-mode=dark][data-bg=aurora]{:is(main,#side){text-shadow:0 1px 4px var(--bg)}:is(main,#side) button:not([aria-pressed=true],.do,.go){text-shadow:inherit}
+  :is(.card,.person,.tile,.sets,.facts,.strip,.nw,.auto,.folders,.unanswered,.tabs,.snav,.whobox,.stars5,.stars5 *,.do,.chip,.seg,.gbar,em,#count,.newn){text-shadow:none}
+  /* Many turn light under the pointer, with dark text. */
+  :is(main,#side) :is(a,button):hover{text-shadow:none}}
 html[data-mode=dark][data-bg=aurora]:has(.wash) .behind canvas{opacity:calc(var(--lit) * .95)}html[data-mode=dark][data-bg=aurora] .wash.in{opacity:.2}
 /* On a light page there are no stars. */
 [data-mode=light] .behind[data-kind=aurora] svg:nth-of-type(2){display:none}

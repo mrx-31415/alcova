@@ -2,13 +2,26 @@
   import { onMount, tick, untrack } from 'svelte'
   import { app, device } from './lib/state.svelte'
   import { tour } from './lib/tour.svelte'
-  /** A quick look around for someone new: each stop lights up a real control and says what it is for. */
-  type Stop = { id: 'card' | 'filter' | 'search' | 'sfw' | 'menu'; /** What it points at, the first of these that shows */ at: string; title: string; says: string; /** What is lit can be tried */ live?: boolean }
+  /** A quick look around for someone new, or help with one page: each stop lights up a real control and says what it is for. */
+  type Stop = { id: string; /** What it points at, the first of these that shows */ at: string; title: string; says: string; /** What is lit can be tried */ live?: boolean }
   const seen = (all: string) => [...document.querySelectorAll<HTMLElement>(all)].find(x => x.checkVisibility({ visibilityProperty: true }) && x.getBoundingClientRect().width) ?? null
   const points = matchMedia('(hover: hover)').matches, sfwBefore = device.sfw, menu = document.getElementById('menu')!
   let stops = $state.raw<Stop[]>([]), root = $state<HTMLElement>(), tip = $state<HTMLElement>(), go = $state<HTMLButtonElement>(), hole = $state.raw<{ x: number; y: number; w: number; h: number } | null>(null), put = $state.raw({ x: 0, y: 0 })
   const stop = $derived(stops[tour.at - 1]), last = $derived(tour.at === stops.length), COUNT = ['', '', '', 'Three', 'Four', 'Five']
+  /** Where each guide happens, and what has to be there first. */
+  const WHERE = { look: { page: 'scenes', first: '#main .card .cover,#main .empty' }, matching: { page: 'new', first: '.iti .cand' } }[tour.of]
+  function matching(): Stop[] {
+    const other = [...document.querySelectorAll('.iti-do button')].some(b => b.textContent?.startsWith('Show the other'))
+    return [
+      { id: 'file', at: '.iti-one .nrow', title: 'This is your file', says: 'Alcova looked it up by its content and its name, but no match was certain.' },
+      { id: 'match', at: '.iti .cand', title: 'This may be it', says: 'Compare the picture, the title and the length with your file. The line below them says why Alcova thinks so.' },
+      ...(seen('.iti .whois') ? [{ id: 'who', at: '.iti .whois', title: 'Do you know them already?', says: 'The name could be someone in your library. Say who it is first, so nobody is in there twice.' }] : []),
+      { id: 'use', at: '.iti .cand>.do', title: "If it's the one", says: 'This fills in the title, performers and the rest. Undo takes it all back.' },
+      { id: 'no', at: '.iti .iti-do', title: "If it isn't", says: (other ? 'Look at the other matches, or search ' : 'Search ') + 'with your own words or a link to the scene. Skip it if you want to decide later.' },
+    ]
+  }
   function plan(): Stop[] {
+    if (tour.of === 'matching') return matching()
     const card = seen('#main .card .cover'), bar = !!seen('#bar .sfwb'), plays = card?.matches('.can-preview')
     return [
       ...(card ? [{ id: 'card', at: '#main .card', live: true, title: !plays ? 'Open a scene to play it' : points ? 'Point at a scene to preview it' : 'Hold a scene to preview it',
@@ -20,6 +33,7 @@
     ]
   }
   const end = () => { tour.at = -1 }
+  const from = document.activeElement as HTMLElement | null, top = scrollY
   /** An open menu closes at any press outside it, so during its stops it only listens to the tour. */
   function menus(open: boolean) {
     if (open === (menu.popover === 'manual')) return
@@ -31,10 +45,10 @@
   onMount(() => {
     let gone = false
     root!.showPopover()
-    ;(async () => { for (const till = performance.now() + 3000; performance.now() < till && !seen('#main .card .cover,#main .empty');) await new Promise(r => setTimeout(r, 50)); if (!gone) stops = plan() })()
-    return () => { gone = true; menus(false); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); document.getElementById('main')?.querySelector<HTMLElement>('.card .cover')?.focus({ preventScroll: true }) }
+    ;(async () => { for (const till = performance.now() + 3000; performance.now() < till && !seen(WHERE.first);) await new Promise(r => setTimeout(r, 50)); if (!gone) stops = plan() })()
+    return () => { gone = true; menus(false); if (WHERE.page !== 'scenes' && app.page === WHERE.page) scrollTo({ top }); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); (WHERE.page === 'scenes' ? document.getElementById('main')?.querySelector<HTMLElement>('.card .cover') : from?.isConnected ? from : seen('.help6'))?.focus({ preventScroll: true }) }
   })
-  $effect(() => { if (app.page !== 'scenes' || tour.at > stops.length && stops.length) untrack(end) })
+  $effect(() => { if (app.page !== WHERE.page || tour.at > stops.length && stops.length) untrack(end) })
   // Each stop: get it into view, light it, and follow it if it moves, such as when pictures arrive.
   $effect(() => {
     const s = stop; void tour.at
@@ -44,6 +58,8 @@
       if (s?.id !== 'sfw' && device.sfw !== sfwBefore) device.set('sfw', sfwBefore)
       menus(!!s && s.at.startsWith('#menu'))
       if (s?.id === 'card') { const r = seen(s.at)?.getBoundingClientRect(); if (r && (r.top < 70 || r.bottom > innerHeight - 70)) seen(s.at)!.scrollIntoView({ block: 'center' }) }
+      // On a page of its own there has to be room for what is said, below it.
+      if (s && tour.of !== 'look') { const r = seen(s.at)?.getBoundingClientRect(); if (r && (r.top < 80 || r.bottom > innerHeight - 260)) scrollBy({ top: r.top - 90 }) }
       tick().then(() => go?.focus({ preventScroll: true }))
     })
     const follow = () => { frame = requestAnimationFrame(follow); if (s) place(s); else if (hole) hole = null }
@@ -51,7 +67,8 @@
     return () => cancelAnimationFrame(frame)
   })
   function place(s: Stop) {
-    const el = seen(s.at); if (!el || !tip) return
+    const el = seen(s.at); if (!el && tour.of !== 'look') end()
+    if (!el || !tip) return
     const r = el.getBoundingClientRect(), g = 6, h = { x: r.left - g, y: r.top - g, w: r.width + 2 * g, h: Math.min(r.bottom, innerHeight - 12) - r.top + 2 * g }, W = tip.offsetWidth, H = tip.offsetHeight, m = el.closest('#menu')?.getBoundingClientRect()
     // Beside a card or the menu if there is room, else below, else above.
     let x = r.left, y = r.bottom + 20

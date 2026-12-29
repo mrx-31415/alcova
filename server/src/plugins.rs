@@ -9,7 +9,7 @@ use crate::media::{self, ClipFacts, Question};
 use crate::performers::PeopleQuery;
 use crate::problem::{Problem, R};
 use crate::worker::{self, Status, Worker};
-use crate::{App, found, pages, recommend, sources, trial, visual, work};
+use crate::{App, better, found, pages, recommend, sources, trial, visual, work};
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Json;
 use axum::extract::{Path, Request, State};
@@ -25,9 +25,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The version of docs/v1/plugin-media.md. Part of every fingerprint, so a change of rules makes everything again.
 pub const CONTRACT: u32 = 1;
-const READS: [&str; 3] = ["performer.photo", found::VIDEO, recommend::LIBRARY];
+const READS: [&str; 4] = ["performer.photo", better::READS, found::VIDEO, recommend::LIBRARY];
 pub const PORTRAIT: &str = "portrait-clip";
-const ADDS: [&str; 5] = [PORTRAIT, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND];
+const ADDS: [&str; 6] = [PORTRAIT, better::KIND, found::MOMENTS, recommend::KIND, pages::KIND, visual::KIND];
 
 /// The limits of a portrait clip. Wider limits leave clips already made as they are, so they don't change CONTRACT.
 pub struct ClipRules { pub most_bytes: u64, pub sides: (i64, i64), pub seconds: (f64, f64), pub fps: (f64, f64), pub shape: f64 }
@@ -70,7 +70,7 @@ impl RawPermissions {
         if self.adds.is_empty() { return Err("It adds nothing".into()) }
         let adds = |k: &str| self.adds.iter().any(|a| a == k);
         if adds(pages::KIND) && !adds(recommend::KIND) { return Err("To add pages it has to add recommendations too: they are made together".into()) }
-        for (k, reads) in [(PORTRAIT, "performer.photo"), (found::MOMENTS, found::VIDEO), (visual::KIND, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
+        for (k, reads) in [(PORTRAIT, "performer.photo"), (better::KIND, better::READS), (found::MOMENTS, found::VIDEO), (visual::KIND, found::VIDEO), (recommend::KIND, recommend::LIBRARY)] {
             if adds(k) && !self.reads.iter().any(|r| r == reads) { return Err(format!("To add {k} it has to ask to read {reads}")) }
         }
         let store = self.store.as_deref().map(|s| size(s).ok_or_else(|| format!("The store size {s} isn't like \"2 GB\""))).transpose()?;
@@ -612,16 +612,16 @@ pub struct Prepared {
 }
 pub struct Input { pub name: String, pub path: PathBuf, pub hash: String, pub bytes: u64 }
 /// The most a result's files may take in all, by kind.
-pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, visual::KIND => visual::MOST_BYTES, _ => 0 } }
+pub fn most_bytes(kind: &str) -> u64 { match kind { PORTRAIT => RULES.most_bytes, better::KIND => better::MOST_BYTES, visual::KIND => visual::MOST_BYTES, _ => 0 } }
 pub fn kind_plugin(options: &Value) -> String { options["plugin"].as_str().unwrap_or_default().to_string() }
 pub fn kind_of(options: &Value) -> &str { options["kind"].as_str().unwrap_or(PORTRAIT) }
 
 pub fn prepare(a: &App, item: i64, options: &Value) -> Result<Option<Prepared>> {
-    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind_of(options) { PORTRAIT => portrait_job(a, item, options), better::KIND => better::job(a, item, options), found::MOMENTS => found::job(a, item, options), visual::KIND => visual::job(a, item, options), recommend::KIND => recommend::job(a, item, options), trial::KIND => trial::job(a, options), k => bail!("Alcova doesn't know the kind {k}") }
 }
 /// Takes a result, from here or elsewhere: `dir` holds the files it names. An error is the job's failure.
 pub fn accept(a: &App, plugin: &str, item: i64, kind: &str, ctx: &Value, result: &Value, dir: &std::path::Path) -> Result<()> {
-    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
+    match kind { PORTRAIT => portrait_result(a, plugin, item, ctx, result, dir), better::KIND => better::result(a, plugin, item, ctx, result, dir), found::MOMENTS => found::result(a, plugin, item, ctx, result), visual::KIND => visual::result(a, plugin, item, ctx, result, dir), recommend::KIND => recommend::result(a, plugin, item, ctx, result, dir), trial::KIND => trial::result(a, plugin, result), k => bail!("Alcova doesn't know the kind {k}") }
 }
 
 /// A plugin that is on and does this kind of work: its manifest, fingerprint and settings.

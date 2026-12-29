@@ -37,6 +37,7 @@ mod news;
 mod phash;
 mod pictures;
 mod play;
+mod better;
 mod plugins;
 mod load;
 mod machine;

@@ -1,6 +1,6 @@
 /** The ready-made themes. Their colours live in themes.css; the first is Alcova's own look, and the fallback. */
 export const THEMES = [
-  { id: 'aurora', name: 'Aurora', hint: 'Night blue under green northern lights', cards: 'over', backdrop: 'aurora', morning: 'soft' },
+  { id: 'aurora', name: 'Aurora', hint: 'Night blue under green northern lights', cards: 'over', backdrop: 'aurora', morning: 'sunrise' },
   // The look until 0.4. Its id stays, as theme files are based on it, and people may have picked it.
   { id: 'alcova', name: 'Petrol and lilac', hint: 'Deep petrol with soft lilac', cards: 'over', backdrop: 'arches' },
   { id: 'midnight', name: 'Midnight', hint: 'True black, made for OLED screens', cards: 'over' },
@@ -41,7 +41,7 @@ export function cards(stored: string | null | undefined, theme: Theme, own?: Exc
 /** What is drawn behind the page, also a choice of its own. "theme" is what the theme has: one it names, or its own glow, grid or grain. */
 export const BACKDROPS = [
   { id: 'theme', name: "Theme's choice" }, { id: 'plain', name: 'Plain' },
-  { id: 'aurora', name: 'Aurora' }, { id: 'window', name: 'Window' }, { id: 'arches', name: 'Arches' }, { id: 'ridgelines', name: 'Ridgelines' }, { id: 'swell', name: 'Swell' }, { id: 'prism', name: 'Prism' }, { id: 'spiral', name: 'Spiral' }, { id: 'contours', name: 'Contours' },
+  { id: 'aurora', name: 'Aurora' }, { id: 'sunrise', name: 'Sunrise' }, { id: 'window', name: 'Window' }, { id: 'arches', name: 'Arches' }, { id: 'ridgelines', name: 'Ridgelines' }, { id: 'swell', name: 'Swell' }, { id: 'prism', name: 'Prism' }, { id: 'spiral', name: 'Spiral' }, { id: 'contours', name: 'Contours' },
   { id: 'soft', name: 'Soft light' }, { id: 'gradient', name: 'Gradient' }, { id: 'facets', name: 'Facets' },
   { id: 'layers', name: 'Layers' }, { id: 'rings', name: 'Rings' }, { id: 'beams', name: 'Beams' }, { id: 'silk', name: 'Silk' }, { id: 'bokeh', name: 'Bokeh' },
   { id: 'halftone', name: 'Halftone' }, { id: 'stars', name: 'Constellation' }, { id: 'grain', name: 'Film grain' },

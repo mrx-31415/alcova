@@ -31,7 +31,10 @@ const MOST_FILES: usize = 20_000;
 
 /// The lists of Alcova's own plugins, one for each, which every release of the plugin writes anew. Nobody else can add to
 /// them, and what they offer is installed only when an administrator says so. Tests ask nobody but themselves.
-const OURS: &[&str] = if cfg!(test) { &[] } else { &["https://github.com/mrx-31415/stash-auto-seek/releases/latest/download/auto-seek-alcova.toml"] };
+const OURS: &[&str] = if cfg!(test) { &[] } else { &[
+    "https://github.com/mrx-31415/stash-auto-seek/releases/latest/download/auto-seek-alcova.toml",
+    "https://github.com/mrx-31415/alcova-sharper-pictures/releases/latest/download/sharper-pictures-alcova.toml",
+] };
 
 /// `plugins.toml`, which only someone on the server can change.
 #[derive(Deserialize)]

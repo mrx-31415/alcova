@@ -56,6 +56,15 @@ fn fake_portrait_plugin() {
         }
         // Asked for the frames of a video as vectors: makes them up from the video's name, one for each window.
         if input["kind"] == "frame-embeddings" { say(&crate::visual_tests::plays(input, settings, &out).map_or_else(|e| error(&e), |mut r| { r["type"] = json!("result"); r["job"] = json!(job); r.to_string() })); continue }
+        // Asked for a sharper picture: the same three times as large, or what the setting says.
+        if input["kind"] == "better-picture" {
+            let from = image::ImageReader::open(input["picture"].as_str().unwrap_or("")).unwrap().with_guessed_format().unwrap().decode().unwrap();
+            let (w, h) = (from.width(), from.height());
+            let (w, h) = match mode.as_str() { "smaller" => (w / 2, h / 2), "square" => (w * 3, w * 3), _ => (w * 3, h * 3) };
+            from.resize_exact(w, h, image::imageops::FilterType::Nearest).save(out.join("picture.png")).unwrap();
+            say(&match mode.as_str() { "nothing" => result(Value::Null), "junk" => { std::fs::write(out.join("picture.png"), b"no picture").unwrap(); result(json!({"file": "picture.png"})) } _ => result(json!({"file": "picture.png"})) });
+            continue
+        }
         // Asked how fast it is: says what the setting tells it to, with a video and nothing else about it.
         if input["kind"] == "trial" {
             let keys: Vec<&String> = input.as_object().map(|o| o.keys().collect()).unwrap_or_default();
@@ -1489,4 +1498,180 @@ fn a_worker_machine_runs_as_a_users_service_that_starts_again() {
     assert_eq!(std::fs::read_to_string(units.join("alcova-worker.service")).unwrap(), unit);
     let restarted: Vec<String> = said.lock().unwrap().iter().filter(|s| s.contains("restart")).cloned().collect();
     assert!(restarted.len() == 2 && restarted[0].contains("alcova-worker-") && restarted[1].ends_with(" alcova-worker.service"), "{restarted:?}");
+}
+
+/// The made-up library with small photos and covers that are there, and a fake plugin that makes them sharper.
+async fn sharper(t: &Path) -> Arc<App> {
+    let a = library(t, 5);
+    let put = |w: u32, h: u32, c: u8| {
+        let mut b = std::io::Cursor::new(vec![]);
+        image::RgbImage::from_pixel(w, h, image::Rgb([c, 90, 60])).write_to(&mut b, image::ImageFormat::Png).unwrap();
+        let k = crate::pictures::Kept::new(&a, b.get_ref()).unwrap();
+        a.db.write(|c| k.note(c)).unwrap();
+        k.hash
+    };
+    let (small, large, cover) = (put(40, 60, 10), put(800, 600, 20), put(64, 36, 30));
+    a.db.write(|c| {
+        c.execute("UPDATE performers SET picture=CASE id WHEN 1 THEN ?1 WHEN 2 THEN ?2 END", [&small, &large])?;
+        c.execute("UPDATE scenes SET cover=CASE WHEN id=(SELECT min(id) FROM scenes) THEN ?1 END", [&cover])?;
+        // As from Stash, which doesn't say how large they are.
+        c.execute("UPDATE pictures SET width=NULL,height=NULL", [])?;
+        Ok(())
+    }).unwrap();
+    a.library_changed(&[]).unwrap();
+    a.names_changed().unwrap();
+    install(&a, "fake", &manifest("fake", "0.1.0", "").replace("portrait-clip", "better-picture").replace("performer.photo", "picture"));
+    a
+}
+
+#[tokio::test]
+async fn a_sharper_picture_waits_until_it_is_kept_and_can_go_back() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    let before = admin.ask("GET", "/performers/1", None).await.json()["picture"].clone();
+    // Nothing to do without a plugin.
+    let o = admin.ask("GET", "/better-pictures", None).await.json();
+    assert!(o["by"].is_null(), "{o}");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "none");
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.status, 400);
+
+    turn_on(&admin, json!({})).await;
+    let o = admin.ask("GET", "/better-pictures", None).await.json();
+    assert_eq!((&o["performers"]["small"], &o["scenes"]["small"], &o["unknown"]), (&json!(1), &json!(1), &json!(0)), "{o}");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/2", None).await.json()["state"], "fine");
+    // Chosen by hand it may be any size, and it says first how many. One without a photo is passed over.
+    let many = async |b: Value| admin.ask("POST", "/better-pictures/performer", Some(b)).await.json();
+    assert_eq!(many(json!({"ids": [1, 2], "count": true})).await, json!({"queued": 2, "small": 1, "before": 0, "kept": 0, "without": 0}));
+    assert_eq!(many(json!({"ids": [1, 2], "count": true, "small": true})).await["queued"], 1);
+    assert_eq!(many(json!({"performers": {}, "count": true})).await["queued"], 2);
+    let o = admin.ask("POST", "/better-pictures/scene", Some(json!({"scenes": {}, "count": true}))).await.json();
+    assert!(o["queued"] == 1 && o["without"].as_i64() > Some(0), "{o}");
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"performers": {}}))).await.status, 400);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+    // Stopped before it began, then asked again.
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 1);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "making");
+    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 1, "ready": 0}));
+    assert_eq!(admin.ask("DELETE", "/better-pictures/performer", None).await.status, 204);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
+    admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await;
+    run(&a);
+    assert_eq!(failures(&a), Vec::<String>::new());
+
+    // Made, and nothing changed yet.
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], before);
+    let l = admin.ask("GET", "/better-pictures/performer", None).await.json();
+    assert_eq!((&l["total"], &l["items"][0]["width"], &l["items"][0]["picture"]), (&json!(1), &json!(120), &before), "{l}");
+    let src = l["items"][0]["src"].as_str().unwrap().trim_start_matches("/api/v1").to_string();
+    assert_eq!(admin.ask("GET", &src, None).await.status, 200);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1/0123456789abcdef0123456789abcdef", None).await.status, 404);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "ready");
+
+    let kept = admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await.json();
+    assert_eq!(kept["kept"], 1);
+    let now = admin.ask("GET", "/performers/1", None).await.json()["picture"].clone();
+    assert_ne!(now, before);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "kept");
+    assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["performers"], json!({"small": 0, "making": 0, "ready": 0}));
+    // Answered twice, such as from two windows: nothing more happens.
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await.json(), json!({"run": null, "kept": 0}));
+
+    // Undone as any change, or put back by itself.
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 200);
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], before);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer/1/original", None).await.status, 404);
+    // Left out: it isn't offered again with the others, but can still be asked for.
+    assert!(admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"leave": [1]}))).await.json()["run"].is_null());
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "left");
+    assert_eq!(admin.ask("GET", &src, None).await.status, 404);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({}))).await.json()["queued"], 0);
+    assert_eq!(many(json!({"ids": [1]})).await["before"], 1);
+    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
+    run(&a);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "ready");
+    // One that waits is made anew when asked again, and one that was kept is made from its original, not from itself.
+    assert_eq!(many(json!({"ids": [1]})).await["queued"], 0);
+    assert_eq!(many(json!({"ids": [1], "again": true})).await["queued"], 1);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "making");
+    run(&a);
+    admin.ask("POST", "/better-pictures/performer/answer", Some(json!({"keep": [1]}))).await;
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], now);
+    let o = many(json!({"ids": [1], "again": true, "small": true, "count": true})).await;
+    assert_eq!(o, json!({"queued": 1, "small": 1, "before": 1, "kept": 1, "without": 0}), "by the size of its original");
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], now, "counting changes nothing");
+    many(json!({"ids": [1], "again": true})).await;
+    run(&a);
+    assert_eq!(failures(&a), Vec::<String>::new());
+    assert_eq!(admin.ask("GET", "/performers/1", None).await.json()["picture"], before);
+    let o = admin.ask("GET", "/better-pictures/performer/1", None).await.json();
+    assert!(o["state"] == "ready" && admin.ask("GET", o["src"].as_str().unwrap().trim_start_matches("/api/v1"), None).await.status == 200, "{o}");
+}
+
+#[tokio::test]
+async fn a_sharper_cover_is_for_those_who_see_the_scene_and_bad_ones_are_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let (admin, member) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn_on(&admin, json!({})).await;
+    admin.ask("GET", "/better-pictures", None).await;
+    let s: i64 = a.db.read(|c| Ok(c.query_row("SELECT min(id) FROM scenes", [], |r| r.get(0))?)).unwrap();
+    for (mode, why) in [("smaller", "is smaller than"), ("square", "another shape"), ("junk", "couldn't be read")] {
+        turn_on(&admin, json!({"mode": mode})).await;
+        admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await;
+        a.db.write(|c| Ok(c.execute("UPDATE jobs SET attempts=9", [])?)).unwrap();
+        run(&a);
+        assert_eq!(admin.ask("GET", &format!("/better-pictures/scene/{s}"), None).await.json()["state"], "failed", "{mode}");
+        let f = failures(&a);
+        assert!(f.len() == 1 && f[0].contains(why), "{mode}: {f:?}");
+    }
+    turn_on(&admin, json!({"mode": "nothing"})).await;
+    admin.ask("POST", "/better-pictures/scene", Some(json!({}))).await;
+    run(&a);
+    assert_eq!(admin.ask("GET", &format!("/better-pictures/scene/{s}"), None).await.json()["state"], "left");
+    turn_on(&admin, json!({"mode": "good"})).await;
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s]}))).await.json()["before"], 1);
+    admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [s], "again": true}))).await;
+    run(&a);
+    let kept = admin.ask("POST", "/better-pictures/scene/answer", Some(json!({"keep": [s]}))).await.json();
+    assert_eq!(kept["kept"], 1, "{kept}");
+    let cover = |a: &App| a.db.read(|c| Ok(c.query_row("SELECT cover FROM scenes WHERE id=?1", [s], |r| r.get::<_, String>(0))?)).unwrap();
+    let sharp = cover(&a);
+    crate::lookup::undo(&a, kept["run"].as_i64().unwrap(), None, None, false).unwrap();
+    assert_ne!(cover(&a), sharp);
+    // Who can't edit gets nothing, and a scene that isn't there doesn't exist.
+    assert_eq!(member.ask("GET", "/better-pictures", None).await.status, 403);
+    assert_eq!(admin.ask("GET", "/better-pictures/scene/99999", None).await.status, 404);
+    assert_eq!(admin.ask("POST", "/better-pictures/scene", Some(json!({"ids": [99999]}))).await.status, 404);
+}
+
+#[tokio::test]
+async fn a_sharper_picture_says_what_it_waits_for() {
+    let t = tempfile::tempdir().unwrap();
+    let a = sharper(t.path()).await;
+    let admin = Client::signed_in(&a, "One").await;
+    turn_on(&admin, json!({})).await;
+    assert_eq!(admin.ask("PUT", "/plugins/fake", Some(json!({"place": "away"}))).await.status, 200);
+    assert_eq!(admin.ask("POST", "/better-pictures/performer", Some(json!({"ids": [1]}))).await.json()["queued"], 1);
+    let says = async || { let o = admin.ask("GET", "/better-pictures/performer/1", None).await.json(); assert_eq!(o["state"], "making"); assert_eq!(admin.ask("GET", "/better-pictures", None).await.json()["waits"], o["waits"]); o["waits"].as_str().unwrap_or("").to_string() };
+    assert!(says().await.starts_with("No computer is chosen"));
+    let worker = |id: i64, state: &str, seen: i64| a.db.write(|c| { c.execute("INSERT OR REPLACE INTO workers(id,name,created_at,state,seen_at,system) VALUES(?1,'Box',0,?2,?3,'{}')", rusqlite::params![id, state, seen])?; c.execute("INSERT OR IGNORE INTO plugin_workers(plugin,worker) VALUES('fake',?1)", [id])?; Ok(()) }).unwrap();
+    let now = crate::db::now();
+    worker(1, "Setting up fake", now);
+    assert!(says().await.contains("is setting up the plugin"));
+    worker(1, "Needs attention: other couldn't be set up (no); fake couldn't be set up (its disk is full)", now);
+    assert!(says().await.starts_with("The disk of the computer"));
+    worker(1, "Needs attention: fake couldn't be set up (setup.sh: no models here)", now);
+    assert!(says().await.starts_with("The plugin couldn't be set up"));
+    worker(1, "Ready", 1);
+    assert!(says().await.contains("isn't answering"));
+    // One that is ready is enough: then it is only its turn.
+    worker(2, "Ready", now);
+    assert_eq!(says().await, "");
+    // Stopping another one's leaves it.
+    admin.ask("DELETE", "/better-pictures/performer?id=2", None).await;
+    assert_eq!(says().await, "");
+    assert_eq!(admin.ask("DELETE", "/better-pictures/performer?id=1", None).await.status, 204);
+    assert_eq!(admin.ask("GET", "/better-pictures/performer/1", None).await.json()["state"], "small");
 }
