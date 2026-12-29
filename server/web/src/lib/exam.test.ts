@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { last, learns, pause, short, told, why, type Result, type Run } from './exam'
+import { last, learns, NONE, pause, short, told, why, type Result, type Run } from './exam'
 const run = (more: Partial<Run> = {}): Run => ({ run: 1, state: 'label', done: 1, total: 9, note: 'ok', ...more })
 const result = (more: Partial<Result> = {}): Result => ({ verdict: 'pass', judged: 24, precision: 0.8, low: 0.68, high: 0.92, recall: 0.04, bands: [{ band: 'low', yes: 9, no: 9, unsure: 0 }, { band: 'sure', yes: 21, no: 3, unsure: 1 }], ...more })
 test('it goes on until it is ready, stopped or can’t', () => {
@@ -24,4 +24,10 @@ test('a result says what was right, how certain that is and how much it finds', 
   expect(told(result({ sure: 1312, excluded: 1 })).slice(3)).toEqual(['It is sure about 1,312 of the videos set aside for exams.', '1 video was left out, because the vision model couldn’t look at it.'])
   expect(told(result({ excluded: 2 }))[3]).toContain('2 videos were left out')
   expect(told(result({ verdict: 'unknown', bands: [] }))).toEqual(['There was no picture where it was sure.'])
+})
+test('a round nobody was asked about says why', () => {
+  const round = { round: 1, run: 1, state: 'few-sure', done: 0, total: 5 }
+  expect(NONE['few-sure'](round)[1]).toContain('sure about only 5.')
+  expect(NONE['few-sure']({ ...round, total: 0 })[1]).toContain('sure about none.')
+  expect(NONE.short(round)[0]).toContain('enough pictures')
 })

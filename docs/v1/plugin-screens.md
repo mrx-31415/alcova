@@ -277,6 +277,7 @@ that have nothing in common.
   `ok`, `waiting`, `answers`, `vectors`, `studios`, `model`, `labels`, `limit` or `changed`. With `answers`, optional, it says how many it has: `yes`, `no`, `minimum`, and which are `short`.
   Optional `hybrid` is `few-checks` when there were too few answers to let the vision model check what is found. The page then says so.
 - A round has `round`, `run`, `state`, `done` and `total`. The states are `drawing`, `open`, `done` and `short`, when too few pictures are left.
+  It is `few-sure` when the plugin would say yes too seldom to be judged. `total` is then how often, and nobody is asked. A round is `replaced` when a newer one took its unanswered pictures.
 - **People judge without knowing what the plugin thinks.** The plugin gives nothing about it before the round is done, and `next` has no place for it.
 - Pictures of an exam shouldn't be ones the plugin learned from. Whole studios kept apart are better, since videos of one studio look alike.
 - The same `request` sent again must not count twice.

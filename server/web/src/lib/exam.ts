@@ -27,6 +27,11 @@ export const why = (r: Run) => (r.note === 'answers' && r.answers && r.answers.s
 
 const hundred = (n: number) => `${Math.round(n * 100)}%`
 export const VERDICTS: Record<string, string> = { pass: 'Passed', fail: 'Not passed', unknown: 'Can’t tell yet' }
+/** Why there is no exam, for a round that ended before anyone was asked. */
+export const NONE: Record<string, (r: Round) => [string, string]> = {
+  short: () => ['There aren’t enough pictures left', 'Every exam needs pictures you didn’t judge before. There are too few of them.'],
+  'few-sure': r => ['It isn’t sure often enough yet', `Among the videos set aside for exams it is sure about ${r.total ? `only ${num(r.total)}` : 'none'}. An exam couldn’t tell whether it is right. More of your answers help, above all about what is easily taken for it.`],
+}
 export const FEW = 'The vision model couldn’t help to check what it finds: too few of your answers were set aside for that. More answers to this, yes and no, make it possible.'
 /** An exam's result in a few sentences: what was right, how certain that is, and how much it finds. */
 export function told(r: Result): string[] {
