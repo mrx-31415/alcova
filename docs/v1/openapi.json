@@ -1464,6 +1464,75 @@
         }
       }
     },
+    "/api/v1/files/unreadable": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "The files that can't be read, and why",
+        "description": "Only for those who may change things. A file leaves the list once it reads again. Files that are gone aren't here: a scan found those out.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unreadable"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/unreadable/retry": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Try to read files again that couldn't be read",
+        "description": "They stay in the list until they read.",
+        "operationId": "again",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryAgain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "They wait for their turn"
+          },
+          "404": {
+            "description": "One of them isn't in the list"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/folders": {
       "get": {
         "tags": [
@@ -10381,6 +10450,23 @@
           }
         }
       },
+      "Away": {
+        "type": "object",
+        "required": [
+          "library",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "description": "Files in it that couldn't be read before",
+            "minimum": 0
+          },
+          "library": {
+            "type": "string"
+          }
+        }
+      },
       "BTreeMap": {
         "type": "object",
         "additionalProperties": {
@@ -18867,6 +18953,20 @@
           ]
         }
       },
+      "Reason": {
+        "type": "string",
+        "enum": [
+          "gone",
+          "not_allowed",
+          "empty",
+          "cut_off",
+          "damaged",
+          "no_video",
+          "unknown",
+          "slow",
+          "other"
+        ]
+      },
       "Recommender": {
         "type": "object",
         "required": [
@@ -22920,6 +23020,28 @@
           }
         }
       },
+      "TryAgain": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "All of them, if left out"
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "files": [
+            7
+          ]
+        }
+      },
       "TryScan": {
         "type": "object",
         "properties": {
@@ -22977,6 +23099,91 @@
         },
         "additionalProperties": false,
         "example": {}
+      },
+      "Unreadable": {
+        "type": "object",
+        "required": [
+          "total",
+          "files",
+          "away"
+        ],
+        "properties": {
+          "away": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Away"
+            },
+            "description": "Folders of libraries that can't be reached, such as on a disk that is off. Their files are neither listed nor counted"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreadableFile"
+            },
+            "description": "At most a thousand, those tried last first"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UnreadableFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "folder",
+          "library",
+          "size",
+          "reason",
+          "said",
+          "tried_at",
+          "trying"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Inside the folder of the library"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "library": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "said": {
+            "type": "string",
+            "description": "The message itself"
+          },
+          "scene": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its scene, if it had one before"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tried_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "trying": {
+            "type": "boolean",
+            "description": "Whether it is being tried again, or waits for that"
+          }
+        }
       },
       "Unsure": {
         "type": "object",
