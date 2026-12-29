@@ -45,6 +45,9 @@ withdrawn = ["1.1.0"]
 why = "It could stop halfway"
 ```
 
+A plugin with a program for each system can have an entry for each, with the same `id` and other `systems`. The one for the
+server's system is offered.
+
 Fields Alcova doesn't know are skipped, and so is a plugin that is written wrongly. The others stay.
 
 ## The package

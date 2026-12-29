@@ -3199,7 +3199,7 @@ test('For you lists what one hasn’t watched, says why, and follows a new favou
 })
 
 /** A page of lists by a plugin that isn't there: its answers are played here. What it was asked for is given back. */
-async function lister(page: Page, start: 'off' | 'ready') {
+async function lister(page: Page, start: 'off' | 'ready', empty = false) {
   await open(page)
   const base = await page.evaluate(async () => (await fetch('/api/v1/me/for-you?limit=40')).json()), all = base.items.map((x: { scene: object }) => x.scene)
   // The made-up library has no plugin, so its answers are played here.
@@ -3209,7 +3209,7 @@ async function lister(page: Page, start: 'off' | 'ready') {
     const r = route.request()
     if (r.method() === 'PUT') { const { on } = r.postDataJSON(); asked.push(on); state = on ? 'building' : 'off'; asks = 0; return route.fulfill({ json: by() }) }
     if (state === 'building' && ++asks > 2) state = 'ready'
-    if (state !== 'ready') return route.fulfill({ json: { ...base, by: by() } })
+    if (state !== 'ready' || empty) return route.fulfill({ json: { ...base, by: by() } })
     const lane = new URL(r.url()).searchParams.get('lane') ?? 'for-you', of = lane === 'for-you' ? all.slice(0, 6) : all.slice(6, 9)
     const reasons = [{ why: 'like_performer', item: { id: 1, name: 'Someone with a rather long name' }, rating: null }, { why: 'liked_before', item: { id: 1, name: 'x' }, rating: null }, { why: 'tag', item: { id: 2, name: 'Picnic' }, rating: null }]
     await route.fulfill({ json: { total: of.length, offset: 0, revision: lane.length, items: of.map((scene: object, i: number) => ({ scene, reasons: i ? [] : reasons })), lanes, lane, by: by() } })
@@ -3271,6 +3271,13 @@ test('a plugin makes lists for whoever asks', async ({ page }) => {
   await lists.getByRole('link', { name: 'Best bets' }).click()
   await expect(cards).toHaveCount(3); await expect(main).toContainText('The strongest matches'); await expect(lists.getByRole('link', { name: 'Best bets' })).toHaveAttribute('aria-current', 'page')
   await page.goBack(); await expect(cards).toHaveCount(6)
+})
+
+test('a plugin that knows nothing of someone yet leaves the simple list, and says so at the top', async ({ page }) => {
+  await lister(page, 'ready', true)
+  const main = page.locator('#main')
+  await expect(main.locator('.pick').first()).toBeVisible(); await expect(main.getByRole('navigation', { name: 'Lists' })).toHaveCount(0)
+  await expect(main.getByText('Lister has nothing to go by yet')).toBeInViewport(); await expect(main.locator('.made1')).toContainText('Lister last looked'); await noSideScroll(page)
 })
 
 test('a plugin stops making lists when they say so', async ({ page }) => {
@@ -3377,6 +3384,9 @@ test('a plugin’s page is drawn from blocks: numbers, bars, lines, changes, nam
   await page.getByRole('button', { name: /^Menu/ }).click(); await page.locator('#menu').getByRole('link', { name: 'Insights' }).click()
   const main = page.locator('#main'), part = (name: string) => main.getByRole('region', { name })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Insights'); await noSideScroll(page)
+  // The way to its lists keeps its words on a phone too, inside the button and on the screen.
+  const back = main.getByRole('link', { name: 'Lister', exact: true }), fits = await back.evaluate(e => ({ inside: e.scrollWidth <= e.clientWidth, right: e.getBoundingClientRect().right <= innerWidth }))
+  expect(fits).toEqual({ inside: true, right: true }); await expect(back).toHaveText('Lister')
   await expect(main.locator('.nums dd')).toHaveText(['1,234', '42%', '14 Nov 2023'])
   // Every bar says its number, and both of a row are on one scale.
   const bars = part('What sets you apart'); await expect(bars.locator('.bar b')).toHaveText(['What you watch: 50%', 'Your library: 10%', 'What you watch: 3.4%', 'Your library: 25%'])

@@ -88,6 +88,8 @@ pub struct Offered {
     pub cant: Option<String>,
     /// The version that is installed was withdrawn by the source, for this reason. It keeps running until someone decides
     pub withdrawn: Option<String>,
+    /// Whether the package is for the system the server runs on
+    #[serde(skip)] fits: bool,
     #[serde(skip)] file: String,
     #[serde(skip)] sha256: String,
     #[serde(skip)] gone: Vec<String>,
@@ -139,22 +141,26 @@ fn listed(address: &str, v: &toml::Value) -> Option<Offered> {
     // A list from elsewhere can't point at a file on this server.
     if web(address) != web(&file) && web(address) { return None }
     let asks = l.asks.read();
+    let fits = l.systems.is_empty() || l.systems.contains(&system());
     let cant = if l.kind.as_deref().is_some_and(|k| k != "program") { Some("It is of a kind this Alcova can't run yet".to_string()) }
         else if l.needs != crate::worker::PROTOCOL { Some(if l.needs > crate::worker::PROTOCOL { "It needs a newer Alcova" } else { "It is for an older Alcova" }.into()) }
-        else if !l.systems.is_empty() && !l.systems.contains(&system()) { Some(format!("It isn't made for this system ({})", system())) }
+        else if !fits { Some(format!("It isn't made for this system ({})", system())) }
         else if l.withdrawn.contains(&l.version) { Some(if l.why.is_empty() { "This version was withdrawn".into() } else { format!("This version was withdrawn: {}", short(&l.why, 200)) }) }
         else { asks.as_ref().err().cloned() };
     Some(Offered {
         name: short(&l.name, 60), version: l.version, about: short(&l.about, 300), page: l.page.filter(|p| p.starts_with("https://")), changes: short(&l.changes, 600),
         offer: if cant.is_some() { Offer::No } else { Offer::Install }, cant, asks: asks.unwrap_or_default(),
-        withdrawn: (!l.withdrawn.is_empty()).then(|| short(&l.why, 200)), id: l.id, file, sha256: l.sha256.to_ascii_lowercase(), gone: l.withdrawn,
+        withdrawn: (!l.withdrawn.is_empty()).then(|| short(&l.why, 200)), id: l.id, fits, file, sha256: l.sha256.to_ascii_lowercase(), gone: l.withdrawn,
     })
 }
 fn read_list(address: &str, text: &str) -> Result<(String, Vec<Offered>)> {
     let s: RawSource = toml::from_str(text).map_err(|e| anyhow::anyhow!("The list makes no sense: {}", e.message()))?;
     ensure!(s.source == 1, "The list is for a newer Alcova");
     let mut all: Vec<Offered> = vec![];
-    for l in s.plugin.iter().take(500).filter_map(|v| listed(address, v)) { if !all.iter().any(|x| x.id == l.id) { all.push(l); } }
+    // A plugin can have a package for each system, one after the other: the one for this system counts, or else the first.
+    for l in s.plugin.iter().take(500).filter_map(|v| listed(address, v)) {
+        match all.iter_mut().find(|x| x.id == l.id) { None => all.push(l), Some(x) => if l.fits && !x.fits { *x = l } }
+    }
     Ok((s.name.chars().filter(|c| !c.is_control()).take(60).collect(), all))
 }
 
