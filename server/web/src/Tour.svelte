@@ -179,6 +179,8 @@
   /** Keys stay in the tour. What is lit joins in where it can be tried. */
   function keys(e: KeyboardEvent) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); end(); return }
+    // Safari on a Mac leaves the focus nowhere after a click on a button, and Enter would do nothing.
+    if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && go && (document.activeElement ?? document.body) === document.body) { e.preventDefault(); e.stopImmediatePropagation(); go.click(); return }
     if (e.altKey || e.ctrlKey || e.metaKey || !['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
     const lit = stop?.live ? seen(stop.at) : null, all = [...(lit ? [lit.matches('button') ? lit : lit.querySelector<HTMLElement>('a,input')!] : []), ...(root?.querySelectorAll<HTMLElement>('button') ?? [])]
     if (!all.length) return
