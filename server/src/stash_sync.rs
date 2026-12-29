@@ -163,6 +163,7 @@ fn sync(a: &Arc<App>, job: i64, saved: &Saved) -> Result<Option<(i64, Brought, S
     };
     work::step(a, job, "bringing changes", Some(took.elapsed().as_secs_f64()), Some(&format!("{} fields, {} new scenes, {} gone, {} to choose", synced.updated, brought.scenes.new, synced.gone, synced.choices)));
     a.names_changed()?;
+    crate::pictures::fill_sizes_logged(a, Some(job));
     let new = a.db.read(|c| {
         let new: std::collections::HashSet<i64> = c.prepare("SELECT item FROM stash_links WHERE run_id=?1 AND kind='scene' AND made ORDER BY item DESC")?.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(new)

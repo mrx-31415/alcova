@@ -35,7 +35,7 @@ impl Bits {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Viewer { pub person: i64, pub libraries: Option<Vec<i64>>, /** May change things, so also sees what waits for review */ pub edits: bool }
 
-pub const NUMBERS: [&str; 14] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "production_date"];
+pub const NUMBERS: [&str; 15] = ["date", "created_at", "updated_at", "duration", "height", "size", "moments", "organized", "width", "frame_rate", "bit_rate", "tag_count", "performer_count", "production_date", "cover_size"];
 /// Those of them that are dates, kept as text and compared by day.
 const DATES: [&str; 2] = ["date", "production_date"];
 /// Short texts that are looked up in the database, as they are seldom asked for. Blank is the same as nothing.
@@ -54,8 +54,9 @@ const COLUMNS: &str = "SELECT s.id,s.date,s.created_at,s.updated_at,f.duration,f
     (SELECT count(*) FROM scene_tags WHERE scene_id=s.id),(SELECT count(*) FROM scene_performers WHERE scene_id=s.id),s.production_date,
     s.studio_id,s.title,iif(d.path='','',d.path||'/')||f.name,r.library_id,s.details IS NOT NULL,s.cover IS NOT NULL,f.id IS NOT NULL AND f.missing_since IS NULL,trim(coalesce(s.code,''))<>'',trim(coalesce(s.director,''))<>'',
     f.video_codec,iif(trim(coalesce(f.audio_codec,''))='' AND trim(coalesce(f.video_codec,''))<>'','none',f.audio_codec),f.container,
-    CASE WHEN f.width>0 AND f.height>0 THEN CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' ELSE 'square' END END,r.id,d.path,f.id
-    FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id";
+    CASE WHEN f.width>0 AND f.height>0 THEN CASE WHEN f.width>f.height THEN 'landscape' WHEN f.width<f.height THEN 'portrait' ELSE 'square' END END,r.id,d.path,f.id,
+    CASE WHEN pic.width>0 AND pic.height>0 THEN max(pic.width,pic.height) END
+    FROM scenes s LEFT JOIN files f ON f.id=s.file_id LEFT JOIN folders d ON d.id=f.folder_id LEFT JOIN roots r ON r.id=d.root_id LEFT JOIN pictures pic ON pic.hash=s.cover";
 
 /// Whether captions are beside the file that plays, as a scan saw it. Read when it is asked for.
 const CAPTIONS: &str = "captions";
@@ -261,7 +262,7 @@ impl Data {
         let date: Option<String> = r.get(1)?;
         for (i, name) in NUMBERS.iter().enumerate() {
             // A date without a digit in it is no date.
-            let v = if DATES.contains(name) { r.get::<_, Option<String>>(i + 1)?.filter(|d| d.bytes().any(|b| b.is_ascii_digit())).map(|d| day(&d)) } else { r.get(i + 1)? };
+            let v = if *name == "cover_size" { r.get(27 + CHOICES.len())? } else if DATES.contains(name) { r.get::<_, Option<String>>(i + 1)?.filter(|d| d.bytes().any(|b| b.is_ascii_digit())).map(|d| day(&d)) } else { r.get(i + 1)? };
             self.numbers[i].push(v.unwrap_or(f64::NAN));
         }
         self.dates.push(date.map(Into::into));
@@ -551,6 +552,10 @@ impl Ask<'_> {
             ensure!(self.who.edits, "only someone who may edit can filter by {LOOKUP:?}");
             let want = value.as_array().filter(|a| op == "any" && !a.is_empty() && a.iter().all(|v| v.as_str().is_some_and(|v| LOOKED.contains(&v)))).ok_or_else(|| anyhow!("{LOOKUP} supports \"any\" with a list of {}", LOOKED.join(", ")))?;
             return self.looked_up(service, |state| want.iter().any(|w| w == state));
+        }
+        if field == "cover_size" && matches!(op, "is_unknown" | "is_missing") {
+            let v = self.numbers(field)?;
+            return Ok(Bits::filter(n, |i| if op == "is_missing" { !d.has[i][2] } else { d.has[i][2] && v[i].is_nan() }));
         }
         if op == "is_null" {
             let flag = |k: usize| Bits::filter(n, |i| !d.has[i][k]);
@@ -961,7 +966,7 @@ impl Index {
         let m = &d.moments;
         let mut out: Vec<usize> = b.slots().map(|s| s as usize).collect();
         match sort {
-            "date" | "title" => {
+            "date" | "title" | "cover_size" => {
                 // The scenes' own order, and the moments of one scene by time.
                 let o = ask.order(sort)?;
                 let mut rank = vec![u32::MAX; d.ids.len()];

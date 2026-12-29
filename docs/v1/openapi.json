@@ -4129,7 +4129,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "`scenes` (the default), `name`, `age`, `added` or `rating`",
+            "description": "`scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size`",
             "required": false,
             "schema": {
               "type": "string"
@@ -10654,7 +10654,7 @@
           "unknown": {
             "type": "integer",
             "format": "int64",
-            "description": "Pictures whose size isn't known yet. Asking again looks at more of them"
+            "description": "Pictures waiting for the background size check"
           },
           "waits": {
             "type": [
@@ -17435,6 +17435,24 @@
               "null"
             ]
           },
+          "photo_size": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Between",
+                "description": "Longest side of the original photo, in pixels. A missing or unknown size does not match a bound."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "photo_size_unknown": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether there is a photo whose size is unknown"
+          },
           "piercings": {
             "type": [
               "boolean",
@@ -17482,7 +17500,7 @@
               "string",
               "null"
             ],
-            "description": "`scenes` (the default), `name`, `age`, `added`, `rating` or `height`"
+            "description": "`scenes` (the default), `name`, `age`, `added`, `rating`, `height` or `photo_size`"
           },
           "tags": {
             "type": [
@@ -20354,6 +20372,8 @@
               "linked": null,
               "offset": 0,
               "photo": null,
+              "photo_size": null,
+              "photo_size_unknown": null,
               "piercings": null,
               "q": "",
               "rating": null,

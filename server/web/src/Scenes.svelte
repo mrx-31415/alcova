@@ -22,7 +22,7 @@
   import SceneCard from './SceneCard.svelte'
   import JumpStrip from './JumpStrip.svelte'
   let { total = $bindable(), why = $bindable(null) }: { total: number | null; /** Why the last question has no answer */ why?: Trouble | null } = $props()
-  const SORTS = [['date', 'Release date'], ['created_at', 'Date added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['title', 'Title'], ['random', 'Shuffled']]
+  const SORTS = [['date', 'Release date'], ['created_at', 'Date added'], ['my.rating', 'My rating'], ['my.last_played', 'Last watched'], ['duration', 'Length'], ['cover_size', 'Cover size'], ['title', 'Title'], ['random', 'Shuffled']]
   let descending = $derived(question(app.scenes).desc)
   let items = $state.raw<Schemas['Card'][]>([]), problem = $state(''), end: HTMLElement
   // What is loaded begins at this number of the list: not always the first, as one can go to its middle.

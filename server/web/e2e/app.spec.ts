@@ -147,6 +147,50 @@ for (const at of ['scenes', 'moments']) test(`a codec is chosen from those there
   await expect(n).toHaveText((all - codecs[0].count).toLocaleString('en')); await expect(side.locator('.chip')).toHaveText('Video codec is not H.264')
 })
 
+for (const [list, name, card] of [['scenes', 'Cover size', '.grid .card'], ['performers', 'Photo size', '.people .person']]) {
+  test(`find and select everything with a small ${name.toLowerCase()} on ${list}`, async ({ page }, info) => {
+    await page.goto('/#/' + list)
+    const cards = page.locator(`#main ${card}`).filter({ visible: true })
+    await expect(cards.first()).toBeVisible()
+    await filters(page)
+    const side = page.locator('#side:visible')
+    await side.getByRole('searchbox', { name: 'Find a filter' }).fill(name.toLowerCase())
+    if (list === 'scenes') {
+      await side.getByRole('button', { name: /^Cover size/ }).filter({ visible: true }).click()
+      await side.getByLabel('How').selectOption({ label: 'at most' })
+      await side.getByLabel('Value', { exact: true }).fill('700')
+      await expect(side.getByText('1 would match')).toBeVisible()
+      await side.getByRole('button', { name: 'Add', exact: true }).click()
+    } else {
+      await side.getByLabel('Photo size at most').fill('700')
+      await side.getByLabel('Photo size at most').press('Tab')
+    }
+    await expect(cards).toHaveCount(1)
+    await expect(cards.first()).toHaveAttribute('data-id', list === 'scenes' ? '3' : '1')
+    await noSideScroll(page)
+    const saved = side.getByRole('group', { name: 'Saved filters' }), title = `${name} up to 700 on ${info.project.name} ${info.retry}`
+    const button = (n: string) => saved.getByRole('button', { name: n, exact: true })
+    await button('Save current filter').click()
+    await saved.getByLabel('Filter name').fill(title)
+    await button('Save').click()
+    await expect(button(title)).toHaveAttribute('aria-pressed', 'true')
+    await button('Saved filters').click()
+    await side.getByRole('button', { name: 'Clear', exact: true }).click()
+    await expect(cards.nth(1)).toBeVisible()
+    await button('Saved filters').click()
+    await button(title).click()
+    await expect(cards).toHaveCount(1)
+    await page.getByRole('button', { name: 'Select several' }).filter({ visible: true }).click()
+    const bar = page.getByRole('region', { name: 'Selected' }).filter({ visible: true })
+    await bar.getByRole('button', { name: /^All / }).click()
+    await expect(bar).toContainText('1 selected')
+    await expect(cards.first()).toHaveClass(/picked1/)
+    const mine = (await (await page.request.get('/api/v1/me/filters')).json()) as { id: number; name: string }[]
+    const row = mine.find(f => f.name === title)!
+    await page.request.delete('/api/v1/me/filters/' + row.id, { headers: { origin: new URL(page.url()).origin } })
+  })
+}
+
 test('what I stopped part-way without it counting is found, and how long I watched', async ({ page }) => {
   await open(page); const side = page.locator('#side'), headers = { origin: new URL(page.url()).origin }
   // A scene of its own for every kind of client, as they all run at once.

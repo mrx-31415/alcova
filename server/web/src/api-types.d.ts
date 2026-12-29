@@ -3517,7 +3517,7 @@ export interface components {
             scenes: components["schemas"]["BetterCounts"];
             /**
              * Format: int64
-             * @description Pictures whose size isn't known yet. Asking again looks at more of them
+             * @description Pictures waiting for the background size check
              */
             unknown: number;
             /** @description What those being made wait for, if more than their turn */
@@ -6005,6 +6005,9 @@ export interface components {
             missing?: components["schemas"]["Lack"][] | null;
             offset?: number;
             photo?: boolean | null;
+            photo_size?: components["schemas"]["Between"] | null;
+            /** @description Whether there is a photo whose size is unknown */
+            photo_size_unknown?: boolean | null;
             piercings?: boolean | null;
             /** @description Words in a name or another name */
             q?: string;
@@ -6012,7 +6015,7 @@ export interface components {
             scenes?: components["schemas"]["Between"] | null;
             /** @description By FFIT: `Hourglass`, `Bottom hourglass`, `Top hourglass`, `Spoon`, `Triangle`, `Inverted triangle`, `Rectangle` */
             shape?: string[] | null;
-            /** @description `scenes` (the default), `name`, `age`, `added`, `rating` or `height` */
+            /** @description `scenes` (the default), `name`, `age`, `added`, `rating`, `height` or `photo_size` */
             sort?: string | null;
             /** @description Has any of these tags */
             tags?: number[] | null;
@@ -7014,6 +7017,8 @@ export interface components {
              *       "linked": null,
              *       "offset": 0,
              *       "photo": null,
+             *       "photo_size": null,
+             *       "photo_size_unknown": null,
              *       "piercings": null,
              *       "q": "",
              *       "rating": null,
@@ -11352,7 +11357,7 @@ export interface operations {
             query?: {
                 /** @description Words in a name or another name */
                 q?: string;
-                /** @description `scenes` (the default), `name`, `age`, `added` or `rating` */
+                /** @description `scenes` (the default), `name`, `age`, `added`, `rating` or `photo_size` */
                 sort?: string;
                 desc?: boolean;
                 /** @description Only these genders, such as `FEMALE,TRANSGENDER_FEMALE`, and those whose gender isn't known. Left out, those not hidden in my settings (`hide_genders`); `all` for everyone */

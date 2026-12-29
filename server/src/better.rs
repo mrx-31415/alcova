@@ -27,8 +27,6 @@ pub const READS: &str = "picture";
 /// A picture whose longest side is below this is small: soft on a performer's page, and on any television.
 const SMALL: i64 = 700;
 pub const MOST_BYTES: u64 = 20 << 20;
-/// How many pictures of unknown size are looked at in one request.
-const MEASURE: i64 = 1500;
 
 pub fn routes() -> OpenApiRouter<Arc<App>> {
     OpenApiRouter::new().routes(routes!(overview)).routes(routes!(waiting, make, stop)).routes(routes!(answer)).routes(routes!(one)).routes(routes!(original))
@@ -100,20 +98,6 @@ fn maker(a: &App) -> Result<Option<plugins::Maker>> { Ok(plugins::makers(a)?.int
 
 // Which are small ------------------------------------------------------------------------------
 
-/// Notes the size of pictures in use whose size isn't known, some at a time. Gives how many are left.
-fn measure(a: &App) -> Result<i64> {
-    const UNKNOWN: &str = "FROM pictures x WHERE x.width IS NULL AND (EXISTS (SELECT 1 FROM performers WHERE picture=x.hash) OR x.hash IN (SELECT cover FROM scenes WHERE cover IS NOT NULL))";
-    let some: Vec<String> = a.db.read(|c| Ok(c.prepare(&format!("SELECT x.hash {UNKNOWN} LIMIT {MEASURE}"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?))?;
-    if some.is_empty() { return Ok(0) }
-    // One that can't be read gets 0, so it isn't tried each time.
-    let sizes: Vec<(u32, u32)> = some.iter().map(|h| pictures::original(a, h).and_then(|p| pictures::measure(&p).ok()).unwrap_or((0, 0))).collect();
-    a.db.write(|c| {
-        let mut q = c.prepare_cached("UPDATE pictures SET width=?2,height=?3 WHERE hash=?1")?;
-        for (h, (w, hh)) in some.iter().zip(&sizes) { q.execute(params![h, w, hh])?; }
-        Ok(())
-    })?;
-    a.db.read(|c| Ok(c.query_row(&format!("SELECT count(*) {UNKNOWN}"), [], |r| r.get(0))?))
-}
 /// Those with a small picture that nothing was made from yet, as far as this person sees them.
 fn small(a: &App, c: &Connection, who: &Viewer, of: Of) -> Result<Vec<i64>> {
     let (table, column, _) = of.table();
@@ -153,7 +137,7 @@ pub struct BetterCounts { /** With a small picture, and nothing made from it yet
 pub struct BetterOverview {
     /** The plugin that makes them. Without one that is on there is nothing to do */ pub by: Option<String>,
     pub performers: BetterCounts, pub scenes: BetterCounts,
-    /** Pictures whose size isn't known yet. Asking again looks at more of them */ pub unknown: i64,
+    /** Pictures waiting for the background size check */ pub unknown: i64,
     /** What those being made wait for, if more than their turn */ pub waits: Option<String>,
 }
 /// How many photos and covers are small, being made sharper, and waiting for an answer
@@ -162,7 +146,7 @@ async fn overview(State(a): S, who: Who) -> R<Json<BetterOverview>> {
     who.must_edit()?;
     blocking(move || {
         let maker = maker(&a)?;
-        let unknown = if maker.is_some() { measure(&a)? } else { 0 };
+        let unknown = if maker.is_some() { pictures::unmeasured(&a)? } else { 0 };
         a.db.read(|c| {
             let count = |of: Of| -> Result<BetterCounts> {
                 let now = queued(c, of)?;

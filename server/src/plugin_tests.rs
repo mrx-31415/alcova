@@ -1518,8 +1518,7 @@ async fn sharper(t: &Path) -> Arc<App> {
         c.execute("UPDATE pictures SET width=NULL,height=NULL", [])?;
         Ok(())
     }).unwrap();
-    a.library_changed(&[]).unwrap();
-    a.names_changed().unwrap();
+    assert_eq!(crate::pictures::fill_sizes(&a).unwrap(), 3);
     install(&a, "fake", &manifest("fake", "0.1.0", "").replace("portrait-clip", "better-picture").replace("performer.photo", "picture"));
     a
 }
@@ -1615,7 +1614,6 @@ async fn a_sharper_cover_is_for_those_who_see_the_scene_and_bad_ones_are_refused
     let a = sharper(t.path()).await;
     let (admin, member) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
     turn_on(&admin, json!({})).await;
-    admin.ask("GET", "/better-pictures", None).await;
     let s: i64 = a.db.read(|c| Ok(c.query_row("SELECT min(id) FROM scenes", [], |r| r.get(0))?)).unwrap();
     for (mode, why) in [("smaller", "is smaller than"), ("square", "another shape"), ("junk", "couldn't be read")] {
         turn_on(&admin, json!({"mode": mode})).await;
