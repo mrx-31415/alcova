@@ -27,8 +27,7 @@ Do not block unrelated work on an experiment. A negative result with measurement
 
 1. **Two small fixes.** A closed notice stays closed on every device ([G11](https://github.com/mrx-31415/alcova/issues/326)). Only files that can't be read count as such, and
    Health says what is wrong with each ([G12](https://github.com/mrx-31415/alcova/issues/327)).
-2. **[G14](https://github.com/mrx-31415/alcova/issues/329) Find details from the page of a scene or performer.** Shows what differs, to take field by field, cover and photo
-   included. Tags follow ([G15](https://github.com/mrx-31415/alcova/issues/330)).
+2. **[G15](https://github.com/mrx-31415/alcova/issues/330) Find details for a tag**, as the pages of scenes and performers have: it shows what differs, to take field by field.
 3. **[H10](https://github.com/mrx-31415/alcova/issues/88) Move for good from Stash.** Copies the previews Alcova still shows from Stash's folder, then ends the
    connection. The one-step move during setup, from Stash's database file, is a part of its own.
 4. **Workers on Windows and Mac**, the rest of [X15](https://github.com/mrx-31415/alcova/issues/123). Try it on a real Windows computer. A second setup line on one
@@ -53,7 +52,7 @@ What is left of each, not what it once planned. Nothing here is promised.
 | **Details and repair** | |
 | [G11](https://github.com/mrx-31415/alcova/issues/326), [G12](https://github.com/mrx-31415/alcova/issues/327) | See above |
 | [G13](https://github.com/mrx-31415/alcova/issues/328) | Files that can't be read go to the trash, after another check that says what is wrong. Waits for G12. Unlike with duplicates, it may be a scene's only file |
-| [G14](https://github.com/mrx-31415/alcova/issues/329), [G15](https://github.com/mrx-31415/alcova/issues/330) | See above. G15 waits for G14 |
+| [G15](https://github.com/mrx-31415/alcova/issues/330) | See above |
 | [G16](https://github.com/mrx-31415/alcova/issues/331) | Shift-click and "Some…" for performers, as scenes have |
 | **Filters and speed** | |
 | [F19](https://github.com/mrx-31415/alcova/issues/332) | Filter scenes by the size of their cover, and performers by that of their photo |

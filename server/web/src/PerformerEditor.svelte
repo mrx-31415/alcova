@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, Problem, type Schemas } from './lib/api'
   import { GENDERS, ONE } from './lib/people'
+  import { lookPerson, personFields } from './lib/find-details'
   import Icon from './Icon.svelte'
   import Photo from './Photo.svelte'
   import Improve from './Improve.svelte'
@@ -24,15 +25,14 @@
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   // Finding details: what a database says fills what is empty, and is offered beside the rest.
   let found = $state<Schemas['PersonMatch'][] | null>(null), words = $state(''), looking = $state(false), offer = $state<Schemas['PersonMatch'] | null>(null), fromMatch = $state(false), got = $state<Partial<Record<string, string>>>({})
-  const TAKE = ['disambiguation', 'gender', 'birthdate', 'death_date', 'country', 'ethnicity', 'career_start', 'career_end', 'hair_color', 'eye_color', 'height_cm', 'measurements', 'breast_type', 'tattoos', 'piercings'] as const
   const theirs = (k: string) => { const x = offer?.found[k as keyof Schemas['PersonFound']]; return x == null || Array.isArray(x) ? '' : String(x) }
   async function look() {
     looking = true; wrong = ''
-    try { found = await api.post<Schemas['PersonMatch'][]>(`/performers/${p.id}/look-up`, words.trim() ? { words: words.trim() } : {}) } catch (e) { wrong = (e as Error).message } finally { looking = false }
+    try { found = await lookPerson(p.id, words.trim()) } catch (e) { wrong = (e as Error).message } finally { looking = false }
   }
   function take(m: Schemas['PersonMatch']) {
     offer = m; got = {}
-    for (const k of TAKE) { const t = theirs(k); if (t && !(v[k] as string).trim()) { (v as Record<string, unknown>)[k] = t; got[k] = m.service_name } }
+    for (const k of Object.keys(personFields) as (keyof typeof personFields)[]) { const t = theirs(k); if (t && !(v[k] as string).trim()) { (v as Record<string, unknown>)[k] = t; got[k] = m.service_name } }
     for (const a of [m.found.name, ...m.found.aliases]) if (a.toLowerCase() !== v.name.trim().toLowerCase() && !v.aliases.some(x => x.toLowerCase() === a.toLowerCase())) v.aliases.push(a)
     for (const l of m.found.links) if (!v.links.includes(l)) v.links.push(l)
     fromMatch = m.has_picture && !p.picture && !photo
