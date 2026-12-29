@@ -10,7 +10,7 @@ export const THEMES = [
   { id: 'lagoon', name: 'Lagoon', hint: 'Dark water and bright turquoise', cards: 'glass', backdrop: 'swell' },
   { id: 'sprout', name: 'Sprout', hint: 'Slate with fresh green', cards: 'below', backdrop: 'leaves' },
   { id: 'forest', name: 'Forest', hint: 'Deep woodland green and moss', cards: 'below', backdrop: 'stems' },
-  { id: 'copper', name: 'Copper', hint: 'Warm brown, copper and patina', cards: 'below', backdrop: 'contours' },
+  { id: 'copper', name: 'Copper', hint: 'Warm brown, copper and patina', cards: 'below', backdrop: 'cogs' },
   { id: 'ember', name: 'Ember', hint: 'Near black with glowing orange', cards: 'below', backdrop: 'embers' },
   { id: 'hearth', name: 'Hearth', hint: 'Earthy and warm, after Gruvbox', cards: 'below', backdrop: 'halftone' },
   { id: 'amber', name: 'Amber', hint: 'Slate blue with golden light, after Ayu', cards: 'below', backdrop: 'dunes' },
@@ -42,7 +42,7 @@ export function cards(stored: string | null | undefined, theme: Theme, own?: Exc
 export const BACKDROPS = [
   { id: 'theme', name: "Theme's choice" }, { id: 'plain', name: 'Plain' },
   { id: 'aurora', name: 'Aurora' }, { id: 'sunrise', name: 'Sunrise' }, { id: 'stems', name: 'Old forest' }, { id: 'leaves', name: 'Leaves' }, { id: 'clouds', name: 'Clouds' }, { id: 'dunes', name: 'Dunes' }, { id: 'embers', name: 'Embers' }, { id: 'arcade', name: 'Arcade' }, { id: 'city', name: 'City' }, { id: 'retro', name: 'Retro sunset' },
-  { id: 'planets', name: 'Planets' }, { id: 'moons', name: 'Moon phases' }, { id: 'slabs', name: 'Monoliths' }, { id: 'marble', name: 'Marble' }, { id: 'threads', name: 'Threads' }, { id: 'window', name: 'Window' }, { id: 'arches', name: 'Arches' }, { id: 'ridgelines', name: 'Ridgelines' }, { id: 'swell', name: 'Swell' }, { id: 'prism', name: 'Prism' }, { id: 'spiral', name: 'Spiral' }, { id: 'contours', name: 'Contours' },
+  { id: 'planets', name: 'Planets' }, { id: 'moons', name: 'Moon phases' }, { id: 'slabs', name: 'Monoliths' }, { id: 'marble', name: 'Marble' }, { id: 'cogs', name: 'Clockwork' }, { id: 'threads', name: 'Threads' }, { id: 'window', name: 'Window' }, { id: 'arches', name: 'Arches' }, { id: 'ridgelines', name: 'Ridgelines' }, { id: 'swell', name: 'Swell' }, { id: 'prism', name: 'Prism' }, { id: 'spiral', name: 'Spiral' }, { id: 'contours', name: 'Contours' },
   { id: 'soft', name: 'Soft light' }, { id: 'gradient', name: 'Gradient' }, { id: 'facets', name: 'Facets' },
   { id: 'layers', name: 'Layers' }, { id: 'rings', name: 'Rings' }, { id: 'beams', name: 'Beams' }, { id: 'silk', name: 'Silk' }, { id: 'bokeh', name: 'Bokeh' },
   { id: 'halftone', name: 'Halftone' }, { id: 'stars', name: 'Constellation' }, { id: 'grain', name: 'Film grain' },
