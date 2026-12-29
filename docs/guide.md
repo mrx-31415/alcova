@@ -205,6 +205,9 @@ undone. The files stay where they are.
 with each: empty, cut off, damaged, not a video, or no permission. When you have repaired one, press **Try again**. It leaves the list
 once it can be read. You need to be someone who may edit for this.
 
+An administrator who turned on the **Trash folder** in Settings can also press **Move to the trash**. Alcova tries the file once more, and
+moves it only if it still can't be read. Its scene stays, without a video. **Undo** puts the file back.
+
 ## Keep Alcova's files on another disk
 
 Previews, covers and what else Alcova makes are in its data folder. **Storage** under Settings puts them on another disk or a network disk, all in one folder or a folder for each kind.

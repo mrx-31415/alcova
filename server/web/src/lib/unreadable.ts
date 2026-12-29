@@ -11,8 +11,13 @@ export const REASONS: Record<Schemas['Reason'], [string, string]> = {
   no_video: ['No video in it', 'It may be only sound, or pictures.'],
   unknown: ['Not a video', 'Or a kind of video Alcova doesn’t know.'],
   slow: ['Took too long', 'The disk may be busy or far away, or the file may be damaged.'],
+  crashed: ['Reading it failed', 'The program that reads files stopped. That may not be the file’s fault.'],
   other: ['Couldn’t be read', 'The message below says more.'],
 }
+/** Of these there is something to say about what is in them, so they may go to the trash. The server looks again before it moves one. */
+export const mayGo = (f: File) => ['empty', 'cut_off', 'damaged', 'no_video', 'unknown'].includes(f.reason)
+/** Trying a file can take long, so they are sent a few at a time. */
+export const inParts = (files: number[], size = 10) => Array.from({ length: Math.ceil(files.length / size) }, (_, i) => files.slice(i * size, (i + 1) * size))
 /** Under their reasons, those with the most files first. */
 export function byReason(files: File[]): [Schemas['Reason'], File[]][] {
   const m = new Map<Schemas['Reason'], File[]>()

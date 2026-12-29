@@ -2897,7 +2897,7 @@ export interface paths {
         };
         /**
          * What is in the trash
-         * @description Only for administrators, as are the three below.
+         * @description Only for administrators, as are the four below.
          */
         get: operations["list"];
         put?: never;
@@ -2924,7 +2924,7 @@ export interface paths {
         put?: never;
         /**
          * Delete files in the trash for good
-         * @description This can't be undone. One stays if its scene has no other file any more.
+         * @description This can't be undone. One that can be read stays if its scene has no other file any more.
          */
         post: operations["empty"];
         delete?: never;
@@ -2944,6 +2944,28 @@ export interface paths {
         put?: never;
         /** Put files from the trash back where they were */
         post: operations["restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/unreadable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move files that can't be read to the trash
+         * @description Only those in `/files/unreadable`, and only with the setting `trash` on. Each is tried again just before it is moved. One that can be
+         *     read after all stays, and so does one that can't be reached or opened, as nothing can be said about what is in it. The scene of the
+         *     file stays too, also without another file.
+         */
+        post: operations["put_unreadable"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4847,11 +4869,14 @@ export interface components {
             at: number;
             /** Format: int64 */
             id: number;
+            /** @description Whether its scene has no other file. The scene stays, without a video */
+            last: boolean;
             name: string;
             /** @description Where it was, and goes back to */
             path: string;
+            reason?: components["schemas"]["Reason"] | null;
             /** Format: int64 */
-            scene: number;
+            scene?: number | null;
             /** Format: int64 */
             size: number;
             /** @description The scene it is a file of, if that is still there */
@@ -6514,7 +6539,7 @@ export interface components {
             pictures?: string | null;
         };
         /** @enum {string} */
-        Reason: "gone" | "not_allowed" | "empty" | "cut_off" | "damaged" | "no_video" | "unknown" | "slow" | "other";
+        Reason: "gone" | "not_allowed" | "empty" | "cut_off" | "damaged" | "no_video" | "unknown" | "slow" | "crashed" | "other";
         Recommender: {
             /**
              * Format: int64
@@ -15223,6 +15248,38 @@ export interface operations {
         };
     };
     restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashFiles"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trashed"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    put_unreadable: {
         parameters: {
             query?: never;
             header?: never;

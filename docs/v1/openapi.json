@@ -8826,7 +8826,7 @@
           "Server"
         ],
         "summary": "What is in the trash",
-        "description": "Only for administrators, as are the three below.",
+        "description": "Only for administrators, as are the four below.",
         "operationId": "list",
         "responses": {
           "200": {
@@ -8896,7 +8896,7 @@
           "Server"
         ],
         "summary": "Delete files in the trash for good",
-        "description": "This can't be undone. One stays if its scene has no other file any more.",
+        "description": "This can't be undone. One that can be read stays if its scene has no other file any more.",
         "operationId": "empty",
         "requestBody": {
           "content": {
@@ -8938,6 +8938,47 @@
         ],
         "summary": "Put files from the trash back where they were",
         "operationId": "restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trashed"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/unreadable": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Move files that can't be read to the trash",
+        "description": "Only those in `/files/unreadable`, and only with the setting `trash` on. Each is tried again just before it is moved. One that can be\nread after all stays, and so does one that can't be reached or opened, as nothing can be said about what is in it. The scene of the\nfile stays too, also without another file.",
+        "operationId": "put_unreadable",
         "requestBody": {
           "content": {
             "application/json": {
@@ -14135,7 +14176,7 @@
           "path",
           "size",
           "at",
-          "scene"
+          "last"
         ],
         "properties": {
           "at": {
@@ -14147,6 +14188,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "last": {
+            "type": "boolean",
+            "description": "Whether its scene has no other file. The scene stays, without a video"
+          },
           "name": {
             "type": "string"
           },
@@ -14154,8 +14199,22 @@
             "type": "string",
             "description": "Where it was, and goes back to"
           },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reason",
+                "description": "What was wrong with it, if it is here because it couldn't be read"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scene": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "size": {
@@ -18964,6 +19023,7 @@
           "no_video",
           "unknown",
           "slow",
+          "crashed",
           "other"
         ]
       },

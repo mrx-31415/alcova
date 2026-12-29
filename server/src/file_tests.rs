@@ -511,3 +511,80 @@ async fn files_that_cant_be_read_say_why_until_they_read_again() {
     finish().await;
     assert!(reasons(&list(&me).await).contains(&("empty.mp4".into(), "empty".into())));
 }
+
+/// Files that can't be read may go to the trash, but each is tried again first, and nothing goes that Alcova can't tell about.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_files_that_still_cant_be_read_go_to_the_trash() {
+    let t = setup();
+    let me = Client::new(&t.a);
+    let finish = async || for _ in 0..4 { t.a.db.write(|c| Ok(c.execute("UPDATE jobs SET run_after=0", [])?)).unwrap(); let a = t.a.clone(); tokio::task::spawn_blocking(move || work::finish(&a)).await.unwrap(); };
+    let post = async |p: &str, files: &[i64]| me.ask("POST", p, Some(json!({"files": files}))).await;
+    let why = |r: &Value| r["failed"][0]["why"].as_str().unwrap_or_default().to_string();
+    let (film, notes) = (t.lib.join("film.mp4"), t.lib.join("notes.mp4"));
+    video(&film, "320x180", 6, &X264);
+    let whole = fs::read(&film).unwrap();
+    fs::write(&notes, b"Milk, eggs and a lighthouse.").unwrap();
+    let scan = async || { assert_eq!(me.ask("POST", "/scans", Some(json!({"path": t.lib}))).await.status, 202); finish().await; };
+    scan().await;
+    // A film that was fine until something cut it off is the only file of its scene.
+    fs::write(&film, &whole[..whole.len() / 2]).unwrap();
+    scan().await;
+    let id = |n: &str| t.n(&format!("SELECT id FROM files WHERE name='{n}'"));
+    let (f, n) = (id("film.mp4"), id("notes.mp4"));
+    let list = async || me.ask("GET", "/files/unreadable", None).await.json();
+    assert_eq!(list().await["total"], 2);
+
+    assert_eq!(post("/trash/unreadable", &[f]).await.status, 400, "the trash is off");
+    assert_eq!(me.ask("PATCH", "/settings", Some(json!({"trash": true}))).await.status, 200);
+    // The way for duplicates doesn't take them, and this one takes nothing else.
+    assert_eq!(post("/trash", &[f]).await.json()["files"], json!([]));
+    video(&t.lib.join("good.mp4"), "320x180", 5, &X264);
+    scan().await;
+    let r = post("/trash/unreadable", &[id("good.mp4"), 12345]).await.json();
+    assert_eq!((&r["files"], r["failed"].as_array().unwrap().len()), (&json!([]), 2), "{r}");
+
+    // Repaired behind Alcova's back: it stays, and is read again.
+    fs::write(&film, &whole).unwrap();
+    let r = post("/trash/unreadable", &[f]).await.json();
+    assert!(why(&r).contains("can be read after all") && film.exists(), "{r}");
+    finish().await;
+    assert_eq!(list().await["total"], 1);
+    fs::write(&film, &whole[..whole.len() / 2]).unwrap();
+    scan().await;
+
+    // Without permission, or without its disk, nothing can be said about it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let may = |m: u32| fs::set_permissions(&notes, fs::Permissions::from_mode(m)).unwrap();
+        may(0);
+        if fs::File::open(&notes).is_err() { let r = post("/trash/unreadable", &[n]).await.json(); assert!(why(&r).contains("may not open it") && notes.exists(), "{r}"); }
+        may(0o644);
+    }
+    let off = t.lib.with_extension("off");
+    fs::rename(&t.lib, &off).unwrap(); fs::create_dir(&t.lib).unwrap();
+    let r = post("/trash/unreadable", &[n]).await.json();
+    assert!(why(&r).contains("can’t be reached"), "{r}");
+    fs::remove_dir(&t.lib).unwrap(); fs::rename(&off, &t.lib).unwrap();
+
+    // Both go, with the reason. The scene stays without a video, and comes back with it.
+    let r = post("/trash/unreadable", &[f, n]).await.json();
+    assert_eq!((r["files"].as_array().unwrap().len(), film.exists(), notes.exists()), (2, false, false), "{r}");
+    let trash = me.ask("GET", "/trash", None).await.json();
+    let of = |i: i64| trash["files"].as_array().unwrap().iter().find(|x| x["id"] == i).unwrap().clone();
+    assert_eq!((&of(f)["reason"], &of(f)["last"], &of(n)["reason"], &of(n)["last"], &of(n)["scene"]), (&json!("cut_off"), &json!(true), &json!("unknown"), &json!(false), &Value::Null), "{trash}");
+    let scene = of(f)["scene"].as_i64().unwrap();
+    assert_eq!((list().await["total"].clone(), me.ask("GET", &format!("/scenes/{scene}"), None).await.status.as_u16()), (json!(0), 200));
+    assert_eq!(post("/trash/restore", &[f, n]).await.json()["files"].as_array().unwrap().len(), 2);
+    assert_eq!((fs::read(&film).unwrap().len(), notes.exists(), list().await["total"].clone()), (whole.len() / 2, true, json!(2)));
+
+    // For good. What was known about the film stays, ready for when it comes back.
+    post("/trash/unreadable", &[f, n]).await;
+    assert_eq!(post("/trash/empty", &[f, n]).await.json()["files"].as_array().unwrap().len(), 2);
+    assert!(!film.exists() && !notes.exists());
+    assert_eq!(me.ask("GET", "/trash", None).await.json()["files"], json!([]));
+    assert_eq!((me.ask("GET", &format!("/scenes/{scene}"), None).await.status.as_u16(), t.n(&format!("SELECT count(*) FROM files WHERE id={f} AND missing_since IS NOT NULL")), t.n(&format!("SELECT count(*) FROM files WHERE id={n}"))), (200, 1, 0));
+    fs::write(&film, &whole).unwrap();
+    scan().await;
+    assert_eq!((t.n("SELECT count(*) FROM scenes"), t.n(&format!("SELECT file_id FROM scenes WHERE id={scene}"))), (2, f));
+}
