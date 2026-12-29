@@ -2864,8 +2864,7 @@
     "request",
     "run",
     "item",
-    "answer",
-    "evidence"
+    "answer"
    ],
    "properties": {
     "request": {
@@ -2882,16 +2881,6 @@
      "minimum": 1
     },
     "answer": {
-     "type": "string",
-     "enum": [
-      "target",
-      "peer",
-      "both",
-      "neither",
-      "unsure"
-     ]
-    },
-    "evidence": {
      "type": "string",
      "enum": [
       "target",
@@ -3095,21 +3084,10 @@
          "type": "object",
          "required": [
           "answer",
-          "evidence",
           "n"
          ],
          "properties": {
           "answer": {
-           "type": "string",
-           "enum": [
-            "target",
-            "peer",
-            "both",
-            "neither",
-            "unsure"
-           ]
-          },
-          "evidence": {
            "type": "string",
            "enum": [
             "target",

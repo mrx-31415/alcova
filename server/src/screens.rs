@@ -329,8 +329,8 @@ impl Screen {
                 if let Some(c) = &ask.compare {
                     let panel = ["run", "peer", "done", "total", "state"];
                     has(&ask.list, get(&ask.list)?.may_give(&["runs[].panel.state", "runs[].answers.apart[].class", "runs[].answers.apart[].name", "runs[].answers.apart[].pair"]))?;
-                    for (n, takes, gives) in [(&c.start, &["request", "run", "peer", "signs"][..], &panel[..]), (&c.next, &["run"], &["done", "total", "items[].item", "items[].scene", "items[].at"]), (&c.answer, &["request", "run", "item", "answer", "evidence"], &panel),
-                        (&c.undo, &["request", "run", "done"], &panel), (&c.result, &["run"], &["groups[].part", "groups[].pool", "groups[].studios", "groups[].cells[].answer", "groups[].cells[].evidence", "groups[].cells[].n"])] {
+                    for (n, takes, gives) in [(&c.start, &["request", "run", "peer", "signs"][..], &panel[..]), (&c.next, &["run"], &["done", "total", "items[].item", "items[].scene", "items[].at"]), (&c.answer, &["request", "run", "item", "answer"], &panel),
+                        (&c.undo, &["request", "run", "done"], &panel), (&c.result, &["run"], &["groups[].part", "groups[].pool", "groups[].studios", "groups[].cells[].answer", "groups[].cells[].n"])] {
                         has(n, get(n)?.takes(takes))?; has(n, get(n)?.gives(gives))?;
                     }
                 }

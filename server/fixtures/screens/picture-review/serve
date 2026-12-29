@@ -111,12 +111,12 @@ def compare(db, name, q):
     if name == "compare-next":
         return {"done": now["done"], "total": 4, "items": [{"item": i, "scene": 10 + i, "at": 10.5} for i in range(now["done"] + 1, 5)][:3]}
     if name == "compare-answer" and q["item"] == now["done"] + 1:
-        db.execute("INSERT OR IGNORE INTO compared VALUES(?, ?, ?, ?, ?)", (q["request"], run, q["item"], q["answer"], q["evidence"]))
+        db.execute("INSERT OR IGNORE INTO compared VALUES(?, ?, ?, ?)", (q["request"], run, q["item"], q["answer"]))
     if name == "compare-undo" and q["done"] == now["done"] and now["state"] == "open":
         db.execute("DELETE FROM compared WHERE run=? AND item=?", (run, q["done"]))
     if name != "compare-result":
         return panel_of(db, run)
-    cells = lambda low: [{"answer": a, "evidence": e, "n": n} for a, e, n in db.execute("SELECT answer, evidence, count(*) FROM compared WHERE run=? AND (item<3)=? GROUP BY 1, 2", (run, low))]
+    cells = lambda low: [{"answer": a, "n": n} for a, n in db.execute("SELECT answer, count(*) FROM compared WHERE run=? AND (item<3)=? GROUP BY 1", (run, low))]
     return {"groups": [{"part": "check", "pool": 40, "studios": 2, "cells": cells(1)}, {"part": "train", "pool": 9, "studios": 2, "cells": cells(0)}]}
 
 
@@ -234,7 +234,7 @@ db.execute("CREATE TABLE IF NOT EXISTS runs(request TEXT UNIQUE, person TEXT, ki
 db.execute("CREATE TABLE IF NOT EXISTS rounds(request TEXT UNIQUE, run INTEGER)")
 db.execute("CREATE TABLE IF NOT EXISTS judged(request TEXT UNIQUE, round INTEGER, item INTEGER, answer TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS panels(run INTEGER PRIMARY KEY, peer TEXT, signs TEXT)")
-db.execute("CREATE TABLE IF NOT EXISTS compared(request TEXT UNIQUE, run INTEGER, item INTEGER, answer TEXT, evidence TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS compared(request TEXT UNIQUE, run INTEGER, item INTEGER, answer TEXT)")
 db.executemany("INSERT OR IGNORE INTO things VALUES(?, ?, '', 0, 0)", [("kite", "Kite")] + [(c["choice"], c["name"]) for g in GROUPS for c in g["choices"]])
 db.executemany("INSERT OR IGNORE INTO kinds VALUES(?, ?, NULL, 0, 0)", [("toys", "Toys"), ("colours", "Colours")])
 db.commit()

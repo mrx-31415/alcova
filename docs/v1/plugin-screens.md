@@ -289,11 +289,11 @@ With `compare` in `ask`, someone can also tell apart two things that look alike,
 
 | Request | Takes | Gives |
 |---|---|---|
-| `start` | `request`, `run`, `peer`: the other's id, and optional `signs` with `target` and `peer`: what to look for, up to 60 letters each | The comparison: `run`, `peer`, `done`, `total`, `state`: `open` or `done`, and the `signs`. Begun already, it is given again. A run has it as `panel` |
+| `start` | `request`, `run`, `peer`: the other's id, and optional `signs` with `target` and `peer`: what to look for, up to 60 letters each, shown with the two names | The comparison: `run`, `peer`, `done`, `total`, `state`: `open` or `done`, and the `signs`. Begun already, it is given again. A run has it as `panel` |
 | `next` | `run` | As in an exam |
-| `answer` | `request`, `run`, `item`, `answer` and `evidence`: which it is, and what can be seen that shows it. Each is `target`, `peer`, `both`, `neither` or `unsure` | The comparison |
+| `answer` | `request`, `run`, `item` and `answer`: `target`, `peer`, `both`, `neither` or `unsure` | The comparison |
 | `undo` | `request`, `run`, `done` | The comparison |
-| `result` | `run` | `groups`, each with `part`: `check` for pictures taken at random or `train` for ones chosen because they are hard, `pool`, `studios`, and `cells` with `answer`, `evidence` and `n` |
+| `result` | `run` | `groups`, each with `part`: `check` for pictures taken at random or `train` for ones chosen because they are hard, `pool`, `studios`, and `cells` with `answer` and `n` |
 
 The two parts are shown apart, as together they would say nothing about how often the plugin is right. It should learn nothing from these answers.
 
