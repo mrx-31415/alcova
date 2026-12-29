@@ -21,6 +21,8 @@ export function offered(of: Help) {
   // If it can't be kept, it is only offered once more.
   api.patch('/me', { settings: { helped: { [of]: true } } }).catch(() => {})
 }
+/** Something that is lit was used, in an example: that is the next step. */
+export const tried = () => { if (tour.at > 0) tour.at++ }
 /** On the page it is about. */
 export function startHelp(of: Help) { offered(of); begin(of) }
 /** From anywhere, and all of it, whatever the page has now. */

@@ -6,7 +6,8 @@
   import { app, device } from './lib/state.svelte'
   import { REASONS } from './lib/unreadable'
   import Help from './Help.svelte'
-  import { startHelp } from './lib/tour.svelte'
+  import { demo } from './lib/demo.svelte'
+  import { startHelp, tried } from './lib/tour.svelte'
   import Icon from './Icon.svelte'
   /** Files that are there more than once, side by side, and which to keep. Their scenes can become one, and files that can go be moved to the trash, if an administrator turned that on. */
   type Kind = 'same' | 'alike' | 'other_length'
@@ -22,7 +23,9 @@
   const HOW: [How, string, string][] = [['all', 'All', ''], ['strict', 'Strict', 'Only the same pictures.'], ['normal', 'Normal', 'Only those with small differences, such as another quality.'], ['loose', 'Loose', 'Only the least certain ones. Some will be different videos.']], PAGE = 20
   const AMOUNT: Record<How, string> = { all: 'differ=8', strict: 'differ=0', normal: 'differ=4&over=0', loose: 'differ=8&over=4' }
   const sure = (g: Schemas['Group']) => (g.needs === 0 ? 'strict' : g.needs <= 4 ? 'normal' : 'loose')
-  const kind = $derived<Page>(KINDS.find(k => k[0] === app.path[2])?.[0] ?? 'same')
+  const at = $derived<Page>(KINDS.find(k => k[0] === app.path[2])?.[0] ?? 'same')
+  // Help shows an example in place of what is there.
+  const kind = $derived<Page>(demo.duplicates ? 'alike' : at)
   let extra = $state.raw<Schemas['Extra'] | null>(null)
   let trash = $state.raw<Schemas['Trash'] | null>(null), emptying = $state(false)
   /** Scenes that lose their last file when the trash is emptied, of those that go in one time. */
@@ -41,25 +44,26 @@
     return r.files.length ? { said: say(r.files.length, what), undo: back ? () => api.post(back, { files: r.files }) : null } : null
   })
   let problems = $state<string[]>([])
-  let how = $state<How>('all'), got = $state.raw<Schemas['Duplicates'] | null>(null), wrong = $state(''), busy = $state(false), asked = 0
+  let how = $state<How>('all'), real = $state.raw<Schemas['Duplicates'] | null>(null), wrong = $state(''), busy = $state(false), asked = 0
   async function read(more = false) {
     const mine = ++asked; busy = true
     try {
-      const [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : PAGE}&offset=${more && got ? got.groups.length : 0}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()])
+      const [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : PAGE}&offset=${more && real ? real.groups.length : 0}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()])
       if (mine !== asked) return
-      got = more && got ? { ...r, groups: [...got.groups, ...r.groups] } : r; extra = x; trash = t; wrong = ''
+      real = more && real ? { ...r, groups: [...real.groups, ...r.groups] } : r; extra = x; trash = t; wrong = ''
     } catch (e) { if (mine === asked) wrong = (e as Error).message } finally { if (mine === asked) busy = false }
   }
   const WHY: Record<Schemas['Why'], string> = { resolution: 'the highest resolution', quality: 'the most detail for its codec', smaller: 'smaller at about the same quality', filled: 'the most filled in', plays: 'the one that plays now', first: 'here first' }
   const all = (g: Schemas['Group']) => g.scenes.flatMap(s => s.files.map(f => f.id))
-  let done = $state<{ said: string; undo: (() => Promise<unknown>) | null } | null>(null)
+  let did = $state<{ said: string; undo: (() => Promise<unknown>) | null } | null>(null)
+  const got = $derived(demo.duplicates?.got ?? real), done = $derived(demo.duplicates ? (demo.duplicates.said ? { said: demo.duplicates.said, undo: async () => {} } : null) : did)
   /** Does something, then shows what is left of the list. */
-  async function act(what: () => Promise<typeof done>) { busy = true; problems = []; wrong = ''; try { done = await what(); await again() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
+  async function act(what: () => Promise<typeof did>) { busy = true; problems = []; wrong = ''; try { did = await what(); await again() } catch (e) { wrong = (e as Error).message } finally { busy = false } }
   const leave = (files: number[] | null, on: boolean) => act(async () => {
     await api.post('/duplicates/leave', { ...(files ? { files } : {}), leave: on })
     return on && files ? { said: `${num(files.length)} files are left alone`, undo: () => api.post('/duplicates/leave', { files, leave: false }) } : null
   })
-  const merge = (g: Schemas['Group']) => act(async () => {
+  const merge = (g: Schemas['Group']) => demo.duplicates ? tried() : act(async () => {
     const { run } = await api.post<Schemas['ScenesMerged']>('/scenes/merge', { into: g.into, scenes: g.scenes.map(s => s.scene.id).filter(i => i !== g.into), play: g.keep })
     return { said: `${num(g.scenes.length)} scenes are one now: ${stays(g)}`, undo: () => api.post(`/runs/${run}/undo`, {}) }
   })
@@ -67,8 +71,8 @@
   const place = (f: Schemas['DuplicateFile']) => [f.library, ...f.folder.split('/').filter(Boolean), f.name].join(' / ')
   const list = $derived(extra?.files.every(f => f.path) ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(extra.files.map(f => f.path + '\n').join('')) : '')
   /** What is shown once more, as many as there were, so that the page stays where it is. */
-  async function again() { const n = Math.min(100, Math.max(PAGE, got?.groups.length ?? 0)), mine = ++asked, [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : n}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()]); if (mine === asked) { got = r; extra = x; trash = t } }
-  $effect(() => { kind; how; untrack(() => { got = got && { ...got, groups: [] }; read() }) })
+  async function again() { const n = Math.min(100, Math.max(PAGE, real?.groups.length ?? 0)), mine = ++asked, [r, x, t] = await Promise.all([api.get<Schemas['Duplicates']>(`/duplicates?kind=${plain ? 'same' : kind}&${AMOUNT[how]}&limit=${plain ? 0 : n}`), api.get<Schemas['Extra']>('/duplicates/extra'), bin()]); if (mine === asked) { real = r; extra = x; trash = t } }
+  $effect(() => { at; how; untrack(() => { real = real && { ...real, groups: [] }; read() }) })
   const about = $derived(KINDS.find(k => k[0] === kind)!)
   /** How a file compares with the one the others are held against. */
   function compared(g: Schemas['Group'], f: Schemas['DuplicateFile']) {
@@ -81,7 +85,7 @@
   const facts = (f: Schemas['DuplicateFile']) => [lines(f.height), time(f.duration), bytes(f.size), f.video_codec && word(f.video_codec), f.bit_rate ? `${(f.bit_rate / 1e6).toFixed(1)} Mbit/s` : null].filter(Boolean) as string[]
 </script>
 <div class="head"><a class="back" href="#/health"><Icon name="back" />Health</a></div>
-<div class="head"><h1>Duplicates</h1><button class="help6" aria-label="How duplicates work" title="How duplicates work" onclick={() => startHelp('duplicates')}>?</button></div>
+<div class="head"><h1>Duplicates</h1><button class="help6" aria-label="Help with duplicates" title="Help with duplicates" onclick={() => startHelp('duplicates')}>?</button></div>
 <p class="mock dp-lead">Videos you have more than once, and which one to keep. You can make one scene of them. {trash?.on ? 'No video is deleted before you empty the trash.' : 'Your video files are never changed or deleted.'}</p>
 {#if got?.groups.length && !plain}<Help of="duplicates" title="You have some videos more than once" says="Want a quick look at how to sort them out?" />{/if}
 <div class="dp-pick">
@@ -89,7 +93,7 @@
   {#if kind === 'alike' || kind === 'other_length'}<div class="seg dp-how" role="group" aria-label="How alike">{#each HOW as [h, name] (h)}<button aria-pressed={how === h} class:on={how === h} onclick={() => (how = h)}>{name}</button>{/each}</div>{/if}
 </div>
 <p class="mock dp-about">{about[2]}{#if how !== 'all' && (kind === 'alike' || kind === 'other_length')}{' '}{how === 'strict' && kind === 'alike' ? 'Only the same pictures at the same length.' : HOW.find(h => h[0] === how)![2]}{/if}{#if (kind === 'alike' || kind === 'other_length') && got?.unknown}{' '}{num(got.unknown)} {got.unknown === 1 ? 'file has' : 'files have'} no usable fingerprint of {got.unknown === 1 ? 'its' : 'their'} pictures, so {got.unknown === 1 ? 'it' : 'they'} can’t be compared this way.{/if}</p>
-{#if done}<div class="strip" role="status"><span>{done.said}</span>{#if done.undo}<button class="do" disabled={busy} onclick={() => { const undo = done!.undo!; act(async () => { await undo(); return null }) }}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (done = null)}><Icon name="x" /></button></div>{/if}
+{#if done}<div class="strip" role="status"><span>{done.said}</span>{#if done.undo}<button class="do" disabled={busy} onclick={() => { const undo = done!.undo!; act(async () => { await undo(); return null }) }}>Undo</button>{/if}<button class="ex" aria-label="Close" onclick={() => (did = null)}><Icon name="x" /></button></div>{/if}
 {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
 {#if problems.length}<div class="wrong" role="alert">{#each problems.slice(0, 5) as p}<p>{p}</p>{/each}{#if problems.length > 5}<p>And {num(problems.length - 5)} more.</p>{/if}</div>{/if}
 {#if got && !busy && !wrong && !count(kind)}<p class="dp-none" role="status"><Icon name="check" />{about[3]}</p>{/if}
@@ -158,7 +162,7 @@
   .dp-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: calc(12px * var(--rs)); background: var(--bg2); }
   .dp-pic img { width: 100%; height: 100%; object-fit: cover; }
   .dp-pic img.blur { filter: blur(24px); }
-  .dp-title { font-weight: 600; }
+  .dp-title { font-weight: 600; overflow-wrap: anywhere; }
   .dp-file { display: grid; gap: 4px; }
   .dp-file p { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
   .dp-file b { font-weight: 550; }

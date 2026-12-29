@@ -132,7 +132,7 @@
 <div class="top">
   <div class="bar"><h2>Filter <span class="n">{total == null ? '' : num(total)}</span></h2>
     {#if some}<button onclick={e => { const it = e.currentTarget; if (app.grouping) app.grouped(true); app.view = cleared(view); app.changed(); onwards(it) }}>Clear</button>{/if}
-    <button class="help6" aria-label="How filters work" title="How filters work" onclick={() => startHelp('filters')}>?</button>
+    <button class="help6" aria-label="Help with filters" title="Help with filters" onclick={() => startHelp('filters')}>?</button>
     <button class="x" aria-label="Close" onclick={() => (app.panel = false)}><Icon name="close" /></button></div>
   {#if some || many}
     <div class="picked">

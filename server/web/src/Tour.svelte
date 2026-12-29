@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte'
   import { app, device } from './lib/state.svelte'
+  import { only } from './lib/api'
   import { GUIDES, type Stop } from './lib/guides'
   import { tour } from './lib/tour.svelte'
   /** A quick look around for someone new, or help with one page: each stop lights up a real control and says what it is for. */
   const seen = (all: string) => [...document.querySelectorAll<HTMLElement>(all)].find(x => x.checkVisibility({ visibilityProperty: true }) && x.getBoundingClientRect().width) ?? null
   const points = matchMedia('(hover: hover)').matches, sfwBefore = device.sfw, menu = document.getElementById('menu')!
   let stops = $state.raw<Stop[]>([]), root = $state<HTMLElement>(), tip = $state<HTMLElement>(), go = $state<HTMLButtonElement>(), hole = $state.raw<{ x: number; y: number; w: number; h: number } | null>(null), put = $state.raw({ x: 0, y: 0 }), /** What it is about isn't here now, so it is only told */ loose = $state(false)
-  let since = 0
+  let since = 0, slow = $state(false)
   const stop = $derived(stops[tour.at - 1]), last = $derived(tour.at === stops.length), COUNT = ['', '', '', 'Three', 'Four', 'Five']
   const help = tour.of === 'look' ? null : GUIDES[tour.of], first = help?.first ?? '#main .card .cover,#main .empty'
   async function plan(): Promise<Stop[]> {
@@ -24,8 +25,8 @@
   }
   /** Whether something of the page lies over it, such as a video that stays at the top. */
   function hidden(el: HTMLElement) {
-    const r = el.getBoundingClientRect(), top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).find(x => !root?.contains(x))
-    return !!top && !el.contains(top) && !top.contains(el)
+    const r = el.getBoundingClientRect()
+    return [r.y + 2, r.y + r.height / 2].some(y => { const top = document.elementsFromPoint(r.x + r.width / 2, y).find(x => !root?.contains(x)); return !!top && !el.contains(top) && !top.contains(el) })
   }
   const end = () => { tour.at = -1 }
   const from = document.activeElement as HTMLElement | null, top = scrollY
@@ -39,9 +40,11 @@
   }
   onMount(() => {
     let gone = false
+    const late = help ? setTimeout(() => (slow = true), 700) : 0
+    only.looking = !!help
     root!.showPopover()
     ;(async () => { for (const till = performance.now() + (tour.all ? 2000 : 3000); performance.now() < till && !seen(first);) await new Promise(r => setTimeout(r, 50)); const all = await plan(); if (!gone) stops = all })()
-    return () => { gone = true; menus(false); help?.after?.(); if (help && app.page === tour.page) scrollTo({ top }); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); (!help ? document.getElementById('main')?.querySelector<HTMLElement>('.card .cover') : from?.isConnected ? from : seen('.help6'))?.focus({ preventScroll: true }) }
+    return () => { gone = true; clearTimeout(late); only.looking = false; menus(false); help?.after?.(); if (help && app.page === tour.page) scrollTo({ top }); if (device.sfw !== sfwBefore) device.set('sfw', sfwBefore); (!help ? document.getElementById('main')?.querySelector<HTMLElement>('.card .cover') : from?.isConnected ? from : seen('.help6'))?.focus({ preventScroll: true }) }
   })
   $effect(() => { if (app.page !== tour.page || tour.at > stops.length && stops.length) untrack(end) })
   // Each stop: get it into view, light it, and follow it if it moves, such as when pictures arrive.
@@ -62,7 +65,8 @@
       // Only the filters move, not the page behind them.
       if (side && r) side.scrollBy({ top: r.top + r.height / 2 - innerHeight * .44 })
       else if (r && (r.top < innerHeight * .36 || r.bottom > innerHeight - 260)) scrollBy({ top: r.height < innerHeight * .3 ? r.top - innerHeight * .4 : r.top - 90 })
-      if (el && !el.closest('#side') && hidden(el)) scrollBy({ top: el.getBoundingClientRect().top - innerHeight * .58 })
+      // However large the video is, what is under it comes out all the way.
+      if (el && !el.closest('#side')) for (let n = 0; n < 20 && hidden(el); n++) scrollBy({ top: -40, behavior: 'instant' })
       go?.focus({ preventScroll: true }) })
     })
     const follow = () => { frame = requestAnimationFrame(follow); if (s) place(s); else if (hole) hole = null }
@@ -111,6 +115,7 @@
     {:else}<div class="offer3"><div class="tip3" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-says">
         <h2 id="tour-title">Take a quick look around?</h2><p id="tour-says">{COUNT[stops.length]} stops, less than a minute. You can stop at any point.</p>
         <div class="tnav"><button class="quiet" onclick={end}>Skip</button><button class="go" bind:this={go} onclick={() => tour.at++}>Show me</button></div></div></div>{/if}
+  {:else if slow}<div class="shield dark"></div><div class="offer3"><p class="tip3 soon" role="status">Getting an example ready…</p></div>
   {/if}
 </div>
 <style>
@@ -122,6 +127,7 @@
   .tnav { display: flex; align-items: center; gap: 6px; margin-top: 16px; } small { color: var(--dim); font-variant-numeric: tabular-nums; }
   .go { min-height: 44px; margin-left: auto; padding: 0 22px; border-radius: calc(22px * var(--rs)); background: var(--accent); color: var(--on); font-weight: 700; } .quiet { min-height: 44px; margin-left: -12px; padding: 0 12px; border-radius: calc(22px * var(--rs)); color: var(--dim); font-weight: 600; } .quiet:hover { color: var(--ink); background: var(--up); }
   .offer3 { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; } .offer3 .tip3 { position: static; width: min(420px, 100%); padding: 28px; animation: comes .4s both; } .offer3 h2 { font-size: 34px; }
+  .offer3 .soon { width: auto; padding: 18px 26px; color: var(--ink); font-weight: 600; }
   @keyframes comes { from { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .hole, .tip3 { transition: none; } }
 </style>
