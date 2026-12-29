@@ -167,6 +167,7 @@ impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
+            INSERT OR IGNORE INTO unreadable SELECT f.id,'other',j.error,unixepoch() FROM jobs j JOIN files f ON f.id=j.item WHERE j.kind='read' AND j.state='failed';
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
         Ok(Self { trees: Default::default(), wake: Default::default(), skipped: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), choosing: AtomicBool::new(db.read(crate::guide::holds)?), asks_nobody: AtomicBool::new(db.read(crate::guide::asks_nobody)?), events: broadcast::channel(64).0 })
     }
@@ -226,7 +227,9 @@ fn close(a: &App, j: &Job, seconds: f64, only: Option<String>, done: Result<()>)
     if n.result.is_none() && done.is_ok() && a.work.stops.lock().unwrap().contains(&j.id) { n.result = Some("Stopped".into()); }
     let what = tell(a, j, seconds, n, &done);
     let many = kind == "plugin" && crate::plugins::kind_of(&j.options) == crate::visual::KIND;
+    let unread = match &done { Err(e) if kind == "read" && j.attempts >= TRIES => { let said = format!("{e:#}"); crate::unreadable::look(a, j.item, &said)?.map(|r| (r, said)) } _ => None };
     a.db.write(|c| {
+        if let Some((reason, said)) = &unread { crate::unreadable::note(c, j.item, *reason, said)?; }
         // While nothing else is written: the next job may get this one's number.
         a.work.stops.lock().unwrap().remove(&j.id);
         match &done {
@@ -379,6 +382,7 @@ fn do_scan(a: &Arc<App>, j: &Job) -> Result<()> {
         Ok(())
     })?;
     let (f, changed) = found?;
+    crate::unreadable::back(a)?;
     let files = checked.load(std::sync::atomic::Ordering::Relaxed);
     step(a, j.id, "files", None, Some(&format!("{files} checked, {} new, {} changed, {} moved, {} gone", f.added, f.changed, f.moved, f.missing)));
     if f.added + f.changed > 0 { a.work.changed(); }
@@ -398,6 +402,7 @@ fn do_read(a: &Arc<App>, j: &Job) -> Result<()> {
         // It may have been taken out of the library meanwhile.
         let n = c.execute("UPDATE files SET duration=?2,container=?3,video_codec=?4,audio_codec=?5,width=?6,height=?7,frame_rate=?8,bit_rate=?9 WHERE id=?1", params![j.item, x.duration, x.container, x.video, x.audio, x.width, x.height, x.frame_rate, x.bit_rate])?;
         if n == 0 { return Ok(None); }
+        crate::unreadable::reads(c, j.item)?;
         c.execute("DELETE FROM fingerprints WHERE file_id=?1", [j.item])?;
         if let Some(h) = &x.oshash { c.execute("INSERT INTO fingerprints VALUES(?1,'oshash',?2)", params![j.item, h])?; }
         // The same file twice in one library is one scene. In another library it isn't, as other people may see that one.

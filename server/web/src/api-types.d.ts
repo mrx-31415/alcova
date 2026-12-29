@@ -409,6 +409,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/unreadable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The files that can't be read, and why
+         * @description Only for those who may change things. A file leaves the list once it reads again. Files that are gone aren't here: a scan found those out.
+         */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/unreadable/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try to read files again that couldn't be read
+         * @description They stay in the list until they read.
+         */
+        post: operations["again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/folders": {
         parameters: {
             query?: never;
@@ -3402,6 +3442,11 @@ export interface components {
              * @example 5f1c…
              */
             print: string;
+        };
+        Away: {
+            /** @description Files in it that couldn't be read before */
+            files: number;
+            library: string;
         };
         BTreeMap: {
             [key: string]: string;
@@ -6468,6 +6513,8 @@ export interface components {
             /** @description As for the copy */
             pictures?: string | null;
         };
+        /** @enum {string} */
+        Reason: "gone" | "not_allowed" | "empty" | "cut_off" | "damaged" | "no_video" | "unknown" | "slow" | "other";
         Recommender: {
             /**
              * Format: int64
@@ -7955,6 +8002,17 @@ export interface components {
             /** @description False if it was stopped after a minute, before it had seen everything */
             whole: boolean;
         };
+        /**
+         * @example {
+         *       "files": [
+         *         7
+         *       ]
+         *     }
+         */
+        TryAgain: {
+            /** @description All of them, if left out */
+            files?: number[] | null;
+        };
         /** @example {} */
         TryScan: {
             /** @description Folders on the server, also ones that are in no library yet. Without them, those of all libraries */
@@ -7970,6 +8028,35 @@ export interface components {
             performers?: number[] | null;
             /** @description Only for these scenes. All of them if left out */
             scenes?: number[] | null;
+        };
+        Unreadable: {
+            /** @description Folders of libraries that can't be reached, such as on a disk that is off. Their files are neither listed nor counted */
+            away: components["schemas"]["Away"][];
+            /** @description At most a thousand, those tried last first */
+            files: components["schemas"]["UnreadableFile"][];
+            total: number;
+        };
+        UnreadableFile: {
+            /** @description Inside the folder of the library */
+            folder: string;
+            /** Format: int64 */
+            id: number;
+            library: string;
+            name: string;
+            reason: components["schemas"]["Reason"];
+            /** @description The message itself */
+            said: string;
+            /**
+             * Format: int64
+             * @description Its scene, if it had one before
+             */
+            scene?: number | null;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            tried_at: number;
+            /** @description Whether it is being tried again, or waits for that */
+            trying: boolean;
         };
         Unsure: {
             moments: components["schemas"]["UnsureMoment"][];
@@ -9312,6 +9399,72 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Field"][];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unreadable"];
+                };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    again: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryAgain"];
+            };
+        };
+        responses: {
+            /** @description They wait for their turn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description One of them isn't in the list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {
