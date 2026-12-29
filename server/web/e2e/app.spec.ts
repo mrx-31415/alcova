@@ -1749,6 +1749,57 @@ test('some scenes are chosen from any number on, and all between two', async ({ 
   await expect(on).toHaveCount(4); await expect(bar).toContainText('4 selected')
 })
 
+test('performers can be selected in the displayed order or from any number on', async ({ page }) => {
+  const people = Array.from({ length: 642 }, (_, i) => ({
+    id: i + 1, name: `Example ${String([3, 1, 4, 2][i] ?? i + 1).padStart(3, '0')}`, died: false, my: {}, scenes: 0,
+  }))
+  const byName = [...people].sort((a, b) => a.name.localeCompare(b.name))
+  const portions: [number, number][] = []
+  await page.route('**/api/v1/performers/query', async route => {
+    const { sort, offset = 0, limit = 60 } = route.request().postDataJSON()
+    if (limit !== 60) portions.push([offset, limit])
+    await route.fulfill({ json: { total: people.length, items: (sort === 'name' ? byName : people).slice(offset, offset + limit) } })
+  })
+  await page.goto('/#/performers')
+  const select = page.getByRole('button', { name: 'Select several' })
+  const bar = page.getByRole('region', { name: 'Selected' })
+  const cards = page.locator('main .person[data-id]'), picked = page.locator('main .person.picked1')
+  const card = (id: number) => cards.and(page.locator(`[data-id="${id}"]`))
+  const touch = test.info().project.use.hasTouch
+  const hold = async (id: number) => {
+    await card(id).scrollIntoViewIfNeeded()
+    await card(id).dispatchEvent('pointerdown', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  }
+  const release = (id: number) => card(id).dispatchEvent('pointerup', { pointerId: 77, pointerType: 'touch', isPrimary: true, bubbles: true })
+  await expect(cards.first()).toHaveAttribute('data-id', '1')
+  await select.click(); await card(1).click()
+  await expect(bar).toContainText('another for all between'); await noSideScroll(page)
+  await page.locator('.head .sel select:visible').selectOption('name')
+  await expect(cards.first()).toHaveAttribute('data-id', '2')
+  if (touch) await hold(5)
+  else await card(5).click({ modifiers: ['Shift'] })
+  await expect(bar).toContainText('3 selected')
+  await expect(card(3)).toHaveClass(/picked1/); await expect(card(2)).not.toHaveClass(/picked1/)
+  if (touch) { await release(5); await hold(2) }
+  else await card(2).click({ modifiers: ['Shift'] })
+  await expect(picked).toHaveCount(5)
+  if (touch) { await release(2); await card(2).tap(); await expect(picked).toHaveCount(4) }
+  await bar.getByRole('button', { name: 'Stop selecting' }).click()
+  await expect(picked).toHaveCount(0)
+  await select.click()
+
+  const some = bar.getByRole('button', { name: 'Some…' }), submit = bar.getByRole('button', { name: 'Select', exact: true })
+  const from = bar.getByLabel('From number'), count = bar.getByLabel('How many')
+  await some.click(); await noSideScroll(page)
+  await count.fill('40'); await from.fill('100'); await submit.click()
+  await expect(bar).toContainText('40 selected')
+  await some.click(); await expect(from).toHaveValue('140'); await expect(count).toHaveValue('40'); await submit.click()
+  await expect(bar).toContainText('80 selected')
+  await some.click(); await expect(from).toHaveValue('180'); await from.fill('640'); await submit.click()
+  await expect(bar).toContainText('83 selected')
+  expect(portions).toEqual([[99, 40], [139, 40], [639, 3]])
+})
+
 test('a handle beside a long list goes anywhere in it, and what is in sight stays put', async ({ page }) => {
   await open(page); const asked: { offset?: number; limit?: number }[] = []; page.on('request', r => { if (r.url().endsWith('/scenes/query')) asked.push(r.postDataJSON()) })
   await page.getByLabel('Sort', { exact: true }).selectOption('date'); const q = { sort: 'date', desc: true }
