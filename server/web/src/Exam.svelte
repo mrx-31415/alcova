@@ -2,13 +2,13 @@
   import { onMount, untrack } from 'svelte'
   import { api } from './lib/api'
   import { again, picture, word } from './lib/answering'
-  import { ENDED, FEW, last, NONE, learns, pause, STEPS, told, VERDICTS, why, type Result, type Round, type Run, type Shot } from './lib/exam'
+  import { ENDED, FEW, last, LEAVE, NONE, learns, pause, PAUSED, STEPS, told, VERDICTS, why, type Result, type Round, type Run, type Shot } from './lib/exam'
   import { num, time } from './lib/format'
   import type { Block } from './lib/screens'
   import Empty from './Empty.svelte'
   /** A plugin learns from the answers about one thing, then is examined: people say what is in pictures it never saw. What it thinks of
    * them isn't told before, not even that a picture is there for it. */
-  let { plugin, block, name = 'it', about = '' }: { plugin: string; block: Extract<Block, { block: 'exam' }>; name?: string; about?: string } = $props()
+  let { plugin, screen, block, name = 'it', about = '' }: { plugin: string; /** The id of the page */ screen: string; block: Extract<Block, { block: 'exam' }>; name?: string; about?: string } = $props()
   const ask = <T,>(what: string, input: object) => api.post<T>(`/plugins/${plugin}/api/${what}`, input)
   let runs = $state.raw<Run[]>([]), rounds = $state.raw<Round[]>([]), there = $state(false), wrong = $state(''), busy = $state(false), gone = false
   const run = $derived(last(runs, 'run')), round = $derived(last(rounds.filter(r => r.run === run?.run), 'round')), step = $derived(STEPS.findIndex(s => s[0] === run?.state))
@@ -24,21 +24,32 @@
   }
   onMount(() => { if (!block.waits) read(); return () => (gone = true) })
   async function read() {
-    try { const r = await ask<{ runs: Run[]; rounds: Round[] }>(block.ask.list, block.with); runs = r.runs; rounds = r.rounds; there = true; wrong = ''; if (learns(run)) go(); else if (round?.state === 'drawing') draw(); else if (opened) next(); else if (done[0]) show(done[0].round) } catch (e) { wrong = (e as Error).message }
+    try { const r = await ask<{ runs: Run[]; rounds: Round[] }>(block.ask.list, block.with); runs = r.runs; rounds = r.rounds; there = true; wrong = ''; if (moves) follow(); else if (opened) next(); else if (done[0]) show(done[0].round) } catch (e) { wrong = (e as Error).message }
   }
-  let going = false
-  /** It only goes on while someone's page asks for it. */
-  async function go() {
+  let going = false, held = $state(false)
+  const moves = $derived(learns(run) || round?.state === 'drawing')
+  /** Alcova goes on with it by itself. The page only looks how far it is, and now and then says again that it should, in case that failed. */
+  async function follow() {
     if (going) return
     going = true
-    try { while (!gone && run && learns(run)) { await wait(pause(run)); if (!gone && learns(run)) { const r = await surely<Run>(block.ask.step, { run: run.run }); if (!ENDED.includes(run.state)) put(r) } } } catch (e) { if (!gone) wrong = (e as Error).message } finally { going = false }
+    try {
+      for (let n = 0; !gone && run && moves; n++) {
+        try {
+          if (n % 30 === 0) held = (await api.post<{ paused: boolean }>(`/screens/${plugin}/${screen}/learn`, { run: run.run, draw: !learns(run) })).paused
+          await wait(pause(run)); if (gone) return
+          const r = await ask<{ runs: Run[]; rounds: Round[] }>(block.ask.list, block.with); if (gone) return
+          runs = r.runs; rounds = r.rounds; wrong = ''
+        } catch (e) { if (gone) return; if (!again(e)) throw e; wrong = `${(e as Error).message}. Trying again.`; n = -1; await wait(4000) }
+      }
+      if (!gone && opened) { queue = []; past = new Set(); next() }
+    } catch (e) { if (!gone) wrong = (e as Error).message } finally { going = false }
   }
   async function press(f: () => Promise<void>) { if (busy) return; busy = true; wrong = ''; try { await f() } catch (e) { if (!gone) wrong = (e as Error).message } finally { busy = false } }
-  const learn = () => press(async () => { put(await surely<Run>(block.ask.start, block.with)); go() })
+  const learn = () => press(async () => { put(await surely<Run>(block.ask.start, block.with)); follow() })
   const stop = () => press(async () => { put(await surely<Run>(block.ask.stop, { run: run!.run })) })
   const draw = () => press(async () => {
-    for (;;) { const r = await surely<Round>(block.ask.draw, { run: run!.run }); hold(r); if (r.state !== 'drawing' || gone) break; await wait(300) }
-    if (opened) { queue = []; past = new Set(); next() }
+    hold(await surely<Round>(block.ask.draw, { run: run!.run }))
+    if (moves) follow(); else if (opened) { queue = []; past = new Set(); next() }
   })
 
   // The exam. What was said is sent behind the next picture, in order.
@@ -102,9 +113,9 @@
     {#if learns(run) && run}
       <section class="box1" aria-label="Learning"><h2>It is learning {name}</h2>
         <ol>{#each STEPS as [s, text], i (s)}<li class:on1={i === step} class:off1={i > step} aria-current={i === step ? 'step' : undefined}>{text}{#if i === step && run.total > 1}<small>{num(run.done)} of {num(run.total)}</small><i class="meter" aria-hidden="true"><i style:width="{(run.done / run.total) * 100}%"></i></i>{:else if i < step}<small>Done</small>{/if}</li>{/each}</ol>
-        <p class="dim2" role="status">{run.note === 'waiting' ? 'Your machine is busy with other work, such as indexing. This goes on after it.' : 'This takes some minutes.'} Keep this page open. If you leave, it goes on when you come back.</p>
+        <p class="dim2" role="status">{held ? PAUSED : run.note === 'waiting' ? 'Your machine is busy with other work, such as indexing. This goes on after it.' : 'This takes some minutes.'} {LEAVE}</p>
         <button class="do" disabled={busy} onclick={stop}>Stop</button></section>
-    {:else if round?.state === 'drawing' && run}<section class="box1"><h2>Choosing pictures for the exam</h2><p role="status">This can take some minutes when the vision model helps, and longer when your machine is busy. Keep this page open.</p></section>
+    {:else if round?.state === 'drawing' && run}<section class="box1"><h2>Choosing pictures for the exam</h2><p role="status">{held ? PAUSED : 'This can take some minutes when the vision model helps, and longer when your machine is busy.'} {LEAVE}</p></section>
     {:else if run?.state === 'ready' && !(round?.state === 'done')}
       <section class="box1"><h2>{(round && NONE[round.state]?.(round)[0]) || 'Ready for the exam'}</h2>
         <p>{(round && NONE[round.state]?.(round)[1]) || 'You get pictures from studios it never learned from, and say whether each shows it. You only hear afterwards what it thought.'}</p>{#if run.hybrid === 'few-checks'}<p class="dim2">{FEW}</p>{/if}

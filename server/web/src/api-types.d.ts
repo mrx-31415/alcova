@@ -1957,6 +1957,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screens/{plugin}/{screen}/learn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open
+         * @description It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or
+         *     when the plugin is asked to stop.
+         */
+        post: operations["learn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/screens/{plugin}/{screen}/query": {
         parameters: {
             query?: never;
@@ -3255,7 +3276,7 @@ export interface components {
         By: {
             name: string;
             plugin: string;
-            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is */
+            /** @description `moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is */
             task: string;
         };
         /** @enum {string} */
@@ -4282,6 +4303,10 @@ export interface components {
                 [key: string]: number | null;
             };
         };
+        GoesOn: {
+            /** @description Background work is paused, so it waits until that is over */
+            paused: boolean;
+        };
         Group: {
             /**
              * Format: int64
@@ -4713,6 +4738,16 @@ export interface components {
             /** Format: double */
             seconds: number;
             synced?: components["schemas"]["Synced"] | null;
+        };
+        /** @description What to go on with */
+        LearnOn: {
+            /** @description Go on choosing the pictures of its exam instead */
+            draw?: boolean;
+            /**
+             * Format: int64
+             * @description As the plugin gave it when it began
+             */
+            run: number;
         };
         /**
          * @example {
@@ -12708,6 +12743,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Looked"];
                 };
+            };
+            /** @description It didn't work. `code` says why */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    learn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin: string;
+                screen: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnOn"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoesOn"];
+                };
+            };
+            /** @description There is no such page with an exam, or its plugin is off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description It didn't work. `code` says why */
             default: {

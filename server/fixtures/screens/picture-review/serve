@@ -111,7 +111,7 @@ def exams(db, name, person, q):
         db.execute("INSERT OR IGNORE INTO runs VALUES(?, ?, ?, 0, 0)", (q["request"], person, q["kind"]))
         return run_of(db, person, db.execute("SELECT rowid FROM runs WHERE request=?", (q["request"],)).fetchone()[0])
     if name in ("learn-on", "learn-stop"):
-        db.execute("UPDATE runs SET step=min(step+?, 5), stopped=? WHERE rowid=? AND person=?", (name == "learn-on", name == "learn-stop", q["run"], person))
+        db.execute("UPDATE runs SET step=min(step+?, 5), stopped=? WHERE rowid=? AND person=? AND NOT stopped", (name == "learn-on", name == "learn-stop", q["run"], person))
         return run_of(db, person, q["run"])
     if name == "exam":
         for (n,) in db.execute("SELECT rowid FROM rounds WHERE run=? ORDER BY rowid DESC LIMIT 1", (q["run"],)):

@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use utoipa::ToSchema;
 
 /// What there is to do, and how many at once.
-const KINDS: [(&str, usize); 12] = [("folders", 1), ("stash", 1), ("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1)];
+const KINDS: [(&str, usize); 13] = [("folders", 1), ("stash", 1), ("people", 1), ("scan", 1), ("read", 4), ("pictures", 1), ("lookup", 1), ("fill", 1), ("link", 1), ("categories", 1), ("find", 1), ("plugin", 1), (crate::learn::KIND, 1)];
 pub const TRIES: i64 = 3;
 
 // Settings -------------------------------------------------------------------------------------
@@ -157,13 +157,13 @@ pub struct PictureProgress { pub moments_made: usize, pub moments_total: usize }
 #[derive(Clone, Debug)]
 pub enum Event { Library(u64), Work }
 
-pub struct Work { wake: (Mutex<u64>, Condvar), pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
+pub struct Work { wake: (Mutex<u64>, Condvar), /** Where what outlives a job runs, once the server does */ pub on: std::sync::OnceLock<tokio::runtime::Handle>, pub now: Mutex<HashMap<i64, Now>>, /** Running jobs someone stopped. Apart from `now`: a job runs a moment before it is there */ pub stops: Mutex<std::collections::HashSet<i64>>, /** How many of each kind ended since there was none of it to do, for progress */ pub batches: Mutex<HashMap<(String, Option<String>), i64>>, pub settings: Mutex<Settings>, pub events: broadcast::Sender<Event> }
 impl Work {
     pub fn new(db: &db::Db) -> Result<Self> {
         // Whatever was being done when the server stopped starts again. If it stopped because of that, not forever.
         db.write(|c| Ok(c.execute_batch(&format!("UPDATE jobs SET state='failed',error='The server stopped each time it did this' WHERE state='running' AND attempts>={TRIES};
             DELETE FROM jobs WHERE state='running' AND EXISTS(SELECT 1 FROM jobs w WHERE w.state='waiting' AND w.kind=jobs.kind AND w.item=jobs.item AND w.options=jobs.options); UPDATE jobs SET state='waiting' WHERE state='running'; DELETE FROM job_leases"))?))?;
-        Ok(Self { wake: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
+        Ok(Self { wake: Default::default(), on: Default::default(), now: Default::default(), stops: Default::default(), batches: Default::default(), settings: Mutex::new(db.read(Settings::load)?), events: broadcast::channel(64).0 })
     }
     /// Call it after adding work.
     pub fn changed(&self) { *self.wake.0.lock().unwrap() += 1; self.wake.1.notify_all(); let _ = self.events.send(Event::Work); }
@@ -201,7 +201,7 @@ fn once(a: &Arc<App>, kind: &'static str) -> Result<bool> {
     let took = Instant::now();
     let _ = a.work.events.send(Event::Work);
     // A mistake of ours in one job shouldn't end all work of that kind.
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "stash" => crate::stash_copy::work(a, j.id, j.options.clone()), "folders" => crate::folders::work(a, j.id), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match j.kind { "scan" => do_scan(a, &j), "stash" => crate::stash_copy::work(a, j.id, j.options.clone()), "folders" => crate::folders::work(a, j.id), "plugin" => crate::plugins::make(a, j.id, j.item, &j.options), crate::learn::KIND => crate::learn::work(a, j.id, j.item, j.options.clone()), "read" => do_read(a, &j), "lookup" => lookup::work(a), "fill" => lookup::fill(a, j.options.clone()), "link" => lookup::link(a, j.options.clone()), "find" => lookup::find(a, j.options.clone()), "people" => crate::people_find::find(a, j.options.clone()), "categories" => lookup::categories(a, j.options.clone()), _ => do_pictures(a, &j) })).unwrap_or_else(|_| Err(anyhow!("something went wrong inside Alcova")));
     close(a, &j, took.elapsed().as_secs_f64(), only, done)?;
     Ok(true)
 }
@@ -296,6 +296,7 @@ pub fn step(a: &App, job: i64, name: &str, seconds: Option<f64>, note: Option<&s
 
 /// Starts the threads. They end with the program.
 pub fn start(a: &Arc<App>) {
+    if let Ok(h) = tokio::runtime::Handle::try_current() { let _ = a.work.on.set(h); }
     if let Err(e) = lookup::sort_new_tags(a) { tracing::warn!("tag categories: {e:#}"); }
     for (kind, n) in KINDS {
         for i in 0..n {

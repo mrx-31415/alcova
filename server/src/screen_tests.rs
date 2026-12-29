@@ -313,6 +313,47 @@ async fn a_plugin_learns_and_is_examined() {
     assert_eq!(two.ask("POST", "/plugins/picture-review/api/learned", Some(json!({"kind": "toys"}))).await.status, StatusCode::FORBIDDEN);
 }
 
+/// Learning goes on when nobody has the page open, as the person who began it, and is stopped by asking the plugin.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn learning_goes_on_without_a_page() {
+    let t = tempfile::tempdir().unwrap();
+    let a = library(t.path(), 30);
+    put(&a, "picture-review");
+    let (one, two) = (Client::signed_in(&a, "One").await, Client::signed_in(&a, "Two").await);
+    turn(&one, "picture-review", true).await;
+    let ask = async |name: &str, input: Value| { let r = one.ask("POST", &format!("/plugins/picture-review/api/{name}"), Some(input)).await; assert_eq!(r.status, StatusCode::OK, "{name}"); r.json() };
+    for (n, says) in [(1, "yes"), (2, "no")] { ask("save", json!({"request": format!("s{n}"), "kind": "toys", "scene": n, "at": 10.5, "says": {"kite": says}})).await; }
+    let goes = async |c: &Client<'_>, page: &str, b: Value| { let r = c.ask("POST", &format!("/screens/picture-review/{page}/learn"), Some(b)).await; (r.status, if r.status == StatusCode::OK { r.json()["paused"].clone() } else { Value::Null }) };
+    let work = async || { let b = a.clone(); tokio::task::spawn_blocking(move || crate::work::finish_kind(&b, "learn")).await.unwrap() };
+    let jobs = || a.db.read(|c| Ok(c.query_row("SELECT count(*),coalesce(max(state),''),coalesce(max(error),'') FROM jobs WHERE kind='learn'", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?)).unwrap();
+    let run = ask("learn", json!({"request": "a", "kind": "toys"})).await["run"].clone();
+    // Asked twice, it goes on once.
+    for _ in 0..2 { assert_eq!(goes(&one, "exam", json!({"run": run})).await, (StatusCode::OK, json!(false))); }
+    assert_eq!(jobs(), (1, "waiting".into(), String::new()));
+    let r = one.ask("GET", "/jobs", None).await.json();
+    assert_eq!((&r["waiting"][0]["kind"], &r["waiting"][0]["by"]["task"], &r["waiting"][0]["by"]["plugin"]), (&json!("learn"), &json!("learning"), &json!("picture-review")));
+    work().await;
+    assert_eq!((ask("learned", json!({"kind": "toys"})).await["runs"][0]["state"].clone(), jobs().0), (json!("ready"), 0));
+    assert_eq!(goes(&one, "exam", json!({"run": run, "draw": true})).await.0, StatusCode::OK);
+    work().await;
+    assert_eq!((ask("learned", json!({"kind": "toys"})).await["rounds"][0]["state"].clone(), jobs().0), (json!("open"), 0));
+    // One that was stopped ends too.
+    let run = ask("learn", json!({"request": "b", "kind": "toys"})).await["run"].clone();
+    ask("learn-stop", json!({"request": "c", "run": run})).await;
+    goes(&one, "exam", json!({"run": run})).await;
+    work().await;
+    assert_eq!((ask("learned", json!({"kind": "toys"})).await["runs"][1]["state"].clone(), jobs().0), (json!("cancelled"), 0));
+    // Only on a page with an exam, for someone who may ask its plugin, and while that is on.
+    assert_eq!((goes(&one, "sort", json!({"run": 1})).await.0, goes(&one, "none", json!({"run": 1})).await.0, goes(&two, "exam", json!({"run": 1})).await.0), (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND, StatusCode::FORBIDDEN));
+    let run = ask("learn", json!({"request": "d", "kind": "toys"})).await["run"].clone();
+    goes(&one, "exam", json!({"run": run})).await;
+    turn(&one, "picture-review", false).await;
+    work().await;
+    let (n, state, error) = jobs();
+    assert_eq!((n, state.as_str(), error.as_str()), (1, "waiting", "The plugin is off"));
+}
+
 /// What a page asks its plugin is checked when the plugin is found.
 #[test]
 fn a_review_that_its_plugin_cannot_answer_is_refused() {

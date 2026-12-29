@@ -10,8 +10,10 @@ export type Result = { verdict: string; judged: number; /** The part that was ri
 export const STEPS = [['sample', 'Choosing pictures'], ['measure', 'Comparing the vision model with your answers'], ['label', 'Having the vision model look at more pictures'], ['fit', 'Learning'], ['check', 'Finding out when it can be sure']] as const
 export const ENDED = ['ready', 'blocked', 'cancelled']
 export const learns = (r: Run | undefined) => !!r && !ENDED.includes(r.state)
-/** How long until it is asked to go on, in ms. A vision model takes a while, and may wait behind other work. */
-export const pause = (r: Run) => (r.note === 'waiting' ? 15000 : ['measure', 'label'].includes(r.state) ? 3000 : 300)
+/** How long until the page looks again how far it is, in ms. */
+export const pause = (r: Run) => (r.note === 'waiting' ? 5000 : 2000)
+export const LEAVE = 'You can close this page, it goes on. The Work page shows how far it is.'
+export const PAUSED = 'Background work is paused, so this waits until you turn it on again.'
 export const last = <T extends object>(all: T[], by: keyof T): T | undefined => all.reduce<T | undefined>((a, b) => (!a || b[by] > a[by] ? b : a), undefined)
 
 export function short(a: NonNullable<Run['answers']>): string {

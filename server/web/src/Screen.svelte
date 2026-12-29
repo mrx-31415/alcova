@@ -128,7 +128,7 @@
     <label class="ctl1"><span>{b.title}</span><select value={b.now ?? ''} onchange={e => set(b.value, e.currentTarget.value || null)}><option value="">Choose…</option>{#each lists[`${plugin} ${b.from.ask}`] ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></label>
     {#if b.from.new && lists[`${plugin} ${b.from.ask}`]}{#key `${plugin} ${b.id}`}<NewListed title={b.title} open={!lists[`${plugin} ${b.from.ask}`].length} add={(r, n) => add(b, r, n)} />{/key}{/if}
   {:else if b.block === 'review'}<Answering {plugin} block={b} />
-  {:else if b.block === 'exam'}{@const about = chosenItem(b.with[b.key])}{#key `${plugin} ${JSON.stringify(b.with)}`}<Exam {plugin} block={b} name={about?.name} about={about?.about} />{/key}
+  {:else if b.block === 'exam'}{@const about = chosenItem(b.with[b.key])}{#key `${plugin} ${JSON.stringify(b.with)}`}<Exam {plugin} screen={id} block={b} name={about?.name} about={about?.about} />{/key}
   {:else if b.block === 'list'}
     {#snippet its()}{#if b.from.tag}{@render picker(b)}{/if}{/snippet}{#snippet more()}{#if b.from.new}{@render picker(b, true)}{/if}{/snippet}
     {#key `${plugin} ${b.id}`}<Listing {plugin} block={b} items={lists[`${plugin} ${b.from.ask}`]} to={id => address(plugin, shown!.id, { ...shown!.values, [b.value]: id ?? undefined })} reload={() => list(plugin, b.from)} pick={its} grow={more} />{/key}

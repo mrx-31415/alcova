@@ -26,6 +26,7 @@ mod results;
 mod unsure;
 mod tracks;
 mod icons;
+mod learn;
 mod index;
 mod lookup;
 mod measure;

@@ -267,9 +267,9 @@ that have nothing in common.
 |---|---|---|
 | `list` | `with` | `runs` and `rounds`, as below |
 | `start` | `with`, `request` | A run |
-| `step` | `request`, `run` | The run, a little further. The page asks for the next step while it is open, so nothing goes on without someone there |
+| `step` | `request`, `run` | The run, a little further. Alcova asks for the next step until it is `ready`, `blocked` or `cancelled`, also when the page is closed |
 | `stop` | `request`, `run` | The run |
-| `draw` | `request`, `run` | A round. While it is `drawing` the page asks again. One that isn't done yet is given again |
+| `draw` | `request`, `run` | A round. While it is `drawing` Alcova asks again. One that isn't done yet is given again |
 | `next` | `round` | `done`, `total` and the next `items`, each with `item`, `scene` and `at` |
 | `answer` | `request`, `round`, `item`, `answer`: `yes`, `no` or `unsure` | The round. Answers come in order, one at a time |
 | `undo` | `request`, `round`, `done` as the page shows it | The round |

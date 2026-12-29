@@ -4,7 +4,7 @@ const run = (more: Partial<Run> = {}): Run => ({ run: 1, state: 'label', done: 1
 const result = (more: Partial<Result> = {}): Result => ({ verdict: 'pass', judged: 24, precision: 0.8, low: 0.68, high: 0.92, recall: 0.04, bands: [{ band: 'low', yes: 9, no: 9, unsure: 0 }, { band: 'sure', yes: 21, no: 3, unsure: 1 }], ...more })
 test('it goes on until it is ready, stopped or can’t', () => {
   expect([undefined, run(), run({ state: 'ready' }), run({ state: 'blocked' }), run({ state: 'cancelled' })].map(learns)).toEqual([false, true, false, false, false])
-  expect([run({ note: 'waiting' }), run(), run({ state: 'fit' })].map(pause)).toEqual([15000, 3000, 300])
+  expect([run({ note: 'waiting' }), run(), run({ state: 'fit' })].map(pause)).toEqual([5000, 2000, 2000])
   expect([last([{ run: 2 }, { run: 5 }, { run: 3 }], 'run'), last([], 'run' as never)]).toEqual([{ run: 5 }, undefined])
 })
 test('why it stopped says what to do, and which answers are missing', () => {

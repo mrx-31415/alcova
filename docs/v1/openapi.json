@@ -6217,6 +6217,68 @@
         }
       }
     },
+    "/api/v1/screens/{plugin}/{screen}/learn": {
+      "post": {
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open",
+        "description": "It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or\nwhen the plugin is asked to stop.",
+        "operationId": "learn",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "screen",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearnOn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoesOn"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such page with an exam, or its plugin is off"
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/screens/{plugin}/{screen}/query": {
       "post": {
         "tags": [
@@ -10068,7 +10130,7 @@
           },
           "task": {
             "type": "string",
-            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, or `trial` when it tries how fast it is"
+            "description": "`moments`, `frame-embeddings`, `exact-moments` for those a plugin asked for, `picture-answers`, `portrait-clip`, `recommendations`, `learning` and `exam-pictures` for what it learns, or `trial` when it tries how fast it is"
           }
         }
       },
@@ -12797,6 +12859,18 @@
           }
         }
       },
+      "GoesOn": {
+        "type": "object",
+        "required": [
+          "paused"
+        ],
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "Background work is paused, so it waits until that is over"
+          }
+        }
+      },
       "Group": {
         "type": "object",
         "required": [
@@ -13875,6 +13949,25 @@
             ]
           }
         }
+      },
+      "LearnOn": {
+        "type": "object",
+        "description": "What to go on with",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "draw": {
+            "type": "boolean",
+            "description": "Go on choosing the pictures of its exam instead"
+          },
+          "run": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As the plugin gave it when it began"
+          }
+        },
+        "additionalProperties": false
       },
       "Leave": {
         "type": "object",

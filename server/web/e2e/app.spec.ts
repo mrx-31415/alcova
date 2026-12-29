@@ -3580,9 +3580,11 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
   await open(page); const press = async (b: Locator) => { if (info.project.name === 'tv') { await b.focus(); await page.keyboard.press('Enter') } else await b.click() }
   const shot = async (n: string) => { await noSideScroll(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${n}-${info.project.name}.png` }) }
   const TOTAL = 4, STATES = ['sample', 'measure', 'label', 'fit', 'check', 'ready'], ask = { list: 'learned', start: 'learn', step: 'on', stop: 'halt', draw: 'draw', next: 'next', answer: 'answer', undo: 'undo', result: 'result' }
-  let runs: Record<string, unknown>[] = [], at = 0, said: string[] = [], drawn = 0, short = true, lost = false, wait = true; const sent: string[] = [], words = new Set<string>()
+  let runs: Record<string, unknown>[] = [], at = 0, said: string[] = [], drawn = 0, short = true, lost = false, wait = true, paused = true; const goes: object[] = [], sent: string[] = [], words = new Set<string>()
   const run = () => ({ run: runs.length, state: STATES[at], done: 3, total: 9, note: at === 2 && wait ? 'waiting' : 'ok' }), round = () => ({ round: 1, run: runs.length, state: drawn < 2 ? 'drawing' : said.length === TOTAL ? 'done' : 'open', done: said.length, total: TOTAL })
   await page.route('**/api/v1/me', async route => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), screens: [{ plugin: 'sorter', id: 'exam', name: 'Learn and exam', offers: [] }] } }) })
+  // Alcova goes on with it by itself, so each look finds it further.
+  await page.route('**/api/v1/screens/sorter/exam/learn', route => { goes.push(route.request().postDataJSON()); return route.fulfill({ json: { paused } }) })
   await page.route('**/api/v1/screens/sorter/exam/query', route => {
     const { thing } = route.request().postDataJSON().values
     return route.fulfill({ json: { id: 'exam', name: 'Learn and exam', about: '', by: 'Sorter', shape: 'review', values: thing ? { thing } : {}, controls: [{ block: 'pick', id: 'controls.0', title: 'About', value: 'thing', from: { ask: 'things', list: 'things', id: 'thing', name: 'name', about: 'about' }, now: thing ?? null }], main: [{ block: 'exam', id: 'main.0', ask, key: 'thing', with: thing ? { thing } : {}, waits: !thing }] } })
@@ -3591,9 +3593,9 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
   await page.route('**/api/v1/plugins/sorter/api/*', route => {
     const name = route.request().url().split('/').pop()!, b = route.request().postDataJSON(), give = (json: object) => route.fulfill({ json })
     if (name === 'things') return give({ things: [{ thing: 'kite', name: 'Kites', about: 'On a string' }] })
+    if (name === 'learned') { if (goes.length && at < 5 && !(at === 2 && wait)) at++; else if (drawn) drawn++ }
     if (name === 'learned') return give({ runs: runs.length ? [run()] : [], rounds: drawn ? [round()] : [] })
     if (name === 'learn') { if (short) { short = false; return give({ run: 1, state: 'blocked', done: 0, total: 0, note: 'answers', answers: { yes: 30, no: 4, minimum: 20, short: 'no' } }) } runs = [{}, {}]; at = 0; return give(run()) }
-    if (name === 'on') { if (!(at === 2 && wait)) at++; return give(run()) }
     if (name === 'draw') { drawn++; return give(round()) }
     if (name === 'next') return give({ done: said.length, total: TOTAL, items: [1, 2, 3, 4].slice(said.length, said.length + 3).map(item => ({ item, scene: 900 + item, at: 10 })) })
     if (name === 'answer') {
@@ -3610,10 +3612,11 @@ test('a plugin learns, and people say what is in pictures it never saw', async (
   // Too few answers: it says which are missing.
   await press(page.getByRole('button', { name: 'Start learning' })); await expect(main.getByText('It needs 16 more no.')).toBeVisible(); await shot('exam-short')
   await press(page.getByRole('button', { name: 'Try again' })); const learning = page.getByRole('region', { name: 'Learning' })
-  await expect(learning.getByRole('status')).toContainText('busy with other work', { timeout: 15000 }); await expect(learning.locator('[aria-current=step]')).toContainText('more pictures'); await shot('exam-learns')
+  await expect(learning.getByRole('status')).toContainText('Background work is paused'); await expect(learning.getByRole('status')).toContainText('You can close this page'); expect(goes).toEqual([{ run: 2, draw: false }])
+  paused = false; await page.reload(); await expect(learning.getByRole('status')).toContainText('busy with other work', { timeout: 15000 }); await expect(learning.locator('[aria-current=step]')).toContainText('more pictures'); await shot('exam-learns')
   // Left and come back to: it goes on from there.
   wait = false; await page.reload(); await expect(page.getByRole('heading', { name: 'Ready for the exam' })).toBeVisible({ timeout: 20000 }); await shot('exam-ready')
-  await press(page.getByRole('button', { name: 'Start the exam' })); await expect(where).toHaveText('1 of 4'); await expect(page.getByRole('heading', { name: 'Kites?' })).toBeVisible(); await expect(yes).toBeEnabled(); await expect(undo).toBeDisabled(); await shot('exam-asks')
+  await press(page.getByRole('button', { name: 'Start the exam' })); await expect(where).toHaveText('1 of 4', { timeout: 10000 }); expect(goes.at(-1)).toEqual({ run: 2, draw: true }); await expect(page.getByRole('heading', { name: 'Kites?' })).toBeVisible(); await expect(yes).toBeEnabled(); await expect(undo).toBeDisabled(); await shot('exam-asks')
   await press(yes); await expect(where).toHaveText('2 of 4'); await expect(undo).toBeEnabled(); await press(undo); await expect(where).toHaveText('1 of 4'); await expect(yes).toBeEnabled()
   // An answer whose reply was lost is sent again, and counts once.
   lost = true; await page.waitForTimeout(400); await press(says.getByRole('button', { name: 'No' })); await expect(page.getByRole('alert')).toContainText('Trying again'); await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 10000 })

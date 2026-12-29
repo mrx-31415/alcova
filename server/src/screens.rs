@@ -26,7 +26,7 @@ const SHOWN: usize = 24;
 /// How far it goes on.
 const DEEPEST: usize = 100_000;
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(show)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(show)).routes(routes!(learn)) }
 
 // What a plugin writes ----------------------------------------------------------------------------
 
@@ -569,6 +569,32 @@ fn answer(a: &App, who: &Who, s: &Screen, c: &Chosen, source: &Source, offset: u
             Ok((p.items.into_iter().map(|scene| Thing { scene, at: None, picture: None }).collect(), next))
         }
     }
+}
+
+/// What to go on with
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = LearnOn)]
+struct LearnOn { /** As the plugin gave it when it began */ run: i64, /** Go on choosing the pictures of its exam instead */ #[serde(default)] draw: bool }
+#[derive(Serialize, ToSchema)]
+struct GoesOn { /** Background work is paused, so it waits until that is over */ paused: bool }
+/// Go on with what a plugin learns, or with choosing the pictures of its exam, also when nobody has the page open
+///
+/// It is done as the person who asks, and shown with the background work. Asking again while it goes on changes nothing. It ends by itself, or
+/// when the plugin is asked to stop.
+#[utoipa::path(post, path = "/screens/{plugin}/{screen}/learn", tag = "Plugins", params(("plugin" = String, Path), ("screen" = String, Path)), request_body = LearnOn, responses((status = 200, body = GoesOn), (status = 404, description = "There is no such page with an exam, or its plugin is off")))]
+async fn learn(State(a): S, who: Who, Path((plugin, id)): Path<(String, String)>, Json(b): Json<LearnOn>) -> R<Json<GoesOn>> {
+    blocking(move || {
+        let on = plugins::adds(&a, &plugin, KIND)?;
+        let m = on.then(|| plugins::manifest(&a, &plugin)).transpose()?.flatten().ok_or_else(Problem::not_found)?;
+        let folder = plugins::folder(&a, &plugin);
+        let s = read(&folder, &m).unwrap_or_default().into_iter().find(|s| s.id == id).ok_or_else(Problem::not_found)?;
+        let step = s.main.iter().find_map(|x| if let Block::Exam { ask, .. } = x { Some(if b.draw { &ask.draw } else { &ask.step }) } else { None }).ok_or_else(Problem::not_found)?;
+        if !plugin_api::read(&folder, &m).unwrap_or_default().get(step).is_some_and(|r| r.may(&who)) { return Err(Problem::forbidden("This isn't for you to ask").into()) }
+        let task = if b.draw { crate::learn::DRAWING } else { crate::learn::LEARNING };
+        crate::learn::add(&a, who.id, &crate::learn::Learn { only: format!("{plugin}:{task}"), step: step.clone(), run: b.run, admin: who.scope == crate::auth::Scope::Admin })?;
+        Ok(Json(GoesOn { paused: a.work.settings().paused }))
+    }).await
 }
 
 /// Show an interactive page of a plugin
