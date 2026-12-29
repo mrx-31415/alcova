@@ -26,7 +26,7 @@ Do not block unrelated work on an experiment. A negative result with measurement
 ## Next, in order
 
 1. **[H10](https://github.com/mrx-31415/alcova/issues/88) Move for good from Stash.** Copies the previews Alcova still shows from Stash's folder, then ends the
-   connection. The one-step move during setup, from Stash's database file, is a part of its own.
+   connection. The setup takes a library from Stash's database file too. Close it once someone moved that way.
 2. **Workers on Windows and Mac**, the rest of [X15](https://github.com/mrx-31415/alcova/issues/123). Try it on a real Windows computer. A second setup line on one
    computer silently replaces the first worker, and should warn.
 3. **Curator as a plugin**, from the trial in [X4](https://github.com/mrx-31415/alcova/issues/40): recommendation lanes, then matchups, Expand and insights.

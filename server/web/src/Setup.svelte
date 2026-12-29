@@ -4,7 +4,7 @@
   import { linear } from 'svelte/easing'
   import { Tween } from 'svelte/motion'
   import { api, type Schemas } from './lib/api'
-  import { bytes, num } from './lib/format'
+  import { ago, bytes, num } from './lib/format'
   import { app, device } from './lib/state.svelte'
   import { THEMES } from './lib/themes'
   import concert from './covers/concert.webp'
@@ -15,6 +15,7 @@
   import SetupKeys from './SetupKeys.svelte'
   import SetupPlugins from './SetupPlugins.svelte'
   import StashPictures from './StashPictures.svelte'
+  import StashReport from './StashReport.svelte'
   import { local } from './lib/machines'
   import { inWords, takes } from './lib/plugins'
   import { drawn, qr } from './lib/qr'
@@ -45,12 +46,14 @@
 
   // Stash: connect, see what was found, and choose what happens afterwards. Then it is copied while the setup goes on.
   let stash = $state.raw<Schemas['StashConnection'] | null>(null), found = $state.raw<Schemas['StashPreview'] | null>(null), mine = $state<Schemas['FolderCheck'][]>([])
-  let address = $state(''), key = $state(''), database = $state(''), files = $state(false), blobs = $state<string | null>(null), generated = $state<string | null>(null), own = $state(false), seeking = $state(false), pointing = $state(-1), way = $state<Then>('follow'), now = $state(Date.now())
+  let address = $state(''), key = $state(''), browsing = $state(false), blobs = $state<string | null>(null), generated = $state<string | null>(null), own = $state(false), seeking = $state(false), pointing = $state(-1), way = $state<Then>('follow'), now = $state(Date.now())
   const copy = $derived(stash?.copy), copying = $derived(copy?.state === 'running' || copy?.state === 'waiting'), copied = $derived(!!stash?.copied), coming = $derived(copying || copied || copy?.state === 'failed')
   const inStash = $derived(found?.counts.find(c => c.what === 'Scenes')?.count ?? 0), wrongs = $derived(mine.filter(f => f.copy && f.tried && f.found * 10 < f.tried * 9))
-  const chosen = $derived(WAYS.find(w => w.id === (stash?.then ?? way))!)
+  const chosen = $derived(WAYS.find(w => w.id === (stash?.then ?? (stash?.left ? 'move' : way)))!)
+  /** Where Stash is said: its address, or only its database file. */
+  const from = $derived(stash?.database && !stash.address ? 'file' : 'connect')
   /** What each page of the Stash steps goes back to. */
-  const BEFORE: Record<string, string> = { connect: '', found: 'connect', after: 'coming', coming: '' }
+  const BEFORE: Record<string, string> = $derived({ connect: '', file: 'connect', found: from, after: 'coming', coming: '' })
 
   // What the server has now
   let set = $state<Schemas['Settings'] | null>(null), libraries = $state<Schemas['Library'][]>([]), storage = $state<Schemas['Storage'] | null>(null), moments = $state(0)
@@ -108,8 +111,11 @@
 
   async function readStash() { try { stash = await api.get<Schemas['StashConnection']>('/stash') } catch { /* the next change asks again */ } }
   $effect(() => { if (!copying) return; const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t) })
-  const known = async () => { await readStash(); address = stash?.address ?? ''; database = stash?.database ?? ''; files = !!database; way = stash?.then ?? way }
-  async function toStash() { await known(); go(at, coming ? 'coming' : 'connect'); if (!coming && !address) look(false) }
+  const known = async () => { await readStash(); address = stash?.address ?? ''; way = stash?.then ?? (stash?.left ? 'move' : way) }
+  async function toStash() { await known(); if (coming) return go(at, 'coming'); if (from === 'file') return toFile(); go(at, 'connect'); if (!address) look(false) }
+  // Or its database file, for when it doesn't run any more. Where it usually is, Alcova finds it.
+  let kept = $state.raw<Schemas['StashFile'][] | null>(null)
+  async function toFile() { browsing = false; go(at, 'file'); if (kept) return; try { kept = await api.post<Schemas['StashFile'][]>('/stash/files', {}) } catch { kept = [] } }
   // A Stash nearby, so its address needn't be known. The network around it is only looked through when asked.
   let near = $state.raw<Schemas['StashFound'][] | null>(null), looking = $state<'' | 'near' | 'network'>('')
   async function look(network: boolean) {
@@ -123,12 +129,14 @@
   const ahead = $derived(sure ? JSON.stringify({ folders: places, leave, pictures: blobs }) : '')
   $effect(() => { const b = ahead; if (!b) return; const t = setTimeout(() => api.post('/stash/read', JSON.parse(b)).catch(() => { /* the copy says what is wrong */ }), 600); return () => clearTimeout(t) })
   const check = async () => { found = await api.post<Schemas['StashPreview']>('/stash/preview', { folders: mine.map(({ stash, here, copy }) => ({ stash, here, copy })) }); mine = found.folders.map(f => ({ ...f })) }
-  const connect = (e: Event) => { e.preventDefault(); doing(async () => {
-    stash = await api.put<Schemas['StashConnection']>('/stash', { address: address.trim() || null, key: key || undefined, database: files ? database.trim() || null : null })
+  async function see(at1: { address?: string; key?: string; database?: string }) {
+    stash = await api.put<Schemas['StashConnection']>('/stash', at1)
     key = ''; found = await api.post<Schemas['StashPreview']>('/stash/preview', {}); mine = found.folders.map(f => ({ ...f }))
-    if (!stash.address && way === 'both') way = 'follow'
     await go(at, 'found')
-  }) }
+  }
+  const connect = (e: Event) => { e.preventDefault(); doing(() => see({ address: address.trim(), key: key || undefined })) }
+  /** Whoever has only the file left is done with Stash, most likely. */
+  const open1 = async (database: string) => { await see({ database }); if (!stash?.then) way = 'move' }
   const bring = () => doing(async () => {
     stash = await api.post<Schemas['StashConnection']>('/stash/copy', { folders: places, library: 'Videos', leave, pictures: blobs, generated, own_pictures: own, then: stash?.then, every_minutes: 60 })
     await go(at, 'after')
@@ -139,7 +147,7 @@
     if (at + 1 > place(app.me?.setup)) { await api.put('/server/setup', { step: to }); if (app.me) app.me.setup = to }
     await go(at + 1)
   })
-  const drop = () => doing(async () => { await api.delete('/stash/copy'); await known(); await go(at, 'connect') })
+  const drop = () => doing(async () => { await api.delete('/stash/copy'); await known(); await go(at, from) })
 
   // How long it takes to go through every video, so it is known before choosing how often. With Stash it is tried while
   // someone looks at what was found, as nothing can be looked for during the copy. Only roughly, as it depends
@@ -261,7 +269,7 @@
 {#snippet choice(icon: string, title: string, says: string, press: () => unknown)}<button class="opt" onclick={press}><Icon name={icon} /><span><b>{title}</b><span>{says}</span></span></button>{/snippet}
 {#snippet meter(c: Schemas['Copying'])}{@const s = far(c)}<progress max={1} value={s ?? undefined} aria-label="Copying from Stash"></progress>{/snippet}
 {#snippet flip(label: string, help: string, now: boolean, press: () => unknown)}<div class="set1"><div><h3>{label}</h3><p>{help}</p></div><button class="flip" type="button" role="switch" aria-checked={now} aria-label={label} onclick={press}><i></i></button></div>{/snippet}
-<div class="setup" class:choosing={adding || choosing}>
+<div class="setup" class:choosing={adding || choosing || page === 'file' && browsing}>
   <div class="left">
     <div class="where1"><span class="logo"><Logo /></span><ol class="way" aria-label="Step {at + 1} of {STEPS.length}: {STEPS[at][1]}">{#each STEPS as [id], i (id)}<li class:was={i < at} class:now={i === at}></li>{/each}</ol></div>
     <main class="step" bind:this={box}>{#key step + page + picks}<div class="in">
@@ -279,25 +287,35 @@
         <div class="body">
           {#if copying && copy}<div class="sets"><div class="set1 tall"><div role="status"><h3>{PHASES[copy.phase ?? ''] ?? 'Waiting to start'}</h3><p>{reach(copy, now) || 'Just started'}</p></div>{@render meter(copy)}</div></div>
             {#if copy.phase !== 'saving' && copy.phase !== 'finishing'}<div><button class="do" disabled={busy} onclick={drop}>Cancel the copy</button></div>{/if}
-          {:else if !copied && copy?.error}<p class="wrong" role="alert">{copy.error}</p>{/if}
+          {:else if !copied && copy?.error}<p class="wrong" role="alert">{copy.error}</p>
+          {:else if copied && copy?.counts}<StashReport {copy} /><p class="note">You find this again under Settings, Connect to Stash.</p>{/if}
           {@render problem()}
         </div>
-        {#if copying || copied}{@render nav('Continue', stash?.then || stash?.left ? on : () => go(at, 'after'))}{:else}{@render nav('Try again', async () => { await known(); go(at, 'connect') }, ['Add videos later', on])}{/if}
+        {#if copying || copied}{@render nav('Continue', stash?.then || stash?.left ? on : () => go(at, 'after'))}{:else}{@render nav('Try again', async () => { await known(); go(at, from) }, ['Add videos later', on])}{/if}
       {:else if step === 'library' && page === 'connect'}
         <h1 tabindex="-1">Connect to Stash</h1><p class="lead">Alcova reads your library from Stash. Nothing in Stash changes, and you see what was found before anything is copied.</p>
         <form onsubmit={connect} autocomplete="off">
           {#if looking || near}<div class="near" role="group" aria-label="Stash nearby"><p role="status">{looking === 'network' ? 'Looking on your network…' : looking ? 'Looking for Stash…' : near!.length ? 'Found nearby:' : 'No Stash found nearby.'}</p>
             {#if !looking}{#each near! as s (s.address)}<button class="opt" type="button" aria-pressed={address === s.address} onclick={() => (address = s.address)}><Icon name={address === s.address ? 'check' : 'library'} /><span><b>{s.address}</b><span>{s.here ? 'On this computer' : 'On your network'}{s.needs_key ? '. Asks for its API key' : ''}</span></span></button>{/each}
               <button class="link" type="button" onclick={() => look(true)}>Look on my network</button>{/if}</div>{/if}
-          <label>Address of Stash<input type="text" inputmode="url" bind:value={address} placeholder="stash:9999" autocapitalize="off" spellcheck="false" required={!files} /></label>
+          <label>Address of Stash<input type="text" inputmode="url" bind:value={address} placeholder="stash:9999" autocapitalize="off" spellcheck="false" required /></label>
           <label><span>API key <small>{stash?.has_key ? 'kept. Type a new one to replace it' : 'if your Stash asks for a password'}</small></span><input type="password" bind:value={key} autocomplete="off" maxlength="3999" placeholder="In Stash: Settings, Security" /></label>
           <p class="note">The key stays on this server and is never shown again.</p>
-          {#if files}<label>Stash's database file<input type="text" bind:value={database} placeholder="/root/.stash/stash-go.sqlite" autocapitalize="off" spellcheck="false" required={!address.trim()} /></label>
-            <p class="note">For when Stash is on this computer, or no longer runs. Without an address, only what is in its files comes over.</p>
-          {:else}<div><button class="link" type="button" onclick={() => (files = true)}>Read Stash's files instead</button></div>{/if}
+          <div><button class="link" type="button" onclick={toFile}>My Stash doesn't run any more</button></div>
           {@render problem()}
           <div class="nav"><button class="go" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button><button class="quiet" type="button" disabled={busy} onclick={back}>Back</button></div>
         </form>
+      {:else if step === 'library' && page === 'file'}
+        <h1 tabindex="-1">Choose Stash's database</h1><p class="lead">Your whole library is in one file, so Stash needn't run. Alcova only reads it, and you see what was found before anything is copied.</p>
+        <div class="body">
+          {#if !browsing}<div class="near" role="group" aria-label="Databases of Stash"><p role="status">{!kept ? 'Looking in the usual places…' : kept.length ? 'Found on this computer:' : 'None found in the usual places. Stash calls it stash-go.sqlite.'}</p>
+              {#each kept ?? [] as f (f.path)}<button class="opt" disabled={busy || f.too_old} onclick={() => doing(() => open1(f.path))}><Icon name="library" /><span><b class="path">{f.path}</b><span>{f.too_old ? 'From an older Stash. Update that Stash and start it once, then try again.' : `${num(f.scenes)} ${f.scenes === 1 ? 'video' : 'videos'}, last changed ${ago(f.changed_at)}`}</span></span></button>{/each}</div>
+            <div><button class="do more" disabled={busy} onclick={() => { browsing = true; wrong = '' }}>Choose another file</button></div>
+          {:else}<Folders files say="Pick the database in Stash's folder. Stash calls it stash-go.sqlite." choose={open1} cancel={() => (browsing = false)} />{/if}
+          <p class="note">If Alcova runs in a container, share Stash's folder with it first. Being able to read it is enough.</p>
+          {@render problem()}
+        </div>
+        {#if !browsing}<div class="nav"><button class="quiet" disabled={busy} onclick={back}>Back</button></div>{/if}
       {:else if step === 'library' && page === 'found' && found}
         <h1 tabindex="-1">Found your library</h1><p class="lead">{wrongs.length ? 'Alcova needs to know where these folders are on this computer.' : 'Alcova tried a few files in every folder, to be sure they are the same ones.'}</p>
         <div class="body">
@@ -403,6 +421,7 @@
       {:else if step === 'ready'}
         <h1 tabindex="-1">Ready, {app.me?.name}</h1><p class="lead">{videos ? 'Your library fills up while you look around. You can close this page: the server carries on.' : 'Your library is empty for now. Everything here can be changed in Settings.'}</p>
         <div class="body"><ul class="sets list">{#each list as [t, to] (to)}<li><span class="ok"><Icon name="check" /></span><div>{t}</div><button class="link" aria-label="Change: {t}" onclick={() => go(to)}>Change</button></li>{/each}</ul>
+          {#if copied && copy?.counts}<details class="note came"><summary>What came over from Stash: {num(copy.counts.scenes.new + copy.counts.scenes.existing)} scenes, and nothing differed</summary><StashReport {copy} /><p>You find this again under Settings, Connect to Stash.</p></details>{/if}
           {#if code}<div class="sets qr1"><svg viewBox="-3 -3 {code.length + 6} {code.length + 6}" role="img" aria-label="QR code with the address of this server"><path d={drawn(code)} /></svg><div><h3>Open it on your phone</h3><p>Point its camera at this code, on the same network. {app.me?.has_password ? 'It only holds the address, so you sign in there as here.' : 'It holds the address, and nothing else.'}</p></div></div>
           {:else if local}<p class="note qr1">To open Alcova on your phone, use this computer's address on your network instead of {location.hostname}.</p>{/if}
           {@render problem()}</div>

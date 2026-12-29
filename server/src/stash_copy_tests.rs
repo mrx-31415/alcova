@@ -124,6 +124,7 @@ async fn a_copy_by_backup_through_the_api_or_from_the_file_is_the_same_as_the_mo
     let file = fresh(&t.path().join("file"));
     let v = copy(&file, json!({"database": o.database, "pictures": o.pictures}), &videos).await;
     assert_eq!((&v["preview"]["route"], &v["state"]["copy"]["route"]), (&json!("file"), &json!("file")));
+    assert!(v["state"]["copy"]["checks"].as_u64().unwrap() > 20, "{}", v["state"]);
     same(&t.path().join("moved/alcova.db"), &t.path().join("file/alcova.db"));
     assert_eq!(std::fs::read(&o.database).unwrap(), before, "Stash is only read");
 

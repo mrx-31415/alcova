@@ -192,6 +192,12 @@ You should see **Copying from Stash** while you go on with the setup. The librar
 What Stash was told to skip, Alcova skips too.
 Turn on **Keep copies in Alcova** if Stash or its disk is often off.
 
+**If your Stash doesn't run any more**, press **My Stash doesn't run any more** in step 1. Choose its database from the list, or press **Choose another file**. Stash calls it `stash-go.sqlite`.
+The rest goes the same way, with two differences: Stash's keys and what it was told to skip aren't in that file, so you fill those in yourself.
+In a container, share Stash's folder with Alcova first, read-only.
+
+What came over and what stayed in Stash shows on the last page of the setup, and is kept under Settings → **Connect to Stash**. Background work links to it when a copy or a move is done.
+
 **Undo:** press **Back** to that step and **Cancel the copy**. Once it is done, undo it under **Changes**. Copying changes nothing in Stash.
 
 ## Add videos and look for new ones
@@ -250,7 +256,7 @@ You should see how far it is above the list, and then what was found.
 ## Move for good from Stash
 
 *Needs an administrator, and a Stash that is copied under Settings → **Connect to Stash**.* Do this when you no longer use Stash.
-If you moved from Stash's database file instead, only steps 3 to 5 are for you.
+If you moved from Stash's database file on the command line instead, only steps 3 to 5 are for you.
 
 1. Go to Settings → **Connect to Stash**, and press **Sync now** if you used Stash since the last sync.
 2. Under **Needs your choice**, choose for each. What you leave there stays as Alcova has it.

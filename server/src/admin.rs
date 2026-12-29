@@ -168,7 +168,7 @@ async fn remove_folder(State(a): S, who: Who, Path(id): Path<i64>) -> R<StatusCo
 #[into_params(parameter_in = Query)]
 struct InFolder { /** Leave it out for the beginning */ #[param(example = "/")] path: Option<String> }
 #[derive(Serialize, ToSchema)]
-struct Inside { path: String, /** The folder it is in */ up: Option<String>, /** Whole addresses */ folders: Vec<String>, /** Videos directly in it */ videos: usize }
+struct Inside { path: String, /** The folder it is in */ up: Option<String>, /** Whole addresses */ folders: Vec<String>, /** Videos directly in it */ videos: usize, /** Databases directly in it, such as Stash's. Whole addresses */ databases: Vec<String> }
 /// Look around in the folders of the computer Alcova runs on, to choose one
 #[utoipa::path(get, path = "/server/folders", tag = "Server", params(InFolder), responses((status = 200, body = Inside)))]
 async fn look_in_folder(who: Who, Query(q): Query<InFolder>) -> R<Json<Inside>> {
@@ -176,17 +176,20 @@ async fn look_in_folder(who: Who, Query(q): Query<InFolder>) -> R<Json<Inside>> 
     blocking(move || {
         let start = || if cfg!(windows) { ('A'..='Z').map(|d| format!("{d}:\\")).find(|d| std::path::Path::new(d).is_dir()).unwrap_or_default() } else { "/".into() };
         let p = scan::usable(&q.path.filter(|p| !p.is_empty()).unwrap_or_else(start)).map_err(|e| Problem::field("path", e.to_string()))?;
-        let (mut folders, mut videos) = (vec![], 0);
+        let (mut folders, mut databases, mut videos) = (vec![], vec![], 0);
         for e in std::fs::read_dir(&p).map_err(|_| Problem::field("path", "Alcova may not open this folder"))?.flatten().take(20_000) {
             let Ok(name) = e.file_name().into_string() else { continue };
-            if name.starts_with(['.', '$']) { continue; }
+            // Stash keeps its own things in a hidden folder.
+            if name.starts_with(['.', '$']) && name != ".stash" { continue; }
             if e.path().is_dir() { folders.push(e.path().to_string_lossy().into_owned()); }
             else if name.rsplit_once('.').is_some_and(|x| crate::media::VIDEO.iter().any(|v| x.1.eq_ignore_ascii_case(v))) { videos += 1; }
+            else if crate::stash_find::is_database(&name) { databases.push(e.path().to_string_lossy().into_owned()); }
         }
+        databases.sort();
         folders.sort_by_key(|f| f.to_lowercase());
         // Windows has no folder that holds all disks.
         if cfg!(windows) && p.parent().is_none() { folders.extend(('A'..='Z').map(|d| format!("{d}:\\")).filter(|d| std::path::Path::new(d) != p && std::path::Path::new(d).is_dir())); }
-        Ok(Json(Inside { up: p.parent().map(|u| u.to_string_lossy().into_owned()), path: p.to_string_lossy().into_owned(), folders, videos }))
+        Ok(Json(Inside { up: p.parent().map(|u| u.to_string_lossy().into_owned()), path: p.to_string_lossy().into_owned(), folders, videos, databases }))
     }).await
 }
 

@@ -8,6 +8,7 @@
   import Folders from './Folders.svelte'
   import Icon from './Icon.svelte'
   import StashPictures from './StashPictures.svelte'
+  import StashReport from './StashReport.svelte'
   import { PHASES, reach } from './lib/stash'
 
   type Folder = Schemas['FolderCheck']
@@ -21,7 +22,6 @@
   const left = $derived(s?.left), moving = $derived(!!s?.leaving && s.leaving.state !== 'failed')
   const connected = $derived(!!(s?.address || s?.database) && !left)
   const incomplete = $derived(!library.trim() || folders.some(f => f.copy && !f.here.trim()) || (folders.length > 0 && !folders.some(f => f.copy)))
-  const KINDS = [['scenes', 'Scenes'], ['performers', 'Performers'], ['studios', 'Studios'], ['tags', 'Tags'], ['moments', 'Moments']] as const
   const sync = $derived(s?.sync), syncing = $derived(!!sync?.now)
   let choices = $state.raw<Schemas['StashChoice'][]>([]), gone = $state.raw<Schemas['StashGone'][]>([])
   const EVERY = [[15, 'Every 15 minutes'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Once a day']] as const
@@ -177,6 +177,7 @@
     <p>You moved for good on {new Date(left.at * 1000).toLocaleDateString([], { dateStyle: 'long' })}. {s?.copied ? 'Nothing comes from Stash or goes there any more, and Alcova forgot its key.' : 'It needs nothing from Stash any more.'}</p>
     {#if left.files}<p>{num(left.files)} {left.files === 1 ? 'file' : 'files'} with previews and pictures came along.{left.skipped ? ` ${num(left.skipped)} couldn’t be read, so Alcova makes its own when you ask for missing pictures.` : ''} <a href="#/settings/work">Background work</a></p>{/if}
     {#if left.clips}<p>Alcova makes its own clips for {num(left.clips)} {left.clips === 1 ? 'moment' : 'moments'} in the background. <a href="#/settings/work">Background work</a></p>{/if}
+    {#if s?.copied && copy?.state === 'done' && copy.counts}<h3>What came over</h3><StashReport {copy} />{/if}
     {#if s?.copied}<p class="copyHelp">Alcova still knows what everything is called in Stash, so you can connect the same Stash again.</p>{/if}
     {#if !editing}<div class="buttons"><button class="do" onclick={() => (editing = true)}>{s?.copied ? 'Connect again' : 'Connect to a Stash'}</button></div>{/if}
   </div></div>
@@ -202,19 +203,9 @@
     {#if copy.phase !== 'saving' && copy.phase !== 'finishing'}<div class="buttons"><button class="do" disabled={busy} onclick={cancel}>Cancel the copy</button></div>{/if}
   </div></div>
 {:else if copy?.state === 'done' && s?.copied && copy.counts}
-  {@const n = copy.counts}
   <div class="sets"><div class="set1 tall">
     <h3 role="status" class="complete"><Icon name="check" />Copied from Stash</h3>
-    <div class="tally" role="table" aria-label="What came over">
-      <div role="row" class="th"><span role="columnheader"></span><span role="columnheader">New</span><span role="columnheader">Here already</span><span role="columnheader">Left out</span></div>
-      {#each KINDS as [k, label]}
-        <div role="row"><span role="rowheader">{label}</span><b role="cell">{num(n[k].new)}</b><b role="cell">{num(n[k].existing)}</b><b role="cell">{num(n[k].skipped)}</b></div>
-      {/each}
-    </div>
-    <p>{num(n.history)} plays and Os, and {num(n.filters)} saved {n.filters === 1 ? 'filter' : 'filters'}, are yours now.{n.scenes.existing ? ' Scenes that were here already only got what they lacked.' : ''}</p>
-    {#if copy.left_out.length}
-      <details><summary>Stayed in Stash ({copy.left_out.length})</summary><ul class="left">{#each copy.left_out as l}<li>{l}</li>{/each}</ul></details>
-    {/if}
+    <StashReport {copy} />
     <p>Alcova makes previews in the background. <a href="#/settings/work">Background work</a></p>
     <div class="buttons"><a class="do main" href="#/scenes">Scenes</a><a class="do" href="#/changes/{s.copied}">Review or undo</a></div>
   </div></div>
@@ -436,10 +427,6 @@
   .counts{display:flex;gap:12px;margin:8px 0 24px;color:var(--dim);font-size:14px}
   .counts>div{flex:1;background:var(--pane);border-radius:calc(14px * var(--rs));padding:14px;min-width:0}
   .counts b{display:block;color:var(--ink);font-size:24px;overflow-wrap:anywhere}
-  .tally{display:grid;gap:4px;width:100%;font-size:14px}
-  .tally>div{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
-  .tally b{background:var(--up);border-radius:calc(10px * var(--rs));padding:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  .tally .th{color:var(--dim)}
   .complete{display:flex;align-items:center;gap:10px}
   .complete :global(svg){flex:none;width:26px;height:26px;background:#15804a;color:white;border-radius:50%;padding:4px}
   .group{margin-bottom:10px;padding-block:6px}

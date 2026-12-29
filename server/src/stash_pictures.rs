@@ -325,23 +325,36 @@ pub fn folder_with(from: &[PathBuf], files: &[(String, u64)], until: Instant) ->
 }
 /// Looks for a folder called `blobs` where disks and programs' data usually are, for a short while.
 fn nearby(from: &[PathBuf], time: Duration, fits: &mut dyn FnMut(&Path) -> bool) -> Option<PathBuf> {
+    let mut got = None;
+    around(from, time, &mut |p, name, folder| {
+        if !folder || name != "blobs" { return Go::On; }
+        if !fits(p) { return Go::Past; }
+        got = Some(p.to_path_buf());
+        Go::Stop
+    });
+    got
+}
+/// What to do after something was looked at: go into it if it is a folder, leave it, or end.
+pub(crate) enum Go { On, Past, Stop }
+/// Goes through what is where disks and programs' data usually are, for a short while. `see` gets each file and folder
+/// with its name in small letters, and whether it is a folder.
+pub(crate) fn around(from: &[PathBuf], time: Duration, see: &mut dyn FnMut(&Path, &str, bool) -> Go) {
     let until = Instant::now() + time;
     let mut next: VecDeque<(PathBuf, usize)> = from.iter().map(|p| (p.clone(), 0)).collect();
     while let Some((dir, deep)) = next.pop_front() {
-        if Instant::now() > until { return None; }
+        if Instant::now() > until { return; }
         let Ok(l) = std::fs::read_dir(&dir) else { continue };
         for e in l.flatten().take(2000) {
-            if Instant::now() > until { return None; }
-            if !e.file_type().is_ok_and(|t| t.is_dir()) { continue; }
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            if name == "blobs" { if fits(&e.path()) { return Some(e.path()); } continue; }
+            if Instant::now() > until { return; }
+            let (name, folder) = (e.file_name().to_string_lossy().to_lowercase(), e.file_type().is_ok_and(|t| t.is_dir()));
+            match see(&e.path(), &name, folder) { Go::On => {} Go::Past => continue, Go::Stop => return }
+            if !folder { continue; }
             if name.starts_with('.') && name != ".stash" || deep >= 4 { continue; }
             // Below the first folders only what sounds like a program's data, so a large library isn't walked through.
             let sounds = ["stash", "docker", "appdata", "config", "data", "apps", "containers"].iter().any(|w| name.contains(w));
             if name.contains("stash") { next.push_front((e.path(), deep + 1)); } else if deep < 1 || sounds { next.push_back((e.path(), deep + 1)); }
         }
     }
-    None
 }
 
 /// Stash, told to give up when the job is stopped.

@@ -7795,6 +7795,39 @@
         }
       }
     },
+    "/api/v1/stash/files": {
+      "post": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Look for Stash's database file where Stash and containers usually keep it, for when Stash doesn't run any more. The one used last comes first",
+        "operationId": "files",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashFile"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "It didn't work. `code` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/stash/find": {
       "post": {
         "tags": [
@@ -12135,6 +12168,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "checks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many comparisons with Stash were made, each over all values of one kind. Nothing differed, or there would be no copy",
+            "minimum": 0
+          },
           "counts": {
             "oneOf": [
               {
@@ -14531,9 +14572,17 @@
         "required": [
           "path",
           "folders",
-          "videos"
+          "videos",
+          "databases"
         ],
         "properties": {
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Databases directly in it, such as Stash's. Whole addresses"
+          },
           "folders": {
             "type": "array",
             "items": {
@@ -21535,6 +21584,35 @@
           },
           "what": {
             "type": "string"
+          }
+        }
+      },
+      "StashFile": {
+        "type": "object",
+        "required": [
+          "path",
+          "scenes",
+          "changed_at",
+          "too_old"
+        ],
+        "properties": {
+          "changed_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was changed last"
+          },
+          "path": {
+            "type": "string",
+            "description": "For `PUT /stash`",
+            "example": "/srv/stash/stash-go.sqlite"
+          },
+          "scenes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "too_old": {
+            "type": "boolean",
+            "description": "Its Stash is too old: it has to be updated and started once first"
           }
         }
       },

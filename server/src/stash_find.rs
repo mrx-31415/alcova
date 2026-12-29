@@ -1,12 +1,15 @@
 //! Looks for a Stash nearby, so nobody has to know its address. Stash doesn't announce itself, but it answers on a port of
 //! its own, and tells itself apart also when it wants a key. Only private addresses are tried, with one harmless question.
 use crate::App;
+use crate::api::blocking;
+use crate::stash_pictures::Go;
 use crate::auth::{From as Asking, Who};
 use crate::problem::{Json, R};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use utoipa::ToSchema;
@@ -19,7 +22,7 @@ const NAMES: [&str; 3] = ["stash", "host.docker.internal", "stash.local"];
 const PARTS: usize = 8;
 const AT_ONCE: usize = 128;
 
-pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(find)) }
+pub fn routes() -> OpenApiRouter<Arc<App>> { OpenApiRouter::new().routes(routes!(find)).routes(routes!(files)) }
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +51,46 @@ async fn find(who: Who, Asking(client): Asking, Json(b): Json<FindStash>) -> R<J
     all.extend(names.values().map(|n| (n.to_string(), false)));
     all.extend(known.iter().map(|ip| (ip.to_string(), false)));
     Ok(Json(look(all, PORT).await))
+}
+
+#[derive(Serialize, ToSchema, Debug, PartialEq)]
+struct StashFile {
+    /** For `PUT /stash` */ #[schema(example = "/srv/stash/stash-go.sqlite")] path: String,
+    scenes: i64,
+    /** When it was changed last */ changed_at: i64,
+    /** Its Stash is too old: it has to be updated and started once first */ too_old: bool,
+}
+/// Look for Stash's database file where Stash and containers usually keep it, for when Stash doesn't run any more. The one used last comes first
+#[utoipa::path(post, path = "/stash/files", tag = "Server", responses((status = 200, body = Vec<StashFile>)))]
+async fn files(who: Who) -> R<Json<Vec<StashFile>>> {
+    who.must_administer()?;
+    blocking(move || {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        let from: Vec<PathBuf> = home.into_iter().chain(["/root".into()]).map(|h| h.join(".stash")).chain(crate::stash_pictures::PLACES.map(PathBuf::from)).collect();
+        Ok(Json(databases(&from, Duration::from_secs(4))))
+    }).await
+}
+/// Whether a file's name is one of a database. Stash puts the date behind the name of a backup.
+pub(crate) fn is_database(name: &str) -> bool {
+    let n = name.to_lowercase();
+    !["-wal", "-shm", "-journal"].iter().any(|e| n.ends_with(e)) && (n.contains(".sqlite") || n.ends_with(".db"))
+}
+fn databases(from: &[PathBuf], time: Duration) -> Vec<StashFile> {
+    let mut all: Vec<StashFile> = vec![];
+    crate::stash_pictures::around(from, time, &mut |p, name, folder| {
+        if !folder && name.starts_with("stash") && name.ends_with(".sqlite") && all.len() < 20 && all.iter().all(|f| std::path::Path::new(&f.path) != p) { all.extend(database(p)); }
+        // Thousands of folders that hold nothing but pictures.
+        if folder && ["blobs", "generated", "cache"].contains(&name) { Go::Past } else { Go::On }
+    });
+    all.sort_by_key(|f| std::cmp::Reverse(f.changed_at));
+    all
+}
+/// None if it isn't Stash's, or may not be read.
+fn database(p: &std::path::Path) -> Option<StashFile> {
+    let changed_at = std::fs::metadata(p).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    let c = crate::db::read_only(p).ok()?;
+    let n = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).ok();
+    Some(StashFile { path: p.to_str()?.into(), changed_at, too_old: n("SELECT max(version) FROM schema_migrations")? < crate::stash::STASH_TABLES, scenes: n("SELECT count(*) FROM scenes")? })
 }
 
 /// Those that are a Stash, in the order given.
@@ -99,6 +142,27 @@ fn own_towards(to: Ipv4Addr) -> Option<Ipv4Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_database_is_found_where_programs_keep_their_data() {
+        let t = tempfile::tempdir().unwrap();
+        let make = |at: &str, version: i64, scenes: i64| {
+            let p = t.path().join(at);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let c = rusqlite::Connection::open(&p).unwrap();
+            c.execute_batch(&format!("CREATE TABLE schema_migrations(version); INSERT INTO schema_migrations VALUES({version}); CREATE TABLE scenes(id INTEGER PRIMARY KEY)")).unwrap();
+            for _ in 0..scenes { c.execute("INSERT INTO scenes DEFAULT VALUES", []).unwrap(); }
+            p.display().to_string()
+        };
+        let old = make("docker/stash/config/stash-go.sqlite", crate::stash::STASH_TABLES - 1, 2);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000)).unwrap();
+        let new = make("home/.stash/stash-go.sqlite", crate::stash::STASH_TABLES, 3);
+        make("films/a/b/stash-go.sqlite", crate::stash::STASH_TABLES, 1);
+        std::fs::write(t.path().join("docker/stash/stash-notes.sqlite"), "not a database").unwrap();
+        let got = databases(&[t.path().into()], Duration::from_secs(5));
+        assert_eq!(got.iter().map(|f| (f.path.as_str(), f.scenes, f.too_old)).collect::<Vec<_>>(), [(new.as_str(), 3, false), (old.as_str(), 2, true)]);
+        assert!(is_database("stash-go.sqlite.86.20240101_120000") && is_database("My.DB") && !is_database("stash-go.sqlite-wal") && !is_database("a.mp4"));
+    }
 
     #[test]
     fn addresses_come_from_what_the_computer_knows() {
